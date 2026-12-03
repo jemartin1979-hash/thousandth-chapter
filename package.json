@@ -1,0 +1,21 @@
+{
+  "name": "thousandth-chapter",
+  "version": "1.7.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node --check app.js",
+    "android:add": "npm run build && cap add android",
+    "ios:add": "npm run build && cap add ios",
+    "native:sync": "npm run build && cap sync"
+  },
+  "dependencies": {
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/ios": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  }
+}

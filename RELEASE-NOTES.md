@@ -1,3 +1,8 @@
+# 1.8.1 — Patch release
+
+- Fix Android CI icon generation by installing the missing Pillow Python dependency before processing icons.
+- Increment native build number to 10801. No changes to authentication or stored library data.
+
 # 1.8.0 — Feature release
 
 - Android native Google credential flow, linked to existing Firebase JS identity.

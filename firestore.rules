@@ -1,0 +1,24 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  match /users/{userId}/{document=**} {
+   allow read, write: if request.auth != null && request.auth.uid == userId;
+  }
+  match /sharedLibraries/{token} {
+   function owner() { return request.auth != null && request.auth.uid == resource.data.owner; }
+   function guest(d) { return d.enabled == true && (d.expires == 0 || request.time.toMillis() < d.expires) && (d.guestUid == '' || (request.auth != null && request.auth.uid == d.guestUid)); }
+   allow get: if owner() || guest(resource.data);
+   allow list: if false;
+   allow create: if request.auth != null && request.resource.data.owner == request.auth.uid;
+   allow update: if owner() && request.resource.data.owner == resource.data.owner;
+   allow delete: if owner();
+   match /generations/{generation}/books/{bookId} {
+    function meta() { return get(/databases/$(database)/documents/sharedLibraries/$(token)).data; }
+    function isOwner() { return request.auth != null && request.auth.uid == meta().owner; }
+    allow read: if isOwner() || (guest(meta()) && meta().generation == generation);
+    allow create, update: if isOwner() && request.resource.data.keys().hasOnly(['title','subtitle','author','isbn','publisher','published','pages','genre','series','volume','language','edition','format','description','owned','tbr','wishlist','signed','firstEdition','cover']);
+    allow delete: if isOwner();
+   }
+  }
+ }
+}

@@ -1,4 +1,4 @@
-# The Thousandth Chapter — 1.0
+# The Thousandth Chapter — 1.1
 
 Local-first iPhone PWA. No account required. The library starts empty; catalog real books to count them. Default ownership goal 1,000; annual reading goal 50, editable.
 
@@ -17,3 +17,6 @@ Local-first iPhone PWA. No account required. The library starts empty; catalog r
 - Annual goals count completed reading sessions by finish date, including rereads. Page totals use the book's page count. Initial finished status records today's completion unless a historical reading is explicitly entered first.
 - Full JSON backups include journal and photos; CSV is a subset. Keep backups private.
 - Cloud sync, shared read-only accounts, custom collections, loans, and shareable recap graphics are future work.
+
+## Version 1.1 update
+Upload all files to the existing repository root, replacing matching files. Do not delete website data: the IndexedDB database name and backup format are unchanged. Export a backup before updating. Signed-copy details and photographs are stored locally. Firebase sync is not configured; a registered web app configuration and secure database setup are still required.

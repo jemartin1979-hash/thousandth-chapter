@@ -1,0 +1,40 @@
+name: Deploy development website
+on:
+  push:
+    branches: [v1.7-cross-platform]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: thousandth-chapter-dev-hosting
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/v1.7-cross-platform'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm install
+      - name: Validate and build
+        run: |
+          npm run check
+          npm run build
+      - name: Verify deployment credential is configured
+        env:
+          FIREBASE_DEPLOY_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+        run: |
+          if [ -z "$FIREBASE_DEPLOY_KEY" ]; then
+            echo "::error::Configure the development Hosting service account secret before deploying."
+            exit 1
+          fi
+      - name: Deploy development Hosting only
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          projectId: thousandth-chapter-dev
+          channelId: live

@@ -1,5 +1,13 @@
 {
   "appId": "com.thousandthchapter.library",
   "appName": "The Thousandth Chapter",
-  "webDir": "dist"
+  "webDir": "dist",
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": [
+        "google.com"
+      ]
+    }
+  }
 }

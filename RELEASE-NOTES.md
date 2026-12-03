@@ -1,3 +1,11 @@
+# 1.8.0 — Feature release
+
+- Android native Google credential flow, linked to existing Firebase JS identity.
+- Android debug build requires persistent signing key and development Firebase Android configuration.
+- Existing web authentication and development hosting retained.
+- iOS foundation builds manually triggered until iOS configuration is ready.
+- Native sign-in and synchronization require device testing.
+
 # 1.7.3 — Patch release
 
 - Automatic Firebase Hosting deployment on development-branch pushes, after JavaScript validation and web build.

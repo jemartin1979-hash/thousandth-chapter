@@ -39,11 +39,21 @@ jobs:
           fi
           printf '%s' "$ANDROID_FIREBASE_CONFIG" > android/app/google-services.json
           node -e "const c=require('./android/app/google-services.json');if(c.project_info.project_id!=='thousandth-chapter-dev'||!c.client.some(x=>x.client_info.android_client_info.package_name==='com.thousandthchapter.library'))process.exit(1)"
+      - name: Declare Android camera permission
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('android/app/src/main/AndroidManifest.xml')
+          s=p.read_text()
+          if 'android.permission.CAMERA' not in s:
+              s=s.replace('</manifest>', '    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>')
+          p.write_text(s)
+          PY
       - name: Install icon processing dependency
         run: python -m pip install Pillow
       - name: Set Android version and icon
         run: |
-          sed -i -E 's/versionCode [0-9]+/versionCode 10801/;s/versionName "[^"]+"/versionName "1.8.1"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 10802/;s/versionName "[^"]+"/versionName "1.8.2"/' android/app/build.gradle
           python - <<'PY'
           from PIL import Image
           from pathlib import Path
@@ -58,7 +68,7 @@ jobs:
       - run: chmod +x android/gradlew && cd android && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: thousandth-chapter-android-1.8.1
+          name: thousandth-chapter-android-1.8.2
           path: android/app/build/outputs/apk/debug/*.apk
   ios-foundation:
     if: github.event_name == 'workflow_dispatch'

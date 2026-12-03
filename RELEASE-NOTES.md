@@ -1,3 +1,9 @@
+## 1.8.2 — Android stability and usability
+- Apply library theme at sign-in and correct default contrast and input text.
+- Hide empty navigation, add safe-area scrolling space, and add More tab navigation arrows and hint.
+- Use alternative native Google sign-in flow; declare Android camera permission for WebView capture.
+- Android device verification pending.
+
 # 1.8.1 — Patch release
 
 - Fix Android CI icon generation by installing the missing Pillow Python dependency before processing icons.

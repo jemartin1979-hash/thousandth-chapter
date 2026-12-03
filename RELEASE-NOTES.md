@@ -1,3 +1,9 @@
+## 1.8.3 — Android development updater
+- Check published Android development prereleases at startup and on demand.
+- Display available version and release notes; open direct APK download in Android browser. User opens APK and confirms installation.
+- Publish signed development APK only after successful build; never promote prereleases to production.
+- Device installation and update verification pending; icon integration remains pending.
+
 ## 1.8.2 — Android stability and usability
 - Apply library theme at sign-in and correct default contrast and input text.
 - Hide empty navigation, add safe-area scrolling space, and add More tab navigation arrows and hint.

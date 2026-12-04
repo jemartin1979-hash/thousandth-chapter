@@ -1,3 +1,9 @@
+## 1.8.4 — Lavender branding and bookshelf refinement
+- Approved lavender-and-gold icon with transparent outer corners, in 192px and 512px sizes.
+- Illustrated leather-bound bookshelf header with varied spine colors, gilt rules and ornaments.
+- Build and deployment verify exact approved artwork before publication.
+- First Android in-app update from 1.8.3 requires device verification.
+
 ## 1.8.3 — Android development updater
 - Check published Android development prereleases at startup and on demand.
 - Display available version and release notes; open direct APK download in Android browser. User opens APK and confirms installation.

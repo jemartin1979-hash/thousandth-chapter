@@ -18,6 +18,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify approved lavender artwork
+        run: |
+          echo "fc61924b2ed96e106f7293b83732c32ab5b39562448d9e6c1d5a79b9ed86a24c  icon-192.png" | sha256sum -c -
+          echo "34a30f876b081ed6d0e841630c4fea77cc256e375ce8806bde066856b4a6a14c  icon-512.png" | sha256sum -c -
       - name: Install dependencies
         run: npm install
       - name: Validate and build

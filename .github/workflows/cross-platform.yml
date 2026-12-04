@@ -19,6 +19,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Verify approved lavender artwork
+        run: |
+          echo "fc61924b2ed96e106f7293b83732c32ab5b39562448d9e6c1d5a79b9ed86a24c  icon-192.png" | sha256sum -c -
+          echo "34a30f876b081ed6d0e841630c4fea77cc256e375ce8806bde066856b4a6a14c  icon-512.png" | sha256sum -c -
       - run: npm install
       - run: npm run check
       - run: npm run build
@@ -55,7 +59,7 @@ jobs:
         run: python -m pip install Pillow
       - name: Set Android version and icon
         run: |
-          sed -i -E 's/versionCode [0-9]+/versionCode 10803/;s/versionName "[^"]+"/versionName "1.8.3"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 10804/;s/versionName "[^"]+"/versionName "1.8.4"/' android/app/build.gradle
           python - <<'PY'
           from PIL import Image
           from pathlib import Path
@@ -74,7 +78,7 @@ jobs:
       - run: chmod +x android/gradlew && cd android && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: thousandth-chapter-android-1.8.3
+          name: thousandth-chapter-android-1.8.4
           path: android/app/build/outputs/apk/debug/*.apk
       - name: Publish Android development update
         env:
@@ -87,7 +91,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Development release already exists; published builds are immutable."
           else
-            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --prerelease --latest=false --title "Android development $VERSION" --notes "Development build for approved test accounts. Android update checker and direct APK download; Android installation confirmation required."
+            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --prerelease --latest=false --title "Android development $VERSION" --notes "Development build for approved test accounts. New lavender and gold icon, improved leather-bound bookshelf header, and first in-app update test."
           fi
   ios-foundation:
     if: github.event_name == 'workflow_dispatch'

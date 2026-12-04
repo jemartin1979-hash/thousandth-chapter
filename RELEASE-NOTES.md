@@ -1,3 +1,10 @@
+## 1.8.5 — Android signing and launcher reliability
+- Explicitly select the existing persistent debug signing keystore in Gradle.
+- Require matching Android OAuth package and SHA-1 plus web client in development Firebase configuration.
+- Remove default adaptive launcher overrides and use approved lavender artwork across density variants.
+- Verify final APK signing SHA-256, package, version code, and packaged launcher artwork before publication.
+- Explain Google developer error 10. Device authentication and in-place update testing still required; older APKs may require a one-time reinstall if signed differently.
+
 ## 1.8.4 — Lavender branding and bookshelf refinement
 - Approved lavender-and-gold icon with transparent outer corners, in 192px and 512px sizes.
 - Illustrated leather-bound bookshelf header with varied spine colors, gilt rules and ornaments.

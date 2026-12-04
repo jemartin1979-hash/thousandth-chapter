@@ -1,3 +1,9 @@
+## 1.8.6 — Remember theme and verify in-place updates
+- Cache the last authenticated user's saved theme colors locally on each device; apply before first paint and on sign-out. Cloud theme remains authoritative after sign-in.
+- Preserve named and custom themes, including Midnight color scheme. Guest library appearance does not overwrite the local owner preference.
+- Keep the verified 1.8.5 signing key, package identity and lavender launcher resources unchanged; increment Android build number to 10806.
+- In-place installation and theme behavior require phone testing.
+
 ## 1.8.5 — Android signing and launcher reliability
 - Explicitly select the existing persistent debug signing keystore in Gradle.
 - Require matching Android OAuth package and SHA-1 plus web client in development Firebase configuration.

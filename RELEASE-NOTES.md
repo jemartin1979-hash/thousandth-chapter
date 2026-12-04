@@ -1,3 +1,9 @@
+## 1.8.9 — ARC tracking and final interface refinements
+- Fit watermark inside compact header and match library name to tagline typography.
+- Hide subtitle and session-note inputs and corresponding audit entries; retain existing data.
+- Add ARC checkbox to full editor and rapid review, owned ARC dashboard count/filter, badge, statistics, physical valuation subtotal, CSV and optional audit. JSON backups retain all book properties.
+- Shared display uses existing permitted edition metadata for ARC designation, avoiding a security-rule deployment. Live sharing must be tested separately.
+
 ## 1.8.8 — Library interface and restoration
 - Compact Great Vibes title, themed watermark and retained books.
 - Batched backup restore with conflict checks, recovery export and progress; sharing access preserved. Restore is not atomic across batches.

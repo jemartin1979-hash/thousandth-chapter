@@ -1,3 +1,8 @@
+## 1.9.1 — Configurable registration foundation
+- Add administrator-controlled invitation-only, approval-required and open registration modes (default private).
+- Verified accounts can request access; administrators can approve or decline. Open mode permits verified self-enrollment under candidate rules.
+- Existing approval and suspension records retain precedence. Candidate rules require review and activation; no automatic rules deployment. Full onboarding wizard remains pending.
+
 ## 1.9.0 — Account and invitation foundation
 - Add profile, admin-only invitation creation and account suspension controls; verified-email atomic invitation redemption.
 - Candidate security rules and activation instructions provided separately; no automatic database rule deployment. Sharing, one-click TBR/wishlist, lending and push notifications remain later stages.

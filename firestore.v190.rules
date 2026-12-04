@@ -8,6 +8,29 @@ service cloud.firestore {
   function emailKey() { return request.auth.token.email.lower(); }
   function invitePath(email) { return /databases/$(database)/documents/invitations/$(email); }
   function approvalPath(uid) { return /databases/$(database)/documents/approvedUsers/$(uid); }
+  function registrationMode() { return exists(/databases/$(database)/documents/appConfig/registration) ? get(/databases/$(database)/documents/appConfig/registration).data.mode : 'invite'; }
+  function requestPath(uid) { return /databases/$(database)/documents/accessRequests/$(uid); }
+  match /appConfig/registration {
+   allow get: if true;
+   allow list, delete: if false;
+   allow create, update: if admin() && request.resource.data.keys().hasOnly(['mode','updatedBy','updatedAt']) &&
+      request.resource.data.mode in ['invite','approval','open'] &&
+      request.resource.data.updatedBy == request.auth.uid && request.resource.data.updatedAt == request.time;
+  }
+  match /accessRequests/{uid} {
+   allow get: if signed() && (request.auth.uid == uid || admin());
+   allow list: if admin();
+   allow create: if verifiedEmail() && request.auth.uid == uid && registrationMode() == 'approval' &&
+     !exists(approvalPath(uid)) && request.resource.data.keys().hasOnly(['email','status','requestedAt']) &&
+     request.resource.data.email == emailKey() && request.resource.data.status == 'pending' &&
+     request.resource.data.requestedAt == request.time;
+   allow update: if admin() && resource.data.status == 'pending' &&
+     request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','resolvedAt','resolvedBy']) &&
+     request.resource.data.resolvedBy == request.auth.uid && request.resource.data.resolvedAt == request.time &&
+     (request.resource.data.status == 'declined' || (request.resource.data.status == 'approved' &&
+      getAfter(approvalPath(uid)).data.enabled == true && getAfter(approvalPath(uid)).data.email == resource.data.email));
+   allow delete: if false;
+  }
   match /appAdmins/{uid} {
    allow get: if signed() && request.auth.uid == uid;
    allow list, write: if false;
@@ -19,10 +42,11 @@ service cloud.firestore {
      request.resource.data.keys().hasOnly(['enabled','email','joinedAt']) &&
      request.resource.data.enabled == true && request.resource.data.email == emailKey() &&
      request.resource.data.joinedAt == request.time &&
-     exists(invitePath(emailKey())) && get(invitePath(emailKey())).data.status == 'pending' &&
+     (registrationMode() == 'open' || (exists(invitePath(emailKey())) && get(invitePath(emailKey())).data.status == 'pending' &&
      get(invitePath(emailKey())).data.expiresAt > request.time.toMillis() &&
      getAfter(invitePath(emailKey())).data.status == 'accepted' &&
-     getAfter(invitePath(emailKey())).data.acceptedUid == uid;
+     getAfter(invitePath(emailKey())).data.acceptedUid == uid)) ||
+     (admin() && request.resource.data.keys().hasOnly(['enabled','email','joinedAt']) && request.resource.data.enabled == true && request.resource.data.joinedAt == request.time && exists(requestPath(uid)) && get(requestPath(uid)).data.status == 'pending' && request.resource.data.email == get(requestPath(uid)).data.email && getAfter(requestPath(uid)).data.status == 'approved');
    allow update: if admin() && uid != request.auth.uid &&
      !exists(/databases/$(database)/documents/appAdmins/$(uid)) &&
      request.resource.data.diff(resource.data).affectedKeys().hasOnly(['enabled']) &&

@@ -1,3 +1,9 @@
+## 1.9.2 — Registration and onboarding
+- Matching password confirmation, minimum eight characters, show/hide and live validation for registration and custom reset.
+- New accounts choose display name, library name, theme and goals or skip; default My Personal Library, never email-derived. Cloud onboarding flag, existing libraries unchanged.
+- Custom email action handler supports resetPassword and verifyEmail. Configure development Firebase Authentication email template action URL to https://thousandth-chapter-dev.web.app/ after deployment; existing hosted Firebase reset flow remains until configured. Test verification and reset links after switching. Optional profile picture remains deferred.
+- Production and Firestore rules unchanged.
+
 ## 1.9.1 — Configurable registration foundation
 - Add administrator-controlled invitation-only, approval-required and open registration modes (default private).
 - Verified accounts can request access; administrators can approve or decline. Open mode permits verified self-enrollment under candidate rules.

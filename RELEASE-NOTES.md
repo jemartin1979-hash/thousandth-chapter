@@ -1,3 +1,10 @@
+## 1.8.7 — Status bar and interface refinements
+- Use native Android insets and theme header color behind the status bar; choose icon contrast from background luminance.
+- Remove redundant Home sharing shortcut. Keep sharing tools in More and preserve existing restricted-link guest identity without exposing manual UID entry.
+- Replace More arrows and hint with a subtle, theme-accented proportional scroll indicator.
+- Include current year plus ten future years and all existing goal/history years.
+- Preserve verified signing identity, cloud data and existing access settings. Phone testing pending.
+
 ## 1.8.6 — Remember theme and verify in-place updates
 - Cache the last authenticated user's saved theme colors locally on each device; apply before first paint and on sign-out. Cloud theme remains authoritative after sign-in.
 - Preserve named and custom themes, including Midnight color scheme. Guest library appearance does not overwrite the local owner preference.

@@ -9,5 +9,8 @@
         "google.com"
       ]
     }
+  },
+  "android": {
+    "adjustMarginsForEdgeToEdge": "force"
   }
 }

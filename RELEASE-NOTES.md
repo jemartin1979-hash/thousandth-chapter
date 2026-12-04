@@ -1,3 +1,10 @@
+## 1.8.8 — Library interface and restoration
+- Compact Great Vibes title, themed watermark and retained books.
+- Batched backup restore with conflict checks, recovery export and progress; sharing access preserved. Restore is not atomic across batches.
+- Normalized genre statistics and clickable filters; preserve original imported subjects and manual genre edits.
+- Show actual core health fields and counts without changing the five-field scoring definition.
+- Simplified covers and scanner layout, recent books above valuation.
+
 ## 1.8.7 — Status bar and interface refinements
 - Use native Android insets and theme header color behind the status bar; choose icon contrast from background luminance.
 - Remove redundant Home sharing shortcut. Keep sharing tools in More and preserve existing restricted-link guest identity without exposing manual UID entry.

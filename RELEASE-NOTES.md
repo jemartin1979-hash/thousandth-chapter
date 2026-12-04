@@ -1,3 +1,7 @@
+## 1.9.0 — Account and invitation foundation
+- Add profile, admin-only invitation creation and account suspension controls; verified-email atomic invitation redemption.
+- Candidate security rules and activation instructions provided separately; no automatic database rule deployment. Sharing, one-click TBR/wishlist, lending and push notifications remain later stages.
+
 ## 1.8.9 — ARC tracking and final interface refinements
 - Fit watermark inside compact header and match library name to tagline typography.
 - Hide subtitle and session-note inputs and corresponding audit entries; retain existing data.

@@ -11,7 +11,7 @@ assert any(c.get('client_type') == 3 for c in clients[0].get('oauth_client', [])
 version = json.loads(Path('package.json').read_text())['version']
 major, minor, patch = map(int, version.split('.'))
 assert 0 <= minor < 100 and 0 <= patch < 100
-code = major*10000 + minor*100 + patch
+code = (major*10000 + minor*100 + patch)*10 + 1
 def replace_once(path, pattern, replacement):
     s, n = re.subn(pattern, replacement, path.read_text(encoding='utf-8'))
     assert n == 1, f'Unexpected template in {path}: {pattern} ({n} matches)'
@@ -32,6 +32,7 @@ elif phase == 'android':
     assert PACKAGE in gradle.read_text()
     replace_once(gradle, r'(?m)^\s*versionCode\s+\d+\s*$', f'\n        versionCode {code}')
     replace_once(gradle, r'(?m)^\s*versionName\s+["\'][^"\']+["\']\s*$', f'\n        versionName "{version}"')
+    replace_once(Path('android/variables.gradle'), r'(?m)(\bminSdkVersion\s*=\s*)\d+', r'\g<1>24')
     for name in ('compileSdkVersion', 'targetSdkVersion'):
         replace_once(Path('android/variables.gradle'), rf'(?m)(\b{name}\s*=\s*)\d+', r'\g<1>36')
     replace_once(Path('android/build.gradle'), r'com\.android\.tools\.build:gradle:[0-9.]+', 'com.android.tools.build:gradle:8.10.1')
@@ -60,6 +61,6 @@ elif phase == 'android':
         folder.mkdir(parents=True,exist_ok=True)
         for name in ('ic_launcher.png','ic_launcher_round.png'):
             im.resize((size,size), Image.Resampling.LANCZOS).save(folder/name)
-    print(f'Play release: {PACKAGE} {version} ({code}), target API 36')
+    print(f'Play release: {PACKAGE} {version} ({code}), minimum API 24, target API 36')
 else:
     raise ValueError('Unknown phase')

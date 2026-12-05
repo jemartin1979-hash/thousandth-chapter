@@ -48,6 +48,7 @@ exports.sendInvitation = onCall({region:'us-central1', secrets:[apiKey], maxInst
     else if(response.status>=500) state='sending';
   } catch { state='sending'; }
   await db.runTransaction(async tx=>{const current=await tx.get(invite);if(current.data()?.delivery?.attempt===attempt)tx.update(invite,{delivery:{status:state,attempt,providerId,requestedAt:current.data().delivery.requestedAt,updatedAt:FieldValue.serverTimestamp()}})});
+  if(state!=='sent') await recordAdminIssue('provider');
   if(state==='failed') reject('unavailable','Invitation saved, but the email provider rejected the request. Check email configuration or resend later.');
   return {status:state};
 });
@@ -82,9 +83,9 @@ exports.sendAccountEmail = onCall({region:'us-central1',secrets:[apiKey],maxInst
     const subject=verification?'Verify your email — The Thousandth Chapter':'Reset your password — The Thousandth Chapter';
     const instruction=verification?'Verify your email address to open your library.':'Use this secure link to reset your password.';
     const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-account-'+randomUUID()},body:JSON.stringify({from:'The Thousandth Chapter <accounts@thethousandthchapter.com>',to:[user.email],subject,text:instruction+'\n'+link+'\nIf you did not request this, ignore this email.'}),signal:AbortSignal.timeout(12000)});
-    if(!response.ok&&verification) reject('unavailable','Email provider did not accept the request. Try again later.');
+    if(!response.ok){await recordAdminIssue('provider');if(verification) reject('unavailable','Email provider did not accept the request. Try again later.');}
     return {status:verification?'sent':'requested'};
-  }catch(e){if(verification) reject('unavailable','Unable to send verification email. Try again later.');return {status:'requested'};}
+  }catch(e){if(e.code!=='auth/user-not-found'&&!(e instanceof HttpsError))await recordAdminIssue('backend');if(verification) reject('unavailable','Unable to send verification email. Try again later.');return {status:'requested'};}
 });
 
  // Status emails are server-generated only, with fixed templates and no arbitrary recipient/body.
@@ -119,13 +120,20 @@ async function statusEmail(uid,kind,eventId,expectedEmail){
     else if(res.status>=500)state='unknown';
   }catch{state='unknown';}
   await log.set({status:state,providerId,updatedAt:FieldValue.serverTimestamp()},{merge:true});
+  if(state!=='sent')await recordAdminIssue('provider');
 }
 const eventOptions={region:'us-central1',secrets:[apiKey],maxInstances:2,timeoutSeconds:30};
-exports.notifyAccessRequest=onDocumentWritten({...eventOptions,document:'accessRequests/{uid}'},async event=>{
+exports.notifyAccessRequest=onDocumentWritten({...eventOptions,timeoutSeconds:60,document:'accessRequests/{uid}'},async event=>{
   if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
   const before=event.data?.before.data(),after=event.data?.after.data();
   if(!after||typeof after.email!=='string'||before?.status===after.status)return;
-  if(!before&&after.status==='pending')await statusEmail(event.params.uid,'pending',event.id,after.email);
+  if(!before&&after.status==='pending'){
+    const user=await getAuth().getUser(event.params.uid).catch(e=>{if(e.code==='auth/user-not-found')return null;throw e});
+    if(user&&!user.disabled&&user.emailVerified&&user.email?.toLowerCase()===after.email.toLowerCase()){
+      await statusEmail(event.params.uid,'pending',event.id,after.email);
+      await adminAlert('access',event.id);
+    }
+  }
   else if(before?.status==='pending'&&after.status==='declined'){
     const grant=await db.doc('approvedUsers/'+event.params.uid).get();
     if(grant.data()?.enabled!==true)await statusEmail(event.params.uid,'declined',event.id,after.email);
@@ -145,4 +153,45 @@ exports.notifyInvitationResponse=onDocumentWritten({...eventOptions,document:'in
   if(before?.status!=='pending'||!['accepted','declined'].includes(after?.status)||typeof before.createdBy!=='string'||after.createdBy!==before.createdBy)return;
   const grant=await db.doc('approvedUsers/'+before.createdBy).get();
   if(grant.data()?.enabled===true)await statusEmail(before.createdBy,after.status==='accepted'?'acceptedInvite':'declinedInvite',event.id,grant.data().email);
+});
+
+ // Developer-only alerts: fixed destination, no customer data or action links, separate reserved budget.
+const ADMIN_NOTICE={
+ access:['New access request','A verified user requested access. Review pending accessRequests in the development Firebase Console.'],
+ provider:['Email submission problem','An email submission failed or its provider acceptance is uncertain. Review Resend and Firebase logs.'],
+ backend:['Account email backend error','An unexpected account-email operation failed. Review Cloud Functions logs.'],
+ limit:['Daily email limit reached','The development transactional email budget reached its daily limit. Review email usage for unusual activity.']
+};
+async function recordAdminIssue(kind){
+  try{const day=new Date().toISOString().slice(0,10);await db.doc('adminEmailIssues/'+kind+'-'+day).set({kind,day},{merge:true});}catch(e){/* Do not interrupt account operations for auxiliary alert errors. */}
+}
+async function adminAlert(kind,eventId){
+  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev'||!ADMIN_NOTICE[kind])return;
+  const day=new Date().toISOString().slice(0,10),id=hash(kind+':'+eventId);
+  const record=db.doc('adminEmailDeliveries/'+id),quota=db.doc('adminEmailLimits/'+day);
+  const allowed=await db.runTransaction(async tx=>{
+    const [prior,limit]=await Promise.all([tx.get(record),tx.get(quota)]);
+    if(prior.data())return false;
+    if((limit.data()?.count||0)>=5){tx.set(record,{kind,status:'rate-limited',createdAt:FieldValue.serverTimestamp()});return false;}
+    tx.set(quota,{count:FieldValue.increment(1),day},{merge:true});
+    tx.set(record,{kind,status:'sending',createdAt:FieldValue.serverTimestamp()});return true;
+  });
+  if(!allowed)return;
+  let status='failed',providerId='';
+  try{
+    const [subject,message]=ADMIN_NOTICE[kind];
+    const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-admin-'+id},body:JSON.stringify({from:'The Thousandth Chapter <notifications@thethousandthchapter.com>',to:['admin@thethousandthchapter.com'],subject:'[Development] '+subject,text:message+'\n\nhttps://console.firebase.google.com/project/thousandth-chapter-dev/overview'}),signal:AbortSignal.timeout(12000)});
+    if(res.ok){const result=await res.json();if(typeof result.id==='string'){status='sent';providerId=result.id;}}else if(res.status>=500)status='unknown';
+  }catch{status='unknown';}
+  await record.set({status,providerId,updatedAt:FieldValue.serverTimestamp()},{merge:true});
+}
+exports.notifyAdminIssue=onDocumentWritten({...eventOptions,document:'adminEmailIssues/{issue}'},async event=>{
+  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
+  const before=event.data?.before.data(),after=event.data?.after.data();
+  if(!before&&after&&['provider','backend'].includes(after.kind))await adminAlert(after.kind,event.params.issue);
+});
+exports.notifyAdminEmailLimit=onDocumentWritten({...eventOptions,document:'invitationEmailLimits/{id}'},async event=>{
+  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev'||!/^global-\d{4}-\d{2}-\d{2}$/.test(event.params.id))return;
+  const before=event.data?.before.data(),after=event.data?.after.data();
+  if((before?.count||0)<MAX_GLOBAL&&(after?.count||0)>=MAX_GLOBAL)await adminAlert('limit',event.params.id);
 });

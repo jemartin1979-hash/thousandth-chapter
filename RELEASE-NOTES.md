@@ -1,3 +1,8 @@
+## 1.9.6 — Development administrator email configuration
+- Fixed private destination admin@thethousandthchapter.com, sender notifications@thethousandthchapter.com. Alerts for verified access requests, email submission problems, unexpected account email errors and global transactional email cap. No personal account information, credentials or action codes in alerts. Five admin alerts per UTC day, independently of the 80 transactional email cap; duplicate suppression and server-only delivery records.
+- Provider acceptance is not inbox delivery. Bounces and broader infrastructure outages remain visible in Resend/Cloud Logging; no bounce webhook or independent monitoring service is configured. Admin alerts using Resend cannot guarantee delivery if Resend itself is unavailable.
+- Backend-only update; no app version or Firestore rules change. Deploy functions: sendInvitation, sendAccountEmail, notifyAccessRequest, notifyAccountApproval, notifyInvitationResponse, notifyAdminIssue, notifyAdminEmailLimit in development only.
+
 ## 1.9.6 — Account lifecycle email audit
 - All currently implemented transactional emails use the verified root domain through Resend: invitations, verification, password reset, access request receipt, account approval, access decline, welcome, and invitation accepted/declined notices.
 - Firestore event handlers send fixed messages to verified account owners or the original approved inviter, without exposing a global user directory. Status email attempts are recorded in server-only statusEmailDeliveries with duplicate-event protection and the shared daily send cap. Failed or uncertain delivery requires developer review; no automatic retry queue yet.

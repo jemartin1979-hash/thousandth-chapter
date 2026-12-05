@@ -1,3 +1,4 @@
+const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { defineSecret } = require('firebase-functions/params');
 const { initializeApp } = require('firebase-admin/app');
@@ -84,4 +85,64 @@ exports.sendAccountEmail = onCall({region:'us-central1',secrets:[apiKey],maxInst
     if(!response.ok&&verification) reject('unavailable','Email provider did not accept the request. Try again later.');
     return {status:verification?'sent':'requested'};
   }catch(e){if(verification) reject('unavailable','Unable to send verification email. Try again later.');return {status:'requested'};}
+});
+
+ // Status emails are server-generated only, with fixed templates and no arbitrary recipient/body.
+const APP_URL='https://thousandth-chapter-dev.web.app/';
+const NOTICE={
+  pending:['accounts','Your access request was received','Your email is verified and your access request is awaiting approval. We will email you when a decision is made.'],
+  declined:['accounts','Your access request was declined','Your access request was declined. You do not have access to a library at this time.'],
+  approved:['accounts','Your account is approved','Your access request has been approved. Sign in to start your own library.'],
+  welcome:['accounts','Welcome to The Thousandth Chapter','Your account is ready. Sign in to start your own library.'],
+  acceptedInvite:['notifications','Your invitation was accepted','Someone you invited has accepted your invitation. Open My Invitations to see its status.'],
+  declinedInvite:['notifications','Your invitation was declined','Someone you invited has declined your invitation. Open My Invitations to see its status.']
+};
+async function statusEmail(uid,kind,eventId,expectedEmail){
+  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
+  const user=await getAuth().getUser(uid).catch(e=>{if(e.code==='auth/user-not-found')return null;throw e});
+  if(!user||user.disabled||!user.emailVerified||!user.email||(expectedEmail&&user.email.toLowerCase()!==expectedEmail.toLowerCase()))return;
+  const [sender,subject,message]=NOTICE[kind], id=hash(kind+':'+uid+':'+eventId);
+  const log=db.doc('statusEmailDeliveries/'+id), day=new Date().toISOString().slice(0,10);
+  const budget=db.doc('invitationEmailLimits/global-'+day);
+  const reserved=await db.runTransaction(async tx=>{
+    const [existing,limit]=await Promise.all([tx.get(log),tx.get(budget)]);
+    if(existing.data())return false;
+    if((limit.data()?.count||0)>=MAX_GLOBAL){tx.set(log,{kind,status:'rate-limited',createdAt:FieldValue.serverTimestamp()});return false;}
+    tx.set(budget,{count:FieldValue.increment(1),day},{merge:true});
+    tx.set(log,{kind,status:'sending',createdAt:FieldValue.serverTimestamp()});return true;
+  });
+  if(!reserved)return;
+  let state='failed',providerId='';
+  try{
+    const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-status-'+id},body:JSON.stringify({from:'The Thousandth Chapter <'+sender+'@thethousandthchapter.com>',to:[user.email],subject:subject+' — The Thousandth Chapter',text:message+'\n\n'+APP_URL+'\n\nIf you were not expecting this message, you can ignore it.'}),signal:AbortSignal.timeout(12000)});
+    if(res.ok){const body=await res.json();if(typeof body.id==='string'){state='sent';providerId=body.id;}}
+    else if(res.status>=500)state='unknown';
+  }catch{state='unknown';}
+  await log.set({status:state,providerId,updatedAt:FieldValue.serverTimestamp()},{merge:true});
+}
+const eventOptions={region:'us-central1',secrets:[apiKey],maxInstances:2,timeoutSeconds:30};
+exports.notifyAccessRequest=onDocumentWritten({...eventOptions,document:'accessRequests/{uid}'},async event=>{
+  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
+  const before=event.data?.before.data(),after=event.data?.after.data();
+  if(!after||typeof after.email!=='string'||before?.status===after.status)return;
+  if(!before&&after.status==='pending')await statusEmail(event.params.uid,'pending',event.id,after.email);
+  else if(before?.status==='pending'&&after.status==='declined'){
+    const grant=await db.doc('approvedUsers/'+event.params.uid).get();
+    if(grant.data()?.enabled!==true)await statusEmail(event.params.uid,'declined',event.id,after.email);
+  }
+});
+exports.notifyAccountApproval=onDocumentWritten({...eventOptions,document:'approvedUsers/{uid}'},async event=>{
+  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
+  const before=event.data?.before.data(),after=event.data?.after.data();
+  if(after?.enabled!==true||before?.enabled===true||typeof after.email!=='string')return;
+  const request=await db.doc('accessRequests/'+event.params.uid).get();
+  const kind=request.data()?.status==='pending'||request.data()?.status==='approved'?'approved':'welcome';
+  await statusEmail(event.params.uid,kind,event.id,after.email);
+});
+exports.notifyInvitationResponse=onDocumentWritten({...eventOptions,document:'invitations/{email}'},async event=>{
+  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
+  const before=event.data?.before.data(),after=event.data?.after.data();
+  if(before?.status!=='pending'||!['accepted','declined'].includes(after?.status)||typeof before.createdBy!=='string'||after.createdBy!==before.createdBy)return;
+  const grant=await db.doc('approvedUsers/'+before.createdBy).get();
+  if(grant.data()?.enabled===true)await statusEmail(before.createdBy,after.status==='accepted'?'acceptedInvite':'declinedInvite',event.id,grant.data().email);
 });

@@ -1,3 +1,8 @@
+## 1.9.5 — Branded account emails
+- Invitations use invitations@thethousandthchapter.com; verification and password reset use accounts@thethousandthchapter.com. Firebase Admin SDK generates the single-use action links; Resend transports them. Existing Firebase action handler remains in place.
+- Verification recipient is derived from authenticated identity and checked against current Firebase account. Password reset returns a generic response. Server-side daily and recipient limits share the project invitation email budget. Development only; assess abuse protection and email deliverability before public launch.
+- Deploy both functions: npx firebase-tools deploy --only functions:sendInvitation,functions:sendAccountEmail --project thousandth-chapter-dev. Existing v1.9.4 Firestore rules remain unchanged. Test root-domain key and delivery, verification, reset and account isolation before promoting.
+
 ## 1.9.4 — Automated invitation email
 - Callable development-only Firebase function sends fixed-template invitations through Resend using Secret Manager RESEND_API_KEY. Verified approved users only; ownership checks, ten-minute per-recipient cooldown, ten requests per user and 80 project-wide per UTC day, provider idempotency key. No client API key or arbitrary message body. Provider acceptance is not inbox delivery; no webhook yet.
 - Send and resend pending invitations, show provider acceptance, failure or uncertainty. Existing invitation history preserved. Direct Firestore invitation creation disabled by candidate rules after function deployment.

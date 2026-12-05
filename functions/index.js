@@ -1,6 +1,7 @@
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { defineSecret } = require('firebase-functions/params');
 const { initializeApp } = require('firebase-admin/app');
+const { getAuth } = require('firebase-admin/auth');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { randomUUID, createHash } = require('node:crypto');
 initializeApp();
@@ -41,11 +42,46 @@ exports.sendInvitation = onCall({region:'us-central1', secrets:[apiKey], maxInst
   const html='<div style="font-family:Georgia,serif;max-width:560px;margin:auto;padding:24px;color:#263e34"><h1>The Thousandth Chapter</h1><p>Collect • Read • Remember</p><h2>Your next chapter begins here.</h2><p>You have been invited to create your own personal library, organize your books and track your reading goals.</p><p><a style="display:inline-block;background:#263e34;color:white;padding:12px 20px;border-radius:6px;text-decoration:none" href="'+link+'">Accept invitation</a></p><p>Register using the email address that received this invitation. This does not grant access to the sender’s library.</p><p>If you were not expecting this invitation, you may ignore it.</p></div>';
   let state='failed', providerId='';
   try {
-    const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-invite-'+attempt},body:JSON.stringify({from:'The Thousandth Chapter <invitations@mail.thethousandthchapter.com>',to:[email],subject,text,html}),signal:AbortSignal.timeout(12000)});
+    const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-invite-'+attempt},body:JSON.stringify({from:'The Thousandth Chapter <invitations@thethousandthchapter.com>',to:[email],subject,text,html}),signal:AbortSignal.timeout(12000)});
     if(response.ok){const result=await response.json(); if(typeof result.id==='string'){state='sent';providerId=result.id;}}
     else if(response.status>=500) state='sending';
   } catch { state='sending'; }
   await db.runTransaction(async tx=>{const current=await tx.get(invite);if(current.data()?.delivery?.attempt===attempt)tx.update(invite,{delivery:{status:state,attempt,providerId,requestedAt:current.data().delivery.requestedAt,updatedAt:FieldValue.serverTimestamp()}})});
   if(state==='failed') reject('unavailable','Invitation saved, but the email provider rejected the request. Check email configuration or resend later.');
   return {status:state};
+});
+
+ // Authentication action links are generated and redeemed by Firebase; Resend only transports them.
+exports.sendAccountEmail = onCall({region:'us-central1',secrets:[apiKey],maxInstances:2,timeoutSeconds:30},async request=>{
+  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev') reject('failed-precondition','Development project only.');
+  const action=request.data?.action;
+  if(!['verify','reset'].includes(action)) reject('invalid-argument','Invalid email action.');
+  const verification=action==='verify';
+  if(verification&&!request.auth) reject('unauthenticated','Sign in first.');
+  const email=String(verification?request.auth.token.email||'':request.data?.email||'').trim().toLowerCase();
+  if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) reject('invalid-argument','Enter a valid email address.');
+  const now=Date.now(),day=new Date(now).toISOString().slice(0,10);
+  const identity=verification?request.auth.uid:(request.rawRequest?.ip||'unknown');
+  const keys=['global-'+day,action+'-actor-'+hash(identity)+'-'+day,action+'-recipient-'+hash(email)];
+  const refs=keys.map((key,i)=>db.doc((i===0?'invitationEmailLimits/':'accountEmailLimits/')+key));
+  const permitted=await db.runTransaction(async tx=>{
+    const [g,a,r]=await Promise.all(refs.map(ref=>tx.get(ref)));
+    if((g.data()?.count||0)>=80||(a.data()?.count||0)>=5||(r.data()?.lastAt||0)+60000>now||(r.data()?.day===day&&(r.data()?.count||0)>=5)) return false;
+    tx.set(refs[0],{count:FieldValue.increment(1),day},{merge:true});
+    tx.set(refs[1],{count:FieldValue.increment(1),day},{merge:true});
+    tx.set(refs[2],{lastAt:now,day,count:r.data()?.day===day?(r.data()?.count||0)+1:1});
+    return true;
+  });
+  if(!permitted){if(verification) reject('resource-exhausted','Please wait before requesting another verification email.');return {status:'requested'};}
+  try{
+    const admin=getAuth();
+    const user=verification?await admin.getUser(request.auth.uid):await admin.getUserByEmail(email);
+    if(user.disabled||user.email?.toLowerCase()!==email||(verification&&user.emailVerified)) return {status:'requested'};
+    const link=verification?await admin.generateEmailVerificationLink(user.email):await admin.generatePasswordResetLink(user.email);
+    const subject=verification?'Verify your email — The Thousandth Chapter':'Reset your password — The Thousandth Chapter';
+    const instruction=verification?'Verify your email address to open your library.':'Use this secure link to reset your password.';
+    const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-account-'+randomUUID()},body:JSON.stringify({from:'The Thousandth Chapter <accounts@thethousandthchapter.com>',to:[user.email],subject,text:instruction+'\n'+link+'\nIf you did not request this, ignore this email.'}),signal:AbortSignal.timeout(12000)});
+    if(!response.ok&&verification) reject('unavailable','Email provider did not accept the request. Try again later.');
+    return {status:verification?'sent':'requested'};
+  }catch(e){if(verification) reject('unavailable','Unable to send verification email. Try again later.');return {status:'requested'};}
 });

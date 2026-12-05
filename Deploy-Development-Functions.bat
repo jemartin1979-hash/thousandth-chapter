@@ -9,7 +9,7 @@ call npm install --prefix functions
 if errorlevel 1 goto :fail
 call npm --prefix functions test
 if errorlevel 1 goto :fail
-call npx firebase-tools deploy --only functions:sendInvitation,functions:sendAccountEmail,functions:notifyAccessRequest,functions:notifyAccountApproval,functions:notifyInvitationResponse,functions:notifyAdminIssue,functions:notifyAdminEmailLimit --project thousandth-chapter-dev
+call npx firebase-tools deploy --only functions:sendInvitation,functions:sendAccountEmail,functions:notifyAccessRequest,functions:notifyAccountApproval,functions:notifyInvitationResponse,functions:notifyAdminIssue,functions:notifyAdminEmailLimit,functions:submitFeedback --project thousandth-chapter-dev
 if errorlevel 1 goto :fail
 echo.
 echo Deployment complete.

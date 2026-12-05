@@ -24,7 +24,20 @@ assert len(fingerprints) >= 2, (
     'and Google Play app-signing key. Confirm both SHA-1/SHA-256 pairs in Firebase, '
     'then replace google-services-play.json with a fresh download for ' + PACKAGE
 )
-print('Firebase Play OAuth preflight passed: web client and multiple distinct Android signing certificates found.')
+# Verified Play Console certificate set (classical, post-quantum, previous) and upload key.
+# Review this list against Play Console if app signing keys are rotated later.
+required_fingerprints = {
+    '52e268026e90775413f2ab0cf6fb22c61f5278b7',
+    'd19dbfcfb7e69b812c8d5b04fc135af5ca498657',
+    'b125c32b42e22bf273ff64f2aeb0090ebf87214f',
+    'ddf1b3e9a525001c195db091eaac9536ac87eb0c',
+}
+assert required_fingerprints <= fingerprints, (
+    'Missing registered Play SHA-1 OAuth fingerprints: ' +
+    ', '.join(sorted(required_fingerprints - fingerprints)) +
+    '. Download the refreshed Firebase Android configuration; if keys were rotated, review the Play Console.'
+)
+print('Firebase Play OAuth preflight passed: all four known signing fingerprints and web client found.')
 version = json.loads(Path('package.json').read_text())['version']
 major, minor, patch = map(int, version.split('.'))
 assert 0 <= minor < 100 and 0 <= patch < 100
@@ -37,16 +50,18 @@ if phase == 'prepare':
     p = Path('capacitor.config.json')
     cap = json.loads(p.read_text())
     cap['appId'] = PACKAGE
+    cap['appName'] = 'The Thousandth Chapter'
     p.write_text(json.dumps(cap, indent=2), encoding='utf-8')
     p = Path('app.js')
-    replace_once(p, r'function checkAndroidAtStartup\(\)\{', 'function checkAndroidAtStartup(){return;')
-    replace_once(p, r'function updatePanel\(\)\{', 'function updatePanel(){const play=document.createElement("div");play.className="card";play.innerHTML="<h3>Application updates</h3><p>Installed version '+version+'</p><p>Updates are managed by Google Play.</p>";document.querySelector("#app").append(play);return;')
+    replace_once(p, r'const playDistribution=false;', 'const playDistribution=true;')
 elif phase == 'android':
     from PIL import Image
     root = Path('android/app')
     shutil.copyfile(config_path, root/'google-services.json')
     gradle = root/'build.gradle'
     assert PACKAGE in gradle.read_text()
+    with gradle.open('a', encoding='utf-8') as f:
+        f.write("\ndependencies { implementation 'com.google.android.play:app-update:2.1.0' }\n")
     replace_once(gradle, r'(?m)^\s*versionCode\s+\d+\s*$', f'\n        versionCode {code}')
     replace_once(gradle, r'(?m)^\s*versionName\s+["\'][^"\']+["\']\s*$', f'\n        versionName "{version}"')
     replace_once(Path('android/variables.gradle'), r'(?m)(\bminSdkVersion\s*=\s*)\d+', r'\g<1>24')
@@ -56,8 +71,11 @@ elif phase == 'android':
     replace_once(Path('android/gradle/wrapper/gradle-wrapper.properties'), r'gradle-[0-9.]+-(all|bin)\.zip', r'gradle-8.11.1-\1.zip')
     dest = root/'src/main/java/com/thethousandthchapter/app'
     dest.mkdir(parents=True, exist_ok=True)
-    for name in ('MainActivity.java', 'TTCUpdater.java'):
+    for name in ('MainActivity.java', 'TTCUpdater.java', 'TTCPlayUpdater.java'):
         s = (Path('native/android')/name).read_text().replace('com.thousandthchapter.library', PACKAGE)
+        if name == 'MainActivity.java':
+            assert 'registerPlugin(TTCUpdater.class);' in s
+            s = s.replace('registerPlugin(TTCUpdater.class);', 'registerPlugin(TTCUpdater.class);\n        registerPlugin(TTCPlayUpdater.class);')
         if name == 'TTCUpdater.java':
             marker = '    @PluginMethod\n    public void openDownload'
             assert marker in s

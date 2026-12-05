@@ -195,3 +195,37 @@ exports.notifyAdminEmailLimit=onDocumentWritten({...eventOptions,document:'invit
   const before=event.data?.before.data(),after=event.data?.after.data();
   if((before?.count||0)<MAX_GLOBAL&&(after?.count||0)>=MAX_GLOBAL)await adminAlert('limit',event.params.id);
 });
+
+// User-initiated feedback, delivered only to the private developer mailbox.
+// No arbitrary recipient or sender; server-only records distinguish acceptance from delivery.
+const FEEDBACK_CATEGORIES={bug:'Bug report',feature:'Feature request',comment:'Comment',general:'General feedback'};
+exports.submitFeedback=onCall({region:'us-central1',secrets:[apiKey],maxInstances:2,timeoutSeconds:30},async request=>{
+  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev') reject('failed-precondition','Development project only.');
+  const auth=request.auth,data=request.data||{};
+  if(!auth||auth.token.email_verified!==true||typeof auth.token.email!=='string') reject('permission-denied','Sign in with a verified account.');
+  const category=data.category,message=typeof data.message==='string'?data.message.trim():'',requestId=data.requestId;
+  if(!Object.hasOwn(FEEDBACK_CATEGORIES,category)||message.length<10||message.length>3000||typeof requestId!=='string'||!/^[a-zA-Z0-9-]{12,80}$/.test(requestId)) reject('invalid-argument','Choose a category and enter 10–3000 characters.');
+  const version=typeof data.version==='string'&&/^\d+\.\d+\.\d+$/.test(data.version)?data.version:'Unknown';
+  const platform=['android-play','android-dev','ios','web'].includes(data.platform)?data.platform:'Unknown';
+  const day=new Date().toISOString().slice(0,10),id=hash(auth.uid+'|'+requestId),record=db.doc('feedbackSubmissions/'+id);
+  const approval=db.doc('approvedUsers/'+auth.uid),global=db.doc('invitationEmailLimits/global-'+day),daily=db.doc('feedbackLimits/global-'+day),userDaily=db.doc('feedbackLimits/user-'+hash(auth.uid)+'-'+day);
+  const reservation=await db.runTransaction(async tx=>{
+    const [a,r,g,d,u]=await Promise.all([approval,record,global,daily,userDaily].map(x=>tx.get(x)));
+    if(a.data()?.enabled!==true)reject('permission-denied','This account cannot send feedback.');
+    if(r.data())return {existing:true,status:r.data().status};
+    if((g.data()?.count||0)>=MAX_GLOBAL||(d.data()?.count||0)>=20||(u.data()?.count||0)>=3)reject('resource-exhausted','Feedback limit reached. Please try again tomorrow.');
+    for(const ref of [global,daily,userDaily])tx.set(ref,{count:FieldValue.increment(1),day},{merge:true});
+    tx.set(record,{uid:auth.uid,email:auth.token.email,category,message,version,platform,status:'sending',createdAt:FieldValue.serverTimestamp()});
+    return {existing:false};
+  });
+  if(reservation.existing)return {status:reservation.status==='sent'?'sent':'saved'};
+  const label=FEEDBACK_CATEGORIES[category];
+  let state='saved',providerId='';
+  try{
+    const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-feedback-'+id},body:JSON.stringify({from:'The Thousandth Chapter <notifications@thethousandthchapter.com>',to:['admin@thethousandthchapter.com'],reply_to:auth.token.email,subject:'[App feedback] '+label+' — The Thousandth Chapter',text:'Category: '+label+'\nSubmitted by: '+auth.token.email+'\nApp version: '+version+'\nPlatform: '+platform+'\n\n'+message}),signal:AbortSignal.timeout(12000)});
+    if(res.ok){const result=await res.json();if(typeof result.id==='string'){state='sent';providerId=result.id}}
+  }catch{}
+  await record.set({status:state,providerId,updatedAt:FieldValue.serverTimestamp()},{merge:true});
+  if(state!=='sent')await recordAdminIssue('provider');
+  return {status:state};
+});

@@ -1,6 +1,6 @@
 # Google Play internal testing (Windows)
 
-Version 1.9.7, code 109071, minimum API 24, package com.thethousandthchapter.app. Development Firebase project only.
+Version 1.9.8, code 109081, minimum API 24, package com.thethousandthchapter.app. Development Firebase project only.
 
 1. Install Android Studio, Android SDK Platform 36, Build Tools 35.0.0, JDK 21 (JAVA_HOME), Node.js 22 LTS and Python 3 with Windows py launcher. Accept SDK licenses.
 2. Run Create-Play-Upload-Key.bat. Back up %USERPROFILE%\.thousandthchapter\play-upload.jks and password securely. Re-running displays the existing certificate.
@@ -12,10 +12,14 @@ Version 1.9.7, code 109071, minimum API 24, package com.thethousandthchapter.app
 
 The Play app and prior sideload app are separate installs. Back up unsynced data first. Same account should access synced library. Never promote this dev-backend build to production. Increment package.json version and corresponding release metadata for future builds; never reuse an uploaded version code. Play codes use (major*10000 + minor*100 + patch)*10 + 1, reserving room for build revisions.
 
-## v1.9.7 update from internal test v1.9.6
+## v1.9.8 update from internal test v1.9.7
 
 - Keep the original upload keystore and password. Do not create a different key or delete the previous app.
 - Use Firebase project thousandth-chapter-dev, Android package com.thethousandthchapter.app. Confirm the app signing certificate as well as the upload certificate are registered (SHA-1 and SHA-256 for both). Download the current Android JSON and replace the saved google-services-play.json; never commit this file.
-- Run Build-Play-AAB.bat. Expected output: The-Thousandth-Chapter-1.9.7-109071.aab. If OAuth preflight fails, correct the Firebase configuration before continuing.
+- Run Build-Play-AAB.bat. Expected output: The-Thousandth-Chapter-1.9.8-109081.aab. If OAuth preflight fails, correct the Firebase configuration before continuing.
 - Upload the bundle to the existing internal testing track only. Update through Google Play. Verify email/password sign-in and linked Google sign-in access the same existing library, verify reading records/settings and syncing, and verify the installed app version. Do not create another account to work around a failed Google sign-in or uninstall to force an update.
-- Preflight checks for distinct certificate-specific OAuth clients, not proof of the actual Play signing certificate. Real-device Google sign-in remains the acceptance test; compare registered fingerprints to Play Console if it still fails.
+- Preflight checks for the four known certificate-specific OAuth clients confirmed in December 2026 (upload and three Play signing keys), not proof of the actual installed signing certificate. Real-device Google sign-in remains the acceptance test; compare registered fingerprints to Play Console if it still fails.
+
+The Play app checks for eligible updates at launch or from More → Account & Updates. Update now opens the Play listing. Verify the notification with a subsequent higher version on the internal testing track.
+
+Run Deploy-Development-Functions.bat to activate the new private feedback callable before testing Feedback & Support. Test using a verified approved account.

@@ -70,7 +70,7 @@ jobs:
         run: bash scripts/verify-android-apk.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: thousandth-chapter-android-1.9.7
+          name: thousandth-chapter-android-1.9.8
           path: android/app/build/outputs/apk/debug/*.apk
       - name: Publish Android development update
         env:

@@ -1,6 +1,6 @@
 {
   "appId": "com.thousandthchapter.library",
-  "appName": "The Thousandth Chapter",
+  "appName": "The Thousandth Chapter DEV",
   "webDir": "dist",
   "plugins": {
     "FirebaseAuthentication": {

@@ -5,9 +5,9 @@ from PIL import Image
 root=Path('android/app')
 gradle=root/'build.gradle'
 s=gradle.read_text()
-s,n=re.subn(r'(?m)^\s*versionCode\s+\d+\s*$', '\n        versionCode 10907',s)
+s,n=re.subn(r'(?m)^\s*versionCode\s+\d+\s*$', '\n        versionCode 10908',s)
 assert n==1, 'Expected one versionCode'
-s,n=re.subn(r'(?m)^\s*versionName\s+["\'][^"\']+["\']\s*$', '\n        versionName "1.9.7"',s)
+s,n=re.subn(r'(?m)^\s*versionName\s+["\'][^"\']+["\']\s*$', '\n        versionName "1.9.8"',s)
 assert n==1, 'Expected one versionName'
 # Explicitly override the default debug signing config, including runner-specific defaults.
 # This is appended after the generated Android block and uses the existing persistent key.

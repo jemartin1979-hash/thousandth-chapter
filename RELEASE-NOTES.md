@@ -1,3 +1,11 @@
+## 1.9.8 — Play update prompts, development identity and account controls
+- Google Play build queries Play's update availability at startup and after returning to the foreground (five-minute cooldown), or manually in More. Dismissible Update now / Later prompt opens official Play listing; actual installation is managed by Google Play.
+- The sideload Android development app uses a DEV launcher label and small in-app DEV badge. Play title, app icon, package, account and library data remain unchanged.
+- Connected sign-in methods can be disconnected only after reauthenticating with a different usable method on the same account; final method cannot be removed through the app. No library deletion or account merging.
+- Incorrect email/password credentials show a prominent red alert, with neutral guidance to check both email and password. Other authentication errors are retained.
+- Feedback & Support in More sends approved verified users’ messages to the private developer mailbox via the existing Resend service. Fixed recipient, daily quotas, server-only submission records and delivery status. Deploy submitFeedback in development before testing; existing rules are unchanged. No passwords or library contents are collected automatically.
+- Existing Google sign-in flow and Firebase rules unchanged. Use refreshed Firebase configuration containing all registered Play signing fingerprints. Native update availability and UI require testing on a Play-installed device with a newer internal release available.
+
 ## 1.9.7 — Google Play internal testing authentication configuration
 - Preserve Play package com.thethousandthchapter.app, development Firebase project, upload key and existing account/library records. Play version code 109071.
 - Require a refreshed Google Services configuration with multiple distinct certificate-specific Android OAuth clients for the Play package and a web OAuth client before building. The old upload-key-only configuration fails with actionable guidance. No credentials, Firestore rules, authentication providers or production backend changes.

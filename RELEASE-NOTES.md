@@ -1,3 +1,8 @@
+## 1.9.7 — Google Play internal testing authentication configuration
+- Preserve Play package com.thethousandthchapter.app, development Firebase project, upload key and existing account/library records. Play version code 109071.
+- Require a refreshed Google Services configuration with multiple distinct certificate-specific Android OAuth clients for the Play package and a web OAuth client before building. The old upload-key-only configuration fails with actionable guidance. No credentials, Firestore rules, authentication providers or production backend changes.
+- Build and sign with the existing Windows Play build workflow, then update the internal testing track. Device verification of Google sign-in and data retention remains required.
+
 ## 1.9.6 — Development administrator email configuration
 - Fixed private destination admin@thethousandthchapter.com, sender notifications@thethousandthchapter.com. Alerts for verified access requests, email submission problems, unexpected account email errors and global transactional email cap. No personal account information, credentials or action codes in alerts. Five admin alerts per UTC day, independently of the 80 transactional email cap; duplicate suppression and server-only delivery records.
 - Provider acceptance is not inbox delivery. Bounces and broader infrastructure outages remain visible in Resend/Cloud Logging; no bounce webhook or independent monitoring service is configured. Admin alerts using Resend cannot guarantee delivery if Resend itself is unavailable.

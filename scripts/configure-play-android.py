@@ -7,7 +7,24 @@ config = json.loads(Path(config_path).read_text(encoding='utf-8-sig'))
 assert config['project_info']['project_id'] == 'thousandth-chapter-dev', 'Wrong Firebase project'
 clients = [c for c in config['client'] if c['client_info'].get('android_client_info', {}).get('package_name') == PACKAGE]
 assert len(clients) == 1, 'Register the new Play package in Firebase and download its JSON'
-assert any(c.get('client_type') == 3 for c in clients[0].get('oauth_client', [])), 'Missing web OAuth client'
+oauth = clients[0].get('oauth_client', [])
+assert any(c.get('client_type') == 3 and c.get('client_id') for c in oauth), 'Missing web OAuth client; download a refreshed Firebase configuration'
+# Google Play re-signs the delivered APK with its app-signing key. The upload
+# key alone is insufficient: reject the original upload-key-only configuration.
+fingerprints = set()
+for client in oauth:
+    android_info = client.get('android_info', {})
+    if client.get('client_type') != 1 or android_info.get('package_name') != PACKAGE:
+        continue
+    fingerprint = re.sub(r'[:\s]', '', android_info.get('certificate_hash', '')).lower()
+    if client.get('client_id') and re.fullmatch(r'[0-9a-f]{40}', fingerprint):
+        fingerprints.add(fingerprint)
+assert len(fingerprints) >= 2, (
+    'Firebase configuration needs distinct Android OAuth clients for both the upload key '
+    'and Google Play app-signing key. Confirm both SHA-1/SHA-256 pairs in Firebase, '
+    'then replace google-services-play.json with a fresh download for ' + PACKAGE
+)
+print('Firebase Play OAuth preflight passed: web client and multiple distinct Android signing certificates found.')
 version = json.loads(Path('package.json').read_text())['version']
 major, minor, patch = map(int, version.split('.'))
 assert 0 <= minor < 100 and 0 <= patch < 100

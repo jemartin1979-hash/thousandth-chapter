@@ -70,7 +70,7 @@ jobs:
         run: bash scripts/verify-android-apk.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: thousandth-chapter-android-1.9.2
+          name: thousandth-chapter-android-1.9.3
           path: android/app/build/outputs/apk/debug/*.apk
       - name: Publish Android development update
         env:
@@ -83,7 +83,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Development release already exists; published builds are immutable."
           else
-            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --prerelease --latest=false --title "Android development $VERSION" --notes "Registration password confirmation and first-time onboarding; custom Firebase email action screen requires console configuration."
+            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --prerelease --latest=false --title "Android development $VERSION" --notes "Private invitation history and email verification; activate candidate development rules before testing."
           fi
   ios-foundation:
     if: github.event_name == 'workflow_dispatch'

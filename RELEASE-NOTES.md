@@ -1,3 +1,9 @@
+## 1.9.3 — Private invitations and verification
+- Removed application-wide account lists, suspension and registration-mode controls from all app clients. Developer management remains in Firebase Console.
+- My Invitations queries only the signed-in sender's invitations. Approved verified users can create join invitations, copy links or open email drafts, cancel invitations; recipients can decline after verifying. Automatic server email delivery is not configured. Joining does not share a library.
+- Dedicated verification screen, explicit resend and status feedback, 60-second resend cooldown, refresh verification, sign out to correct address. No automatic resend on login.
+- Review and manually publish firestore.v1.9.3.rules in the development project before testing. This candidate removes global list permissions and preserves existing user-owned data and registration modes; public sharing rules are not included because sharing activation is deferred. No rules or production changes are automatically deployed.
+
 ## 1.9.2 — Registration and onboarding
 - Matching password confirmation, minimum eight characters, show/hide and live validation for registration and custom reset.
 - New accounts choose display name, library name, theme and goals or skip; default My Personal Library, never email-derived. Cloud onboarding flag, existing libraries unchanged.

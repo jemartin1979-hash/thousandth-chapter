@@ -26,7 +26,7 @@ try {
     New-Item -ItemType Directory -Path $stage,$out -Force | Out-Null
     $version = (Get-Content (Join-Path $repo 'package.json') -Raw | ConvertFrom-Json).version
     $parts = $version.Split('.')
-    $code = [int]$parts[0]*10000 + [int]$parts[1]*100 + [int]$parts[2]
+    $code = ([int]$parts[0]*10000 + [int]$parts[1]*100 + [int]$parts[2])*10 + 1
     $target = Join-Path $out "The-Thousandth-Chapter-$version-$code.aab"
     if (Test-Path $target) { throw "Bundle exists: $target. Archive before rebuilding; never reuse an uploaded version code." }
     foreach ($name in @('package.json','capacitor.config.json','index.html','app.js','style.css','sw.js','manifest.json','icon-192.png','icon-512.png','test-config.js','scripts','native')) {

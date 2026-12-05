@@ -1,0 +1,53 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signedIn() { return request.auth != null; }
+  function verified() { return signedIn() && request.auth.token.email_verified == true && request.auth.token.email is string; }
+  function own(uid) { return signedIn() && request.auth.uid == uid; }
+  function approved() { return signedIn() && exists(/databases/$(database)/documents/approvedUsers/$(request.auth.uid)) && get(/databases/$(database)/documents/approvedUsers/$(request.auth.uid)).data.enabled == true; }
+  function mode(name) { return exists(/databases/$(database)/documents/appConfig/registration) && get(/databases/$(database)/documents/appConfig/registration).data.mode == name; }
+  function myEmail(email) { return verified() && request.auth.token.email.lower() == email; }
+  function invitePath(email) { return /databases/$(database)/documents/invitations/$(email); }
+  function inviteRedeemed(email) {
+   return exists(invitePath(email)) && get(invitePath(email)).data.status == 'pending'
+     && get(invitePath(email)).data.expiresAt > request.time.toMillis()
+     && getAfter(invitePath(email)).data.status == 'accepted'
+     && getAfter(invitePath(email)).data.acceptedUid == request.auth.uid;
+  }
+  match /approvedUsers/{uid} {
+   allow get: if own(uid);
+   allow list, update, delete: if false;
+   allow create: if own(uid) && verified()
+     && request.resource.data.keys().hasOnly(['enabled','email','joinedAt'])
+     && request.resource.data.enabled == true && myEmail(request.resource.data.email)
+     && request.resource.data.joinedAt == request.time
+     && (inviteRedeemed(request.resource.data.email) || mode('open'));
+  }
+  match /appAdmins/{uid} { allow read, write: if false; }
+  match /appConfig/registration { allow get: if true; allow list, write: if false; }
+  match /accessRequests/{uid} {
+   allow get: if own(uid);
+   allow list, update, delete: if false;
+   allow create: if own(uid) && verified() && mode('approval')
+     && request.resource.data.keys().hasOnly(['email','status','requestedAt'])
+     && myEmail(request.resource.data.email) && request.resource.data.status == 'pending'
+     && request.resource.data.requestedAt == request.time;
+  }
+  match /invitations/{email} {
+   function sender() { return approved() && verified() && resource.data.createdBy == request.auth.uid; }
+   allow get: if myEmail(email) || sender();
+   allow list: if sender();
+   allow create: if false;
+   allow update: if (myEmail(email) && resource.data.status == 'pending' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status == 'declined')
+     || (sender() && resource.data.status == 'pending' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status == 'revoked')
+     || (myEmail(email) && resource.data.status == 'pending' && resource.data.expiresAt > request.time.toMillis()
+       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','acceptedUid','acceptedAt'])
+       && request.resource.data.status == 'accepted' && request.resource.data.acceptedUid == request.auth.uid
+       && request.resource.data.acceptedAt == request.time
+       && getAfter(/databases/$(database)/documents/approvedUsers/$(request.auth.uid)).data.enabled == true
+       && getAfter(/databases/$(database)/documents/approvedUsers/$(request.auth.uid)).data.email == email);
+   allow delete: if false;
+  }
+  match /users/{uid}/{document=**} { allow read, write: if approved() && own(uid); }
+ }
+}

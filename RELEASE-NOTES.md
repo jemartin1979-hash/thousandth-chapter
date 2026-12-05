@@ -1,3 +1,8 @@
+## 1.9.4 — Automated invitation email
+- Callable development-only Firebase function sends fixed-template invitations through Resend using Secret Manager RESEND_API_KEY. Verified approved users only; ownership checks, ten-minute per-recipient cooldown, ten requests per user and 80 project-wide per UTC day, provider idempotency key. No client API key or arbitrary message body. Provider acceptance is not inbox delivery; no webhook yet.
+- Send and resend pending invitations, show provider acceptance, failure or uncertainty. Existing invitation history preserved. Direct Firestore invitation creation disabled by candidate rules after function deployment.
+- Deployment requires manual developer action: npm install --prefix functions; npx firebase-tools login; npx firebase-tools deploy --only functions:sendInvitation --project thousandth-chapter-dev. Then publish firestore.v1.9.4.rules in development only. Do not deploy to production. Mock tests: npm --prefix functions test.
+
 ## 1.9.3 — Private invitations and verification
 - Removed application-wide account lists, suspension and registration-mode controls from all app clients. Developer management remains in Firebase Console.
 - My Invitations queries only the signed-in sender's invitations. Approved verified users can create join invitations, copy links or open email drafts, cancel invitations; recipients can decline after verifying. Automatic server email delivery is not configured. Joining does not share a library.

@@ -1,0 +1,51 @@
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { defineSecret } = require('firebase-functions/params');
+const { initializeApp } = require('firebase-admin/app');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { randomUUID, createHash } = require('node:crypto');
+initializeApp();
+const apiKey = defineSecret('RESEND_API_KEY');
+const db = getFirestore();
+const DAY = 86400000, COOLDOWN = 600000, MAX_USER = 10, MAX_GLOBAL = 80;
+const hash = s => createHash('sha256').update(s).digest('hex');
+const reject = (code, text) => { throw new HttpsError(code, text); };
+exports.sendInvitation = onCall({region:'us-central1', secrets:[apiKey], maxInstances:2, timeoutSeconds:30}, async request => {
+  if (process.env.GCLOUD_PROJECT !== 'thousandth-chapter-dev') reject('failed-precondition','Development project only.');
+  const auth = request.auth;
+  if (!auth || auth.token.email_verified !== true || typeof auth.token.email !== 'string') reject('permission-denied','Sign in with a verified account.');
+  const email = typeof request.data?.email === 'string' ? request.data.email.trim().toLowerCase() : '';
+  const action = request.data?.action;
+  if (!['create','resend'].includes(action) || email.length > 254 || !/^[a-z0-9.!#$%&'*+=?^_\x60{|}~-]+@[a-z0-9.-]+\.[a-z]{2,63}$/i.test(email) || email === auth.token.email.toLowerCase()) reject('invalid-argument','Enter a valid recipient email address.');
+  const now=Date.now(), day=new Date(now).toISOString().slice(0,10), attempt=randomUUID();
+  const approval=db.doc('approvedUsers/'+auth.uid), invite=db.doc('invitations/'+email);
+  const daily=db.doc('invitationEmailLimits/global-'+day), userDaily=db.doc('invitationEmailLimits/user-'+hash(auth.uid)+'-'+day), recipient=db.doc('invitationEmailLimits/recipient-'+hash(email));
+  await db.runTransaction(async tx => {
+    const [a,i,g,u,r]=await Promise.all([approval,invite,daily,userDaily,recipient].map(ref=>tx.get(ref)));
+    if (a.data()?.enabled !== true) reject('permission-denied','This account cannot send invitations.');
+    const previous=i.data();
+    if (previous && (previous.createdBy!==auth.uid || previous.status==='accepted')) reject('failed-precondition','Invitation unavailable.');
+    if (action==='resend' && (!previous || previous.status!=='pending' || previous.expiresAt<=now)) reject('failed-precondition','Only active pending invitations can be resent.');
+    if (action==='create' && previous?.status==='pending' && previous.expiresAt>now) reject('already-exists','An active invitation already exists. Use Resend invitation.');
+    if ((r.data()?.lastAt||0)+COOLDOWN>now) reject('resource-exhausted','Please wait ten minutes before emailing this address again.');
+    if ((g.data()?.count||0)>=MAX_GLOBAL || (u.data()?.count||0)>=MAX_USER) reject('resource-exhausted','Daily invitation email limit reached. Try tomorrow.');
+    tx.set(daily,{count:FieldValue.increment(1),day},{merge:true});
+    tx.set(userDaily,{count:FieldValue.increment(1),day},{merge:true});
+    tx.set(recipient,{lastAt:now});
+    const delivery={status:'sending',attempt,requestedAt:FieldValue.serverTimestamp()};
+    if(action==='resend') tx.update(invite,{delivery});
+    else tx.set(invite,{email,status:'pending',expiresAt:now+7*DAY,createdBy:auth.uid,createdAt:FieldValue.serverTimestamp(),delivery});
+  });
+  const link='https://thousandth-chapter-dev.web.app/?invite='+encodeURIComponent(email);
+  const subject='Your invitation to The Thousandth Chapter';
+  const text='You have been invited to join The Thousandth Chapter. Start your own personal library, track books and reading goals. Register using the email address that received this invitation: '+link+' . This invitation does not grant access to the sender’s library. If you were not expecting this invitation, you can ignore this email.';
+  const html='<div style="font-family:Georgia,serif;max-width:560px;margin:auto;padding:24px;color:#263e34"><h1>The Thousandth Chapter</h1><p>Collect • Read • Remember</p><h2>Your next chapter begins here.</h2><p>You have been invited to create your own personal library, organize your books and track your reading goals.</p><p><a style="display:inline-block;background:#263e34;color:white;padding:12px 20px;border-radius:6px;text-decoration:none" href="'+link+'">Accept invitation</a></p><p>Register using the email address that received this invitation. This does not grant access to the sender’s library.</p><p>If you were not expecting this invitation, you may ignore it.</p></div>';
+  let state='failed', providerId='';
+  try {
+    const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-invite-'+attempt},body:JSON.stringify({from:'The Thousandth Chapter <invitations@mail.thethousandthchapter.com>',to:[email],subject,text,html}),signal:AbortSignal.timeout(12000)});
+    if(response.ok){const result=await response.json(); if(typeof result.id==='string'){state='sent';providerId=result.id;}}
+    else if(response.status>=500) state='sending';
+  } catch { state='sending'; }
+  await db.runTransaction(async tx=>{const current=await tx.get(invite);if(current.data()?.delivery?.attempt===attempt)tx.update(invite,{delivery:{status:state,attempt,providerId,requestedAt:current.data().delivery.requestedAt,updatedAt:FieldValue.serverTimestamp()}})});
+  if(state==='failed') reject('unavailable','Invitation saved, but the email provider rejected the request. Check email configuration or resend later.');
+  return {status:state};
+});

@@ -7,7 +7,7 @@ TOOLS=$(find "$SDK/build-tools" -name apksigner -type f | sort -V | tail -1 | xa
 grep -Eiq '^Number of signers: 1[[:space:]]*$' apk-signing-verification.txt
 grep -Eiq '^(Signer #1|V[1-4](\.[0-9]+)? Signer):? certificate SHA-256 digest: dcf6a6c6dba6b2004414b7de733a1452624e7686926ece7b02d45340be1ea017[[:space:]]*$' apk-signing-verification.txt
 "$TOOLS/aapt" dump badging "$APK" > apk-badging.txt
-grep -F "package: name='com.thousandthchapter.library' versionCode='10903' versionName='1.9.3'" apk-badging.txt
+grep -F "package: name='com.thousandthchapter.library' versionCode='10904' versionName='1.9.4'" apk-badging.txt
 python - <<'PY'
 from zipfile import ZipFile
 from pathlib import Path

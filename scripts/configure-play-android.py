@@ -1,0 +1,65 @@
+"""Configure a staged Play-only project."""
+import json, re, shutil, sys
+from pathlib import Path
+PACKAGE = 'com.thethousandthchapter.app'
+phase, config_path = sys.argv[1:]
+config = json.loads(Path(config_path).read_text(encoding='utf-8-sig'))
+assert config['project_info']['project_id'] == 'thousandth-chapter-dev', 'Wrong Firebase project'
+clients = [c for c in config['client'] if c['client_info'].get('android_client_info', {}).get('package_name') == PACKAGE]
+assert len(clients) == 1, 'Register the new Play package in Firebase and download its JSON'
+assert any(c.get('client_type') == 3 for c in clients[0].get('oauth_client', [])), 'Missing web OAuth client'
+version = json.loads(Path('package.json').read_text())['version']
+major, minor, patch = map(int, version.split('.'))
+assert 0 <= minor < 100 and 0 <= patch < 100
+code = major*10000 + minor*100 + patch
+def replace_once(path, pattern, replacement):
+    s, n = re.subn(pattern, replacement, path.read_text(encoding='utf-8'))
+    assert n == 1, f'Unexpected template in {path}: {pattern} ({n} matches)'
+    path.write_text(s, encoding='utf-8')
+if phase == 'prepare':
+    p = Path('capacitor.config.json')
+    cap = json.loads(p.read_text())
+    cap['appId'] = PACKAGE
+    p.write_text(json.dumps(cap, indent=2), encoding='utf-8')
+    p = Path('app.js')
+    replace_once(p, r'function checkAndroidAtStartup\(\)\{', 'function checkAndroidAtStartup(){return;')
+    replace_once(p, r'function updatePanel\(\)\{', 'function updatePanel(){const play=document.createElement("div");play.className="card";play.innerHTML="<h3>Application updates</h3><p>Installed version '+version+'</p><p>Updates are managed by Google Play.</p>";document.querySelector("#app").append(play);return;')
+elif phase == 'android':
+    from PIL import Image
+    root = Path('android/app')
+    shutil.copyfile(config_path, root/'google-services.json')
+    gradle = root/'build.gradle'
+    assert PACKAGE in gradle.read_text()
+    replace_once(gradle, r'(?m)^\s*versionCode\s+\d+\s*$', f'\n        versionCode {code}')
+    replace_once(gradle, r'(?m)^\s*versionName\s+["\'][^"\']+["\']\s*$', f'\n        versionName "{version}"')
+    for name in ('compileSdkVersion', 'targetSdkVersion'):
+        replace_once(Path('android/variables.gradle'), rf'(?m)(\b{name}\s*=\s*)\d+', r'\g<1>36')
+    replace_once(Path('android/build.gradle'), r'com\.android\.tools\.build:gradle:[0-9.]+', 'com.android.tools.build:gradle:8.10.1')
+    replace_once(Path('android/gradle/wrapper/gradle-wrapper.properties'), r'gradle-[0-9.]+-(all|bin)\.zip', r'gradle-8.11.1-\1.zip')
+    dest = root/'src/main/java/com/thethousandthchapter/app'
+    dest.mkdir(parents=True, exist_ok=True)
+    for name in ('MainActivity.java', 'TTCUpdater.java'):
+        s = (Path('native/android')/name).read_text().replace('com.thousandthchapter.library', PACKAGE)
+        if name == 'TTCUpdater.java':
+            marker = '    @PluginMethod\n    public void openDownload'
+            assert marker in s
+            s = s.split(marker)[0] + '}\n'
+        (dest/name).write_text(s, encoding='utf-8')
+    manifest = root/'src/main/AndroidManifest.xml'
+    s = manifest.read_text()
+    if 'android.permission.CAMERA' not in s:
+        s = s.replace('</manifest>', '    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>')
+        manifest.write_text(s, encoding='utf-8')
+    res = root/'src/main/res'
+    for folder in list(res.glob('mipmap-*')) + list(res.glob('drawable*')):
+        for p in folder.glob('ic_launcher*'):
+            if p.is_file(): p.unlink()
+    im = Image.open('icon-512.png').convert('RGBA')
+    for density, size in [('mdpi',48),('hdpi',72),('xhdpi',96),('xxhdpi',144),('xxxhdpi',192)]:
+        folder = res/('mipmap-'+density)
+        folder.mkdir(parents=True,exist_ok=True)
+        for name in ('ic_launcher.png','ic_launcher_round.png'):
+            im.resize((size,size), Image.Resampling.LANCZOS).save(folder/name)
+    print(f'Play release: {PACKAGE} {version} ({code}), target API 36')
+else:
+    raise ValueError('Unknown phase')

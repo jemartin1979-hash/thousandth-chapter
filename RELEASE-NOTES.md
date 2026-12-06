@@ -161,3 +161,15 @@
 - Import chooser with Goodreads, StoryGraph CSV, LibraryThing tab-delimited text, and other CSV sources. Goodreads retains its existing merge controls. New sources preview and safely skip existing/ambiguous books; ownership is opt-in and requires a recognized format. Unknown formats and unsupported fields need review. Only tested fixture formats are guaranteed; real exports should be tested before relying on them.
 - Web feedback toast flows in the document rather than covering scrolling content.
 - No new Firestore rules or Cloud Functions deployment is needed if v1.10.1 private sharing is already deployed. Push notifications, branded domain/permission address, wider import formats and native iOS device testing remain separate work.
+
+## v1.12.0 — December 6, 2026
+
+- Book details open read-only, with sticky Edit/Close and Save/Close controls.
+- Improved mobile keyboard visibility and scrolling in the book editor.
+- Already Read, Book Club and Borrowed selections (with optional borrowing source); ownership is unchecked by default, including rapid scanning. Finished dates are optional; dated completions count toward annual totals.
+- Owned digital books are separate from physical inventory and the physical collection goal. New library filters for Read, Borrowed and Book Club.
+- Cover preview zoom and alignment controls, including external image URLs; the original image is retained and adjustments are saved on the personal record.
+- Audiobook hours/minutes entry with increment controls, quarter-star ratings, searchable genre suggestions with custom entry, default English for new manual records.
+- Annual Pages Read and genre distribution chart; missing page counts clearly indicated.
+- Expanded Google Books/Open Library metadata when available; direct Goodreads and Amazon research links. Automated Goodreads/Amazon integration requires authorized API access and is not included.
+- ISBN and ASIN remain separate. No new backend/rules changes.

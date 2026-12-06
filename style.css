@@ -76,3 +76,36 @@ button.action-button{display:inline-flex;align-items:center;justify-content:cent
 .scan-guide{pointer-events:none;position:absolute;left:12%;right:12%;top:29%;bottom:29%;border:3px solid #ff4242;border-radius:8px;box-shadow:0 0 0 100vmax #0003}
 .scan-guide i{display:block;position:absolute;left:4px;right:4px;top:50%;border-top:1px solid #ff4242}.scan-guide.scan-success{border-color:#30df76}.scan-guide.scan-success i{border-color:#30df76}
 html:not(.native-app) #toast{position:static;transform:none;max-width:850px;width:calc(100% - 32px);margin:10px auto 0;box-sizing:border-box}
+
+/* v1.12.0: reading details, persistent editing controls and cover framing. */
+.book-actions{position:sticky;top:0;z-index:5;background:var(--paper);padding:12px 0;border-bottom:1px solid var(--line);margin-bottom:12px;flex-wrap:wrap}
+.book-actions h2{margin:0;font-size:1.25rem}
+.book-actions .row{flex-wrap:wrap}
+#modal[data-book-editor="true"]{scroll-padding-top:84px;overscroll-behavior:contain}
+#bookform input,#bookform textarea,#bookform select{scroll-margin-top:90px;scroll-margin-bottom:24px}
+.cover-wrap{overflow:hidden;border-radius:5px}
+.cover-wrap>img.cover{transform:scale(var(--cover-zoom,1));transform-origin:var(--cover-x,50%) var(--cover-y,50%)}
+#cropControls{margin:12px 0;padding:10px;border:1px solid var(--line);border-radius:9px}
+#cropControls input[type=range]{padding:0;width:100%}
+.rating-stars{position:relative;display:inline-block;white-space:nowrap;font-size:1.3rem;line-height:1.4;color:var(--gold);font-family:Arial,sans-serif;letter-spacing:0}
+.rating-fill{position:absolute;left:0;top:0;overflow:hidden;white-space:nowrap}
+.rating-editor{width:100%}
+.duration-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px}
+.duration-step{gap:4px;flex-wrap:nowrap}
+.duration-step button{padding:8px;min-width:32px}
+.duration-step input{min-width:0;text-align:center;flex:1;padding:8px 3px}
+.genre-options{max-height:180px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--card);margin-top:4px}
+.genre-options button{display:block;width:100%;text-align:left;border:0;border-radius:0}
+.detail-hero{align-items:flex-start}
+.detail-hero>div:last-child{min-width:0;overflow-wrap:anywhere}
+.book-detail-list{margin:15px 0}
+.book-detail-list>div{padding:9px 0;border-bottom:1px solid var(--line)}
+.book-detail-list dt{font-weight:600}
+.book-detail-list dd{margin:3px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.genre-chart{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:18px}
+.genre-pie{width:155px;height:155px;flex:none;border-radius:50%;border:1px solid var(--line)}
+.genre-chart ul{flex:1;min-width:180px;padding:0;list-style:none}
+.genre-chart li{display:flex;align-items:center;gap:8px;margin:8px 0}
+.genre-chart li i{width:12px;height:12px;flex:none;border-radius:3px}
+.genre-chart li span{flex:1}
+.genre-chart li strong{white-space:nowrap}

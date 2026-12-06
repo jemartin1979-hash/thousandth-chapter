@@ -1,0 +1,15 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const src=fs.readFileSync('app.js','utf8'),slice=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)+1));
+const ctx={esc:s=>String(s??'').replace(/</g,'&lt;'),normalizedGenre:b=>b.genre||'Uncategorized',media:b=>b.format||'physical'};
+vm.createContext(ctx);
+vm.runInContext(slice('function quarterRating','function bookDetailFields')+slice('function genrePie','function goals')+slice('function libraryMatches','function library'),ctx);
+const run=s=>vm.runInContext(s,ctx);
+assert.equal(run('quarterRating(4.25)'),4.25);assert.equal(run('quarterRating(4.6)'),4.5);assert.equal(run('quarterRating(99)'),5);
+assert.match(run('ratingStars(4.25)'),/width:85%/);assert.match(run('ratingStars(3.75)'),/width:75%/);
+assert.equal(run('durationText(755)'),'12 hr 35 min');assert.match(run('durationInputs(755)'),/value="12"/);assert.match(run('durationInputs(755)'),/value="35"/);assert.match(run('durationInputs(755)'),/max="59"/);
+assert.equal(run('coverCrop({coverZoom:9,coverX:-10,coverY:"no"}).zoom'),3);assert.equal(run('coverCrop({}).x'),50);
+assert.match(run('genrePie([{book:{genre:"Thriller"}},{book:{genre:"Thriller"}},{book:{genre:"Fantasy"}}])'),/2 \(67%\)/);
+const test=(book,mode)=>{ctx.book=book;ctx.filter={mode};return run('libraryMatches(book,filter)')};
+assert(test({owned:true,format:'ebook'},'digital'));assert(!test({owned:true,format:'ebook',borrowed:true},'digital'));assert(!test({owned:true,format:'physical',borrowed:true},'physical'));assert(test({borrowed:true},'borrowed'));assert(test({bookClub:true},'bookClub'));assert(test({status:'Finished'},'read'));assert(!test({sourceId:'private',status:'Finished'},'read'));
+assert(src.includes("owned:false,tbr:false,wishlist:false,borrowed:false,bookClub:false"));assert(src.includes("language:['en','eng'].includes(prefill.language)?'English':prefill.language||'English'"));assert(src.includes('if(existing&&!forceEdit){viewBook(id);return}'));assert(src.includes('Date Finished (optional; required for annual totals)'));assert(src.includes('Pages Read'));assert(src.includes('Goodreads</a>'));assert(src.includes('Amazon</a>'));assert(!src.includes('Audiobook duration in minutes'));
+console.log('PASS: quarter ratings, duration formatting and spinners, cover crop bounds, reading genre chart, private collections and ownership separation');

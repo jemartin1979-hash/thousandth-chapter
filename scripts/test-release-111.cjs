@@ -10,7 +10,7 @@ context.o=o;
 context.csv='Title,Authors,ISBN/UID,Format,Read Status,Star Rating,Review,Dates Read\r\n"Book, One",A Writer,9781492110224,paperback,read,4.25,"Good, fun",2025/01/01';context.parsed=run('parseImportTable(csv)');
 let plan=run('externalImportPlan(parsed,[],o)');
 assert.equal(plan.changes.length,1);const b=plan.changes[0].next;
-assert.equal(b.title,'Book, One');assert.equal(b.isbn,'9781492110224');assert.equal(b.status,'Finished');assert.equal(b.owned,false);assert.equal(b.rating,4);assert.equal(b.notes,'Good, fun');assert.equal(b.readings[0].finished,'2025-01-01');
+assert.equal(b.title,'Book, One');assert.equal(b.isbn,'9781492110224');assert.equal(b.status,'Finished');assert.equal(b.owned,false);assert.equal(b.rating,4.25);assert.equal(b.notes,'Good, fun');assert.equal(b.readings[0].finished,'2025-01-01');
 context.existing=[b];assert.equal(run('externalImportPlan(parsed,existing,o)').changes.length,0);
 context.existing=[{...b,id:'other',notes:'keep existing'}];assert.equal(run('externalImportPlan(parsed,existing,o)').changes.length,0);
 context.lt=run('parseImportTable("Title\\tPrimary Author\\tISBN\\tFormat\\nBook Two\\tB Writer\\t9781492110224\\tHardcover","\\t")');assert.equal(run('externalImportPlan(lt,[],{...o,source:"librarything",owned:true})').changes[0].next.owned,true);

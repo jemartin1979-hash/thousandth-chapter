@@ -57,3 +57,7 @@ Run Deploy-Development-Functions.bat to activate the new private feedback callab
 - Download/extract this release branch and run `Build-Play-AAB.bat` with your existing Play upload key and Firebase Android JSON. Expected file: `The-Thousandth-Chapter-1.11.0-111001.aab`.
 - If v1.10.1 private sharing has not been deployed, run `Deploy-Private-Sharing.bat` first. Otherwise, no Firebase rules/functions changes are necessary for v1.11.0.
 - Upload the new AAB to the same internal testing track. Test an actual iPhone Safari barcode scan, rapid save/next, sharing between two users, import preview and duplicate prevention, and preservation of library and settings.
+
+## v1.12.0 update
+
+Download/extract the v1.12.0 release branch and run `Build-Play-AAB.bat` using the same Firebase Android configuration and Play upload key. Expected: `The-Thousandth-Chapter-1.12.0-112001.aab`. No new Firebase rules/functions deployment is required if v1.10.1 private sharing was already deployed.

@@ -6,6 +6,7 @@ $config = Join-Path $private 'google-services-play.json'
 $stage = Join-Path $env:LOCALAPPDATA ('TTC-Play-' + [guid]::NewGuid().ToString('N'))
 $out = Join-Path $private 'play-output'
 function Run([string]$tool, [string[]]$arguments) {
+    Write-Host "Running: $tool $($arguments -join ' ')"
     & $tool @arguments
     if ($LASTEXITCODE -ne 0) { throw "$tool failed ($LASTEXITCODE)" }
 }
@@ -29,7 +30,7 @@ try {
     $code = ([int]$parts[0]*10000 + [int]$parts[1]*100 + [int]$parts[2])*10 + 1
     $target = Join-Path $out "The-Thousandth-Chapter-$version-$code.aab"
     if (Test-Path $target) { throw "Bundle exists: $target. Archive before rebuilding; never reuse an uploaded version code." }
-    foreach ($name in @('package.json','capacitor.config.json','index.html','app.js','style.css','sw.js','manifest.json','icon-192.png','icon-512.png','test-config.js','scripts','native')) {
+    foreach ($name in @('package.json','capacitor.config.json','index.html','app.js','style.css','sw.js','manifest.json','icon-192.png','icon-512.png','test-config.js','update-policy.json','scripts','native')) {
         Copy-Item (Join-Path $repo $name) $stage -Recurse
     }
     if (Test-Path (Join-Path $repo 'package-lock.json')) { Copy-Item (Join-Path $repo 'package-lock.json') $stage }

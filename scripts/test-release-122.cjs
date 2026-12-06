@@ -17,3 +17,11 @@ const icons=run('["physical","digital","ebook","audio","tbr","wishlist","signed"
 for(const name of ['Owned Physical Books','Owned Digital Books','Owned eBooks','Owned Audiobooks','To Be Read','Signed Copies','First Editions'])assert(src.includes("['"+name+"',"),name);
 assert(JSON.parse(fs.readFileSync('package.json')).dependencies['@capacitor/app']);assert(fs.readFileSync('style.css','utf8').includes('.native-android nav{padding:3px 4px 2px}'));
 console.log('PASS: Android Back history, filter/scroll restoration, modal priority, two-press exit, required update blocking and unique dashboard icons');
+
+// Windows packaging must stage every source consumed by the web build.
+const windowsBuild=fs.readFileSync('scripts/build-play-aab.ps1','utf8');
+const webBuild=fs.readFileSync('scripts/build.mjs','utf8');
+const staged=new Set([...windowsBuild.match(/foreach \(\$name in @\(([^)]*)\)\)/)[1].matchAll(/'([^']+)'/g)].map(m=>m[1]));
+const required=[...webBuild.match(/for\(const f of \[([^\]]+)\]/)[1].matchAll(/'([^']+)'/g)].map(m=>m[1]);
+for(const file of required)assert(staged.has(file), 'Windows Play staging omits '+file);
+console.log('PASS: Windows Play build stages all required web sources');

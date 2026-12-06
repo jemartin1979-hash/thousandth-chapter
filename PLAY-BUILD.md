@@ -73,3 +73,7 @@ Download/extract v1.12.2 and run `Build-Play-AAB.bat` using the same upload key 
 ## v1.12.3 recovery update
 
 Download/extract the recovery release. Run `Build-Play-AAB.bat` using the same signing key and Firebase configuration. Expected: `The-Thousandth-Chapter-1.12.3-112031.aab`. Upload to the existing internal testing track. Do not uninstall, clear storage, or change Firebase. Confirm the app opens and shows the existing library; the experimental Android Back navigation is temporarily removed.
+
+## v1.12.4 Home polish
+
+Download and extract this release; run `Build-Play-AAB.bat` using the existing upload key and Firebase configuration. Expected: `The-Thousandth-Chapter-1.12.4-112041.aab`. No backend or rules deployment is required. Verify 12 tiles in four rows of three, original goal order, four ownership labels on two lines, Favorites in Library filters and valuation under More.

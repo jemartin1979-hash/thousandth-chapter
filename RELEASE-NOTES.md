@@ -202,3 +202,11 @@
 - Isolate optional native theme and update initialization failures from the library's startup. Display a startup status and a retry message if initialization fails.
 - Preserve the corrected Windows AAB staging and all library data, account, sharing and Firebase configuration. No migration or backend changes.
 - Test full-script web and Play startup with a simulated native failure. Real-device confirmation remains required.
+
+## 1.12.4 — Home dashboard polish
+
+- Keep the original order of the two goal panels, then collection tiles and Recently Added.
+- Twelve slightly larger collection tiles in four rows of three; the four ownership labels put Owned on its own line.
+- Remove Favorites from Home only, retaining its Library filter.
+- Remove Library Valuation from Home only, retaining valuation and insurance tools under More.
+- Preserve the 1.12.3 startup recovery. No changes to native Back navigation, push notifications, data, auth, rules or Functions.

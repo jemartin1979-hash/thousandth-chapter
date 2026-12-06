@@ -1,7 +1,7 @@
 name: Deploy development website
 on:
   push:
-    branches: [v1.7-cross-platform, play-v1.12.0]
+    branches: [v1.7-cross-platform, play-v1.12.1]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/v1.7-cross-platform' || github.ref == 'refs/heads/play-v1.12.0'
+    if: github.ref == 'refs/heads/v1.7-cross-platform' || github.ref == 'refs/heads/play-v1.12.1'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

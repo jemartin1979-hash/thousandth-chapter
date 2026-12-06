@@ -1,11 +1,11 @@
 {
   "name": "thousandth-chapter",
-  "version": "1.12.0",
+  "version": "1.12.1",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "check": "node --check app.js && node scripts/test-ui-controls.cjs && node scripts/test-sharing.cjs && node scripts/test-release-111.cjs && node scripts/test-release-112.cjs",
+    "check": "node --check app.js && node scripts/test-ui-controls.cjs && node scripts/test-sharing.cjs && node scripts/test-release-111.cjs && node scripts/test-release-112.cjs && node scripts/test-release-121.cjs",
     "android:add": "npm run build && cap add android",
     "ios:add": "npm run build && cap add ios",
     "native:sync": "npm run build && cap sync"

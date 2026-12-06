@@ -2,10 +2,10 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const src=fs.readFileSync('app.js','utf8'),slice=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)+1));
 const ctx={esc:s=>String(s??'').replace(/</g,'&lt;'),normalizedGenre:b=>b.genre||'Uncategorized',media:b=>b.format||'physical'};
 vm.createContext(ctx);
-vm.runInContext(slice('function quarterRating','function bookDetailFields')+slice('function genrePie','function goals')+slice('function libraryMatches','function library'),ctx);
+vm.runInContext(slice('function bookGenres','function showGenre')+slice('function quarterRating','function bookDetailFields')+slice('function genrePie','function goals')+slice('function libraryMatches','function library'),ctx);
 const run=s=>vm.runInContext(s,ctx);
 assert.equal(run('quarterRating(4.25)'),4.25);assert.equal(run('quarterRating(4.6)'),4.5);assert.equal(run('quarterRating(99)'),5);
-assert.match(run('ratingStars(4.25)'),/width:85%/);assert.match(run('ratingStars(3.75)'),/width:75%/);
+assert.match(run('ratingStars(4.25)'),/75% 0 0/);assert.match(run('ratingStars(3.75)'),/25% 0 0/);
 assert.equal(run('durationText(755)'),'12 hr 35 min');assert.match(run('durationInputs(755)'),/value="12"/);assert.match(run('durationInputs(755)'),/value="35"/);assert.match(run('durationInputs(755)'),/max="59"/);
 assert.equal(run('coverCrop({coverZoom:9,coverX:-10,coverY:"no"}).zoom'),3);assert.equal(run('coverCrop({}).x'),50);
 assert.match(run('genrePie([{book:{genre:"Thriller"}},{book:{genre:"Thriller"}},{book:{genre:"Fantasy"}}])'),/2 \(67%\)/);

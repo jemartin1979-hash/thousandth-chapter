@@ -173,3 +173,15 @@
 - Annual Pages Read and genre distribution chart; missing page counts clearly indicated.
 - Expanded Google Books/Open Library metadata when available; direct Goodreads and Amazon research links. Automated Goodreads/Amazon integration requires authorized API access and is not included.
 - ISBN and ASIN remain separate. No new backend/rules changes.
+
+## v1.12.1 — December 6, 2026
+
+**Classification: Required beta update.** All confirmed available beta updates are required on supported distributions, starting with clients running this version. Optional releases after beta can use a per-platform minimum supported version in the hosted update policy. Store availability must be confirmed before locking a client; do not raise the minimum for an unavailable platform. Clients prior to this version cannot enforce the new policy and server-side minimum-version enforcement is not yet implemented.
+
+- Book Details and Edit Book use a separate scroll body beneath fixed action headers.
+- Large five-star tap controls cycle full, ¾, ½, ¼, empty; no visible numerical fraction or dropdown.
+- Searchable multi-select genre master list, custom tags and filters; annual charts divide each book's contribution between selected genres.
+- Cover camera/gallery photos offer suggested corners, manual adjustment, perspective correction, preview, original/retake options. Detection is best effort and should be checked before accepting.
+- Single sign-in method row for each provider, with Connect/Disconnect actions, status, and last-method protection. Native Apple/Facebook connections still require configuration.
+- Reduced app-wide mobile margins; emails use single-line ellipsis and tap to reveal full address.
+- iOS project generation prepares the approved icon, release version, camera/photo descriptions. It is unsigned and still needs Apple signing and a TestFlight build.

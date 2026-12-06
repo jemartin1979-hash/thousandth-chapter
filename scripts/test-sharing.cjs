@@ -1,7 +1,7 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 const source=fs.readFileSync('app.js','utf8');
 const block=source.slice(source.indexOf('function libraryMatches('),source.indexOf('function library(){'));
-const ctx={normalizedGenre:b=>b.genre||'Uncategorized',media:b=>b.format||'physical'};vm.createContext(ctx);vm.runInContext(block,ctx);
+const ctx={normalizedGenre:b=>b.genre||'Uncategorized',media:b=>b.format||'physical'};vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('function bookGenres'),source.indexOf('function showGenre'))+block,ctx);
 const match=(b,f)=>{ctx.book=b;ctx.filter=f;return vm.runInContext('libraryMatches(book,filter)',ctx)};
 const own={title:'One',author:'Author A',genre:'Fantasy',owned:true,format:'physical',published:'2024-01-01',status:'Finished',rating:5,signed:true};
 const shared={title:'Two',author:'Author B',genre:'Mystery',tbr:true,format:'ebook',published:'2020',sourceId:'connection',sourceName:'James Library',rating:5,status:'Finished'};

@@ -61,3 +61,7 @@ Run Deploy-Development-Functions.bat to activate the new private feedback callab
 ## v1.12.0 update
 
 Download/extract the v1.12.0 release branch and run `Build-Play-AAB.bat` using the same Firebase Android configuration and Play upload key. Expected: `The-Thousandth-Chapter-1.12.0-112001.aab`. No new Firebase rules/functions deployment is required if v1.10.1 private sharing was already deployed.
+
+## v1.12.1 update
+
+Download/extract this release and run `Build-Play-AAB.bat` with the existing upload key and Firebase Android configuration. Expected file: `The-Thousandth-Chapter-1.12.1-112011.aab`. No new Firestore rules or Functions deployment is required. Development Hosting includes update-policy.json; beta enforcement is available to clients running v1.12.1 and later only.

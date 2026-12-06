@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "check": "node --check app.js && node scripts/test-ui-controls.cjs",
+    "check": "node --check app.js && node scripts/test-ui-controls.cjs && node scripts/test-sharing.cjs",
     "android:add": "npm run build && cap add android",
     "ios:add": "npm run build && cap add ios",
     "native:sync": "npm run build && cap sync"

@@ -1,0 +1,82 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signedIn() { return request.auth != null; }
+  function verified() { return signedIn() && request.auth.token.email_verified == true && request.auth.token.email is string; }
+  function own(uid) { return signedIn() && request.auth.uid == uid; }
+  function approved() { return signedIn() && exists(/databases/$(database)/documents/approvedUsers/$(request.auth.uid)) && get(/databases/$(database)/documents/approvedUsers/$(request.auth.uid)).data.enabled == true; }
+  function mode(name) { return exists(/databases/$(database)/documents/appConfig/registration) && get(/databases/$(database)/documents/appConfig/registration).data.mode == name; }
+  function myEmail(email) { return verified() && request.auth.token.email.lower() == email; }
+  function invitePath(email) { return /databases/$(database)/documents/invitations/$(email); }
+  function inviteRedeemed(email) {
+   return exists(invitePath(email)) && get(invitePath(email)).data.status == 'pending'
+     && get(invitePath(email)).data.expiresAt > request.time.toMillis()
+     && getAfter(invitePath(email)).data.status == 'accepted'
+     && getAfter(invitePath(email)).data.acceptedUid == request.auth.uid;
+  }
+  match /approvedUsers/{uid} {
+   allow get: if own(uid);
+   allow list, update, delete: if false;
+   allow create: if own(uid) && verified()
+     && request.resource.data.keys().hasOnly(['enabled','email','joinedAt'])
+     && request.resource.data.enabled == true && myEmail(request.resource.data.email)
+     && request.resource.data.joinedAt == request.time
+     && (inviteRedeemed(request.resource.data.email) || mode('open'));
+  }
+  match /appAdmins/{uid} { allow read, write: if false; }
+  match /appConfig/registration { allow get: if true; allow list, write: if false; }
+  match /accessRequests/{uid} {
+   allow get: if own(uid);
+   allow list, update, delete: if false;
+   allow create: if own(uid) && verified() && mode('approval')
+     && request.resource.data.keys().hasOnly(['email','status','requestedAt'])
+     && myEmail(request.resource.data.email) && request.resource.data.status == 'pending'
+     && request.resource.data.requestedAt == request.time;
+  }
+  match /invitations/{email} {
+   function sender() { return approved() && verified() && resource.data.createdBy == request.auth.uid; }
+   allow get: if myEmail(email) || sender();
+   allow list: if sender();
+   allow create: if false;
+   allow update: if (myEmail(email) && resource.data.status == 'pending' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status == 'declined')
+     || (sender() && resource.data.status == 'pending' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status == 'revoked')
+     || (myEmail(email) && resource.data.status == 'pending' && resource.data.expiresAt > request.time.toMillis()
+       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','acceptedUid','acceptedAt'])
+       && request.resource.data.status == 'accepted' && request.resource.data.acceptedUid == request.auth.uid
+       && request.resource.data.acceptedAt == request.time
+       && getAfter(/databases/$(database)/documents/approvedUsers/$(request.auth.uid)).data.enabled == true
+       && getAfter(/databases/$(database)/documents/approvedUsers/$(request.auth.uid)).data.email == email);
+   allow delete: if false;
+  }
+  // Isolated namespace: older clients cannot accidentally broaden a v2 share.
+  match /sharedLibrariesV2/{token} {
+   function owner(d) { return approved() && own(d.owner); }
+   function activeOwner(d) { return exists(/databases/$(database)/documents/approvedUsers/$(d.owner)) && get(/databases/$(database)/documents/approvedUsers/$(d.owner)).data.enabled == true; }
+   function guest(d) { return activeOwner(d) && d.enabled == true && (d.expires == 0 || request.time.toMillis() < d.expires) && (d.guestUid == '' || own(d.guestUid)); }
+   function valid(d) {
+    return d.keys().hasAll(['owner','enabled','generation','collections','guestUid','expires'])
+      && d.keys().hasOnly(['owner','enabled','generation','collections','guestUid','expires','name','theme','goal','physicalCount','readingCount','readingGoal'])
+      && d.owner is string && d.enabled is bool && d.generation is string
+      && d.collections is list && d.collections.size() > 0 && d.collections.size() <= 3
+      && d.collections.toSet().size() == d.collections.size()
+      && d.collections.toSet().hasOnly(['owned','tbr','wishlist'])
+      && d.guestUid is string && d.expires is int && d.expires >= 0
+      && (!d.enabled || (d.generation.size() > 0 && d.keys().hasAll(['name','theme','goal','physicalCount','readingCount','readingGoal'])
+       && d.name is string && d.theme is string && d.goal is number && d.physicalCount is number && d.readingCount is number && d.readingGoal is number));
+   }
+   // Authorized creators may check a random unused token; no collection listing.
+   allow get: if (approved() && !exists(/databases/$(database)/documents/sharedLibrariesV2/$(token))) || owner(resource.data) || guest(resource.data);
+   allow list: if false;
+   allow create: if approved() && token.matches('^[0-9a-f]{48}$') && own(request.resource.data.owner) && valid(request.resource.data) && request.resource.data.enabled == false;
+   allow update: if owner(resource.data) && request.resource.data.owner == resource.data.owner && valid(request.resource.data);
+   allow delete: if owner(resource.data);
+   match /generations/{generation}/books/{bookId} {
+    function meta() { return get(/databases/$(database)/documents/sharedLibrariesV2/$(token)).data; }
+    allow get, list: if owner(meta()) || (guest(meta()) && meta().generation == generation);
+    allow create, update: if owner(meta()) && request.resource.data.keys().hasOnly(['title','subtitle','author','isbn','publisher','published','pages','genre','series','volume','language','edition','format','description','owned','tbr','wishlist','signed','firstEdition','cover']);
+    allow delete: if owner(meta());
+   }
+  }
+  match /users/{uid}/{document=**} { allow read, write: if approved() && own(uid); }
+ }
+}

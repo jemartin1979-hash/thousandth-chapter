@@ -1,0 +1,6 @@
+# Candidate sharing redesign (future release)
+This work branch is not a release. It must not deploy Hosting, Android or Firestore automatically. The existing development candidate rules v1.9.4 deliberately omitted sharing. The v2 namespace prevents earlier native clients from publishing broader snapshots into new links.
+
+Before release: compare the actual deployed DEV rules in Firebase with firestore.v1.9.4.rules. Merge the strictly scoped sharedLibrariesV2 block from firestore.v1.10.0.rules, retaining any unrelated live changes. Do not publish to production. Run the emulator tests and review their results. Then test an approved owner's empty/new link, all seven checkbox selections incl. overlapping books, expiry and revocation in an incognito browser, platform-independent HTTPS links, no private ratings/notes/prices/photos, and non-owner/suspended denial. Existing legacy configuration is not silently republished; users create a new link. Existing private accounts and library data remain unchanged. No public sharing of private library documents.
+
+Note: a revoked/expired link prevents further server reads; data already viewed or copied cannot be recalled. Only approved owners may create/publish shares. Do not publish legacy rules from firestore.rules, as they do not preserve development account approval.

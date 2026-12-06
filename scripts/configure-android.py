@@ -1,6 +1,7 @@
 from pathlib import Path
 import os, json, re, shutil
 from PIL import Image
+from launcher_artwork import development_launcher
 
 root=Path('android/app')
 gradle=root/'build.gradle'
@@ -45,10 +46,10 @@ for p in res.glob('mipmap-*'):
 for p in res.glob('drawable*'):
     for f in p.glob('ic_launcher*'):
         if f.is_file(): f.unlink()
-im=Image.open('icon-512.png').convert('RGBA')
+im=development_launcher()
 for density,size in [('mdpi',48),('hdpi',72),('xhdpi',96),('xxhdpi',144),('xxxhdpi',192)]:
     p=res/('mipmap-'+density)
     p.mkdir(parents=True,exist_ok=True)
     for name in ['ic_launcher.png','ic_launcher_round.png']:
         im.resize((size,size),Image.Resampling.LANCZOS).save(p/name)
-print('Explicit persistent signing, OAuth configuration and approved launcher icons configured.')
+print('Explicit persistent signing, OAuth configuration and DEV launcher icons configured.')

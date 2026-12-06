@@ -12,13 +12,15 @@ python - <<'PY'
 from zipfile import ZipFile
 from pathlib import Path
 from PIL import Image, ImageChops
-import io, re
+import io, re, sys
+sys.path.insert(0, "scripts")
+from launcher_artwork import development_launcher
 apk='android/app/build/outputs/apk/debug/app-debug.apk'
 badging=Path('apk-badging.txt').read_text()
 paths=re.findall(r"application-icon-\d+:'([^']+)'",badging)
 assert paths, 'No launcher icons reported by aapt'
 with ZipFile(apk) as z:
-    source=Image.open('icon-512.png').convert('RGBA')
+    source=development_launcher()
     for path in set(paths):
         assert path.endswith('.png'), f'Unexpected launcher icon resource {path}'
         actual=Image.open(io.BytesIO(z.read(path))).convert('RGBA')

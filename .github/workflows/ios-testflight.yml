@@ -1,0 +1,68 @@
+name: iOS TestFlight beta
+on:
+  push:
+    branches: [ios-testflight-v1.12.4]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    if: github.ref == 'refs/heads/ios-testflight-v1.12.4'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      TTC_IOS_BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install
+      - run: npm run check
+      - run: npm run build
+      - run: python3 scripts/prepare-ios.py
+      - run: npx cap add ios
+      - name: Configure Apple target
+        env:
+          FIREBASE_PLIST: ${{ secrets.TTC_IOS_GOOGLE_SERVICE_INFO_PLIST }}
+        run: |
+          if [ -n "$FIREBASE_PLIST" ]; then
+            printf '%s' "$FIREBASE_PLIST" > ios/App/App/GoogleService-Info.plist
+            ruby scripts/add-ios-firebase-resource.rb
+          fi
+          python3 scripts/configure-ios-testflight.py
+          python3 -m venv "$RUNNER_TEMP/ttc-icon-env"
+          "$RUNNER_TEMP/ttc-icon-env/bin/python" -m pip install Pillow
+          "$RUNNER_TEMP/ttc-icon-env/bin/python" - <<'PY'
+          import json
+          from pathlib import Path
+          from PIL import Image
+          folder = Path('ios/App/App/Assets.xcassets/AppIcon.appiconset')
+          im = Image.open('icon-512.png').convert('RGBA').resize((1024,1024),Image.Resampling.LANCZOS)
+          base = Image.new('RGBA',im.size,'#fcefe0')
+          base.alpha_composite(im)
+          base.convert('RGB').save(folder/'AppIcon-1024.png')
+          (folder/'Contents.json').write_text(json.dumps({'images':[{'filename':'AppIcon-1024.png','idiom':'universal','platform':'ios','size':'1024x1024'}],'info':{'author':'xcode','version':1}},indent=2))
+          PY
+      - run: npx cap sync ios
+      - name: Compile unsigned iOS simulator build
+        run: |
+          set -o pipefail
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/ios-build.log"
+      - name: Upload compile log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-compile-log
+          path: ${{ runner.temp }}/ios-build.log
+      - name: Archive, sign and upload to TestFlight
+        if: vars.TTC_IOS_UPLOAD_ENABLED == 'true'
+        env:
+          CERTIFICATE: ${{ secrets.TTC_IOS_DISTRIBUTION_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.TTC_IOS_DISTRIBUTION_P12_PASSWORD }}
+          PROFILE: ${{ secrets.TTC_IOS_PROFILE_BASE64 }}
+          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.TTC_APPLE_TEAM_ID }}
+        run: bash scripts/sign-ios-testflight.sh

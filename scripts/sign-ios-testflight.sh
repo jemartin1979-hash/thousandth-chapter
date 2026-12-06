@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -euo pipefail
+for name in CERTIFICATE CERT_PASSWORD PROFILE API_KEY API_KEY_ID API_ISSUER_ID APPLE_TEAM_ID; do
+  if [[ -z "${!name:-}" ]]; then
+    echo "::error::Missing signing or upload configuration: $name"
+    exit 1
+  fi
+done
+test -s ios/App/App/GoogleService-Info.plist || { echo "::error::Firebase iOS configuration is required"; exit 1; }
+WORK="$(mktemp -d)"
+KEYCHAIN="$WORK/signing.keychain-db"
+PASSWORD="$(openssl rand -hex 24)"
+PROFILE_PATH=""
+KEY_FILE=""
+cleanup() {
+  security delete-keychain "$KEYCHAIN" >/dev/null 2>&1 || true
+  [[ -z "$PROFILE_PATH" ]] || rm -f "$PROFILE_PATH"
+  [[ -z "$KEY_FILE" ]] || rm -f "$KEY_FILE"
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+printf '%s' "$CERTIFICATE" | base64 -D > "$WORK/cert.p12"
+printf '%s' "$PROFILE" | base64 -D > "$WORK/profile.mobileprovision"
+security create-keychain -p "$PASSWORD" "$KEYCHAIN"
+security set-keychain-settings -lut 21600 "$KEYCHAIN"
+security unlock-keychain -p "$PASSWORD" "$KEYCHAIN"
+security import "$WORK/cert.p12" -k "$KEYCHAIN" -P "$CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+security set-key-partition-list -S apple-tool:,apple: -s -k "$PASSWORD" "$KEYCHAIN" >/dev/null
+security list-keychains -d user -s "$KEYCHAIN"
+security cms -D -i "$WORK/profile.mobileprovision" > "$WORK/profile.plist"
+UUID="$(/usr/libexec/PlistBuddy -c 'Print UUID' "$WORK/profile.plist")"
+PROFILE_NAME="$(/usr/libexec/PlistBuddy -c 'Print Name' "$WORK/profile.plist")"
+APP_IDENTIFIER="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$WORK/profile.plist")"
+[[ "$APP_IDENTIFIER" == "$APPLE_TEAM_ID.com.thethousandthchapter.app" ]] || { echo "::error::Provisioning profile has the wrong app identifier"; exit 1; }
+mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+PROFILE_PATH="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$UUID.mobileprovision"
+cp "$WORK/profile.mobileprovision" "$PROFILE_PATH"
+cp "$WORK/profile.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
+# Set signing on the application target only; avoid imposing a profile on Pods.
+APPLE_TEAM_ID="$APPLE_TEAM_ID" PROFILE_NAME="$PROFILE_NAME" ruby - <<'RB'
+require 'xcodeproj'
+p = Xcodeproj::Project.open('ios/App/App.xcodeproj')
+t = p.targets.find { |target| target.name == 'App' } or abort 'Missing App target'
+t.build_configurations.each do |c|
+  c.build_settings['CODE_SIGN_STYLE'] = 'Manual'
+  c.build_settings['DEVELOPMENT_TEAM'] = ENV.fetch('APPLE_TEAM_ID')
+  c.build_settings['CODE_SIGN_IDENTITY'] = 'Apple Distribution'
+  c.build_settings['PROVISIONING_PROFILE_SPECIFIER'] = ENV.fetch('PROFILE_NAME')
+end
+p.save
+RB
+xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$WORK/App.xcarchive" archive
+python3 - "$WORK/export.plist" "$PROFILE_NAME" "$APPLE_TEAM_ID" <<'PY'
+import plistlib, sys
+with open(sys.argv[1], 'wb') as f:
+    plistlib.dump({'method':'app-store-connect','destination':'export','signingStyle':'manual','teamID':sys.argv[3],'signingCertificate':'Apple Distribution','provisioningProfiles':{'com.thethousandthchapter.app':sys.argv[2]}},f)
+PY
+xcodebuild -exportArchive -archivePath "$WORK/App.xcarchive" -exportOptionsPlist "$WORK/export.plist" -exportPath "$WORK/export"
+mkdir -p "$HOME/.appstoreconnect/private_keys"
+KEY_FILE="$HOME/.appstoreconnect/private_keys/AuthKey_$API_KEY_ID.p8"
+printf '%s' "$API_KEY" > "$KEY_FILE"
+IPA="$(find "$WORK/export" -name '*.ipa' -print -quit)"
+test -n "$IPA"
+xcrun altool --upload-app -f "$IPA" --type ios --apiKey "$API_KEY_ID" --apiIssuer "$API_ISSUER_ID"

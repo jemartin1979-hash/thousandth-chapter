@@ -6,3 +6,7 @@ ios/
 *.keystore
 *.p12
 *.mobileprovision
+
+GoogleService-Info.plist
+*.p8
+*.csr

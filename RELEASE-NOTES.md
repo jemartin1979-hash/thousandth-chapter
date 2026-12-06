@@ -151,3 +151,13 @@
 - Explicit development project target; no production hosting or database deployment.
 - Requires a dedicated Hosting deployment service account in the GitHub Actions secret FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV.
 - Native builds remain independent of web deployment.
+
+## v1.11.0 — December 5, 2026
+- Sharing & Invitations are now together in More. Connections automatically load on entry, on focus, and approximately every 30 seconds while the tab is visible. No manual connection refresh is required. Library book refresh remains available separately.
+- Share My Library Back pre-fills the recipient's registered email and asks which collections to share. It disappears while an outgoing invitation or accepted share exists. All existing private sharing rules still apply.
+- Shared lists, email, library title, and connection status are separated; Connected/Accepted are green and Disconnected is red. View Only appears separately on shared book details and is omitted from the native dropdown to prevent broken text.
+- App-wide UI heading/label capitalization pass; stored book data and enum values are unchanged. Prominent Save & Scan Next and Send Connection Invitation buttons.
+- Scanner: rear-camera preference, continuous autofocus and single-shot refocus/flashlight when supported, red guide turns green on valid ISBN detection, vibration where available, single scan lock, and retained rapid-cataloging session. Safari controls permission persistence and autofocus capabilities; use the site's Camera: Allow setting. Device testing is required.
+- Import chooser with Goodreads, StoryGraph CSV, LibraryThing tab-delimited text, and other CSV sources. Goodreads retains its existing merge controls. New sources preview and safely skip existing/ambiguous books; ownership is opt-in and requires a recognized format. Unknown formats and unsupported fields need review. Only tested fixture formats are guaranteed; real exports should be tested before relying on them.
+- Web feedback toast flows in the document rather than covering scrolling content.
+- No new Firestore rules or Cloud Functions deployment is needed if v1.10.1 private sharing is already deployed. Push notifications, branded domain/permission address, wider import formats and native iOS device testing remain separate work.

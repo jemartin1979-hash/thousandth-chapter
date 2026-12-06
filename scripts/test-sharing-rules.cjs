@@ -15,7 +15,7 @@ const {doc,collection,setDoc,getDoc,getDocs,updateDoc}=require('firebase/firesto
   const meta={...initial,enabled:true,generation:'g1',name:'Library',theme:'Classic',goal:0,physicalCount:0,readingCount:0,readingGoal:0};
   await assertSucceeds(setDoc(doc(db,p),meta));
   await assertSucceeds(getDoc(doc(anon,p)));await assertSucceeds(getDocs(collection(anon,p+'/generations/g1/books')));
-  await assertFails(getDoc(doc(anon,oldBook)));await assertFails(getDocs(collection(anon,'sharedLibrariesV2')));
+  await assertFails(getDoc(doc(anon,oldBook)));await assertFails(getDoc(doc(db,"libraryConnectionsV1","test")));await assertFails(setDoc(doc(db,"libraryConnectionsV1","test"),{ownerUid:"owner"}));await assertFails(getDoc(doc(db,"libraryConnectionLimits","test")));await assertFails(getDocs(collection(anon,'sharedLibrariesV2')));
   await assertFails(getDoc(doc(anon,'users','owner','books','private')));await assertFails(getDoc(doc(other,'users','owner','books','private')));
   await assertFails(updateDoc(doc(other,p),{enabled:false}));
   await assertSucceeds(updateDoc(doc(db,p),{guestUid:'other'}));await assertFails(getDoc(doc(anon,book)));await assertSucceeds(getDoc(doc(other,book)));

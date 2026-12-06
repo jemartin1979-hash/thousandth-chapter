@@ -1,7 +1,7 @@
 name: Sharing security tests
 on:
   push:
-    branches: [work-sharing-v1.10.0]
+    branches: [work-sharing-v1.10.0, work-connected-v1.10.0]
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,5 +19,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: npm install --no-save @firebase/rules-unit-testing@4 firebase-tools
+      - run: npm install --prefix functions
       - run: npm run check
-      - run: npx firebase emulators:exec --only firestore --project demo-ttc-sharing --config firebase.sharing-test.json "node scripts/test-sharing-rules.cjs"
+      - run: npm --prefix functions test
+      - run: npx firebase emulators:exec --only firestore --project demo-ttc-sharing --config firebase.sharing-test.json "node scripts/test-sharing-rules.cjs && node scripts/test-connections-emulator.cjs"

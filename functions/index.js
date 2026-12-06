@@ -229,3 +229,11 @@ exports.submitFeedback=onCall({region:'us-central1',secrets:[apiKey],maxInstance
   if(state!=='sent')await recordAdminIssue('provider');
   return {status:state};
 });
+
+// Private user-to-user library connections. The server projects read-only book
+// metadata; no cross-account access to raw Firestore library documents.
+exports.libraryConnections=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:30},request=>{
+ const {connectionHandler}=require('./connections');
+ const {Filter,FieldPath}=require('firebase-admin/firestore');
+ return connectionHandler({db,Filter,FieldPath,HttpsError,project:()=>process.env.GCLOUD_PROJECT})(request);
+});

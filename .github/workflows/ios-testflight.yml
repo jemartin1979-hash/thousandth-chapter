@@ -44,7 +44,10 @@ jobs:
           base.convert('RGB').save(folder/'AppIcon-1024.png')
           (folder/'Contents.json').write_text(json.dumps({'images':[{'filename':'AppIcon-1024.png','idiom':'universal','platform':'ios','size':'1024x1024'}],'info':{'author':'xcode','version':1}},indent=2))
           PY
-      - run: npx cap sync ios
+      - name: Resolve Google sign-in dependencies in fresh generated project
+        run: |
+          rm -f ios/App/Podfile.lock
+          npx cap sync ios
       - name: Compile unsigned iOS simulator build
         run: |
           set -o pipefail

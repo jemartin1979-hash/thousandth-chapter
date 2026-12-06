@@ -1,3 +1,11 @@
+# Version 1.10.1 — private sharing and library browsing
+
+- Retire all public snapshot links; the development rules must be deployed to block legacy URLs and old clients. Existing private connections and own books remain unchanged.
+- Library name selector: own collection, individual accepted connections, or All Accessible Libraries. Search, sort and combined filters; connected records are read-only and labeled by source, and never stored in the editable collection or backups. Private reading status/rating filters remain own-library only.
+- New invitations target verified approved members. Automatically attempt an email using the existing Resend secret and global email budget; pending invitations survive mail failure. Resend is limited and only available to the sender. An email link opens the normal signed-in Sharing page; it grants no access.
+- Keep signup invitations separate pending broader invitation redesign. Push notification support is a later release.
+- Run Deploy-Private-Sharing.bat in development only after security validation; confirm rules and function deployment. Real-device and actual email delivery testing required.
+
 # Version 1.10.0 — development release
 
 - Sharing dialog with Inventory/TBR/Wishlist independent checkboxes, optional expiry, secure development HTTPS links, restricted snapshots and revocation. Requires reviewed development-only sharing rules.

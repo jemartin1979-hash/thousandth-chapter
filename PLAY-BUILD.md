@@ -45,3 +45,9 @@ Run Deploy-Development-Functions.bat to activate the new private feedback callab
 - Before testing the new features, verify the candidate rule emulator tests, compare the live DEVELOPMENT project rules and merge the sharedLibrariesV2 block. Run Deploy-Connected-Libraries.bat. Do not change production Firebase.
 - Test links and private connections from two approved accounts; never grant cross-account direct book reads.
 - Upload to the existing internal testing track only after the development web deployment succeeds and the libraryConnections callable is deployed.
+
+## v1.10.1 update
+
+- Use the same upload key and Firebase Android JSON. Expected output The-Thousandth-Chapter-1.10.1-110011.aab.
+- Run Deploy-Private-Sharing.bat after confirming the deployed development rules still match v1.10.0. It deploys the updated callable and replaces the old public sharing permissions. All former links are intentionally disabled; no private library documents are deleted.
+- Build and upload to internal testing only after both deployments succeed. Test connected-library selector, all-accessible filtering, view-only rows, owner actions, email delivery and resend, old-link denial.

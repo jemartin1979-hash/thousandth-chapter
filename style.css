@@ -55,3 +55,5 @@ header{container-type:size;container-type:inline-size}header small,header span:n
 .more-scroll-track .more-scroll-thumb{top:7px;height:4px;background:var(--gold);pointer-events:none}
 .more-scroll-track:hover .more-scroll-thumb,.more-scroll-track:focus-visible .more-scroll-thumb{top:5px;height:8px}
 .more-scroll-track:focus-visible{outline:2px solid var(--gold);border-radius:4px}
+/* Private connected-library selector and shared browsing */
+.library-picker-heading{margin:12px 0 6px}.library-picker-heading select{font:400 clamp(21px,5vw,31px) Georgia,serif;color:var(--ink);background:var(--card);border:1px solid var(--gold);border-radius:12px;width:100%;padding:12px 34px 12px 12px;min-height:48px}.connected-book summary{cursor:pointer;list-style:none}.connected-owner{display:block;margin-top:4px}.connected-book summary .row{align-items:center}.connected-book summary p{margin:6px 0 0}

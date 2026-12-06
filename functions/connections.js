@@ -1,5 +1,5 @@
 'use strict';
-const {createHash}=require('node:crypto');
+const {createHash,randomUUID}=require('node:crypto');
 const digest=s=>createHash('sha256').update(s).digest('hex');
 const COLLECTIONS=['owned','tbr','wishlist'];
 const FIELDS=['title','author','isbn','publisher','published','pages','genre','series','volume','language','edition','format','description','owned','tbr','wishlist','signed','firstEdition','arc','cover'];
@@ -14,7 +14,7 @@ function projectBook(book,collections){
  }
  return result;
 }
-function connectionHandler({db,Filter,FieldPath,HttpsError,project,now=()=>Date.now()}){
+function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipientAccount,now=()=>Date.now()}){
  const error=(code,message)=>{throw new HttpsError(code,message)};
  const root=db.collection('libraryConnectionsV1');
  const validId=id=>typeof id==='string'&&/^[a-f0-9]{64}$/.test(id);
@@ -22,8 +22,30 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,now=()=>Date.
  const validEmail=email=>email.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
  const approval=uid=>db.doc('approvedUsers/'+uid);
  const isApproved=async(tx,uid)=>(await tx.get(approval(uid))).data()?.enabled===true;
- const visible=(row,uid,emailHash)=>row.ownerUid===uid||(row.status==='pending'&&row.recipientHash===emailHash)||(row.status==='accepted'&&row.guestUid===uid);
- const publicConnection=(id,row,uid)=>({id,direction:row.ownerUid===uid?'outgoing':'incoming',status:row.status,libraryName:row.libraryName,ownerEmail:row.ownerEmail,recipientEmail:row.ownerUid===uid?row.recipientEmail:undefined,collections:row.collections,expiresAt:row.status==='pending'?row.expiresAt:0});
+ const visible=(row,uid,emailHash)=>row.ownerUid===uid||(row.status==='pending'&&row.recipientHash===emailHash&&(!row.recipientUid||row.recipientUid===uid))||(row.status==='accepted'&&row.guestUid===uid);
+ const publicConnection=(id,row,uid)=>({id,direction:row.ownerUid===uid?'outgoing':'incoming',status:row.status,libraryName:row.libraryName,ownerEmail:row.ownerEmail,recipientEmail:row.ownerUid===uid?row.recipientEmail:undefined,collections:row.collections,expiresAt:row.status==='pending'?row.expiresAt:0,emailStatus:row.ownerUid===uid?row.delivery?.status||'not-sent':null});
+ // Reserve the shared transactional-mail budget before contacting the provider.
+ // No email is sent inside a retryable transaction.
+ async function sendEmail(ref,uid,stamp){
+  if(!notify)return 'not-sent';
+  const attempt=randomUUID(),day=new Date(stamp).toISOString().slice(0,10);
+  const reserved=await db.runTransaction(async tx=>{
+   const row=(await tx.get(ref)).data();
+   if(!row||row.ownerUid!==uid||row.status!=='pending'||row.expiresAt<=stamp||!await isApproved(tx,uid))error('permission-denied','Invitation unavailable.');
+   const global=db.doc('invitationEmailLimits/global-'+day),actor=db.doc('libraryConnectionMailLimits/user-'+digest(uid)+'-'+day),recipient=db.doc('invitationEmailLimits/recipient-'+row.recipientHash);
+   const [g,a,r]=await Promise.all([tx.get(global),tx.get(actor),tx.get(recipient)]);
+   if((g.data()?.count||0)>=80||(a.data()?.count||0)>=10||(r.data()?.lastAt||0)+600000>stamp)return null;
+   if(row.recipientUid&&!await isApproved(tx,row.recipientUid))return null;
+   tx.set(global,{count:(g.data()?.count||0)+1,day},{merge:true});tx.set(actor,{count:(a.data()?.count||0)+1,day});tx.set(recipient,{lastAt:stamp});
+   tx.update(ref,{delivery:{status:'sending',attempt,requestedAt:stamp}});
+   return {email:row.recipientEmail,ownerEmail:row.ownerEmail,recipientUid:row.recipientUid};
+  });
+  if(!reserved)return 'limited';
+  let state='sending';
+  try{state=await notify({...reserved,attempt});if(!['sent','failed','sending'].includes(state))state='sending'}catch{}
+  await db.runTransaction(async tx=>{const row=(await tx.get(ref)).data();if(row?.delivery?.attempt===attempt)tx.update(ref,{delivery:{status:state,attempt,requestedAt:stamp,updatedAt:now()}})});
+  return state;
+ }
  return async request=>{
   if(project()!=='thousandth-chapter-dev')error('failed-precondition','Development project only.');
   const auth=request.auth,data=request.data||{},uid=auth?.uid,email=emailAddress(auth?.token?.email);
@@ -33,19 +55,22 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,now=()=>Date.
   if(data.action==='invite'){
    const recipient=emailAddress(data.email),collections=COLLECTIONS.filter(k=>Array.isArray(data.collections)&&data.collections.includes(k));
    if(!validEmail(recipient)||recipient===email||!collections.length)error('invalid-argument','Enter another email address and select at least one collection.');
+   const recipientUid=recipientAccount?await recipientAccount(recipient):'';
+   if(recipientAccount&&!recipientUid)error('failed-precondition','The address must belong to a verified, approved member.');
    const id=digest(uid+'|'+digest(recipient)),ref=root.doc(id),quota=db.doc('libraryConnectionLimits/'+digest(uid)+'-'+new Date(stamp).toISOString().slice(0,10));
    await db.runTransaction(async tx=>{
     const [grant,prior,budget,existing,prefs]=await Promise.all([tx.get(approval(uid)),tx.get(ref),tx.get(quota),tx.get(root.where('ownerUid','==',uid).limit(51)),tx.get(db.doc('users/'+uid+'/preferences/library'))]);
+    if(recipientUid&&!await isApproved(tx,recipientUid))error('failed-precondition','The address must belong to a verified, approved member.');
     if(grant.data()?.enabled!==true)error('permission-denied','Account not approved.');
     const old=prior.data();
     if(old&&(old.status==='accepted'||(old.status==='pending'&&old.expiresAt>stamp)))error('already-exists','A connection or active invitation already exists.');
     if((budget.data()?.count||0)>=10)error('resource-exhausted','Daily connection invitation limit reached.');
     if(!old&&existing.size>=50)error('resource-exhausted','You have reached the 50-connection limit. Remove an old connection first.');
     const libraryName=String(prefs.data()?.libraryName||'Personal Library').slice(0,100);
-    tx.set(ref,{ownerUid:uid,ownerEmail:email,recipientEmail:recipient,recipientHash:digest(recipient),guestUid:'',status:'pending',collections,libraryName,createdAt:stamp,expiresAt:stamp+7*86400000});
+    tx.set(ref,{ownerUid:uid,ownerEmail:email,recipientEmail:recipient,recipientHash:digest(recipient),recipientUid,guestUid:'',status:'pending',collections,libraryName,createdAt:stamp,expiresAt:stamp+7*86400000});
     tx.set(quota,{count:(budget.data()?.count||0)+1});
    });
-   return {status:'pending'};
+   return {status:'pending',emailStatus:await sendEmail(ref,uid,stamp)};
   }
   if(data.action==='list'){
    const queries=[root.where('ownerUid','==',uid),root.where('recipientHash','==',emailHash),root.where('guestUid','==',uid)];
@@ -56,6 +81,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,now=()=>Date.
   }
   if(!validId(data.id))error('invalid-argument','Invalid connection.');
   const ref=root.doc(data.id);
+  if(data.action==='resend')return {status:'pending',emailStatus:await sendEmail(ref,uid,stamp)};
   if(['accept','decline','revoke','leave'].includes(data.action)){
    return db.runTransaction(async tx=>{
     const snap=await tx.get(ref),row=snap.data();

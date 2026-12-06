@@ -232,8 +232,17 @@ exports.submitFeedback=onCall({region:'us-central1',secrets:[apiKey],maxInstance
 
 // Private user-to-user library connections. The server projects read-only book
 // metadata; no cross-account access to raw Firestore library documents.
-exports.libraryConnections=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:30},request=>{
+exports.libraryConnections=onCall({region:'us-central1',secrets:[apiKey],maxInstances:3,timeoutSeconds:45},request=>{
  const {connectionHandler}=require('./connections');
  const {Filter,FieldPath}=require('firebase-admin/firestore');
- return connectionHandler({db,Filter,FieldPath,HttpsError,project:()=>process.env.GCLOUD_PROJECT})(request);
+ const recipientAccount=async email=>{try{const user=await getAuth().getUserByEmail(email);return !user.disabled&&user.emailVerified&&user.email?.toLowerCase()===email?user.uid:null}catch(e){if(e.code==='auth/user-not-found')return null;throw e}};
+ const notify=async ({email,ownerEmail,attempt,recipientUid})=>{
+  // Recheck recipient identity even for older pending invitations.
+  const current=await recipientAccount(email);
+  if(!current||(recipientUid&&current!==recipientUid)||(await db.doc('approvedUsers/'+current).get()).data()?.enabled!==true)return 'failed';
+  const link='https://thousandth-chapter-dev.web.app/?section=sharing';
+  const text='A member of The Thousandth Chapter ('+ownerEmail+') has invited you to connect with their library. Sign in with the account that received this email, open More → Sharing, and accept or decline the invitation. No library can be viewed from this email alone. The invitation expires after seven days. '+link+'\nIf you were not expecting this, you can ignore it.';
+  try{const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-connection-'+attempt},body:JSON.stringify({from:'The Thousandth Chapter <notifications@thethousandthchapter.com>',to:[email],subject:'You have a library connection invitation — The Thousandth Chapter',text}),signal:AbortSignal.timeout(12000)});if(res.ok&&typeof (await res.json()).id==='string')return 'sent';return res.status>=500?'sending':'failed'}catch{return 'sending'}
+ };
+ return connectionHandler({db,Filter,FieldPath,HttpsError,project:()=>process.env.GCLOUD_PROJECT,notify,recipientAccount})(request);
 });

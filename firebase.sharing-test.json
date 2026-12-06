@@ -1,1 +1,1 @@
-{"firestore":{"rules":"firestore.v1.10.0.rules"},"emulators":{"firestore":{"port":8080},"ui":{"enabled":false}}}
+{"firestore":{"rules":"firestore.v1.10.1.rules"},"emulators":{"firestore":{"port":8080},"ui":{"enabled":false}}}

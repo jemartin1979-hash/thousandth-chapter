@@ -1,3 +1,10 @@
+## 1.9.9 — Internal testing stability
+- Linked sign-in methods and provider actions are displayed separately, one per row, with aligned disconnect buttons.
+- The sideload development APK has a visible DEV badge on both standard and round launcher artwork. Google Play and web icons retain the approved original branding. Existing development users must update the separate APK to see this badge.
+- Feedback delivery was verified on 1.9.8 after cloud function deployment; no backend or rule changes in this release.
+- Google Play internal test update from 1.9.8 to 1.9.9 (109091) provides a candidate for testing the automatic update notification. Account unlink/relink still requires a real-device test.
+- Preserve package IDs, signing keys, existing Firebase configuration, account and library records. Internal testing only.
+
 ## 1.9.8 — Play update prompts, development identity and account controls
 - Google Play build queries Play's update availability at startup and after returning to the foreground (five-minute cooldown), or manually in More. Dismissible Update now / Later prompt opens official Play listing; actual installation is managed by Google Play.
 - The sideload Android development app uses a DEV launcher label and small in-app DEV badge. Play title, app icon, package, account and library data remain unchanged.

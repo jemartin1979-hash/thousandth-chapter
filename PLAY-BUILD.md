@@ -1,6 +1,6 @@
 # Google Play internal testing (Windows)
 
-Version 1.9.8, code 109081, minimum API 24, package com.thethousandthchapter.app. Development Firebase project only.
+Version 1.9.9, code 109091, minimum API 24, package com.thethousandthchapter.app. Development Firebase project only.
 
 1. Install Android Studio, Android SDK Platform 36, Build Tools 35.0.0, JDK 21 (JAVA_HOME), Node.js 22 LTS and Python 3 with Windows py launcher. Accept SDK licenses.
 2. Run Create-Play-Upload-Key.bat. Back up %USERPROFILE%\.thousandthchapter\play-upload.jks and password securely. Re-running displays the existing certificate.
@@ -23,3 +23,11 @@ The Play app and prior sideload app are separate installs. Back up unsynced data
 The Play app checks for eligible updates at launch or from More → Account & Updates. Update now opens the Play listing. Verify the notification with a subsequent higher version on the internal testing track.
 
 Run Deploy-Development-Functions.bat to activate the new private feedback callable before testing Feedback & Support. Test using a verified approved account.
+
+## v1.9.9 update from internal test v1.9.8
+
+- Keep your working Firebase JSON and existing Play upload keystore. No new Firebase configuration or Functions deployment is required if feedback delivery already works.
+- Build with Build-Play-AAB.bat. Expected output: The-Thousandth-Chapter-1.9.9-109091.aab.
+- Upload to the existing internal testing track. Before manually updating, open the installed 1.9.8 Play app after Play offers 1.9.9 to the tester. Confirm the Update now / Later notice appears (allow for Play propagation and the five-minute polling cooldown), then choose Update now and install from Play.
+- Confirm 1.9.9, existing email and Google sign-ins and library/settings. Test disconnect and relink on a test account with two verified methods; preserve at least one usable method. Confirm the new row layout and feedback delivery.
+- Separately update the sideload DEV APK from its prerelease, not by uploading it to Play. Confirm the DEV launcher badge is visible. The Play logo stays unchanged.

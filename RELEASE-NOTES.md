@@ -185,3 +185,12 @@
 - Single sign-in method row for each provider, with Connect/Disconnect actions, status, and last-method protection. Native Apple/Facebook connections still require configuration.
 - Reduced app-wide mobile margins; emails use single-line ellipsis and tap to reveal full address.
 - iOS project generation prepares the approved icon, release version, camera/photo descriptions. It is unsigned and still needs Apple signing and a TestFlight build.
+
+## v1.12.2 — December 6, 2026
+
+**Classification: Required beta update.** No backend schema, rules or functions changes.
+
+- Home collection tile labels use consistent title capitalization and ownership wording: Owned Physical Books, Owned Digital Books, Owned eBooks and Owned Audiobooks.
+- Each of the thirteen tiles has a unique gold-outline icon; counts and collection definitions are unchanged.
+- Android system Back closes the current dialog, returns existing-book edits to details after discard confirmation, or returns to the previous page with supported filters and scroll position restored. A double press at Home exits; mandatory update dialogs cannot be dismissed by Back.
+- Android's app navigation uses less vertical padding, relying on the existing native system-inset configuration for safe placement. Actual device layout should be verified.

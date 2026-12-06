@@ -65,3 +65,7 @@ Download/extract the v1.12.0 release branch and run `Build-Play-AAB.bat` using t
 ## v1.12.1 update
 
 Download/extract this release and run `Build-Play-AAB.bat` with the existing upload key and Firebase Android configuration. Expected file: `The-Thousandth-Chapter-1.12.1-112011.aab`. No new Firestore rules or Functions deployment is required. Development Hosting includes update-policy.json; beta enforcement is available to clients running v1.12.1 and later only.
+
+## v1.12.2 update
+
+Download/extract v1.12.2 and run `Build-Play-AAB.bat` using the same upload key and Firebase configuration. Expected: `The-Thousandth-Chapter-1.12.2-112021.aab`. The Android Back listener uses the Capacitor App plugin installed with normal npm dependencies. No new Firestore rules or Functions deployment is required.

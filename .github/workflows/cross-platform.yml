@@ -1,7 +1,7 @@
 name: Cross-platform foundation
 on:
   push:
-    branches: [v1.7-cross-platform, play-v1.12.1]
+    branches: [v1.7-cross-platform, play-v1.12.2]
   workflow_dispatch:
 permissions:
   contents: read
@@ -70,7 +70,7 @@ jobs:
         run: bash scripts/verify-android-apk.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: thousandth-chapter-android-1.12.1
+          name: thousandth-chapter-android-1.12.2
           path: android/app/build/outputs/apk/debug/*.apk
       - name: Publish Android development update
         env:
@@ -83,10 +83,10 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Development release already exists; published builds are immutable."
           else
-            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --prerelease --latest=false --title "Android development $VERSION" --notes "Beta required update: fixed book headers, tap-to-cycle stars, multi-genre selection, cover detection and perspective correction, consolidated sign-in controls and compact layouts."
+            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --prerelease --latest=false --title "Android development $VERSION" --notes "Required beta update: consistent Home ownership tile labels, unique collection icons, Android Back navigation and compact bottom navigation."
           fi
   ios-foundation:
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/play-v1.12.1'
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/play-v1.12.2'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -111,5 +111,5 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ios-project-1.12.1-unsigned
+          name: ios-project-1.12.2-unsigned
           path: ios/

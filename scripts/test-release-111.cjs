@@ -14,7 +14,7 @@ assert.equal(b.title,'Book, One');assert.equal(b.isbn,'9781492110224');assert.eq
 context.existing=[b];assert.equal(run('externalImportPlan(parsed,existing,o)').changes.length,0);
 context.existing=[{...b,id:'other',notes:'keep existing'}];assert.equal(run('externalImportPlan(parsed,existing,o)').changes.length,0);
 context.lt=run('parseImportTable("Title\\tPrimary Author\\tISBN\\tFormat\\nBook Two\\tB Writer\\t9781492110224\\tHardcover","\\t")');assert.equal(run('externalImportPlan(lt,[],{...o,source:"librarything",owned:true})').changes[0].next.owned,true);
-assert.throws(()=>run('externalImportPlan(lt,[],o)'),/StoryGraph/);
+assert.throws(()=>run('externalImportPlan(lt,[],o)'),/StoryGraph/);context.csv2='Title,"Author (last, first)",ISBN,Format,Read Status,Last Date Read,Star Rating\nNew Book,"Writer, A",9781492110224,paperback,read,2025/01/01,4';assert.equal(run('externalImportPlan(parseImportTable(csv2),[],o)').changes[0].next.author,'Writer, A');
 assert.throws(()=>run('parseImportTable("Title,Author\\nToo,many,fields")'),/inconsistent/);
 assert.equal(run('canShareBack({direction:"incoming",status:"accepted",ownerEmail:"A@b.com"},[])'),true);
 assert.equal(run('canShareBack({direction:"incoming",status:"accepted",ownerEmail:"A@b.com"},[{direction:"outgoing",status:"pending",recipientEmail:"a@b.com"}])'),false);

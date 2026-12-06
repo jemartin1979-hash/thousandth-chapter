@@ -536,33 +536,33 @@ function parseImportTable(text,delimiter=','){
 }
 function importText(row,...keys){return keys.map(k=>String(row[k]||'').trim()).find(Boolean)||''}
 function importedBook(row,o){
- const get=(...keys)=>importText(row,...keys),title=get('title','booktitle'),author=get('authors','author','primaryauthor','authorname','authorlf','authorfirstlast');
+ const get=(...keys)=>importText(row,...keys),title=get('title','booktitle'),author=get('authors','author','primaryauthor','authorname','authorlf','authorfirstlast','authorlastfirst');
  if(!title||title.length>1000)return null;
  const raw=[get('isbn13'),get('isbn','isbnuid'),get('isbn10')].map(v=>cleanISBN(v)).find(validISBN);
  const format=grFormat(get('format','binding','media','bookformat','mediatype','physicaldescription'));
- const state=get('readstatus','readingstatus','status','exclusiveshelf').toLowerCase();
+ const collection=get('collections').toLowerCase();const state=(get('readstatus','readingstatus','status','exclusiveshelf')||(/currently reading/.test(collection)?'reading':/read but unowned/.test(collection)?'read':/wishlist/.test(collection)?'to-read':'')).toLowerCase();
  const status= /^(read|finished|completed)$/.test(state)?'Finished':/^(currently.reading|reading|in.progress)$/.test(state)?'Reading':/^(did.not.finish|dnf|abandoned)$/.test(state)?'Did not finish':'Not started';
  const tbr=/^(to.read|tbr|unread|want.to.read)$/.test(state),rating=Number(get('starrating','rating','myrating'))||0;
- const pages=Number(get('pages','numberofpages','pagecount'))||0,added=grDate(get('dateadded','added'));
- const b={title,author,isbn:raw?normISBN(raw):'',format,publisher:get('publisher','publication'),published:get('publicationdate','yearpublished','date','publicationyear'),pages:pages>0?pages:'',genre:get('genre','genres'),series:get('series'),owned:o.owned&&!!format,tbr,wishlist:false,status,rating:o.ratings?Math.max(0,Math.min(5,Math.round(rating))):0,notes:o.reviews?get('review','myreview','notes','comments'):'',readings:[],added:added?added+'T00:00:00.000Z':'',cover:''};
- if(o.history){const dates=get('datesread','dateread','finished','datefinished').match(/\b\d{4}[/-]\d{1,2}[/-]\d{1,2}\b/g)||[];const finished=grDate(dates.at(-1));const started=grDate(get('datestarted','started'));if(finished)b.readings=[{started:started&&started<=finished?started:'',finished,note:''}]}
+ const pages=Number(get('pages','numberofpages','pagecount'))||0,added=grDate(get('dateadded','added','entrydate'));
+ const b={title,author,isbn:raw?normISBN(raw):'',format,publisher:get('publisher','publication'),published:get('publicationdate','yearpublished','date','publicationyear'),pages:pages>0?pages:'',genre:get('genre','genres'),series:get('series'),owned:o.owned&&!!format,tbr,wishlist:o.source==='librarything'&&/wishlist/.test(collection),status,rating:o.ratings?Math.max(0,Math.min(5,Math.round(rating))):0,notes:o.reviews?get('review','myreview','notes','comments'):'',readings:[],added:added?added+'T00:00:00.000Z':'',cover:''};
+ if(o.history){const dates=get('datesread','lastdateread','dateread','finished','datefinished').match(/\b\d{4}[/-]\d{1,2}[/-]\d{1,2}\b/g)||[];const finished=grDate(dates.at(-1));const started=grDate(get('datestarted','started'));if(finished)b.readings=[{started:started&&started<=finished?started:'',finished,note:''}]}
  return b;
 }
 function externalImportPlan(parsed,existing,o){
  const keys=parsed.headers;if(!keys.some(k=>['title','booktitle'].includes(k)))throw Error('No title column found. Select the correct export.');
- if(o.source==='storygraph'&&(!keys.includes('readstatus')||!keys.includes('authors')))throw Error('Choose an original StoryGraph CSV with Authors and Read Status columns.');
- if(o.source==='librarything'&&!keys.some(k=>['author','primaryauthor','authorlf','authorfirstlast','authors'].includes(k)))throw Error('Choose a LibraryThing tab-delimited export containing author information.');
- const stats={added:0,merged:0,skipped:0,conflicts:0,invalid:0,unknown:0},changes=[],current=[...existing];
- const identity=b=>grIdentity(b);
- const seen=new Set();
+ if(o.source==='storygraph'&&(!keys.includes('readstatus')||!keys.some(k=>['authors','author','authorlastfirst'].includes(k))))throw Error('Choose an original StoryGraph CSV with Author and Read Status columns.');
+ if(o.source==='librarything'&&!keys.some(k=>['author','primaryauthor','authorlf','authorfirstlast','authorlastfirst','authors'].includes(k)))throw Error('Choose a LibraryThing tab-delimited export containing author information.');
+ const stats={added:0,merged:0,skipped:0,conflicts:0,invalid:0,unknown:0},changes=[];
+ const identity=b=>grIdentity({...b,author:String(b.author||'').replace(/^([^,]+),\s*([^,]+)$/, '$2 $1')});
+ const seen=new Set(),byISBN=new Map(),byTitle=new Map(),ids=new Set();const index=b=>{ids.add(b.id);if(b.demo)return;const isbn=validISBN(cleanISBN(b.isbn||''))?normISBN(b.isbn):'';if(isbn)byISBN.set(isbn,[...(byISBN.get(isbn)||[]),b]);if(b.title&&b.author){const key=identity(b);byTitle.set(key,[...(byTitle.get(key)||[]),b])}};existing.forEach(index);
  for(const row of parsed.rows){
   const b=importedBook(row,o);if(!b){stats.invalid++;continue}if(o.scope==='read'&&b.status!=='Finished'||o.scope==='tbr'&&!b.tbr)continue;if(o.owned&&!b.format)stats.unknown++;
   const key=b.isbn||identity(b)+'|'+b.format;if(seen.has(key)){stats.skipped++;continue}seen.add(key);
-  const candidates=current.filter(x=>!x.demo&&(b.isbn&&validISBN(cleanISBN(x.isbn||''))&&normISBN(x.isbn)===b.isbn||(!b.isbn||!x.isbn)&&b.author&&identity(x)===identity(b)&&(!b.format||!x.format||x.format===b.format)));
+  const candidates=[...new Set([...(b.isbn?byISBN.get(b.isbn)||[]:[]),...(b.author?(byTitle.get(identity(b))||[]).filter(x=>(!b.isbn||!x.isbn)&&(!b.format||!x.format||x.format===b.format)):[])])];
   if(candidates.length>1){stats.conflicts++;continue}
   if(candidates.length){stats.skipped++;continue}
-  const id='external-'+o.source+'-'+encodeURIComponent(key).slice(0,600);if(current.some(x=>x.id===id)){stats.conflicts++;continue}
-  b.id=id;current.push(b);changes.push({id,next:b});stats.added++;
+  const id='external-'+o.source+'-'+encodeURIComponent(key).slice(0,600);if(ids.has(id)){stats.conflicts++;continue}
+  b.id=id;index(b);changes.push({id,next:b});stats.added++;
  }
  return {stats,changes};
 }

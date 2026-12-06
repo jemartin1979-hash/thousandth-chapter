@@ -148,8 +148,3 @@ dialog.book-dialog[open]{display:flex;flex-direction:column;overflow:hidden;padd
 .connection-email.single-line-email{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 #requiredUpdateGate{width:min(calc(100% - 24px),480px);padding:20px}
 #requiredUpdateGate::backdrop{background:#111c}
-
-/* v1.12.2 — compact Android navigation. Capacitor already applies native system insets. */
-.native-android nav{padding:3px 4px 2px}
-.native-android nav button{min-height:44px;padding:3px 2px 2px}
-.native-android main{padding-bottom:76px}

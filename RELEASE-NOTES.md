@@ -194,3 +194,11 @@
 - Each of the thirteen tiles has a unique gold-outline icon; counts and collection definitions are unchanged.
 - Android system Back closes the current dialog, returns existing-book edits to details after discard confirmation, or returns to the previous page with supported filters and scroll position restored. A double press at Home exits; mandatory update dialogs cannot be dismissed by Back.
 - Android's app navigation uses less vertical padding, relying on the existing native system-inset configuration for safe placement. Actual device layout should be verified.
+
+## 1.12.3 — Recovery update
+
+- Restore the v1.12.1 navigation and bottom bar; remove the new native Capacitor App dependency while investigating the v1.12.2 blank-screen report.
+- Retain consistent Home tile names and distinct collection icons.
+- Isolate optional native theme and update initialization failures from the library's startup. Display a startup status and a retry message if initialization fails.
+- Preserve the corrected Windows AAB staging and all library data, account, sharing and Firebase configuration. No migration or backend changes.
+- Test full-script web and Play startup with a simulated native failure. Real-device confirmation remains required.

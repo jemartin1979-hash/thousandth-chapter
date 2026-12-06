@@ -69,3 +69,7 @@ Download/extract this release and run `Build-Play-AAB.bat` with the existing upl
 ## v1.12.2 update
 
 Download/extract v1.12.2 and run `Build-Play-AAB.bat` using the same upload key and Firebase configuration. Expected: `The-Thousandth-Chapter-1.12.2-112021.aab`. The Android Back listener uses the Capacitor App plugin installed with normal npm dependencies. No new Firestore rules or Functions deployment is required.
+
+## v1.12.3 recovery update
+
+Download/extract the recovery release. Run `Build-Play-AAB.bat` using the same signing key and Firebase configuration. Expected: `The-Thousandth-Chapter-1.12.3-112031.aab`. Upload to the existing internal testing track. Do not uninstall, clear storage, or change Firebase. Confirm the app opens and shows the existing library; the experimental Android Back navigation is temporarily removed.

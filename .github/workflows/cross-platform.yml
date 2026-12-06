@@ -1,7 +1,7 @@
 name: Cross-platform foundation
 on:
   push:
-    branches: [v1.7-cross-platform, play-v1.9.10]
+    branches: [v1.7-cross-platform, play-v1.10.0]
   workflow_dispatch:
 permissions:
   contents: read
@@ -70,7 +70,7 @@ jobs:
         run: bash scripts/verify-android-apk.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: thousandth-chapter-android-1.9.10
+          name: thousandth-chapter-android-1.10.0
           path: android/app/build/outputs/apk/debug/*.apk
       - name: Publish Android development update
         env:
@@ -83,7 +83,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Development release already exists; published builds are immutable."
           else
-            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --prerelease --latest=false --title "Android development $VERSION" --notes "Synchronized Play update status and improved More navigation; existing development Firebase rules unchanged."
+            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --prerelease --latest=false --title "Android development $VERSION" --notes "Redesigned share links and private Connected Libraries; requires development sharing rules and libraryConnections deployment."
           fi
   ios-foundation:
     if: github.event_name == 'workflow_dispatch'

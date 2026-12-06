@@ -1,8 +1,8 @@
-# Version 1.10.0 — development candidate
+# Version 1.10.0 — development release
 
 - Sharing dialog with Inventory/TBR/Wishlist independent checkboxes, optional expiry, secure development HTTPS links, restricted snapshots and revocation. Requires reviewed development-only sharing rules.
 - Connected Libraries: one-way private invitations to verified email, accept/decline, read-only live paginated browsing, leave/revoke. Requires new libraryConnections callable. No changes to private data or sign-in providers.
-- This candidate is separate from the published Android and web releases; no automatic live deployment until validated.
+- Development web and Android sideload releases only; Google Play internal testing uses the existing signed AAB workflow. Production remains unchanged. Deploy the libraryConnections callable before testing Connected Libraries.
 - Follow SHARING-V2.md and CONNECTED-LIBRARIES.md.
 
 ## 1.9.10 — Update status and More navigation consistency

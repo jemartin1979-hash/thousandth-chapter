@@ -39,9 +39,9 @@ Run Deploy-Development-Functions.bat to activate the new private feedback callab
 - Check every More tab: heading and slider stay above all cards; test mouse drag, click, keyboard arrows and touch swipe.
 - Development web hosting only is configured to update from this branch. Do not promote to public production.
 
-## v1.10.0 candidate
+## v1.10.0 update
 
 - Same upload key and Firebase Android JSON. Expected output The-Thousandth-Chapter-1.10.0-110001.aab.
 - Before testing the new features, verify the candidate rule emulator tests, compare the live DEVELOPMENT project rules and merge the sharedLibrariesV2 block. Run Deploy-Connected-Libraries.bat. Do not change production Firebase.
 - Test links and private connections from two approved accounts; never grant cross-account direct book reads.
-- Do not upload this candidate to Play until security validation completes and the development web version is updated.
+- Upload to the existing internal testing track only after the development web deployment succeeds and the libraryConnections callable is deployed.

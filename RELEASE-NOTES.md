@@ -1,3 +1,9 @@
+## 1.9.10 — Update status and More navigation consistency
+- Google Play update banner and Account & Updates share one live update state; opening the account tab refreshes stale or unknown status.
+- More heading and tab rail are always inserted above all cards, including the cloud account.
+- The themed tab scrollbar now supports mouse/touch dragging, track clicks, keyboard arrows and mouse-wheel scrolling; touch swiping remains intact.
+- No Firebase, account or data changes. Development web hosting and Android internal testing only.
+
 ## 1.9.9 — Internal testing stability
 - Linked sign-in methods and provider actions are displayed separately, one per row, with aligned disconnect buttons.
 - The sideload development APK has a visible DEV badge on both standard and round launcher artwork. Google Play and web icons retain the approved original branding. Existing development users must update the separate APK to see this badge.

@@ -48,3 +48,10 @@ header{container-type:size;container-type:inline-size}header small,header span:n
 .linked-method-management .linked-method-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;margin:0;padding:10px 0;border-bottom:1px solid var(--line)}
 .linked-method-row>span{min-width:0;overflow-wrap:anywhere}
 .linked-method-row>button{margin:0;white-space:nowrap;justify-self:end}
+
+/* More: accessible, operable themed horizontal scrollbar. */
+.more-scroll-track{height:18px;cursor:pointer;touch-action:none;background:transparent;overflow:visible;outline-offset:2px}
+.more-scroll-track::before{content:"";position:absolute;left:0;right:0;top:7px;height:4px;border-radius:99px;background:color-mix(in srgb,var(--gold) 22%,transparent);pointer-events:none}
+.more-scroll-track .more-scroll-thumb{top:7px;height:4px;background:var(--gold);pointer-events:none}
+.more-scroll-track:hover .more-scroll-thumb,.more-scroll-track:focus-visible .more-scroll-thumb{top:5px;height:8px}
+.more-scroll-track:focus-visible{outline:2px solid var(--gold);border-radius:4px}

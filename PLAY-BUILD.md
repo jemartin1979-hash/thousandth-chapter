@@ -1,6 +1,6 @@
 # Google Play internal testing (Windows)
 
-Version 1.9.10, code 109101, minimum API 24, package com.thethousandthchapter.app. Development Firebase project only.
+Version 1.10.0, code 110001, minimum API 24, package com.thethousandthchapter.app. Development Firebase project only.
 
 1. Install Android Studio, Android SDK Platform 36, Build Tools 35.0.0, JDK 21 (JAVA_HOME), Node.js 22 LTS and Python 3 with Windows py launcher. Accept SDK licenses.
 2. Run Create-Play-Upload-Key.bat. Back up %USERPROFILE%\.thousandthchapter\play-upload.jks and password securely. Re-running displays the existing certificate.
@@ -38,3 +38,10 @@ Run Deploy-Development-Functions.bat to activate the new private feedback callab
 - Confirm update status is identical in the banner and Account & Updates, even if Play availability changes while the page is open.
 - Check every More tab: heading and slider stay above all cards; test mouse drag, click, keyboard arrows and touch swipe.
 - Development web hosting only is configured to update from this branch. Do not promote to public production.
+
+## v1.10.0 candidate
+
+- Same upload key and Firebase Android JSON. Expected output The-Thousandth-Chapter-1.10.0-110001.aab.
+- Before testing the new features, verify the candidate rule emulator tests, compare the live DEVELOPMENT project rules and merge the sharedLibrariesV2 block. Run Deploy-Connected-Libraries.bat. Do not change production Firebase.
+- Test links and private connections from two approved accounts; never grant cross-account direct book reads.
+- Do not upload this candidate to Play until security validation completes and the development web version is updated.

@@ -1,3 +1,10 @@
+# Version 1.10.0 — development candidate
+
+- Sharing dialog with Inventory/TBR/Wishlist independent checkboxes, optional expiry, secure development HTTPS links, restricted snapshots and revocation. Requires reviewed development-only sharing rules.
+- Connected Libraries: one-way private invitations to verified email, accept/decline, read-only live paginated browsing, leave/revoke. Requires new libraryConnections callable. No changes to private data or sign-in providers.
+- This candidate is separate from the published Android and web releases; no automatic live deployment until validated.
+- Follow SHARING-V2.md and CONNECTED-LIBRARIES.md.
+
 ## 1.9.10 — Update status and More navigation consistency
 - Google Play update banner and Account & Updates share one live update state; opening the account tab refreshes stale or unknown status.
 - More heading and tab rail are always inserted above all cards, including the cloud account.

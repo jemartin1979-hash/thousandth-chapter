@@ -5,6 +5,7 @@ on:
     paths:
       - functions/**
       - functions-push/**
+      - scripts/check-beta-rules.py
       - firebase.push.json
       - scripts/test-push.cjs
       - scripts/test-profile-connections.cjs
@@ -37,6 +38,16 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Select deployment changes
+        id: changes
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "${{ github.event_name }}" = workflow_dispatch ] || ! git diff --quiet "$BEFORE" HEAD -- functions functions-push firebase.push.json; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -50,6 +61,10 @@ jobs:
           project_id: thousandth-chapter-dev
           workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
           service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Read active beta access rules
+        run: python3 scripts/check-beta-rules.py
       - name: Deploy selected beta Functions only
+        if: steps.changes.outputs.deploy == 'true'
         run: |
           npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.push.json --only functions:native-push

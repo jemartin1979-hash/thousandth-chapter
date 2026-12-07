@@ -43,6 +43,22 @@ class UploadTests(TestCase):
             bundle = Path(d) / "test.aab"
             bundle.write_bytes(b"test")
             mod.publish(session, bundle, "1.13.0", 113001)
+    def test_preflight_no_release(self):
+        s = Session()
+        mod.preflight(s)
+        self.assertEqual([method for method, _, _ in s.calls], ["POST", "GET", "DELETE"])
+    def test_safe_error_reason(self):
+        class Denied:
+            def request(self, *args, **kwargs):
+                r = Response({"error": {"status": "PERMISSION_DENIED", "details": [
+                    {"reason": "SERVICE_DISABLED", "metadata": {"secret": "never-print"}}],
+                    "message": "never-print"}})
+                r.ok = False
+                r.status_code = 403
+                return r
+        with self.assertRaisesRegex(RuntimeError, "HTTP 403 .*SERVICE_DISABLED") as cm:
+            mod.preflight(Denied())
+        self.assertNotIn("never-print", str(cm.exception))
     def test_only_internal(self):
         s = Session()
         self.run_release(s)

@@ -9,19 +9,52 @@ API = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications
 UPLOAD = f"https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/{PACKAGE}/edits"
 
 
-def publish(session, bundle, version, code):
-    def request(method, url, **kwargs):
-        response = session.request(method, url, timeout=300, **kwargs)
-        if not response.ok:
-            # Do not log request headers, credentials or response bodies.
-            raise RuntimeError(f"Google Play API {method} failed: HTTP {response.status_code}")
-        return response.json() if response.content else {}
+def request(session, method, url, **kwargs):
+    response = session.request(method, url, timeout=300, **kwargs)
+    if not response.ok:
+        # Classify only known reasons, never log raw provider messages or credentials.
+        known = {"SERVICE_DISABLED", "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+                 "IAM_PERMISSION_DENIED", "CONSUMER_INVALID", "API_KEY_SERVICE_BLOCKED",
+                 "PERMISSION_DENIED", "UNAUTHENTICATED", "accessNotConfigured",
+                 "permissionDenied", "forbidden", "insufficientPermissions",
+                 "userRateLimitExceeded", "quotaExceeded", "rateLimitExceeded"}
+        reasons = set()
+        try:
+            error = response.json().get("error", {})
+            candidates = [error.get("status")] + [
+                item.get("reason") for field in ("errors", "details")
+                for item in error.get(field, []) if isinstance(item, dict)]
+            reasons.update(r for r in candidates if isinstance(r, str) and r in known)
+            message = str(error.get("message", "")).lower()
+            if "has not been used" in message or "api is disabled" in message:
+                reasons.add("SERVICE_DISABLED")
+            if "caller does not have permission" in message:
+                reasons.add("permissionDenied")
+        except (ValueError, TypeError, AttributeError):
+            pass
+        detail = ", ".join(sorted(reasons)) or "no recognized reason"
+        raise RuntimeError(f"Google Play API {method} failed: HTTP {response.status_code} ({detail})")
+    return response.json() if response.content else {}
 
-    edit = request("POST", API, json={})["id"]
+
+def preflight(session):
+    edit = request(session, "POST", API, json={})["id"]
+    try:
+        request(session, "GET", f"{API}/{edit}/tracks")
+        print("Google Play API access confirmed.")
+    finally:
+        request(session, "DELETE", f"{API}/{edit}")
+
+
+def publish(session, bundle, version, code):
+    def call(method, url, **kwargs):
+        return request(session, method, url, **kwargs)
+
+    edit = call("POST", API, json={})["id"]
     base = f"{API}/{edit}"
     committed = False
     try:
-        tracks = request("GET", f"{base}/tracks").get("tracks", [])
+        tracks = call("GET", f"{base}/tracks").get("tracks", [])
         existing = [int(c) for track in tracks for release in track.get("releases", [])
                     for c in release.get("versionCodes", [])]
         if existing and code <= max(existing):
@@ -32,40 +65,50 @@ def publish(session, bundle, version, code):
         if any(r.get("status") != "completed" for r in internal.get("releases", [])):
             raise RuntimeError("Internal track contains an unfinished release; resolve in Play Console.")
         with Path(bundle).open("rb") as data:
-            uploaded = request("POST", f"{UPLOAD}/{edit}/bundles?uploadType=media",
+            uploaded = call("POST", f"{UPLOAD}/{edit}/bundles?uploadType=media",
                                data=data, headers={"Content-Type": "application/octet-stream"})
         if int(uploaded["versionCode"]) != code:
             raise RuntimeError("Uploaded bundle has unexpected version code.")
         release = {"name": version, "versionCodes": [str(code)], "status": "completed"}
-        request("PUT", f"{base}/tracks/internal", json={"track": "internal", "releases": [release]})
-        request("POST", f"{base}:validate")
-        request("POST", f"{base}:commit")
+        call("PUT", f"{base}/tracks/internal", json={"track": "internal", "releases": [release]})
+        call("POST", f"{base}:validate")
+        call("POST", f"{base}:commit")
         committed = True
         print(f"Google Play internal testing release {version} ({code}) committed.")
     finally:
         if not committed:
             # If the edit was not committed, abandon only this edit, not any app release.
             try:
-                request("DELETE", base)
+                call("DELETE", base)
             except Exception:
                 print("Could not clean up the uncommitted edit; check Play Console.")
 
 
 def main():
-    from google.oauth2 import service_account
-    from google.auth.transport.requests import AuthorizedSession
-    bundle, version, code = sys.argv[1:]
+    args = sys.argv[1:]
+    check_only = args == ["--preflight"]
+    if check_only:
+        with authorized_session() as session:
+            preflight(session)
+        return
+    bundle, version, code = args
     parts = version.split(".")
     if len(parts) != 3 or not all(p.isdigit() for p in parts):
         raise ValueError("Invalid release version")
     major, minor, patch = map(int, parts)
     if minor >= 100 or patch >= 100 or int(code) != (major*10000 + minor*100 + patch)*10 + 1:
         raise ValueError("Release version code mismatch")
+    with authorized_session() as session:
+        publish(session, bundle, version, int(code))
+
+
+def authorized_session():
+    from google.oauth2 import service_account
+    from google.auth.transport.requests import AuthorizedSession
     credentials = service_account.Credentials.from_service_account_info(
         json.loads(os.environ.pop("PLAY_SERVICE_ACCOUNT")),
         scopes=["https://www.googleapis.com/auth/androidpublisher"])
-    with AuthorizedSession(credentials) as session:
-        publish(session, bundle, version, int(code))
+    return AuthorizedSession(credentials)
 
 
 if __name__ == "__main__":

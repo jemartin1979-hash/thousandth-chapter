@@ -1,0 +1,21 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const src=fs.readFileSync('app.js','utf8');
+const segment=src.slice(src.indexOf('const nativePushKinds='),src.indexOf('function initializeNativePush('));
+let localUid='a',platform='android',sent=[],channels=[],dest=[],duringChannel;
+const ctx={isAndroidNative:()=>platform==='android',cloudReady:true,cloudUser:{uid:'a'},pushLocal:()=>({uid:localUid}),openMore:x=>dest.push(x),Capacitor:{Plugins:{LocalNotifications:{createChannel:async x=>{channels.push(x);duringChannel?.()},schedule:async x=>sent.push(x)}}}};
+vm.createContext(ctx);vm.runInContext(segment,ctx);
+const run=s=>vm.runInContext(s,ctx);
+(async()=>{
+ await run("presentAndroidPush({notification:{data:{kind:'invitation'}}})");
+ assert.equal(sent.length,1);assert.equal(sent[0].notifications[0].body,'You have a new library connection invitation.');
+ assert.equal(channels[0].id,'ttc_library_alerts');assert.equal(channels[0].importance,4);
+ await run("presentAndroidPush({notification:{data:{kind:'revoked'}}})");assert.equal(sent.length,2);
+ assert.equal(sent[1].notifications[0].extra.kind,'revoked');
+ await run("presentAndroidPush({notification:{data:{kind:'unknown'}}})");assert.equal(sent.length,2);
+ platform='ios';await run("presentAndroidPush({notification:{data:{kind:'test'}}})");assert.equal(sent.length,2);
+ platform='android';localUid='b';await run("presentAndroidPush({notification:{data:{kind:'test'}}})");assert.equal(sent.length,2);
+ localUid='a';duringChannel=()=>{ctx.cloudUser={uid:'b'};localUid='b'};
+ await run("presentAndroidPush({notification:{data:{kind:'test'}}})");assert.equal(sent.length,2);
+ duringChannel=null;run("openPushDestination('revoked')");run("openPushDestination('bookAdded')");assert.deepEqual(dest,['sharing','sharing']);
+ console.log('PASS: Android native notification details, channel, revocation, account switch, iOS isolation and tap routing');
+})().catch(e=>{console.error(e);process.exitCode=1});

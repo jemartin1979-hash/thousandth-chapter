@@ -41,11 +41,18 @@ function profileConnections({db,HttpsError,project,now=()=>Date.now()}){
     return item;
    }).sort((a,b)=>String(a.libraryName).localeCompare(String(b.libraryName)))};
   }
-  if(!['leave','revoke'].includes(data.action)||typeof data.id!=='string'||!/^[a-f0-9]{64}$/.test(data.id))fail('invalid-argument','Invalid connection action.');
+  if(!['leave','revoke','editCollections'].includes(data.action)||typeof data.id!=='string'||!/^[a-f0-9]{64}$/.test(data.id))fail('invalid-argument','Invalid connection action.');
   const ref=root.doc(data.id);
   return db.runTransaction(async tx=>{
    const [snap,grant]=await Promise.all([tx.get(ref),tx.get(approved(uid))]),r=snap.data();
    if(!r||grant.data()?.enabled!==true)fail('permission-denied','Connection unavailable.');
+   if(data.action==='editCollections'){
+    if(r.ownerUid!==uid||r.status!=='accepted'||!r.guestUid||(await tx.get(approved(r.guestUid))).data()?.enabled!==true)fail('permission-denied','Connection unavailable.');
+    if(!Array.isArray(data.collections)||!data.collections.length||data.collections.some(k=>!['owned','tbr','wishlist'].includes(k)))fail('invalid-argument','Select valid shared lists.');
+    const collections=['owned','tbr','wishlist'].filter(k=>data.collections.includes(k));
+    if(JSON.stringify(collections)!==JSON.stringify(r.collections))tx.set(ref,{...r,collections});
+    return {status:'accepted',collections};
+   }
    const revoke=data.action==='revoke'&&r.ownerUid===uid,leave=data.action==='leave'&&r.status==='accepted'&&r.guestUid===uid;
    if(!revoke&&!leave)fail('permission-denied','Connection unavailable.');
    if(r.status==='accepted'){

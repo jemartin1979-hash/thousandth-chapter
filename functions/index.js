@@ -205,7 +205,8 @@ const accountAlertText={
  requiredUpdate:'A required app update is available.',
  readingGoal:'You reached a reading goal milestone!',
  collectionGoal:'You reached a physical collection goal milestone!',
-  borrowedDue:'A borrowed book is due today. Open your library to see it.'
+  borrowedDue:'A borrowed book is due today. Open your library to see it.',
+  wishlistMatch:'A book on your wishlist is available in a connected library.'
 };
 async function sendOptionalAlert(id,incoming){
  if(!/^library-alert-[0-9a-f]{64}$/.test(id))return;

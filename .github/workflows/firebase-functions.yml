@@ -7,6 +7,8 @@ on:
       - functions-push/**
       - scripts/test-beta.cjs
       - scripts/test-invitation-source.py
+      - scripts/select-backend-changes.py
+      - scripts/test-select-backend-changes.py
       - scripts/update-invitation-source.py
       - scripts/check-beta-rules.py
       - firebase.push.json
@@ -45,12 +47,14 @@ jobs:
           node scripts/test-borrowed-reminders.cjs
           node scripts/test-goal-alerts.cjs
       - run: python3 -B scripts/test-invitation-source.py
+      - run: python3 -B scripts/test-select-backend-changes.py
   deploy:
     if: github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
+      actions: read
       contents: read
       id-token: write
     steps:
@@ -60,24 +64,8 @@ jobs:
       - name: Select deployment changes
         id: changes
         env:
-          BEFORE: ${{ github.event.before }}
-        run: |
-          # A failed run may have updated only part of the release. Compare the
-          # public repository's most recent successful deployment before selecting units.
-          runs_url="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/firebase-functions.yml/runs"
-          last_deployed=$(curl --fail --silent --show-error --retry 3 \
-            "$runs_url?branch=backend-release&status=success&per_page=1" | jq -r '.workflow_runs[0].head_sha // empty')
-          if [[ -n "$last_deployed" ]]; then
-            [[ "$last_deployed" =~ ^[a-f0-9]{40}$ ]]
-            git fetch --quiet --no-tags --depth=1 origin "$last_deployed"
-            BEFORE="$last_deployed"
-          fi
-          echo "base=$BEFORE" >> "$GITHUB_OUTPUT"
-          for unit in functions functions-push; do
-            if [ "${{ github.event_name }}" = workflow_dispatch ] || ! git diff --quiet "$BEFORE" HEAD -- "$unit"; then
-              echo "$unit=true" >> "$GITHUB_OUTPUT"
-            fi
-          done
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/select-backend-changes.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -104,7 +92,7 @@ jobs:
           npm install --prefix functions
           for name in libraryConnections notifyAdminIssue sendInvitation; do
             echo "Checking deployment for $name"
-            if [[ "${{ github.event_name }}" != workflow_dispatch ]]; then
+            if [[ -n "$BEFORE" && "${{ github.event_name }}" != workflow_dispatch ]]; then
               paths=(functions/index.js functions/package-lock.json)
               if ! diff -q <(git show "$BEFORE:functions/package.json" | jq -S 'del(.scripts.test)') \
                            <(jq -S 'del(.scripts.test)' functions/package.json) >/dev/null; then

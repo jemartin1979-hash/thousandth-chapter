@@ -34,14 +34,14 @@ exports.trackLibraryAlertPreferences=onDocumentWritten({region:'us-central1',max
  await finishJobs([goals.preferencesEvent(event),releases.preferencesEvent(event)]);
 });
 const {alertWorker}=require('./run-alert-work');
-exports.deliverSharedBookDigests=onRequest({
- region:'us-central1',invoker:'private',maxInstances:1,concurrency:1,timeoutSeconds:300
-}, alertWorker({
+const processDueAlerts=alertWorker({
  db:getFirestore(),project:()=>process.env.GCLOUD_PROJECT,runJobs:async ()=>{
   const {alerts,loans,goals,releases}=alertJobs();
   await finishJobs([alerts.flushDigests(),alerts.retryAlertMail(),loans.flush(),goals.flush(),releases.flush()]);
  }
-}));
+});
+const workerOptions={region:'us-central1',maxInstances:1,concurrency:1,timeoutSeconds:300};
+exports.deliverSharedBookDigests=onRequest({...workerOptions,invoker:'private'},processDueAlerts);
 
 const {profileConnections}=require('./connections');
 exports.libraryProfileConnections=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:45},request=>profileConnections({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT})(request));
@@ -60,3 +60,6 @@ exports.claimTesterApproval = onCall({region:'us-central1',maxInstances:3,timeou
   if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev') fail('failed-precondition','Development project only.');
   return claimTesterApproval(request,{auth:getAuth(),db:getFirestore(),fail,timestamp:()=>FieldValue.serverTimestamp()});
 });
+
+const {githubAlertTimer}=require('./github-alert-timer');
+exports.githubLibraryAlertTimer=onRequest({...workerOptions,invoker:'public'},githubAlertTimer(processDueAlerts));

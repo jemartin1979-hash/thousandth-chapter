@@ -36,6 +36,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --prefix functions
+      - run: npm install --prefix functions-push
       - name: Test mail, enrollment, notification delivery and alert scheduling
         run: |
           node --check functions/index.js
@@ -48,6 +49,7 @@ jobs:
           node scripts/test-borrowed-reminders.cjs
           node scripts/test-goal-alerts.cjs
           node scripts/test-alert-worker.cjs
+          node --test functions-push/test-github-alert-timer.cjs
       - run: python3 -B scripts/test-invitation-source.py
       - run: python3 -B scripts/test-select-backend-changes.py
   deploy:
@@ -123,7 +125,7 @@ jobs:
             fi
           done
       - name: Deploy beta enrollment and notification functions
-        if: steps.changes.outputs.functions-push == 'true'
+        if: steps.changes.outputs.functions-push == 'true' && steps.changes.outputs.timer-only != 'true'
         run: |
           config=(--non-interactive --project thousandth-chapter-dev --config firebase.push.json)
           callables=(nativePush betaAdministration claimTesterApproval libraryProfileConnections)
@@ -140,7 +142,7 @@ jobs:
             test "$state" = ACTIVE
           done
       - name: Deploy private notification worker
-        if: steps.changes.outputs.functions-push == 'true'
+        if: steps.changes.outputs.functions-push == 'true' && steps.changes.outputs.timer-only != 'true'
         run: |
           npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.push.json --only functions:native-push:deliverSharedBookDigests
           state=$(gcloud functions describe deliverSharedBookDigests --gen2 --region us-central1 \
@@ -148,3 +150,12 @@ jobs:
           test "$state" = ACTIVE
           gcloud functions describe deliverSharedBookDigests --gen2 --region us-central1 \
             --project thousandth-chapter-dev --format='value(serviceConfig.uri)'
+      - name: Deploy GitHub authenticated notification timer
+        if: steps.changes.outputs.functions-push == 'true'
+        run: |
+          name=githubLibraryAlertTimer
+          npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev \
+            --config firebase.push.json --only "functions:native-push:$name"
+          state=$(gcloud functions describe "$name" --gen2 --region us-central1 \
+            --project thousandth-chapter-dev --format='value(state)')
+          test "$state" = ACTIVE

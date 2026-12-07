@@ -46,7 +46,15 @@ def main():
     for sha in set(revisions.values()):
         subprocess.run(["git", "fetch", "--quiet", "--no-tags", "--depth=1", "origin", sha], check=True)
     dispatch = os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
-    output = []
+    # A release may explicitly ship the GitHub-authenticated timer on its own.
+    # Native deployment baselines only advance when their own steps actually run.
+    target = subprocess.check_output(
+        ["git", "log", "-1", "--format=%(trailers:key=Firebase-Only,valueonly)"], text=True
+    ).strip()
+    if target not in ("", "githubLibraryAlertTimer"):
+        raise ValueError("Unrecognized Firebase-Only release target.")
+    timer_only = not dispatch and target == "githubLibraryAlertTimer"
+    output = [f"timer-only={str(timer_only).lower()}"]
     for unit in DEPLOY_STEPS:
         previous = revisions.get(unit)
         if previous:
@@ -56,7 +64,7 @@ def main():
             changed = diff.returncode == 1
         else:
             changed = True
-        selected = dispatch or changed
+        selected = (unit == "functions-push") if timer_only else (dispatch or changed)
         print(f"{unit} last deployed revision {previous or 'unknown'}, selected {selected}.")
         output.append(f"{unit}={str(selected).lower()}")
         if unit == "functions":

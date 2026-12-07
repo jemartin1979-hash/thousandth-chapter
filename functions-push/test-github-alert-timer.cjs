@@ -1,0 +1,60 @@
+'use strict';
+const assert = require('node:assert/strict');
+const {test} = require('node:test');
+const {githubTimerVerifier, githubAlertTimer} = require('./github-alert-timer');
+const repository = 'jemartin1979-hash/thousandth-chapter';
+const ref = 'refs/heads/main';
+const claims = {
+  iss:'https://token.actions.githubusercontent.com',
+  aud:'https://us-central1-thousandth-chapter-dev.cloudfunctions.net/githubLibraryAlertTimer',
+  repository, repository_id:'1482301396', repository_owner_id:'363984871',
+  ref, ref_type:'branch', workflow_ref:repository+'/.github/workflows/library-alert-timer.yml@'+ref,
+  sub:'repo:jemartin1979-hash@363984871/thousandth-chapter@1482301396:ref:'+ref,
+  event_name:'schedule'
+};
+
+test('accepts the exact signed scheduled or dispatched workflow on main',async () => {
+  const {generateKeyPair, SignJWT, createLocalJWKSet, exportJWK} = await import('jose');
+  const key = await generateKeyPair('RS256'), second = await generateKeyPair('RS256');
+  const pub = await exportJWK(key.publicKey);
+  const authenticate = await githubTimerVerifier(createLocalJWKSet({keys:[{...pub,kid:'test',alg:'RS256'}]}));
+  const time = Math.floor(Date.now()/1000);
+  const sign = (overrides={}, signer=key.privateKey) => new SignJWT({...claims, iat:time, nbf:time-1, exp:time+300, ...overrides})
+    .setProtectedHeader({alg:'RS256',kid:'test'}).sign(signer);
+  assert.equal(await authenticate(await sign()), time);
+  assert.equal(await authenticate(await sign({sub:'repo:'+repository+':ref:'+ref,event_name:'workflow_dispatch'})), time);
+  const badClaims = [
+    {iss:'https://example.net'},{aud:'unrelated'},{aud:[claims.aud,'another-service']},{sub:'arbitrary'},
+    {repository:'somebody-else/thousandth-chapter'},{repository_id:'1234'},{repository_owner_id:'1234'},
+    {ref:'refs/heads/feature'},{ref_type:'tag'},{workflow_ref:repository+'/.github/workflows/other.yml@'+ref},
+    {job_workflow_ref:'fork/other/.github/workflows/file.yml@'+ref},{event_name:'pull_request_target'},
+    {exp:time-10},{iat:time-310},{nbf:time+60}
+  ];
+  for (const override of badClaims) await assert.rejects(authenticate(await sign(override)),undefined,JSON.stringify(override));
+  await assert.rejects(authenticate(await sign({},second.privateKey)));
+  await assert.rejects(authenticate('invalid.unsigned.payload'));
+});
+
+
+test('authenticates before invoking the shared worker, returns status only, and retries unavailable JWKS',async () => {
+  const calls=[];
+  const worker = async(request,response) => {
+    calls.push(request);
+    return response.status(204).end();
+  };
+  async function result(auth, keyError) {
+    const response={status(status){this.code=status;return this;},end(){return this.code;}};
+    const authenticate = async token=>{
+      if (keyError) throw keyError;
+      if (token!=='valid') throw Error('Invalid');
+    };
+    return githubAlertTimer(worker, authenticate)({get:name=>name==='authorization'?auth:undefined},response);
+  }
+  assert.equal(await result(undefined),401);
+  assert.equal(await result('Whatever valid'),401);
+  assert.equal(await result('Bearer wrong'),401);
+  assert.equal(await result('Bearer valid',Object.assign(Error(),{code:'ERR_JWKS_TIMEOUT'})),503);
+  assert.equal(calls.length,0);
+  assert.equal(await result('Bearer valid'),204);
+  assert.equal(calls.length,1);
+});

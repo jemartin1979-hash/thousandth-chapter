@@ -1,3 +1,6 @@
+# Version 1.13.4 — Profile button layout
+- Place Continue and Sign Out side by side with equal widths, clear themed borders and accessible touch targets. No profile data or authentication changes.
+
 # Version 1.13.3 — Personal profiles and connection notifications
 - First and last names are required during initial approved account setup, including the first online launch for existing users. Photo is optional; use an existing photo or the device photo picker. Manage → My Profile allows changes later.
 - Profile names and optional avatars appear in accepted shared-library connections and on incoming, unexpired invitations. The server projects only those fields to authorized, approved accounts; no public profile search. Names are prefilled from the sign-in account when available, and Google photos can be explicitly selected when accessible.

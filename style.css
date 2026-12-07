@@ -196,3 +196,10 @@ html:not(.native-app) #toast.toast-success{position:fixed;bottom:calc(90px + env
 .profile-message{color:#b33a3a}
 .connection-heading .profile-avatar+strong{flex:1;min-width:0;overflow-wrap:anywhere}
 .connection-library-name{margin:6px 0;font-weight:600}
+
+.profile-submit-actions{display:flex;gap:10px;align-items:stretch;margin-top:12px}
+.profile-submit-actions>button{flex:1 1 0;min-width:0;min-height:48px;border:2px solid var(--gold);border-radius:9px;padding:10px 6px;font-weight:600;text-align:center}
+.profile-submit-actions>button.primary{background:var(--green);color:var(--headerInk)}
+.profile-submit-actions>button.secondary{background:var(--card);color:var(--ink)}
+.profile-submit-actions>button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.profile-submit-actions>button:active:not(:disabled){filter:brightness(.9)}

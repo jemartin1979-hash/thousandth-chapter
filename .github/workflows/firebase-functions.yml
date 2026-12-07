@@ -5,6 +5,8 @@ on:
     paths:
       - functions/**
       - functions-push/**
+      - scripts/test-beta.cjs
+      - scripts/update-invitation-source.py
       - scripts/check-beta-rules.py
       - firebase.push.json
       - scripts/test-push.cjs
@@ -27,7 +29,8 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --prefix functions
-      - run: node --check functions/index.js && node --check functions-push/index.js && npm --prefix functions test && node scripts/test-push.cjs && node scripts/test-profile-connections.cjs
+      - run: node --check functions/index.js && node --check functions-push/index.js && npm --prefix functions test && node scripts/test-push.cjs && node scripts/test-profile-connections.cjs && node scripts/test-beta.cjs
+      - run: python3 -B scripts/test-invitation-source.py
   deploy:
     if: github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
     needs: verify
@@ -45,9 +48,11 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: |
-          if [ "${{ github.event_name }}" = workflow_dispatch ] || ! git diff --quiet "$BEFORE" HEAD -- functions functions-push firebase.push.json; then
-            echo 'deploy=true' >> "$GITHUB_OUTPUT"
-          fi
+          for unit in functions functions-push; do
+            if [ "${{ github.event_name }}" = workflow_dispatch ] || ! git diff --quiet "$BEFORE" HEAD -- "$unit"; then
+              echo "$unit=true" >> "$GITHUB_OUTPUT"
+            fi
+          done
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -64,7 +69,20 @@ jobs:
       - uses: google-github-actions/setup-gcloud@v3
       - name: Read active beta access rules
         run: python3 scripts/check-beta-rules.py
-      - name: Deploy selected beta Functions only
-        if: steps.changes.outputs.deploy == 'true'
+      - name: Deploy owner-only beta invitation email
+        if: steps.changes.outputs.functions == 'true'
+        run: |
+          npm install --prefix functions
+          baseline="$RUNNER_TEMP/invitation-before.json"
+          log="$RUNNER_TEMP/invitation-deploy.log"
+          python3 scripts/update-invitation-source.py capture "$baseline"
+          if ! npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.json --only functions:sendInvitation > "$log" 2>&1; then
+            if ! python3 scripts/update-invitation-source.py recover "$baseline" "$log"; then
+              tail -20 "$log"
+              exit 1
+            fi
+          fi
+      - name: Deploy beta management and push functions
+        if: steps.changes.outputs.functions-push == 'true'
         run: |
           npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.push.json --only functions:native-push

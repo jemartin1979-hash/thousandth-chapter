@@ -1,7 +1,7 @@
 name: Android Google Play internal beta
 on:
   push:
-    branches: ['play-v*']
+    branches: ['play-v*', android-release-automation]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-upload:
-    if: startsWith(github.ref, 'refs/heads/play-v') && vars.TTC_ANDROID_BUILD_ENABLED == 'true'
+    if: (startsWith(github.ref, 'refs/heads/play-v') || github.ref == 'refs/heads/android-release-automation') && vars.TTC_ANDROID_BUILD_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -29,7 +29,7 @@ jobs:
           import json, os, re
           version=json.load(open('package.json'))['version']
           assert re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+',version)
-          assert os.environ['GITHUB_REF_NAME'] == 'play-v'+version
+          assert os.environ['GITHUB_REF_NAME'] in ('play-v'+version, 'android-release-automation')
           major,minor,patch=map(int,version.split('.'))
           assert minor<100 and patch<100
           code=(major*10000+minor*100+patch)*10+1
@@ -74,7 +74,8 @@ jobs:
           jarsigner -keystore "$key" -storetype PKCS12 -storepass:env KEY_PASSWORD -signedjar "$signed" android/app/build/outputs/bundle/release/app-release.aab ttc-upload
           jarsigner -verify "$signed" | tee "$RUNNER_TEMP/signature-check.txt"
           grep -Fq 'jar verified.' "$RUNNER_TEMP/signature-check.txt"
-          keytool -printcert -jarfile "$signed"
+          keytool -J-Duser.language=en -printcert -jarfile "$signed" | tee "$RUNNER_TEMP/upload-cert.txt"
+          grep -Fq "52:E2:68:02:6E:90:77:54:13:F2:AB:0C:F6:FB:22:C6:1F:52:78:B7" "$RUNNER_TEMP/upload-cert.txt" || { echo "::error::Signed bundle certificate does not match the registered upload key"; exit 1; }
           sha256sum "$signed"
       - uses: actions/upload-artifact@v4
         with:
@@ -82,7 +83,7 @@ jobs:
           path: release-output/*.aab
           if-no-files-found: error
       - name: Upload to Google Play internal testing
-        if: vars.TTC_ANDROID_UPLOAD_ENABLED == 'true'
+        if: startsWith(github.ref, 'refs/heads/play-v') && vars.TTC_ANDROID_UPLOAD_ENABLED == 'true'
         env:
           PLAY_SERVICE_ACCOUNT: ${{ secrets.TTC_PLAY_SERVICE_ACCOUNT_JSON }}
           VERSION: ${{ steps.version.outputs.version }}

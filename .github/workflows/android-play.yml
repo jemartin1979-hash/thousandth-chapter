@@ -36,6 +36,14 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'],'a') as f:
               f.write(f'version={version}\ncode={code}\n')
           PY
+      - name: Check Google Play API access before building
+        if: startsWith(github.ref, 'refs/heads/play-v') && vars.TTC_ANDROID_UPLOAD_ENABLED == 'true'
+        env:
+          PLAY_SERVICE_ACCOUNT: ${{ secrets.TTC_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          test -n "$PLAY_SERVICE_ACCOUNT" || { echo "::error::Google Play service account secret missing"; exit 1; }
+          python3 -m pip install --break-system-packages 'google-auth[requests]>=2.40,<3'
+          python3 scripts/upload-play-internal.py --preflight
       - name: Validate and build Play bundle
         env:
           PLAY_FIREBASE_JSON: ${{ secrets.TTC_ANDROID_GOOGLE_SERVICES_JSON }}

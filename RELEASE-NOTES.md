@@ -1,3 +1,32 @@
+# Version 1.13.3 — Personal profiles and connection notifications
+- First and last names are required during initial approved account setup, including the first online launch for existing users. Photo is optional; use an existing photo or the device photo picker. Manage → My Profile allows changes later.
+- Profile names and optional avatars appear in accepted shared-library connections and on incoming, unexpired invitations. The server projects only those fields to authorized, approved accounts; no public profile search. Names are prefilled from the sign-in account when available, and Google photos can be explicitly selected when accessible.
+- Revoke sends a notification to the former viewer; leaving sends a notification to the library owner. The initiating user gets only the normal in-app confirmation. Legacy client deletions without a verified actor are intentionally silent rather than potentially self-directed.
+- Profile setup preserves libraries, preferences, goals, offline additions, and connections; an existing offline library remains accessible until the next online setup opportunity.
+- Deploy the isolated native-push backend first, then the optional Android, iOS and development web update (minimum supported 1.12.4).
+
+# Version 1.13.2 — Offline cataloging and personalized goals
+- Save new books offline after opening your signed-in library online; queued additions persist on-device and sync automatically when service returns.
+- Review duplicate books and choose the device copy, cloud copy, merged fields, or separate copies before syncing. Pending entries are removed only after cloud confirmation.
+- Independently hide the physical collection goal and annual reading challenge under Manage → Appearance without resetting historical totals.
+- Show a green confirmation when saving appearance settings; remove obsolete iPhone Safari installation instructions and suppress routine startup activity messages.
+- Include the confirmed iOS export-compliance declaration in signed builds. Optional update; minimum supported version remains 1.12.4.
+- Real-device offline recovery, duplicate resolution, goal visibility and store installation checks are required.
+
+# Version 1.13.1 — Notification reliability
+- Android foreground notifications display native alerts with event-specific text, a dedicated Library Notifications channel and tap-to-sharing support. Android push delivery uses high priority for these visible alerts.
+- When accepted shared-library access ends, the former viewer receives a privacy-safe notification (whether the owner revoked access or the viewer left). Duplicate and stale deletion events are suppressed. Existing iOS notification presentation is unchanged.
+- Notify connected viewers when a book is added to Inventory, TBR or Wishlist that is actually shared with them, including when an existing book joins a newly shared list. No private book details appear in the alert.
+- Optional beta update; minimum supported version remains 1.12.4. Real-device foreground/background tests required.
+
+# Version 1.13.0 — Native push notifications and Manage
+
+- Rename More to Manage and replace the navigation icon with themed sliders.
+- Opt-in native Android and iOS notifications for incoming and accepted library connections, with an enable/disable control and test notification under Manage → Account & Updates → Notifications. Existing email and in-app sharing remain available.
+- Server-only push device registration and generic lock-screen messages protect private library details. Web push is not included.
+- The isolated native-push codebase deployed successfully via keyless GitHub Actions. Existing email functions, Firestore rules, and library records are untouched.
+- Optional beta update (minimum supported 1.12.4). Android and iOS signed candidate builds passed; real-device notification and account-switch testing are required.
+
 # Version 1.12.5 — iOS layout and book search
 
 - Native iOS layout respects the top and bottom safe areas, with less unused space below navigation. Book details and editing dialogs stay within the visible screen and their controls remain above the scrollable content.

@@ -1,4 +1,5 @@
 const assert=require('node:assert/strict');
+const {disconnectKey}=require('../functions-push/connections');
 const {pushService}=require('../functions-push/push');
 class HttpsError extends Error{constructor(code,message){super(message);this.code=code}}
 const map=new Map(),sent=[];
@@ -28,11 +29,18 @@ map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:tru
  await event({params:e.params,data:{before:{data:()=>row},after:{data:()=>accepted}}});assert.equal(sent[2].token,a);
  const removed={params:e.params,data:{before:{data:()=>accepted},after:{data:()=>undefined}}};
  await event(removed);assert.equal(sent.length,3); // Ignore stale delete while access exists.
- map.delete('libraryConnectionsV1/connection');await event(removed);await event(removed);
+ map.delete('libraryConnectionsV1/connection');await event(removed);assert.equal(sent.length,3); // Legacy delete lacks actor: no misdirected alert.
+ map.set('libraryDisconnectEventsV1/'+disconnectKey('connection',accepted),{action:'revoke',actorUid:'a',recipientUid:'b'});await event(removed);await event(removed);
  assert.equal(sent.length,4);assert.equal(sent[3].token,b);assert.equal(sent[3].data.kind,'revoked');
  assert.match(sent[3].notification.body,/access|Access/);
  await event({params:e.params,data:{before:{data:()=>row},after:{data:()=>undefined}}});
  assert.equal(sent.length,4); // Cancelled pending invitation is not revoked access.
+ const left={...accepted,createdAt:now+2,acceptedAt:now+3};
+ map.set('libraryDisconnectEventsV1/'+disconnectKey('connection',left),{action:'leave',actorUid:'b',recipientUid:'a'});
+ const leaveEvent={params:e.params,data:{before:{data:()=>left},after:{data:()=>undefined}}};
+ await event(leaveEvent);await event(leaveEvent);assert.equal(sent.length,5);assert.equal(sent[4].token,a);assert.equal(sent[4].data.kind,'disconnected');
+ sent.pop(); // Keep existing book-event assertions unchanged.
+
  // Book-added events are scoped to the allowed lists, with one alert per recipient.
  const sharing={...accepted,collections:['tbr','wishlist']};map.set('libraryConnectionsV1/connection',sharing);
  const bookPath='users/a/books/book1';

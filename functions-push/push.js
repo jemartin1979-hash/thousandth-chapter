@@ -1,12 +1,14 @@
 'use strict';
 const {createHash}=require('node:crypto');
 const hash=s=>createHash('sha256').update(s).digest('hex');
+const {disconnectKey}=require('./connections');
 const TTL=30*86400000;
 const copy={
  test:'This is your test notification.',
  invitation:'You have a new library connection invitation.',
  accepted:'A library connection invitation was accepted.',
  revoked:'Access to a shared library has ended.',
+ disconnected:'A user disconnected from your shared library.',
  bookAdded:'A book was added to a list shared with you.'
 };
 function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
@@ -69,8 +71,13 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
   const before=event.data?.before.data(),after=event.data?.after.data();
   let uid,kind,stamp;
   if(!after&&before?.status==='accepted'){
-   // Accepted connections are deleted on revoke or leave. Do not claim who initiated it.
-   uid=before.guestUid;kind='revoked';stamp=before.acceptedAt;
+   // Only an authenticated, transactional removal identifies the actor. Legacy deletions
+   // without a marker must not send a potentially self-directed notification.
+   const marker=(await db.doc('libraryDisconnectEventsV1/'+disconnectKey(event.params.id,before)).get()).data();
+   if(marker?.action==='revoke'&&marker.actorUid===before.ownerUid&&marker.recipientUid===before.guestUid){uid=before.guestUid;kind='revoked'}
+   else if(marker?.action==='leave'&&marker.actorUid===before.guestUid&&marker.recipientUid===before.ownerUid){uid=before.ownerUid;kind='disconnected'}
+   else return;
+   if(uid===marker.actorUid)return;stamp=before.acceptedAt;
   }else if(after?.status==='pending'&&after.createdAt!==before?.createdAt&&after.expiresAt>now()){
    uid=after.recipientUid;kind='invitation';stamp=after.createdAt;
   }else if(before?.status==='pending'&&after?.status==='accepted'){
@@ -78,9 +85,9 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
   }else return;
   if(typeof uid!=='string'||!uid||!Number.isFinite(stamp)||!await approved(uid))return;
   const current=(await db.doc('libraryConnectionsV1/'+event.params.id).get()).data();
-  if(kind==='revoked'){if(current)return;}
+  if(['revoked','disconnected'].includes(kind)){if(current)return;}
   else if(current?.status!==after.status||current?.createdAt!==after.createdAt)return;
-  const log=db.doc('pushEventDeliveriesV1/'+hash(event.params.id+':'+kind+':'+stamp+(kind==='revoked'?':'+before.createdAt:'')));
+  const log=db.doc('pushEventDeliveriesV1/'+hash(event.params.id+':'+kind+':'+stamp+(['revoked','disconnected'].includes(kind)?':'+before.createdAt:'')));
   if(!await db.runTransaction(async tx=>{if((await tx.get(log)).exists)return false;tx.set(log,{kind,createdAt:now()});return true}))return;
   const devices=await root.where('uid','==',uid).limit(30).get();
   await Promise.allSettled(devices.docs.map(d=>send(d.data(),kind)));

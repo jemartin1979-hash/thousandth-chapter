@@ -20,3 +20,14 @@ Local-first iPhone PWA. No account required. The library starts empty; catalog r
 
 ## Version 1.1 update
 Upload all files to the existing repository root, replacing matching files. Do not delete website data: the IndexedDB database name and backup format are unchanged. Export a backup before updating. Signed-copy details and photographs are stored locally. Firebase sync is not configured; a registered web app configuration and secure database setup are still required.
+
+### Offline additions and optional goals (1.13.2)
+
+After signing in and opening the library online once on a device, existing approved users can reopen their cached library and add new books without cellular service or Wi-Fi. Use manual entry or scan the ISBN and enter the details manually if online metadata lookup is unavailable. New records (including locally captured photographs) are acknowledged only after the account-specific IndexedDB outbox is committed. Reconnect with the app open or return to the app; it retries automatically and does not remove a pending record until the cloud transaction succeeds. Existing synced book edits, settings, imports and account operations still require a connection.
+
+Potential duplicates are matched by ISBN, ASIN, or title/author/format when identifiers are absent. Review the pending copy and the live cloud copy, then choose Keep Device Copy, Keep Cloud Copy, Merge Copies (choose conflicting values), or Keep Both for separate physical copies. The cloud record is checked again before applying the resolution. Clearing application/browser data or uninstalling before synchronization can remove unsynced books; do not do so while the app reports pending additions.
+
+Manage → Appearance → Goals & Challenges independently hides either the physical collection goal or the annual reading challenge. Targets, ownership and dated reading history remain intact; enabling either goal again recalculates the existing progress.
+
+## Personal profiles (1.13.3)
+Complete first and last name at initial online launch; profile picture is optional. Edit under Manage → My Profile. Only authorized accepted library connections and recipients of your unexpired invitations can see your profile through the protected callable. Existing books, goals and preferences remain unchanged.

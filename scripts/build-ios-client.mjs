@@ -22,4 +22,4 @@ const html = await readFile(file, 'utf8');
 const marker = '<script src="app.js?';
 if (!html.includes(marker)) throw Error('Missing app script');
 await writeFile(file, html.replace(marker, '<script src="firebase-ios.js" defer></script>' + marker));
-console.log('iOS Firebase browser SDK bundled locally, before app.js');
+console.log('Firebase browser SDK bundled locally, before app.js');

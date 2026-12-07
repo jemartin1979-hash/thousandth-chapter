@@ -10,7 +10,8 @@ const templates = {
   requiredUpdate: 'A required update is available for The Thousandth Chapter.',
   readingGoal: 'You reached a reading goal milestone!',
   collectionGoal: 'You reached a physical collection goal milestone!',
-  borrowedDue:'A borrowed book is due today. Open your library to see it.'
+  borrowedDue:'A borrowed book is due today. Open your library to see it.',
+  wishlistMatch:'A book on your wishlist is available in a connected library.'
 };
 const legacyPush = new Set(['invitation','accepted','revoked','disconnected','bookAdded']);
 function channelChoices(preferences,kind) {

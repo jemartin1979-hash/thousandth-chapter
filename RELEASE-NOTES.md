@@ -1,3 +1,6 @@
+# Version 1.13.5 — Update button visibility
+- Give the required update action a full-width, high-visibility themed button with gold border. Make the optional update action clearly bordered too. Update behavior unchanged.
+
 # Version 1.13.4 — Profile button layout
 - Place Continue and Sign Out side by side with equal widths, clear themed borders and accessible touch targets. No profile data or authentication changes.
 

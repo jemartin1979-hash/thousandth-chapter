@@ -27,3 +27,5 @@ vm.createContext(context);vm.runInContext(play.replace('const playDistribution=f
  nav.buttons.find(x=>x.dataset.more==='feedback').onclick();assert.equal(feedback.hidden,false);assert.equal(account.hidden,true);
  console.log('PASS: shared update state + coalescing + banner dismissal + More heading/card order + pointer/keyboard/wheel controls + tab visibility');
 })().catch(e=>{console.error(e);process.exit(1)});
+
+require('node:assert/strict').match(require('node:fs').readFileSync('style.css','utf8'), /#requiredUpdateGate button\[data-required-now\]\{display:block;width:100%;min-height:48px;border:2px solid var\(--gold\)/);

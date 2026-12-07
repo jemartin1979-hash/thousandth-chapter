@@ -203,3 +203,8 @@ html:not(.native-app) #toast.toast-success{position:fixed;bottom:calc(90px + env
 .profile-submit-actions>button.secondary{background:var(--card);color:var(--ink)}
 .profile-submit-actions>button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .profile-submit-actions>button:active:not(:disabled){filter:brightness(.9)}
+
+#requiredUpdateGate button[data-required-now]{display:block;width:100%;min-height:48px;border:2px solid var(--gold);border-radius:9px;padding:12px 16px;background:var(--card);color:var(--ink);font-weight:700;text-align:center}
+#requiredUpdateGate button[data-required-now]:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+#requiredUpdateGate button[data-required-now]:active:not(:disabled){filter:brightness(.9)}
+.play-update-notice button[data-play-now]{border:2px solid var(--gold);min-height:44px}

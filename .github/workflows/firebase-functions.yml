@@ -16,6 +16,7 @@ on:
       - scripts/test-required-release-alerts.cjs
       - scripts/test-borrowed-reminders.cjs
       - scripts/test-goal-alerts.cjs
+      - scripts/test-alert-worker.cjs
       - scripts/test-profile-connections.cjs
       - .github/workflows/firebase-functions.yml
   workflow_dispatch:
@@ -46,6 +47,7 @@ jobs:
           node scripts/test-required-release-alerts.cjs
           node scripts/test-borrowed-reminders.cjs
           node scripts/test-goal-alerts.cjs
+          node scripts/test-alert-worker.cjs
       - run: python3 -B scripts/test-invitation-source.py
       - run: python3 -B scripts/test-select-backend-changes.py
   deploy:
@@ -123,7 +125,20 @@ jobs:
       - name: Deploy beta enrollment and notification functions
         if: steps.changes.outputs.functions-push == 'true'
         run: |
-          npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.push.json --only functions:native-push
-          state=$(gcloud scheduler jobs describe firebase-schedule-deliverSharedBookDigests-us-central1 \
-            --project thousandth-chapter-dev --location us-central1 --format='value(state)')
-          test "$state" = ENABLED
+          names=(nativePush notifyLibraryConnectionPush notifySharedBookPush betaAdministration claimTesterApproval trackLibraryAlertPreferences libraryProfileConnections)
+          targets=$(IFS=,; echo "${names[*]/#/functions:native-push:}")
+          npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.push.json --only "$targets"
+          for name in claimTesterApproval trackLibraryAlertPreferences; do
+            state=$(gcloud functions describe "$name" --gen2 --region us-central1 \
+              --project thousandth-chapter-dev --format='value(state)')
+            test "$state" = ACTIVE
+          done
+      - name: Deploy private notification worker
+        if: steps.changes.outputs.functions-push == 'true'
+        run: |
+          npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.push.json --only functions:native-push:deliverSharedBookDigests
+          state=$(gcloud functions describe deliverSharedBookDigests --gen2 --region us-central1 \
+            --project thousandth-chapter-dev --format='value(state)')
+          test "$state" = ACTIVE
+          gcloud functions describe deliverSharedBookDigests --gen2 --region us-central1 \
+            --project thousandth-chapter-dev --format='value(serviceConfig.uri)'

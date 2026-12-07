@@ -1,7 +1,6 @@
 'use strict';
-const {onCall,HttpsError}=require('firebase-functions/v2/https');
+const {onCall,onRequest,HttpsError}=require('firebase-functions/v2/https');
 const {onDocumentWritten}=require('firebase-functions/v2/firestore');
-const {onSchedule}=require('firebase-functions/v2/scheduler');
 const {initializeApp}=require('firebase-admin/app');
 const {getAuth}=require('firebase-admin/auth');
 const {getFirestore}=require('firebase-admin/firestore');
@@ -34,11 +33,15 @@ exports.trackLibraryAlertPreferences=onDocumentWritten({region:'us-central1',max
  const {goals,releases}=alertJobs();
  await finishJobs([goals.preferencesEvent(event),releases.preferencesEvent(event)]);
 });
-exports.deliverSharedBookDigests=onSchedule({region:'us-central1',schedule:'every 10 minutes',timeZone:'UTC',maxInstances:1,timeoutSeconds:300},async ()=>{
- if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
- const {alerts,loans,goals,releases}=alertJobs();
- await finishJobs([alerts.flushDigests(),alerts.retryAlertMail(),loans.flush(),goals.flush(),releases.flush()]);
-});
+const {alertWorker}=require('./run-alert-work');
+exports.deliverSharedBookDigests=onRequest({
+ region:'us-central1',invoker:'private',maxInstances:1,concurrency:1,timeoutSeconds:300
+}, alertWorker({
+ db:getFirestore(),project:()=>process.env.GCLOUD_PROJECT,runJobs:async ()=>{
+  const {alerts,loans,goals,releases}=alertJobs();
+  await finishJobs([alerts.flushDigests(),alerts.retryAlertMail(),loans.flush(),goals.flush(),releases.flush()]);
+ }
+}));
 
 const {profileConnections}=require('./connections');
 exports.libraryProfileConnections=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:45},request=>profileConnections({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT})(request));

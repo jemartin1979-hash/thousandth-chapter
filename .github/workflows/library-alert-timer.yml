@@ -1,0 +1,38 @@
+name: Library alert timer
+on:
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: ttc-beta-alert-worker
+  cancel-in-progress: false
+jobs:
+  invoke:
+    if: github.ref == 'refs/heads/backend-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      WORKER_URL: https://us-central1-thousandth-chapter-dev.cloudfunctions.net/deliverSharedBookDigests
+    steps:
+      - name: Authenticate to the private notification worker
+        id: identity
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+          create_credentials_file: false
+          token_format: id_token
+          id_token_audience: ${{ env.WORKER_URL }}
+          id_token_include_email: true
+      - name: Process due library notifications
+        env:
+          WORKER_TOKEN: ${{ steps.identity.outputs.id_token }}
+        run: |
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --max-time 330 --request POST --header "Authorization: Bearer $WORKER_TOKEN" "$WORKER_URL")
+          echo "Notification worker returned HTTP $status"
+          test "$status" = 204

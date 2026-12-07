@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 for name in CERTIFICATE CERT_PASSWORD PROFILE API_KEY API_KEY_ID API_ISSUER_ID APPLE_TEAM_ID; do
   if [[ -z "${!name:-}" ]]; then
     echo "::error::Missing signing or upload configuration: $name"
@@ -24,9 +25,14 @@ printf '%s' "$PROFILE" | base64 -D > "$WORK/profile.mobileprovision"
 security create-keychain -p "$PASSWORD" "$KEYCHAIN"
 security set-keychain-settings -lut 21600 "$KEYCHAIN"
 security unlock-keychain -p "$PASSWORD" "$KEYCHAIN"
+# Windows exports the leaf certificate and private key. Supply Apple's
+# official G3 intermediate (do not override the OS trust policy).
+curl --fail --silent --show-error --location https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer -o "$WORK/AppleWWDRCAG3.cer"
+security import "$WORK/AppleWWDRCAG3.cer" -k "$KEYCHAIN"
 security import "$WORK/cert.p12" -k "$KEYCHAIN" -P "$CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
 security set-key-partition-list -S apple-tool:,apple: -s -k "$PASSWORD" "$KEYCHAIN" >/dev/null
 security list-keychains -d user -s "$KEYCHAIN"
+security find-identity -v -p codesigning "$KEYCHAIN" | grep -F "Apple Distribution" >/dev/null || { echo "::error::Apple Distribution certificate and matching private key were not recognized"; exit 1; }
 security cms -D -i "$WORK/profile.mobileprovision" > "$WORK/profile.plist"
 UUID="$(/usr/libexec/PlistBuddy -c 'Print UUID' "$WORK/profile.plist")"
 PROFILE_NAME="$(/usr/libexec/PlistBuddy -c 'Print Name' "$WORK/profile.plist")"

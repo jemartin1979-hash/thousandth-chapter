@@ -1,3 +1,9 @@
+# Version 1.13.1 — Notification reliability
+- Android foreground notifications display native alerts with event-specific text, a dedicated Library Notifications channel and tap-to-sharing support. Android push delivery uses high priority for these visible alerts.
+- When accepted shared-library access ends, the former viewer receives a privacy-safe notification (whether the owner revoked access or the viewer left). Duplicate and stale deletion events are suppressed. Existing iOS notification presentation is unchanged.
+- Notify connected viewers when a book is added to Inventory, TBR or Wishlist that is actually shared with them, including when an existing book joins a newly shared list. No private book details appear in the alert.
+- Optional beta update; minimum supported version remains 1.12.4. Real-device foreground/background tests required.
+
 # Version 1.13.0 — Native push notifications and Manage
 
 - Rename More to Manage and replace the navigation icon with themed sliders.

@@ -43,14 +43,6 @@ jobs:
         run: |
           test -n "$PLAY_SERVICE_ACCOUNT" || { echo "::error::Google Play service account secret missing"; exit 1; }
           python3 -m pip install --break-system-packages 'google-auth[requests]>=2.40,<3'
-          # Compare identities without exposing any part of the credential in logs.
-          python3 - <<'PY_IDENTITY'
-          import hashlib, json, os
-          email=json.loads(os.environ['PLAY_SERVICE_ACCOUNT'])['client_email'].strip().lower()
-          digest=hashlib.sha256(email.encode()).hexdigest()
-          print('Matches service account shown in Play Console:', digest == '479329809e222f21ee191b2d3cd6d59bb70927a7a0fff787b44fea2caba087e4')
-          print('Matches dedicated TTC Play Publisher account:', digest == 'a2bd2bde54c6adcb5948ff150dc3c3204b82ab93b784d8a27e8f146e2c9d34e9')
-          PY_IDENTITY
           python3 scripts/upload-play-internal.py --preflight
       - name: Validate and build Play bundle
         env:

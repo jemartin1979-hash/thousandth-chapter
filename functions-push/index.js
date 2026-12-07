@@ -9,3 +9,4 @@ initializeApp();
 const service=()=>pushService({db:getFirestore(),messaging:getMessaging(),HttpsError,project:()=>process.env.GCLOUD_PROJECT});
 exports.nativePush=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:30},request=>service().callable(request));
 exports.notifyLibraryConnectionPush=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:60,document:'libraryConnectionsV1/{id}'},event=>service().event(event));
+exports.notifySharedBookPush=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:120,document:'users/{uid}/books/{bookId}'},event=>service().bookEvent(event));

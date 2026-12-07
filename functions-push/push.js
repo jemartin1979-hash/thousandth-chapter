@@ -5,7 +5,9 @@ const TTL=30*86400000;
 const copy={
  test:'This is your test notification.',
  invitation:'You have a new library connection invitation.',
- accepted:'A library connection invitation was accepted.'
+ accepted:'A library connection invitation was accepted.',
+ revoked:'Access to a shared library has ended.',
+ bookAdded:'A book was added to a list shared with you.'
 };
 function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
  const fail=(code,message)=>{throw new HttpsError(code,message)};
@@ -13,7 +15,7 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
  const approved=async uid=>(await db.doc('approvedUsers/'+uid).get()).data()?.enabled===true;
  const valid=t=>typeof t==='string'&&t.length>=20&&t.length<=4096&&/^[A-Za-z0-9_:\-.]+$/.test(t);
  const ref=t=>root.doc(hash(t));
- const options=(kind,token)=>({token,notification:{title:'The Thousandth Chapter',body:copy[kind]},data:{kind},android:{ttl:3600000,priority:'normal'},apns:{headers:{'apns-expiration':String(Math.floor(now()/1000)+3600)},payload:{aps:{sound:'default'}}}});
+ const options=(kind,token)=>({token,notification:{title:'The Thousandth Chapter',body:copy[kind]},data:{kind},android:{ttl:3600000,priority:'high',notification:{channelId:'ttc_library_alerts',sound:'default',icon:'ic_ttc_notification'}},apns:{headers:{'apns-expiration':String(Math.floor(now()/1000)+3600)},payload:{aps:{sound:'default'}}}});
  async function send(row,kind){
   if(!row?.token||row.expiresAt<=now()||!await approved(row.uid))return false;
   const device=ref(row.token),current=(await device.get()).data();
@@ -65,21 +67,50 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
  async function event(event){
   if(project()!=='thousandth-chapter-dev')return;
   const before=event.data?.before.data(),after=event.data?.after.data();
-  if(!after)return;
   let uid,kind,stamp;
-  if(after.status==='pending'&&after.createdAt!==before?.createdAt&&after.expiresAt>now()){
+  if(!after&&before?.status==='accepted'){
+   // Accepted connections are deleted on revoke or leave. Do not claim who initiated it.
+   uid=before.guestUid;kind='revoked';stamp=before.acceptedAt;
+  }else if(after?.status==='pending'&&after.createdAt!==before?.createdAt&&after.expiresAt>now()){
    uid=after.recipientUid;kind='invitation';stamp=after.createdAt;
-  }else if(before?.status==='pending'&&after.status==='accepted'){
+  }else if(before?.status==='pending'&&after?.status==='accepted'){
    uid=after.ownerUid;kind='accepted';stamp=after.acceptedAt;
   }else return;
   if(typeof uid!=='string'||!uid||!Number.isFinite(stamp)||!await approved(uid))return;
   const current=(await db.doc('libraryConnectionsV1/'+event.params.id).get()).data();
-  if(current?.status!==after.status||current?.createdAt!==after.createdAt)return;
-  const log=db.doc('pushEventDeliveriesV1/'+hash(event.params.id+':'+kind+':'+stamp));
+  if(kind==='revoked'){if(current)return;}
+  else if(current?.status!==after.status||current?.createdAt!==after.createdAt)return;
+  const log=db.doc('pushEventDeliveriesV1/'+hash(event.params.id+':'+kind+':'+stamp+(kind==='revoked'?':'+before.createdAt:'')));
   if(!await db.runTransaction(async tx=>{if((await tx.get(log)).exists)return false;tx.set(log,{kind,createdAt:now()});return true}))return;
   const devices=await root.where('uid','==',uid).limit(30).get();
   await Promise.allSettled(devices.docs.map(d=>send(d.data(),kind)));
  }
- return {callable,event};
+ async function bookEvent(event){
+  if(project()!=='thousandth-chapter-dev')return;
+  const {uid,bookId}=event.params||{},before=event.data?.before.data(),after=event.data?.after.data();
+  const stamp=event.data?.after.updateTime?.toMillis();
+  if(!uid||!bookId||!after||!Number.isFinite(stamp)||typeof event.id!=='string')return;
+  const added=['owned','tbr','wishlist'].filter(k=>after[k]===true&&before?.[k]!==true);
+  if(!added.length||!await approved(uid))return;
+  const connections=await db.collection('libraryConnectionsV1').where('ownerUid','==',uid).limit(51).get();
+  const book=db.doc('users/'+uid+'/books/'+bookId);
+  // Only accepted connections covering a newly added list qualify. Check live access and
+  // list membership in the reservation transaction, including the original acceptance time.
+  for(const snapshot of connections.docs){
+   const guest=snapshot.data()?.guestUid;
+   if(!guest||guest===uid||snapshot.data()?.status!=='accepted'||!await approved(guest))continue;
+   const log=db.doc('pushEventDeliveriesV1/'+hash('book:'+event.id+':'+guest));
+   const reserved=await db.runTransaction(async tx=>{
+    const [saved,current,currentBook,ownerGrant,guestGrant]=await Promise.all([tx.get(log),tx.get(snapshot.ref),tx.get(book),tx.get(db.doc('approvedUsers/'+uid)),tx.get(db.doc('approvedUsers/'+guest))]);
+    const connection=current.data(),record=currentBook.data();
+    if(saved.exists||ownerGrant.data()?.enabled!==true||guestGrant.data()?.enabled!==true||connection?.status!=='accepted'||connection.ownerUid!==uid||connection.guestUid!==guest||!Number.isFinite(connection.acceptedAt)||connection.acceptedAt>stamp||!Array.isArray(connection.collections)||!added.some(k=>connection.collections.includes(k)&&record?.[k]===true))return false;
+    tx.set(log,{kind:'bookAdded',createdAt:now()});return true;
+   });
+   if(!reserved)continue;
+   const devices=await root.where('uid','==',guest).limit(30).get();
+   await Promise.allSettled(devices.docs.map(d=>send(d.data(),'bookAdded')));
+  }
+ }
+ return {callable,event,bookEvent};
 }
 module.exports={pushService};

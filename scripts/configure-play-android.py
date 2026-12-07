@@ -90,11 +90,15 @@ elif phase == 'android':
     s = manifest.read_text()
     assert '</application>' in s
     s = s.replace('</application>', '<meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />\n    </application>')
+    s = s.replace('</application>', '<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="ttc_library_alerts" />\n        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_ttc_notification" />\n    </application>')
     manifest.write_text(s)
     res = root/'src/main/res'
     for folder in list(res.glob('mipmap-*')) + list(res.glob('drawable*')):
         for p in folder.glob('ic_launcher*'):
             if p.is_file(): p.unlink()
+    icon = res/'drawable'/'ic_ttc_notification.xml'
+    icon.parent.mkdir(parents=True, exist_ok=True)
+    icon.write_text('<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFF" android:pathData="M3,4 L10,4 L12,6 L14,4 L21,4 L21,19 L14,19 L12,21 L10,19 L3,19 Z M5,6 L5,17 L10,17 L11,18 L11,8 L9,6 Z M19,6 L15,6 L13,8 L13,18 L14,17 L19,17 Z" android:fillType="evenOdd"/></vector>')
     im = Image.open('icon-512.png').convert('RGBA')
     for density, size in [('mdpi',48),('hdpi',72),('xhdpi',96),('xxhdpi',144),('xxxhdpi',192)]:
         folder = res/('mipmap-'+density)

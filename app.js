@@ -1788,7 +1788,7 @@ function openPushDestination(kind){
  if(['invitation','accepted','revoked','disconnected','bookAdded'].includes(kind))openMore('sharing');
  else if(kind==='requiredUpdate')openMore('account');
  else if(kind==='borrowedDue')showList('borrowed');
- else if(kind==='readingGoal'||kind==='collectionGoal')go('home');
+ else if(kind==='readingGoal'||kind==='collectionGoal')go('goals');
 }
 async function presentAndroidPush(event){
  const local=androidLocalNotifications(),kind=event.notification?.data?.kind,uid=cloudUser?.uid;

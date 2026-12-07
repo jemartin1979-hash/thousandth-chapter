@@ -17,6 +17,12 @@ const run=s=>vm.runInContext(s,ctx);
  localUid='a';duringChannel=()=>{ctx.cloudUser={uid:'b'};localUid='b'};
  await run("presentAndroidPush({notification:{data:{kind:'test'}}})");assert.equal(sent.length,2);
  duringChannel=null;run("openPushDestination('revoked')");run("openPushDestination('bookAdded')");assert.deepEqual(dest,['sharing','sharing']);
+ ctx.go = page => dest.push(page);
+ for (const kind of ['readingGoal', 'collectionGoal']) {
+   dest.length = 0;
+   run(`openPushDestination('${kind}')`);
+   assert.deepEqual(dest, ['goals']);
+ }
  console.log('PASS: Android native notification details, channel, revocation, account switch, iOS isolation and tap routing');
 })().catch(e=>{console.error(e);process.exitCode=1});
 

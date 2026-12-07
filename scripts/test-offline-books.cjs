@@ -1,0 +1,62 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const src=fs.readFileSync('app.js','utf8');
+const segment=src.slice(src.indexOf('const defaults='),src.indexOf('async function importLegacy'));
+const isbn=src.slice(src.indexOf('function cleanISBN('),src.indexOf('async function fetchJSON('));
+const media=src.slice(src.indexOf('const media='),src.indexOf('const physical='));
+const copies=x=>JSON.parse(JSON.stringify(x));
+const disk=new Map(),server=new Map(),status=[],timers=[];
+let fail=false,approved=true,storageFail=false;
+const db={transaction(){const t={error:null,abort(){t.onabort?.()},objectStore(){return {get(k){const r={};queueMicrotask(()=>{r.result=disk.has(k)?copies(disk.get(k)):undefined;r.onsuccess?.();if(!storageFail)t.oncomplete?.();else{t.error=Error('Disk full');t.onerror?.()}});return r},put(v,k){if(storageFail)throw Error('Disk full');disk.set(k,copies(v))}}}};return t}};
+const snap=(k,v)=>({id:k,exists:()=>v!==undefined,data:()=>copies(v)});
+const sdk={
+ collection:(_,...p)=>p.join('/'),doc:(base,...p)=>typeof base==='string'?[base,...p].join('/'):p.join('/'),
+ getDocFromServer:async p=>p.startsWith('approvedUsers/')?snap(p,{enabled:approved}):snap(p,server.get(p)),
+ getDocsFromServer:async p=>({docs:[...server].filter(([k])=>k.startsWith(p+'/')).map(([k,v])=>snap(k.split('/').at(-1),v))}),
+ runTransaction:async(_,fn)=>{if(fail)throw Object.assign(Error('No service'),{code:'unavailable'});let writes=[];await fn({get:async k=>snap(k,server.get(k)),set:(k,v)=>writes.push([k,copies(v)]),delete:k=>writes.push([k,undefined])});for(const [k,v] of writes)v===undefined?server.delete(k):server.set(k,v)}
+};
+const ctx={db,TextEncoder,navigator:{onLine:false},books:[],settings:{},console,modal:{open:false},$:()=>null,document:{createElement(){return {}},activeElement:null},setTimeout:(f,ms)=>{if(ms===0)timers.push(f);return 1},clearTimeout(){},cleanSearchText:x=>String(x).toLowerCase().trim(),bookGenres:b=>b.genres||[],toast(){},render(){},tab:'home'};
+vm.createContext(ctx);vm.runInContext(segment+'\n'+isbn+'\n'+media+'\nupdateOfflineReview=()=>{};status=s=>log.push(s)',Object.assign(ctx,{log:status}));
+const run=x=>vm.runInContext(x,ctx);
+ctx.mockSDK=sdk;
+const book=(id,title='A Book',author='An Author',isbn='9780140328721')=>({id,title,author,isbn,format:'Paperback',added:'2026-12-06',owned:true});
+async function add(b){ctx.nextBook=b;await run('books=[...books,nextBook];cloudSave()')}
+function remote(b,owner='a'){server.set('users/'+owner+'/books/'+b.id,copies(b))}
+function state(owner='a'){return disk.get('offline-v1:'+owner)}
+(async()=>{
+ run('cloudUser={uid:"a"};cloudReady=true;store={};sdk=mockSDK;settings=defaults();cloudBase={books:[],settings:clone(settings)}');
+ await run('cacheSnapshot("a",{books:[],settings,hasSettings:true})');
+ await add(book('local'));assert.equal(state().pending.length,1);assert.equal(server.size,0);
+ // Cold start on cached account: the saved book remains present.
+ run('pendingAdds=[];books=[];cloudBase={books:[],settings:defaults()}');
+ await run('offlineRecord("a").then(s=>{pendingAdds=s.pending;adopt(s.snapshot)})');
+ assert.equal(run('books[0].id'),'local');
+ assert.equal(await run('offlineRecord("b").then(s=>s.pending.length)'),0);
+ // New remote book is preserved; queued book is written only once.
+ remote(book('other','Different','Different','9780061120084'));ctx.navigator.onLine=true;
+ await run('syncPendingBooks()');assert.equal(state().pending.length,0);assert(server.has('users/a/books/local'));assert(server.has('users/a/books/other'));
+ await run('syncPendingBooks()');assert.equal(server.size,2);
+ // Same ISBN added offline: no second server record before explicit review.
+ ctx.navigator.onLine=false;run('offlineCached=true');await add({...book('dup'),notes:'Local note',genres:['Fantasy'],readings:[{finished:'2026-11-01'}]});
+ ctx.navigator.onLine=true;await run('syncPendingBooks()');assert.equal(run('offlineConflicts.size'),1);assert.equal(state().pending.length,1);assert(!server.has('users/a/books/dup'));
+ fail=true;await assert.rejects(run('resolveOfflineDuplicate(offlineConflicts.get("dup").local,offlineConflicts.get("dup").matches[0],"merge",{})'));assert.equal(state().pending.length,1);
+ fail=false;await run('resolveOfflineDuplicate(offlineConflicts.get("dup").local,offlineConflicts.get("dup").matches[0],"merge",{})');
+ assert.equal(state().pending.length,0);assert.equal(server.get('users/a/books/local').notes,'Local note');assert.equal(server.get('users/a/books/local').readings.length,1);assert(!server.has('users/a/books/dup'));
+ // Keep cloud discards only after a successful comparison; device replaces the cloud ID.
+ for(const action of ['cloud','device','both']){
+  ctx.navigator.onLine=false;run('offlineCached=true');await add({...book('dup-'+action),notes:'Device '+action});
+  ctx.navigator.onLine=true;await run('syncPendingBooks()');
+  ctx.action=action;await run('resolveOfflineDuplicate(offlineConflicts.get("dup-"+action).local,offlineConflicts.get("dup-"+action).matches[0],action,{})');
+  assert.equal(state().pending.length,0);
+ }
+ assert.equal(server.get('users/a/books/local').notes,'Device device');assert(server.has('users/a/books/dup-both'));
+ // No account authorization -> no upload, queue retained.
+ ctx.navigator.onLine=false;run('offlineCached=true');await add(book('pending','Another','Another','9780143127741'));
+ ctx.navigator.onLine=true;approved=false;await run('syncPendingBooks()');assert.equal(state().pending.length,1);assert(!server.has('users/a/books/pending'));
+ approved=true;fail=true;await run('syncPendingBooks()');assert.equal(state().pending.length,1);fail=false;
+ await run('syncPendingBooks()');assert.equal(state().pending.length,0);
+ // A previously uploaded identical record is acknowledged without a duplicate.
+ ctx.navigator.onLine=false;run('offlineCached=true');const replay=book('replay','Replay','Replay','9780141187761');await add(replay);remote(replay);ctx.navigator.onLine=true;await run('syncPendingBooks()');assert.equal(state().pending.length,0);assert.equal(run('offlineConflicts.size'),0);
+ // Disk failure never acknowledges save.
+ ctx.navigator.onLine=false;storageFail=true;await assert.rejects(add(book('lost','Lost','Lost','9780307277671')));storageFail=false;assert.equal(state().pending.length,0);
+ console.log('PASS: persisted per-account queue, offline reopen, reconnect, duplicate review and all resolution choices, safe retry, approval and storage failure');
+})().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,3 +1,11 @@
+# Version 1.13.2 — Offline cataloging and personalized goals
+- Save new books offline after opening your signed-in library online; queued additions persist on-device and sync automatically when service returns.
+- Review duplicate books and choose the device copy, cloud copy, merged fields, or separate copies before syncing. Pending entries are removed only after cloud confirmation.
+- Independently hide the physical collection goal and annual reading challenge under Manage → Appearance without resetting historical totals.
+- Show a green confirmation when saving appearance settings; remove obsolete iPhone Safari installation instructions and suppress routine startup activity messages.
+- Include the confirmed iOS export-compliance declaration in signed builds. Optional update; minimum supported version remains 1.12.4.
+- Real-device offline recovery, duplicate resolution, goal visibility and store installation checks are required.
+
 # Version 1.13.1 — Notification reliability
 - Android foreground notifications display native alerts with event-specific text, a dedicated Library Notifications channel and tap-to-sharing support. Android push delivery uses high priority for these visible alerts.
 - When accepted shared-library access ends, the former viewer receives a privacy-safe notification (whether the owner revoked access or the viewer left). Duplicate and stale deletion events are suppressed. Existing iOS notification presentation is unchanged.

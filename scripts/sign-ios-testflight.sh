@@ -58,6 +58,17 @@ end
 p.save
 RB
 xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$WORK/App.xcarchive" archive
+# Verify the archived binary metadata, not merely project settings.
+python3 - "$WORK/App.xcarchive/Products/Applications/App.app/Info.plist" <<'PYTHON'
+import os, plistlib, sys
+with open(sys.argv[1], "rb") as source:
+    info = plistlib.load(source)
+minimum = info.get("MinimumOSVersion", "0")
+assert tuple(map(int, minimum.split("."))) >= (15, 0), f"Unexpected minimum OS: {minimum}"
+if os.environ.get("TTC_IOS_EXPORT_EXEMPT", "true") == "true":
+    assert info.get("ITSAppUsesNonExemptEncryption") is False, "Missing approved export declaration"
+print(f"Verified archived iOS minimum: {minimum}; SDK: {info.get('DTSDKName', 'unknown')}; export declaration present: {'ITSAppUsesNonExemptEncryption' in info}")
+PYTHON
 python3 - "$WORK/export.plist" "$PROFILE_NAME" "$APPLE_TEAM_ID" <<'PY'
 import plistlib, sys
 with open(sys.argv[1], 'wb') as f:

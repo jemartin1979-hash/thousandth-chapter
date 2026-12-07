@@ -19,6 +19,14 @@ info.update({
     'NSCameraUsageDescription': 'Scan ISBN barcodes and take photos of book covers and signed pages.',
     'NSPhotoLibraryUsageDescription': 'Choose book cover and signature photographs for your personal library.',
 })
+# Account holder confirmed the current App Store Connect answer is 'None of
+# the algorithms mentioned above'. Reassess whenever cryptography or dependencies change.
+export_exempt = os.environ.get('TTC_IOS_EXPORT_EXEMPT', 'true')
+assert export_exempt in ('true', 'false'), 'Invalid export compliance setting'
+if export_exempt == 'true':
+    info['ITSAppUsesNonExemptEncryption'] = False
+else:
+    info.pop('ITSAppUsesNonExemptEncryption', None)
 google = app / 'GoogleService-Info.plist'
 if google.exists():
     cfg = plistlib.loads(google.read_bytes())

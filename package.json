@@ -1,11 +1,11 @@
 {
   "name": "thousandth-chapter",
-  "version": "1.13.1",
+  "version": "1.13.2",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "check": "node --check app.js && node scripts/test-ui-controls.cjs && node scripts/test-sharing.cjs && node scripts/test-release-111.cjs && node scripts/test-release-112.cjs && node scripts/test-release-121.cjs && node scripts/test-release-123.cjs && node scripts/test-release-124.cjs && node scripts/test-release-125.cjs && node scripts/test-push.cjs && node scripts/test-push-client.cjs",
+    "check": "node --check app.js && node scripts/test-ui-controls.cjs && node scripts/test-sharing.cjs && node scripts/test-release-111.cjs && node scripts/test-release-112.cjs && node scripts/test-release-121.cjs && node scripts/test-release-123.cjs && node scripts/test-release-124.cjs && node scripts/test-release-125.cjs && node scripts/test-push.cjs && node scripts/test-push-client.cjs && node scripts/test-appearance-startup.cjs && node scripts/test-ios-startup.cjs && node scripts/test-offline-books.cjs && node scripts/test-goal-preferences.cjs",
     "android:add": "npm run build && cap add android",
     "ios:add": "npm run build && cap add ios",
     "native:sync": "npm run build && cap sync"
@@ -15,12 +15,14 @@
     "@capacitor/android": "^7.0.0",
     "@capacitor/ios": "^7.0.0",
     "@capacitor-firebase/authentication": "^7.2.0",
-    "firebase": "^11.10.0",
+    "firebase": "11.10.0",
     "@fontsource/great-vibes": "^5.2.0",
     "@capacitor-firebase/messaging": "7.5.0",
-    "@capacitor/local-notifications": "7.0.0"
+    "@capacitor/local-notifications": "7.0.0",
+    "@zxing/browser": "0.1.5"
   },
   "devDependencies": {
-    "@capacitor/cli": "^7.0.0"
+    "@capacitor/cli": "^7.0.0",
+    "esbuild": "0.25.12"
   }
 }

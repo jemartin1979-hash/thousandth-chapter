@@ -96,7 +96,6 @@ jobs:
       - run: npm install
       - run: npm run check
       - run: npm run build
-      - run: npm install --no-save --package-lock=false firebase@11.10.0 esbuild@0.25.12 && node scripts/build-ios-client.mjs
       - run: npx cap add ios
       - name: Set iOS version and camera/photo purpose descriptions
         run: python3 scripts/configure-ios.py

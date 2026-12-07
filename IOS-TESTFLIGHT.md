@@ -43,3 +43,7 @@ Minimum iOS deployment target is now 15.0. Apple also requires Xcode 27 / iOS 27
 ## v1.12.5 beta
 
 The existing TestFlight workflow builds version 1.12.5 from the established iOS branch, retaining its signing secrets and sequential build numbers. On physical iPhone/iPad, verify all page content remains below the status bar; book detail/edit headers are visible and scrollable fields remain accessible with the keyboard open; bottom menu respects the home indicator without excessive space; and paginated book search works. Verify existing sign-ins and library data. Scanner redesign, Apple sign-in and push notifications remain future work.
+
+## Export compliance
+
+The account holder confirmed the current App Store Connect answer is **None of the algorithms mentioned above**, with no additional documentation requested. Future iOS builds default to `ITSAppUsesNonExemptEncryption = false` and verify that value in the signed archive. Reassess this declaration if the app or bundled libraries change their use of encryption. Set the repository Actions variable `TTC_IOS_EXPORT_EXEMPT` to `false` to omit the declaration and restore the manual questionnaire until reviewed.

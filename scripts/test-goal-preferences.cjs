@@ -1,0 +1,26 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const src=fs.readFileSync('app.js','utf8'),app={innerHTML:'',append(){}};
+const y=new Date().getFullYear(),books=[{id:'one',owned:true,format:'Paperback',title:'One',status:'Finished',readings:[{finished:y+'-01-02'}]},{id:'two',owned:true,format:'Hardcover',title:'Two',readings:[{finished:y+'-02-02'}]}];
+const elements={'#app':app,'#goalPreferences':{}};
+let save=true;const alerts=[];
+const ctx={books,settings:{ownershipGoal:1000,goals:{[y]:50}},yearNow:y,esc:x=>String(x),bar:()=>'',cover:()=>'',dashIcon:()=>'',goal:y=>ctx.settings.goals[y]||50,completions:y=>books.flatMap(b=>b.readings.filter(r=>r.finished.startsWith(String(y))).map(r=>({...r,book:b}))),$:id=>elements[id]||null,document:{createElement:()=>({})},clone:x=>JSON.parse(JSON.stringify(x)),commit:async()=>save,toast:(...a)=>alerts.push(a)};
+vm.createContext(ctx);
+const between=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b));
+vm.runInContext(between('const media=','function valueCard(')+';const owned=()=>books.filter(b=>b.owned&&!b.borrowed);'+between('function home(){','function bookRow(')+between('function goals(){','function downloadFile(')+between('function goalPreferencesPanel(){','async function findMissingCover('),ctx);
+const run=x=>vm.runInContext(x,ctx);
+(async()=>{
+ run('home()');assert(app.innerHTML.includes('Journey to'));assert(app.innerHTML.includes('Reading Challenge'));
+ run('goalPreferencesPanel()');
+ const evt=(physical,reading)=>({preventDefault(){},target:{elements:{physical:{checked:physical},reading:{checked:reading}}}});
+ await elements['#goalPreferences'].onsubmit(evt(false,true));
+ run('home()');assert(!app.innerHTML.includes('Journey to'));assert(app.innerHTML.includes(y+' Reading Challenge'));assert(app.innerHTML.includes('>2 <span>/ 50'));
+ run('goals()');assert(!app.innerHTML.includes('Library Milestone'));assert(app.innerHTML.includes('Annual Reading Challenge'));
+ await elements['#goalPreferences'].onsubmit(evt(false,false));
+ run('home()');assert(!app.innerHTML.includes('Journey to'));assert(!app.innerHTML.includes('Reading Challenge'));assert(app.innerHTML.includes('Owned'));
+ await elements['#goalPreferences'].onsubmit(evt(true,true));
+ run('home()');assert(app.innerHTML.includes('>2 <span>/ 1,000'));assert(app.innerHTML.includes('>2 <span>/ 50'));
+ save=false;await elements['#goalPreferences'].onsubmit(evt(false,false));assert.equal(ctx.settings.physicalGoalEnabled,true);assert.equal(ctx.settings.readingChallengeEnabled,true);
+ assert.equal(books.length,2);assert.equal(ctx.settings.ownershipGoal,1000);assert.equal(ctx.settings.goals[y],50);
+ assert(src.includes("key!=='goals'||settings.physicalGoalEnabled!==false||settings.readingChallengeEnabled!==false"));
+ console.log('PASS: independent goal visibility, saved preferences, retained targets and historical counts, hidden navigation, failed-save rollback');
+})().catch(e=>{console.error(e);process.exitCode=1});

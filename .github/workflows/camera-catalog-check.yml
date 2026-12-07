@@ -19,6 +19,8 @@ jobs:
       - run: npx playwright install --with-deps chromium webkit
       - name: Open and review captured photos on phone-sized screens
         run: node scripts/test-photo-browser.cjs
+      - name: Verify the first-launch notice and required update flow
+        run: node scripts/test-testing-notice.cjs
       - name: Check two published edition cross-references
         continue-on-error: true
         run: node scripts/check-public-editions.cjs

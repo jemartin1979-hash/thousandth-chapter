@@ -11,7 +11,7 @@ function element(){return {textContent:'',innerHTML:'',children:[],style:{setPro
 async function smoke(native,platform="android") {
  const els=new Map(),get=s=>{if(!els.has(s))els.set(s,element());return els.get(s)};
  let dbAttempted=0;
- const context={console:{warn(){},error(){}},document:{querySelector:get,createElement:element,documentElement:element(),addEventListener(){}},window:{addEventListener(){}},localStorage:{getItem(){return null}},navigator:{},indexedDB:{open(){dbAttempted++;const r={error:Error('Simulated storage error')};queueMicrotask(()=>r.onerror());return r}},setTimeout,clearTimeout,fetch:async()=>{throw Error('offline')},location:{reload(){}},AbortSignal};
+ const context={console:{warn(){},error(){}},document:{querySelector:get,createElement:element,documentElement:element(),addEventListener(){}},window:{addEventListener(){}},localStorage:{getItem(key){return key==='ttc-testing-notice'?'1':null}},navigator:{},indexedDB:{open(){dbAttempted++;const r={error:Error('Simulated storage error')};queueMicrotask(()=>r.onerror());return r}},setTimeout,clearTimeout,fetch:async()=>{throw Error('offline')},location:{reload(){}},AbortSignal};
  if(native)context.Capacitor={isNativePlatform:()=>true,getPlatform:()=> platform,Plugins:{TTCUpdater:{setThemeStatusBar(){throw Error('Simulated native plugin failure')}}}};
  vm.createContext(context);
  const script=native&&platform==="android"?src.replace('const playDistribution=false;','const playDistribution=true;'):src;

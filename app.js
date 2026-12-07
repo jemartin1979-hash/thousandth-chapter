@@ -1658,4 +1658,36 @@ function pushPanel(){
  $('#pushTest').onclick=()=>run(async()=>{const prior=pushLocal();if(prior?.uid!==cloudUser?.uid)throw Error('Enable notifications first.');await pushCall('test',prior.token,prior.uid);showPushStatus('Test submitted. Check your notification tray; delivery is not guaranteed.')});
 }
 
-startCloud().catch(e=>{const root=$('#app');root.textContent="Unable to start the app. Please reopen or retry.";const button=document.createElement('button');button.textContent='Retry';button.onclick=()=>location.reload();root.append(button);console.error(e)});
+// Change this revision when the notice needs a fresh acknowledgment. An empty revision disables it.
+const testingNoticeVersion = '1';
+async function acknowledgeTestingNotice() {
+  if (!testingNoticeVersion) return;
+  const storageKey = 'ttc-testing-notice';
+  try {
+    if (localStorage.getItem(storageKey) === testingNoticeVersion) return;
+  } catch { /* The notice can still be acknowledged for this launch. */ }
+
+  const notice = document.createElement('dialog');
+  notice.id = 'testingNotice';
+  notice.setAttribute('aria-labelledby', 'testingNoticeTitle');
+  notice.innerHTML = `
+    <div class="testing-notice-copy">
+      <img src="icon-192.png" width="96" height="96" alt="">
+      <h2 id="testingNoticeTitle" tabindex="-1" autofocus>A note for our testers</h2>
+      <p>Thank you for helping test The Thousandth Chapter. The app is still in early testing, so you may encounter bugs or unfinished features.</p>
+      <p>Expect frequent required updates during testing. When prompted, update the app to continue using your library.</p>
+      <p>Found a bug or have an idea? Open <strong>Manage</strong> and choose <strong>Feedback &amp; Support</strong> to report an issue or request a feature.</p>
+    </div>
+    <button type="button">I understand</button>`;
+  notice.addEventListener('cancel', event => event.preventDefault());
+  document.body.append(notice);
+  notice.showModal();
+  await new Promise(resolve => notice.querySelector('button').addEventListener('click', resolve, {once: true}));
+  try {
+    localStorage.setItem(storageKey, testingNoticeVersion);
+  } catch { /* Continue even if this device cannot remember the acknowledgment. */ }
+  notice.close();
+  notice.remove();
+}
+
+acknowledgeTestingNotice().then(startCloud).catch(e=>{const root=$('#app');root.textContent="Unable to start the app. Please reopen or retry.";const button=document.createElement('button');button.textContent='Retry';button.onclick=()=>location.reload();root.append(button);console.error(e)});

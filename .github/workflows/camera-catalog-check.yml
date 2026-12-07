@@ -23,6 +23,8 @@ jobs:
         run: node scripts/test-testing-notice.cjs
       - name: Verify pinned Manage controls and available sign-in methods
         run: node scripts/test-manage-browser.cjs
+      - name: Verify borrowing and lending actions on phone-sized screens
+        run: node scripts/test-lending-browser.cjs
       - name: Check two published edition cross-references
         continue-on-error: true
         run: node scripts/check-public-editions.cjs

@@ -232,15 +232,451 @@ async function startScan(){
  }catch(e){if(live()){stopScan();msg.textContent='Camera unavailable: '+(e.message||'Allow camera access and retry.')+scanPermissionHelp()+' You can enter the ISBN manually.'}}
 }
 const fields=[['title','Title'],['subtitle','Subtitle'],['author','Author(s)'],['isbn','ISBN'],['publisher','Publisher'],['published','Publication Date'],['pages','Pages','number'],['genre','Genre / Categories'],['series','Series'],['volume','Volume'],['language','Language'],['shelf','Bookcase / Shelf'],['acquired','Date Acquired','date'],['price','Purchase Price','number'],['edition','Edition'],['condition','Condition']];
-function imageData(file){return new Promise((resolve,reject)=>{const url=URL.createObjectURL(file),img=new Image();img.onload=()=>{const c=document.createElement('canvas'),scale=Math.min(1,800/Math.max(img.width,img.height));c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);resolve(c.toDataURL('image/jpeg',.8))};img.onerror=()=>{URL.revokeObjectURL(url);reject(Error('Unsupported image'))};img.src=url})}
 // Conservative cover detection: compare against sampled background colours, locate the
 // largest connected foreground and validate its four corners. Low-confidence photos
 // retain a full-frame selection for manual adjustment rather than silently cropping.
-function validQuad(q){if(q.length!==4||q.some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y)))return false;let area=0;for(let i=0;i<4;i++){const a=q[i],b=q[(i+1)%4],c=q[(i+2)%4];if((b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x)<=.0001)return false;area+=a.x*b.y-a.y*b.x}return area>.025}
+function validQuad(q){if(q.length!==4||q.some(p=>!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)))return false;let area=0;for(let i=0;i<4;i++){const a=q[i],b=q[(i+1)%4],c=q[(i+2)%4];if((b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x)<=.0001)return false;area+=a.x*b.y-a.y*b.x}return area>.025}
 function detectCoverQuad(data,w,h){const frame=[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}],samples=[];for(let x=0;x<w;x+=Math.max(1,Math.floor(w/24))){for(const y of [0,h-1]){const i=(y*w+x)*4;samples.push([data[i],data[i+1],data[i+2]])}}for(let y=0;y<h;y+=Math.max(1,Math.floor(h/24))){for(const x of [0,w-1]){const i=(y*w+x)*4;samples.push([data[i],data[i+1],data[i+2]])}}const bg=[0,1,2].map(c=>samples.map(a=>a[c]).sort((a,b)=>a-b)[Math.floor(samples.length/2)]);const distances=samples.map(a=>Math.hypot(...a.map((v,c)=>v-bg[c]))).sort((a,b)=>a-b),threshold=Math.max(38,distances[Math.floor(distances.length*.9)]+20);const mask=new Uint8Array(w*h);for(let i=0;i<mask.length;i++){const k=i*4;mask[i]=Math.hypot(data[k]-bg[0],data[k+1]-bg[1],data[k+2]-bg[2])>threshold?1:0}const visited=new Uint8Array(w*h),queue=new Int32Array(w*h);let best=[];for(let i=0;i<mask.length;i++){if(!mask[i]||visited[i])continue;let head=0,tail=1;queue[0]=i;visited[i]=1;while(head<tail){const p=queue[head++],x=p%w,y=Math.floor(p/w);for(const n of [x?p-1:-1,x<w-1?p+1:-1,y?p-w:-1,y<h-1?p+w:-1])if(n>=0&&mask[n]&&!visited[n]){visited[n]=1;queue[tail++]=n}}if(tail>best.length)best=Array.from(queue.subarray(0,tail))}if(best.length<w*h*.10||best.length>w*h*.93)return {points:frame,detected:false};const extrema=[Infinity,-Infinity,-Infinity,Infinity],q=[null,null,null,null];for(const p of best){const x=(p%w)/(w-1),y=Math.floor(p/w)/(h-1),a=[x+y,x-y,x+y,x-y];for(let i=0;i<4;i++)if((i===0||i===3)?a[i]<extrema[i]:a[i]>extrema[i]){extrema[i]=a[i];q[i]={x,y}}}if(!validQuad(q)||q.some(p=>p.x<.008||p.y<.008||p.x>.992||p.y>.992))return {points:frame,detected:false};return {points:q,detected:true}}
 function quadMap(q,u,v){const [a,b,c,d]=q,dx1=b.x-c.x,dx2=d.x-c.x,dy1=b.y-c.y,dy2=d.y-c.y,dx3=a.x-b.x+c.x-d.x,dy3=a.y-b.y+c.y-d.y,det=dx1*dy2-dx2*dy1;const g= Math.abs(det)>1e-10?(dx3*dy2-dx2*dy3)/det:0,h=Math.abs(det)>1e-10?(dx1*dy3-dx3*dy1)/det:0,den=1+g*u+h*v;return {x:(a.x+(b.x-a.x+g*b.x)*u+(d.x-a.x+h*d.x)*v)/den,y:(a.y+(b.y-a.y+g*b.y)*u+(d.y-a.y+h*d.y)*v)/den}}
-function rectifyCover(source,q){if(!validQuad(q))throw Error('Adjust the four corners into a rectangle-shaped, clockwise outline.');const dist=(a,b)=>Math.hypot((a.x-b.x)*source.width,(a.y-b.y)*source.height);const w=Math.max(dist(q[0],q[1]),dist(q[2],q[3])),h=Math.max(dist(q[0],q[3]),dist(q[1],q[2])),scale=Math.min(1,800/Math.max(w,h));const out=document.createElement('canvas');out.width=Math.max(1,Math.round(w*scale));out.height=Math.max(1,Math.round(h*scale));const src=source.getContext('2d').getImageData(0,0,source.width,source.height).data,ctx=out.getContext('2d'),img=ctx.createImageData(out.width,out.height);for(let y=0;y<out.height;y++)for(let x=0;x<out.width;x++){const p=quadMap(q,x/Math.max(1,out.width-1),y/Math.max(1,out.height-1)),sx=Math.max(0,Math.min(source.width-1,Math.round(p.x*(source.width-1)))),sy=Math.max(0,Math.min(source.height-1,Math.round(p.y*(source.height-1)))),a=(sy*source.width+sx)*4,b=(y*out.width+x)*4;img.data.set(src.subarray(a,a+4),b)}ctx.putImageData(img,0,0);return out.toDataURL('image/jpeg',.85)}
-async function coverPhotoEditor(file,host){const url=URL.createObjectURL(file);let img=new Image();try{await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('Unsupported cover image'));img.src=url});if(!host.isConnected)return null;const source=document.createElement('canvas'),scale=Math.min(1,1200/Math.max(img.naturalWidth,img.naturalHeight));source.width=Math.max(1,Math.round(img.naturalWidth*scale));source.height=Math.max(1,Math.round(img.naturalHeight*scale));source.getContext('2d').drawImage(img,0,0,source.width,source.height);const sample=document.createElement('canvas'),small=Math.min(1,240/Math.max(source.width,source.height));sample.width=Math.max(2,Math.round(source.width*small));sample.height=Math.max(2,Math.round(source.height*small));const ctx=sample.getContext('2d');ctx.drawImage(source,0,0,sample.width,sample.height);const detection=detectCoverQuad(ctx.getImageData(0,0,sample.width,sample.height).data,sample.width,sample.height);let q=detection.points.map(p=>({...p}));return await new Promise(resolve=>{host.hidden=false;host.innerHTML='<h3>Crop Book Cover</h3><p data-crop-message></p><div class="photo-crop-stage"></div><label>Adjust Corner</label><select data-corner><option value="0">Top Left</option><option value="1">Top Right</option><option value="2">Bottom Right</option><option value="3">Bottom Left</option></select><label>Horizontal Position</label><input data-crop-x type="range" min="0" max="1000"><label>Vertical Position</label><input data-crop-y type="range" min="0" max="1000"><div class="row"><button type="button" data-preview>Preview Crop</button><button type="button" class="secondary" data-original>Use Original</button><button type="button" class="secondary" data-cancel>Cancel / Retake</button></div><div data-crop-preview hidden><h4>Corrected Cover Preview</h4><img alt="Corrected book cover preview"><button type="button" data-accept>Accept Cover</button></div>';const stage=host.querySelector('.photo-crop-stage'),msg=host.querySelector('[data-crop-message]'),sel=host.querySelector('[data-corner]'),rx=host.querySelector('[data-crop-x]'),ry=host.querySelector('[data-crop-y]'),preview=host.querySelector('[data-crop-preview]'),canvas=document.createElement('canvas');canvas.width=source.width;canvas.height=source.height;stage.append(canvas);const c=canvas.getContext('2d');let active=-1,cropped='';const draw=()=>{c.drawImage(source,0,0);c.lineWidth=Math.max(3,source.width/180);c.strokeStyle='#f03535';c.beginPath();q.forEach((p,i)=>i?c.lineTo(p.x*canvas.width,p.y*canvas.height):c.moveTo(p.x*canvas.width,p.y*canvas.height));c.closePath();c.stroke();q.forEach((p,i)=>{c.beginPath();c.arc(p.x*canvas.width,p.y*canvas.height,Math.max(10,canvas.width/36),0,Math.PI*2);c.fillStyle=i===Number(sel.value)?'#ffdb38':'#fff';c.fill();c.stroke()});rx.value=q[Number(sel.value)].x*1000;ry.value=q[Number(sel.value)].y*1000;preview.hidden=true;cropped=''};msg.textContent=detection.detected?'Possible book edges detected. Check the outline and drag the four corners to adjust.':'Could not confidently find the book. Drag the corners or use the sliders to outline it.';const point=e=>{const r=canvas.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}};canvas.onpointerdown=e=>{const p=point(e);active=q.reduce((best,x,i)=>Math.hypot(x.x-p.x,x.y-p.y)<Math.hypot(q[best].x-p.x,q[best].y-p.y)?i:best,0);sel.value=String(active);canvas.setPointerCapture(e.pointerId);q[active]=p;draw()};canvas.onpointermove=e=>{if(active<0)return;q[active]=point(e);draw()};canvas.onpointerup=canvas.onpointercancel=()=>{active=-1};sel.onchange=draw;rx.oninput=()=>{q[Number(sel.value)].x=Number(rx.value)/1000;draw()};ry.oninput=()=>{q[Number(sel.value)].y=Number(ry.value)/1000;draw()};const finish=value=>{host.hidden=true;host.replaceChildren();resolve(value)};host.querySelector('[data-preview]').onclick=()=>{try{cropped=rectifyCover(source,q);preview.querySelector('img').src=cropped;preview.hidden=false;preview.scrollIntoView({block:'nearest'})}catch(e){msg.textContent=e.message}};host.querySelector('[data-accept]').onclick=()=>{if(cropped)finish(cropped)};host.querySelector('[data-original]').onclick=()=>finish(rectifyCover(source,[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}]));host.querySelector('[data-cancel]').onclick=()=>finish(null);draw();if(detection.detected)host.querySelector('[data-preview]').click();host.scrollIntoView({block:'nearest'})})}finally{URL.revokeObjectURL(url)}}
+function fullPhotoFrame() {
+  return [{x:0, y:0}, {x:1, y:0}, {x:1, y:1}, {x:0, y:1}];
+}
+
+// Find four straight edges even when the tabletop or the book artwork is patterned.
+// Compare samples on either side of each line. Require agreement along the line
+// so a strong spot, such as a reflection, cannot determine a corner on its own.
+function photoEdgeQuad(data, width, height) {
+  const findLine = (vertical, farSide) => {
+    const along = vertical ? height : width;
+    const across = vertical ? width : height;
+    let best = null;
+    const first = Math.ceil(across * (farSide ? .54 : .025));
+    const last = Math.floor(across * (farSide ? .975 : .46));
+    const offset = Math.max(1, Math.round(across / 110));
+    for (let angle = -8; angle <= 8; angle++) {
+      const slope = angle * .045;
+      for (let center = first; center <= last; center++) {
+        let score = 0, hits = 0, count = 0;
+        for (let step = 0; step <= 32; step++) {
+          const u = .24 + .52 * step / 32;
+          const pos = Math.round(center + across * slope * (u - .5));
+          const coord = Math.round((along - 1) * u);
+          if (pos < offset || pos >= across - offset) continue;
+          const px = vertical ? coord * width + pos : pos * width + coord;
+          const stride = vertical ? offset : offset * width;
+          const a = 4 * (px - stride), b = 4 * (px + stride);
+          const delta = (Math.abs(data[a] - data[b]) + Math.abs(data[a+1] - data[b+1]) + Math.abs(data[a+2] - data[b+2])) / 3;
+          score += Math.min(75, delta);
+          if (delta >= 18) hits++;
+          count++;
+        }
+        if (count < 25 || hits < count * .72) continue;
+        score = score / count - Math.abs(slope) * 2;
+        if (score >= 27 && (!best || score > best.score)) best = {slope, intercept:center/(across-1)-slope*.5, score};
+      }
+    }
+    return best;
+  };
+  const left = findLine(true, false), right = findLine(true, true);
+  const top = findLine(false, false), bottom = findLine(false, true);
+  if (!left || !right || !top || !bottom) return null;
+  const intersect = (v, h) => {
+    const x = (v.intercept + v.slope * h.intercept) / (1 - v.slope * h.slope);
+    return {x, y:h.intercept+h.slope*x};
+  };
+  const points = [intersect(left,top), intersect(right,top), intersect(right,bottom), intersect(left,bottom)];
+  if (!validQuad(points) || points.some(p => p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1)) return null;
+  return points;
+}
+
+// Isolate ink on a mostly light sheet. A local average separates handwriting
+// from gradual changes in illumination. Keep uncertain or busy pages intact.
+function detectSignatureInk(data, w, h) {
+  const pixels = new Uint8Array(w*h), stride = w+1, sums = new Uint32Array(stride*(h+1));
+  let light = 0;
+  for (let y=0; y<h; y++) {
+    let row = 0;
+    for (let x=0; x<w; x++) {
+      const i=y*w+x, n=i*4;
+      const lum=pixels[i]=Math.round(.299*data[n]+.587*data[n+1]+.114*data[n+2]);
+      light += Number(lum > 140);
+      row += lum;
+      sums[(y+1)*stride+x+1] = sums[y*stride+x+1]+row;
+    }
+  }
+  if (light < w*h*.65) return null;
+  const radius = Math.max(3, Math.round(Math.min(w,h)*.045));
+  const cols=new Uint32Array(w), rows=new Uint32Array(h);
+  let ink = 0;
+  for (let y=1; y<h-1; y++) {
+    for (let x=1; x<w-1; x++) {
+      const l=Math.max(0,x-radius), r=Math.min(w,x+radius+1);
+      const t=Math.max(0,y-radius), b=Math.min(h,y+radius+1);
+      const average=(sums[b*stride+r]-sums[t*stride+r]-sums[b*stride+l]+sums[t*stride+l])/((b-t)*(r-l));
+      if (pixels[y*w+x] < average-34) { cols[x]++; rows[y]++; ink++; }
+    }
+  }
+  if (ink < Math.max(18,w*h*.0008) || ink > w*h*.14) return null;
+  function limits(hist) {
+    const tail = Math.floor(ink*.003);
+    let a=0, b=hist.length-1, n=0;
+    while (a<b && n+hist[a]<=tail) n+=hist[a++];
+    n=0;
+    while (b>a && n+hist[b]<=tail) n+=hist[b--];
+    return [a/(hist.length-1), b/(hist.length-1)];
+  }
+  const [x0,x1]=limits(cols), [y0,y1]=limits(rows);
+  if (x1-x0 < .08 || y1-y0 < .02 || (x1-x0)*(y1-y0)>.66) return null;
+  const padX=Math.max(.035,(x1-x0)*.055), padY=Math.max(.045,(y1-y0)*.18);
+  const left=Math.max(0,x0-padX), right=Math.min(1,x1+padX);
+  const top=Math.max(0,y0-padY), bottom=Math.min(1,y1+padY);
+  return [{x:left,y:top},{x:right,y:top},{x:right,y:bottom},{x:left,y:bottom}];
+}
+
+function suggestPhotoFrame(data, w, h, signature) {
+  if (signature) {
+    const ink = detectSignatureInk(data,w,h);
+    if (ink && validQuad(ink)) return {points:ink, detected:true};
+  }
+  const color = detectCoverQuad(data,w,h);
+  if (color.detected) return color;
+  const edges = photoEdgeQuad(data,w,h);
+  return {points:edges || fullPhotoFrame(), detected:Boolean(edges)};
+}
+
+function softenPhotoShadows(image) {
+  const {data, width, height} = image;
+  const grid = 8, cells = Array.from({length:grid*grid}, () => new Uint32Array(32));
+  for (let y=0; y<height; y+=2) {
+    for (let x=0; x<width; x+=2) {
+      const i=(y*width+x)*4, lum=.299*data[i]+.587*data[i+1]+.114*data[i+2];
+      cells[Math.floor(y*grid/height)*grid+Math.floor(x*grid/width)][Math.floor(lum/8)]++;
+    }
+  }
+  const lights = cells.map(counts => {
+    const target=counts.reduce((sum,n)=>sum+n,0)*.85;
+    let sum=0;
+    for (let i=0; i<counts.length; i++) {
+      sum+=counts[i];
+      if (sum>=target) return i*8+4;
+    }
+    return 255;
+  });
+  const white = lights.slice().sort((a,b)=>b-a)[Math.floor(lights.length*.1)];
+  // Change only locally dim paper or artwork. Preserve uniformly dark material.
+  const gain=lights.map(lum => lum<70 ? 1 : Math.min(1.27, 1+.75*Math.max(0,white/Math.max(1,lum)-1)));
+  for (let y=0; y<height; y++) {
+    const gy=Math.max(0,Math.min(grid-1,(y+.5)*grid/height-.5)), row=Math.floor(gy), fy=gy-row;
+    for (let x=0; x<width; x++) {
+      const gx=Math.max(0,Math.min(grid-1,(x+.5)*grid/width-.5)), col=Math.floor(gx), fx=gx-col;
+      const nextRow=Math.min(grid-1,row+1), nextCol=Math.min(grid-1,col+1);
+      const g=(1-fy)*((1-fx)*gain[row*grid+col]+fx*gain[row*grid+nextCol])+
+        fy*((1-fx)*gain[nextRow*grid+col]+fx*gain[nextRow*grid+nextCol]);
+      const i=(y*width+x)*4;
+      for (let c=0; c<3; c++) data[i+c]=Math.min(255,data[i+c]*g);
+    }
+  }
+}
+
+function rectifyCover(source, q, reduceShadows=false) {
+  if (!validQuad(q)) throw Error('Move the corners to outline the photo.');
+  const dist=(a,b)=>Math.hypot((a.x-b.x)*source.width,(a.y-b.y)*source.height);
+  const w=Math.max(dist(q[0],q[1]),dist(q[2],q[3])), h=Math.max(dist(q[0],q[3]),dist(q[1],q[2]));
+  const scale=Math.min(1,800/Math.max(w,h)), out=document.createElement('canvas');
+  out.width=Math.max(1,Math.round(w*scale)); out.height=Math.max(1,Math.round(h*scale));
+  const [a,b,c,d]=q, dx1=b.x-c.x, dx2=d.x-c.x, dy1=b.y-c.y, dy2=d.y-c.y;
+  const dx3=a.x-b.x+c.x-d.x, dy3=a.y-b.y+c.y-d.y, det=dx1*dy2-dx2*dy1;
+  const g=Math.abs(det)>1e-10?(dx3*dy2-dx2*dy3)/det:0, k=Math.abs(det)>1e-10?(dx1*dy3-dx3*dy1)/det:0;
+  const ax=b.x-a.x+g*b.x, ay=b.y-a.y+g*b.y, bx=d.x-a.x+k*d.x, by=d.y-a.y+k*d.y;
+  const src=source.getContext('2d').getImageData(0,0,source.width,source.height).data;
+  const ctx=out.getContext('2d'), image=ctx.createImageData(out.width,out.height);
+  for (let y=0; y<out.height; y++) {
+    const v=y/Math.max(1,out.height-1);
+    for (let x=0; x<out.width; x++) {
+      const u=x/Math.max(1,out.width-1), denominator=1+g*u+k*v;
+      const px=Math.max(0,Math.min(source.width-1,(a.x+ax*u+bx*v)*(source.width-1)/denominator));
+      const py=Math.max(0,Math.min(source.height-1,(a.y+ay*u+by*v)*(source.height-1)/denominator));
+      const l=Math.floor(px), t=Math.floor(py), r=Math.min(source.width-1,l+1), bot=Math.min(source.height-1,t+1), fx=px-l, fy=py-t;
+      const i=(y*out.width+x)*4;
+      for (let ch=0; ch<3; ch++) {
+        const top=(1-fx)*src[4*(t*source.width+l)+ch]+fx*src[4*(t*source.width+r)+ch];
+        const bottom=(1-fx)*src[4*(bot*source.width+l)+ch]+fx*src[4*(bot*source.width+r)+ch];
+        image.data[i+ch]=(1-fy)*top+fy*bottom;
+      }
+      image.data[i+3]=255;
+    }
+  }
+  if (reduceShadows) softenPhotoShadows(image);
+  ctx.putImageData(image,0,0);
+  return out.toDataURL('image/jpeg',.83);
+}
+
+function openPhotoDialog(title, content) {
+  const dialog=document.createElement('dialog');
+  dialog.className='book-photo-dialog';
+  dialog.setAttribute('aria-label',title);
+  dialog.innerHTML='<div class="photo-dialog-heading"><h2></h2><button type="button" class="secondary" data-cancel>Cancel</button></div>'+content;
+  dialog.querySelector('h2').textContent=title;
+  document.body.append(dialog);
+  dialog.showModal();
+  let resolveValue;
+  const result=new Promise(resolve=>{resolveValue=resolve});
+  function finish(value=null) {
+    if (!dialog.open) return;
+    modal.removeEventListener('close',parentClosed);
+    dialog.close();
+    dialog.remove();
+    resolveValue(value);
+  }
+  function parentClosed() { finish(); }
+  modal.addEventListener('close',parentClosed);
+  dialog.querySelector('[data-cancel]').onclick=()=>finish();
+  dialog.oncancel=e=>{e.preventDefault();finish()};
+  return {dialog,result,finish};
+}
+
+async function editBookPhoto(file, form, signature) {
+  const img=new Image(), url=URL.createObjectURL(file);
+  try {
+    await new Promise((resolve,reject)=>{
+      img.onload=resolve;
+      img.onerror=()=>reject(Error('This photo format could not be opened. Try a JPEG or PNG image.'));
+      img.src=url;
+    });
+    if (!form.isConnected || !modal.open) return null;
+    const source=document.createElement('canvas'), scale=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));
+    source.width=Math.max(1,Math.round(img.naturalWidth*scale)); source.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    const sc=source.getContext('2d',{willReadFrequently:true});
+    sc.fillStyle='#fff'; sc.fillRect(0,0,source.width,source.height);
+    sc.drawImage(img,0,0,source.width,source.height);
+    const sample=document.createElement('canvas'), small=Math.min(1,210/Math.max(source.width,source.height));
+    sample.width=Math.max(2,Math.round(source.width*small)); sample.height=Math.max(2,Math.round(source.height*small));
+    const ctx=sample.getContext('2d'); ctx.drawImage(source,0,0,sample.width,sample.height);
+    const suggestion=suggestPhotoFrame(ctx.getImageData(0,0,sample.width,sample.height).data,sample.width,sample.height,signature);
+    let q=suggestion.points.map(p=>({...p}));
+    const {dialog,result,finish}=openPhotoDialog(signature?'Crop Signature':'Crop Book Cover',
+      '<div class="book-photo-body"><p data-instructions></p><img data-result alt="Cropped photo preview"><div data-outline hidden><canvas></canvas></div>'+
+      '<div class="photo-tools"><button type="button" class="secondary" data-edit>Adjust Corners</button><button type="button" class="secondary" data-full>Use Entire Photo</button>'+
+      '<button type="button" class="secondary" data-auto>Reset to Suggested Crop</button></div>'+
+      '<label class="check"><input type="checkbox" data-shadows> Reduce Shadows</label></div>'+
+      '<div class="photo-dialog-actions"><button type="button" data-apply>Use Photo</button></div>');
+    const el=key=>dialog.querySelector('[data-'+key+']'), stage=el('outline'), canvas=stage.querySelector('canvas'), preview=el('result');
+    canvas.width=source.width; canvas.height=source.height;
+    stage.style.setProperty('--image-ratio',String(source.width/source.height));
+    const g=canvas.getContext('2d');
+    el('shadows').checked=signature;
+    el('auto').hidden=!suggestion.detected;
+    let adjusting=false, corrected='';
+    const corners=['Top left','Top right','Bottom right','Bottom left'];
+    const handles=corners.map((corner,index)=>{
+      const btn=document.createElement('button');
+      btn.type='button'; btn.className='photo-corner'; btn.setAttribute('aria-label',corner+' corner. Drag or use the arrow keys.');
+      stage.append(btn);
+      function move(x,y) {
+        const next=q.slice();
+        next[index]={x:Math.max(0,Math.min(1,x)),y:Math.max(0,Math.min(1,y))};
+        if (validQuad(next)) {q=next;corrected='';draw();}
+      }
+      btn.onkeydown=e=>{
+        const dir={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+        if (!dir) return;
+        e.preventDefault();
+        const step=e.shiftKey ? .025 : .005;
+        move(q[index].x+step*dir[0],q[index].y+step*dir[1]);
+      };
+      let pointer=null, offsetX=0, offsetY=0;
+      btn.onpointerdown=e=>{
+        if (pointer!==null) return;
+        const rect=canvas.getBoundingClientRect();
+        offsetX=q[index].x-(e.clientX-rect.left)/rect.width; offsetY=q[index].y-(e.clientY-rect.top)/rect.height;
+        pointer=e.pointerId; btn.setPointerCapture(pointer); e.preventDefault();
+      };
+      btn.onpointermove=e=>{
+        if (e.pointerId!==pointer) return;
+        const rect=canvas.getBoundingClientRect();
+        move((e.clientX-rect.left)/rect.width+offsetX,(e.clientY-rect.top)/rect.height+offsetY);
+      };
+      btn.onpointerup=btn.onpointercancel=btn.onlostpointercapture=()=>{pointer=null};
+      return btn;
+    });
+    function draw() {
+      g.drawImage(source,0,0);
+      g.beginPath(); g.rect(0,0,canvas.width,canvas.height);
+      q.forEach((p,i)=>i?g.lineTo(p.x*canvas.width,p.y*canvas.height):g.moveTo(p.x*canvas.width,p.y*canvas.height));
+      g.closePath(); g.fillStyle='rgba(0,0,0,.48)'; g.fill('evenodd');
+      g.beginPath();
+      q.forEach((p,i)=>i?g.lineTo(p.x*canvas.width,p.y*canvas.height):g.moveTo(p.x*canvas.width,p.y*canvas.height));
+      g.closePath();g.strokeStyle='#fff';g.lineWidth=Math.max(2,canvas.width/150);g.stroke();
+      q.forEach((p,i)=>{handles[i].style.left=p.x*100+'%';handles[i].style.top=p.y*100+'%'});
+    }
+    function output() {
+      if (!corrected) corrected=rectifyCover(source,q,el('shadows').checked);
+      return corrected;
+    }
+    function display(edit) {
+      adjusting=edit;
+      el('instructions').textContent=edit?'Drag the four corners around the part you want to keep.':
+        (suggestion.detected?'Check the crop before using this photo.':'Check the full photo or adjust its corners to crop.');
+      el('edit').textContent=edit?'Preview Crop':'Adjust Corners';
+      stage.hidden=!edit; preview.hidden=edit;
+      if (edit) draw(); else preview.src=output();
+    }
+    el('edit').onclick=()=>display(!adjusting);
+    el('full').onclick=()=>{q=fullPhotoFrame();corrected='';display(false)};
+    el('auto').onclick=()=>{q=suggestion.points.map(p=>({...p}));corrected='';display(false)};
+    el('shadows').onchange=()=>{corrected='';display(false)};
+    el('apply').onclick=()=>finish(output());
+    display(!suggestion.detected);
+    return await result;
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function photoExposure(data) {
+  let lum=0, clipped=0, n=0;
+  for (let i=0; i<data.length; i+=4) {
+    lum+=.299*data[i]+.587*data[i+1]+.114*data[i+2];
+    if (Math.min(data[i],data[i+1],data[i+2])>=247) clipped++;
+    n++;
+  }
+  return {mean:lum/Math.max(1,n),clipped:clipped/Math.max(1,n)};
+}
+function autoPhotoLight(scene, before) {
+  if (!before) return scene.mean<81 && scene.clipped<.025 ? 'on' : 'wait';
+  return scene.clipped>.045 && scene.clipped>before.clipped+.035 ? 'glare' : 'wait';
+}
+
+async function captureBookPhoto(signature) {
+  stopScan();
+  const {dialog,result,finish}=openPhotoDialog(signature?'Photograph Signature':'Photograph Cover',
+    '<div class="book-photo-body"><video autoplay muted playsinline aria-label="Camera preview"></video>'+
+    '<p role="status" data-status>Opening your camera…</p><label data-light hidden>Camera Light <select><option value="auto">Auto</option><option value="off">Off</option><option value="on">On</option></select></label>'+
+    '<button type="button" class="secondary" data-retry hidden>Restart Camera</button>'+
+    '<button type="button" class="secondary" data-device>Use Device Camera</button><input type="file" hidden capture="environment" accept="image/*" data-picker></div>'+
+    '<div class="photo-dialog-actions"><button type="button" data-capture disabled>Take Photo</button></div>');
+  const el=key=>dialog.querySelector('[data-'+key+']'), video=dialog.querySelector('video'), mode=dialog.querySelector('select');
+  const sample=document.createElement('canvas'); sample.width=40;sample.height=30;
+  const ctx=sample.getContext('2d',{willReadFrequently:true});
+  let media=null, track=null, generation=0, timer=null, lightOn=false, lampTask=Promise.resolve();
+  let before=null, avoidGlare=false, darkSamples=0, settleUntil=0;
+  function stop() {
+    generation++;
+    clearInterval(timer);timer=null;
+    if (media) media.getTracks().forEach(t=>t.stop());
+    media=null;track=null;video.srcObject=null;lightOn=false;before=null;avoidGlare=false;darkSamples=0;
+    el('capture').disabled=true;el('light').hidden=true;
+  }
+  function light(on) {
+    const camera=track;
+    lampTask=lampTask.then(async()=>{
+      if (camera!==track || !camera || lightOn===on) return;
+      try {
+        await camera.applyConstraints({advanced:[{torch:on}]});
+        if (camera===track) {
+          lightOn=on;
+          settleUntil=Date.now()+750;
+        }
+      } catch {
+        if (camera===track) {
+          el('light').hidden=true;
+          el('status').textContent='Light control is unavailable. You can also use the device camera.';
+        }
+      }
+    });
+    return lampTask;
+  }
+  async function measure() {
+    if (video.readyState<2 || !track || el('light').hidden || Date.now()<settleUntil || mode.value!=='auto' || avoidGlare) return;
+    ctx.drawImage(video,0,0,sample.width,sample.height);
+    const scene=photoExposure(ctx.getImageData(0,0,sample.width,sample.height).data);
+    const action=autoPhotoLight(scene,lightOn?before:null);
+    if (action==='on') {
+      if (++darkSamples>=2) {before=scene;await light(true);}
+    } else if (action==='glare') {
+      avoidGlare=true;
+      await light(false);
+      el('status').textContent='Reflected light detected. The camera light is off. Tilt the book slightly if needed.';
+    } else darkSamples=0;
+  }
+  mode.onchange=async()=>{
+    darkSamples=0;before=null;avoidGlare=false;
+    await light(mode.value==='on');
+    el('status').textContent='Frame the photo, then tap Take Photo.';
+  };
+  async function open() {
+    stop();
+    const token=generation;
+    el('retry').hidden=true;el('status').textContent='Opening your camera…';
+    if (!navigator.mediaDevices?.getUserMedia) {
+      el('status').textContent='Choose Use Device Camera to take a photo.';
+      return;
+    }
+    try {
+      const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}}});
+      if (token!==generation || !dialog.open) {stream.getTracks().forEach(t=>t.stop());return;}
+      media=stream;track=stream.getVideoTracks()[0];video.srcObject=stream;
+      const caps=track.getCapabilities?.() || {};
+      if (caps.focusMode?.includes('continuous')) {
+        await track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
+      }
+      if (token!==generation || !dialog.open) return;
+      await video.play();
+      if (token!==generation || !dialog.open) return;
+      // Some devices expose true/false capability arrays rather than a boolean.
+      el('light').hidden=!(caps.torch===true || (Array.isArray(caps.torch)&&caps.torch.includes(true)));
+      mode.value='auto';el('capture').disabled=false;
+      el('status').textContent='Frame the photo, then tap Take Photo.';
+      if (!el('light').hidden) timer=setInterval(()=>measure().catch(()=>{}),420);
+      track.onended=()=>{
+        if (token!==generation) return;
+        stop();el('retry').hidden=false;el('status').textContent='Camera paused.';
+      };
+    } catch {
+      if (token!==generation) return;
+      stop();el('retry').hidden=false;
+      el('status').textContent='The live camera could not open. Use the device camera or choose an existing photo.';
+    }
+  }
+  el('retry').onclick=open;
+  const picker=el('picker');
+  el('device').onclick=()=>{
+    stop();el('retry').hidden=false;
+    el('status').textContent='Use the device camera or restart the live preview.';
+    picker.value='';picker.click();
+  };
+  picker.onchange=()=>{if(picker.files[0]) finish(picker.files[0])};
+  el('capture').onclick=()=>{
+    if (!video.videoWidth || !video.videoHeight || !track) return;
+    const token=generation;
+    const shot=document.createElement('canvas');
+    const ratio=Math.min(1,1800/Math.max(video.videoWidth,video.videoHeight));
+    shot.width=Math.max(1,Math.round(video.videoWidth*ratio));shot.height=Math.max(1,Math.round(video.videoHeight*ratio));
+    shot.getContext('2d').drawImage(video,0,0,shot.width,shot.height);
+    el('capture').disabled=true;
+    shot.toBlob(blob=>{
+      if (!dialog.open || token!==generation) return;
+      if (blob) finish(blob);
+      else {el('capture').disabled=false;el('status').textContent='The photo could not be captured. Please try again.';}
+    },'image/jpeg',.94);
+  };
+  function hideCamera(e) {
+    if (e.type==='visibilitychange' && !document.hidden) return;
+    stop();el('retry').hidden=false;el('status').textContent='Camera paused.';
+  }
+  document.addEventListener('visibilitychange',hideCamera);
+  window.addEventListener('pagehide',hideCamera);
+  try {open();return await result}
+  finally {
+    document.removeEventListener('visibilitychange',hideCamera);
+    window.removeEventListener('pagehide',hideCamera);
+    stop();
+  }
+}
+
+function signaturePhotoImage(src) {
+  if (!/^(https:\/\/|data:image\/(jpeg|png|webp);base64,)/i.test(src || '')) return '';
+  return '<img class="signature-photo-preview" alt="Signature photo" src="'+esc(src)+'" loading="lazy">';
+}
+
 const genreOptions=["Action & Adventure", "Adventure", "African American Fiction", "Alternate History", "Anthologies", "Art", "Autobiography", "Biography & Memoir", "Business", "Chick Lit", "Children’s Fiction", "Classics", "Comedy", "Coming of Age", "Contemporary Fiction", "Contemporary Romance", "Christian Fiction", "Christian Romance", "Cozy Fantasy", "Cozy Mystery", "Crime", "Cyberpunk", "Dark Academia", "Dark Fantasy", "Dark Romance", "Detective Fiction", "Dystopian", "Education", "Epic Fantasy", "Erotic Romance", "Essays", "Fairy Tales", "Family Saga", "Fantasy", "Fiction", "Folklore", "Food & Cooking", "Gothic", "Graphic Novels", "Historical Fantasy", "Historical Fiction", "Historical Mystery", "Historical Romance", "History", "Horror", "Humor", "Indigenous Literature", "LGBTQ+ Fiction", "LGBTQ+ Romance", "Literary Fiction", "LitRPG", "Magical Realism", "Manga", "Middle Grade", "Military Fiction", "Memoir", "Mystery", "Mythology", "Nature", "New Adult", "Nonfiction", "Paranormal", "Paranormal Romance", "Philosophy", "Poetry", "Police Procedural", "Political Thriller", "Popular Science", "Post-Apocalyptic", "Psychological Fiction", "Psychological Thriller", "Religious Fiction", "Religion & Spirituality", "Romance", "Romantic Comedy", "Romantic Suspense", "Romantasy", "Science", "Science Fiction", "Self-Help", "Short Stories", "Small Town Romance", "Space Opera", "Speculative Fiction", "Sports", "Sports Romance", "Steampunk", "Supernatural", "Suspense", "Technology", "Thriller", "Time Travel", "Travel", "True Crime", "Urban Fantasy", "War Fiction", "Western", "Women’s Fiction", "Young Adult", "Young Adult Fantasy", "Young Adult Romance"];
 function quarterRating(v){return Math.min(5,Math.max(0,Math.round((Number(v)||0)*4)/4))}
 function nextStarRating(rating,index){const fill=Math.max(0,Math.min(1,quarterRating(rating)-(index-1)));return index-1+(fill===0?1:Math.max(0,fill-.25))}
@@ -250,8 +686,8 @@ function coverCrop(b){const clamp=(v,min,max,f)=>Number.isFinite(Number(v))&&v!=
 function durationText(v){const n=Math.max(0,Math.floor(Number(v)||0));return Math.floor(n/60)+' hr '+n%60+' min'}
 function durationInputs(v){const n=Math.max(0,Math.floor(Number(v)||0));return '<div class="duration-fields">'+[['durationHours','Hours',Math.floor(n/60),9999],['durationMins','Minutes',n%60,59]].map(([k,l,x,max])=>'<div><label for="'+k+'">'+l+'</label><div class="row duration-step"><button type="button" class="secondary" data-step="-1" data-target="'+k+'" aria-label="Decrease '+l+'">−</button><input id="'+k+'" name="'+k+'" type="number" inputmode="numeric" min="0" max="'+max+'" step="1" value="'+x+'"><button type="button" class="secondary" data-step="1" data-target="'+k+'" aria-label="Increase '+l+'">+</button></div></div>').join('')+'</div>'}
 function bookDetailFields(b){return [...fields,['format','Format'],['digitalPlatform','Digital Platform'],['asin','ASIN'],['narrator','Narrator'],['borrowedSource','Borrowed From'],['status','Reading Status'],['priority','Priority'],['currentPage','Current Page'],['signedBy','Signed By'],['signatureType','Signature Type'],['signedDate','Date Signed'],['signingEvent','Signing Event'],['signatureNotes','Signature Notes'],['retailValue','Original Retail Price'],['marketValue','Market Value'],['replacementValue','Replacement Cost'],['valuationSource','Valuation Source'],['valuationDate','Valuation Date'],['valuationNotes','Valuation Notes'],['description','Description'],['notes','My Thoughts and Feelings'],['quotes','Favorite Quotes'],['wishNotes','Wishlist / Reading Notes'],['targetPrice','Target Price']].filter(([k])=>b[k]!=null&&String(b[k]).trim()!=='').map(([k,l])=>'<div><dt>'+esc(l)+'</dt><dd>'+esc(k==='genre'?bookGenres(b).join(', '):b[k])+'</dd></div>').join('')}
-function viewBook(id){const b=books.find(x=>x.id===id);if(!b)return;modal.dataset.bookEditor='';modal.oninput=modal.onchange=modal.oncancel=null;modal.style.maxHeight=modal.style.top=modal.style.bottom=modal.style.margin='';modal.innerHTML='<div class="book-actions row spread"><h2>Book Details</h2><div class="row"><button id="editDetails">Edit</button><button class="secondary" onclick="closeModal()">Close</button></div></div><div class="row detail-hero">'+cover(b,true)+'<div><h2>'+esc(b.title)+'</h2><p>'+esc(b.author||'Unknown author')+'</p>'+'<p>'+[['Owned',b.owned&&!b.borrowed],['Read',b.status==='Finished'],['TBR',b.tbr],['Wishlist',b.wishlist],['Borrowed',b.borrowed],['Book Club',b.bookClub],['Signed Copy',b.signed],['First Edition',b.firstEdition],['ARC',b.arc]].filter(x=>x[1]).map(x=>'<span class="pill">'+x[0]+'</span>').join('')+'</p></div></div><div class="detail-rating">'+ratingStars(b.rating)+'</div><dl class="book-detail-list">'+bookDetailFields(b)+(known(b.durationMinutes)&&Number(b.durationMinutes)>0?'<div><dt>Audiobook Duration</dt><dd>'+durationText(b.durationMinutes)+'</dd></div>':'')+'</dl>'+(b.signaturePhoto?'<h3>Signature Photo</h3>'+cover({cover:b.signaturePhoto},true):'')+'<h3>Reading History</h3>'+((b.readings||[]).map(x=>'<p>'+esc(x.started||'Unknown start')+' → '+esc(x.finished||'In progress')+(x.note?' · '+esc(x.note):'')+'</p>').join('')||'<p class="muted">No reading dates recorded.</p>');$('#editDetails').onclick=()=>editBook(id,{},true);bookDialogLayout()}
-function editBook(id,prefill={},forceEdit=false){if(tab==='more'&&moreTab==='health'&&healthField)healthScroll=true;const existing=books.find(b=>b.id===id);if(existing&&!forceEdit){viewBook(id);return}const b=existing||{owned:false,tbr:false,wishlist:false,borrowed:false,bookClub:false,status:'Not started',rating:0,readings:[],...prefill,language:['en','eng'].includes(prefill.language)?'English':prefill.language||'English'};modal.dataset.bookEditor='true';let currentCover=b.cover||'',signaturePhoto=b.signaturePhoto||'',rating=quarterRating(b.rating),lastStar=0,crop=coverCrop(b),readings=JSON.parse(JSON.stringify(b.readings||[]));const dup=books.find(x=>x.id!==id&&b.isbn&&normISBN(x.isbn)===normISBN(b.isbn));modal.innerHTML=`<div class="book-actions row spread"><h2>${existing?'Edit Book':'Add Book'}</h2><div class="row"><button type="submit" form="bookform">${rapidActive&&!existing?'Save &amp; Scan Next':'Save'}</button><button type="button" class="secondary" id="closeEditor">Close</button></div></div>${dup?`<div class="card">An edition with this ISBN is already logged: ${esc(dup.title)}. <button data-id="${esc(dup.id)}" onclick="editBook(this.dataset.id)">Open Existing Record</button></div>`:''}<div class="row"><div id="coverPreview">${cover(b,true)}</div><div style="flex:1"><label>Personal Cover Photo</label><label>Take Cover Photo</label><input id="photoCamera" type="file" accept="image/*" capture="environment"><label>Choose Existing Cover Image</label><input id="photo" type="file" accept="image/*"><label>Or Paste an HTTPS Cover Image URL</label><input id="coverURL" type="url" placeholder="https://…"><button type="button" class="secondary" id="useCoverURL">Use Image URL</button> <button type="button" class="secondary" id="findCoverWeb">Find Cover Online</button><p class="muted" id="coverNote">Verify the cover matches your edition.</p><button type="button" class="secondary" id="removeCover">Remove Cover</button></div></div><section id="coverPhotoEditor" class="card" hidden></section><details id="cropControls"><summary>Crop / Adjust Cover</summary><label for="coverZoom">Zoom</label><input type="range" id="coverZoom" min="1" max="3" step=".05" value="${crop.zoom}"><label for="coverX">Horizontal Position</label><input type="range" id="coverX" min="0" max="100" value="${crop.x}"><label for="coverY">Vertical Position</label><input type="range" id="coverY" min="0" max="100" value="${crop.y}"><button type="button" class="secondary" id="resetCrop">Reset Crop</button></details><form id="bookform"><h3 style="margin-top:15px">Collections</h3>${[['owned','I Own This Book'],['tbr','To Be Read'],['wishlist','Wishlist'],['read','Already Read'],['bookClub','Book Club'],['borrowed','Borrowed']].map(([k,l])=>`<label class="check"><input type="checkbox" name="${k}" ${(k==='read'?b.status==='Finished':b[k])?'checked':''}> ${l}</label>`).join('')}<div id="readDateWrap" hidden><label for="readDate">Date Finished (optional; required for annual totals)</label><input type="date" id="readDate"></div><div id="borrowedWrap" hidden><label>Borrowed From (optional)</label><input name="borrowedSource" placeholder="Library, friend, Kindle Unlimited…" value="${esc(b.borrowedSource)}"></div><button type="button" class="secondary" id="acquire">Mark Acquired</button>${fields.map(([k,l,t])=>`<label for="f-${k}">${l}</label><input id="f-${k}" name="${k}" type="${t||'text'}" ${k==='title'?'required':''} ${t==='number'?'min="0" step="'+(k==='price'?'0.01':'1')+'"':''} value="${esc(b[k])}">`).join('')}<label>Format</label><select name="format">${['','Hardcover','Paperback','Mass market paperback','Other','eBook','Kindle eBook','Audiobook'].map(v=>`<option ${b.format===v?'selected':''}>${v}</option>`).join('')}</select>${[['signed','Signed by author'],['firstEdition','First edition'],['arc','Advance Reader Copy (ARC)']].map(([k,l])=>`<label class="check"><input type="checkbox" name="${k}" ${b[k]?'checked':''}>${l}</label>`).join('')}<section id="signatureDetails" class="card" ${b.signed?'':'hidden'}><h3>Signed Copy Details</h3><label>Signature Type</label><select name="signatureType">${['','Personally signed','Personalized inscription','Signed edition','Signed bookplate','Multiple author signatures'].map(v=>`<option ${b.signatureType===v?'selected':''}>${v}</option>`).join('')}</select><label>Signed by</label><input name="signedBy" value="${esc(b.signedBy)}" placeholder="Author name"><label>Date signed (optional)</label><input type="date" name="signedDate" value="${esc(b.signedDate)}"><label>Signing Event or Location</label><input name="signingEvent" value="${esc(b.signingEvent)}"><label>Inscription or Memories</label><textarea name="signatureNotes" rows="3">${esc(b.signatureNotes)}</textarea><label>Photograph of Signed Page</label><div id="signaturePreview">${signaturePhoto?cover({cover:signaturePhoto},true):''}</div><label>Take Signature Photo</label><input id="signatureCamera" type="file" accept="image/*" capture="environment"><label>Choose Existing Signature Image</label><input id="signatureFile" type="file" accept="image/*"><button type="button" class="secondary" id="removeSignature">Remove Signature Photo</button></section><section class="card"><h3>Optional Valuation</h3><p class="muted">Purchase price is above. Enter USD amounts only when known. Physical copies count toward insurance totals.</p>${b.retailSource?`<p class="muted">Suggested retail price: ${esc(b.retailSource)} · ${esc(b.retailDate)}. Verify the format and price before saving.</p>`:""}${[['retailValue','Original retail price'],['marketValue','Estimated market value'],['replacementValue','Estimated replacement cost']].map(([k,l])=>`<label>${l} ($)</label><input name="${k}" type="number" min="0" step="0.01" value="${esc(b[k])}">`).join('')}<label>Valuation Source</label><select name="valuationSource">${['','Personal estimate','Publisher retail price','Comparable online sale','Professional appraisal','Purchase receipt'].map(v=>`<option ${b.valuationSource===v?'selected':''}>${v}</option>`).join('')}</select><label>Valuation Date</label><input type="date" name="valuationDate" value="${esc(b.valuationDate)}"><label>Valuation Notes / Evidence Links</label><textarea name="valuationNotes" rows="3">${esc(b.valuationNotes)}</textarea></section><label>Digital platform (optional)</label><input name="digitalPlatform" placeholder="Kindle, Audible, etc." value="${esc(b.digitalPlatform)}"><label>ASIN (optional)</label><input name="asin" value="${esc(b.asin)}"><label>Narrator (optional)</label><input name="narrator" value="${esc(b.narrator)}"><label>Audiobook Duration (optional)</label>${durationInputs(b.durationMinutes)}<label>Description</label><textarea name="description" rows="4">${esc(b.description)}</textarea><h3 style="margin-top:20px">Reading Journal</h3><label>Status</label><select name="status">${['Not started','Reading','Finished','Did not finish'].map(v=>`<option ${b.status===v?'selected':''}>${v}</option>`).join('')}</select><label>Priority</label><select name="priority">${['Normal','High','Next up','Low'].map(v=>`<option ${b.priority===v?'selected':''}>${v}</option>`).join('')}</select><label>Current Page</label><input name="currentPage" type="number" min="0" value="${esc(b.currentPage)}"><label>My Rating</label><div class="row" id="rating"></div><label>My Thoughts and Feelings</label><textarea name="notes" rows="5">${esc(b.notes)}</textarea><label>Favorite Quotes</label><textarea name="quotes" rows="3">${esc(b.quotes)}</textarea><label>Wishlist / Reading Notes</label><textarea name="wishNotes" rows="2">${esc(b.wishNotes)}</textarea><label>Target Price</label><input name="targetPrice" type="number" min="0" step="0.01" value="${esc(b.targetPrice)}"><h3 style="margin-top:20px">Reading History</h3><div id="readingHistory"></div><label>Started</label><input id="started" type="date"><label>Finished (leave blank if still reading)</label><input id="finished" type="date"><p><button type="button" class="secondary" id="addReading">Record Reading Session</button></p><div class="row"><button type="submit" class="primary action-button">${rapidActive&&!existing?'Save &amp; Scan Next':'Save book'}</button>${rapidActive&&!existing?'<button type="submit" class="secondary" id="saveFinish">Save &amp; Finish</button>':''}${existing?'<button type="button" class="danger" id="deleteBook">Delete</button>':''}</div></form>`;bookDialogLayout();const form=$('#bookform');let dirty=false;modal.oninput=()=>{dirty=true};modal.onchange=()=>{dirty=true};$('#closeEditor').onclick=()=>{if((dirty||coverPending)&&!confirm('Discard unsaved changes?'))return;$('#coverPhotoEditor')?.querySelector('[data-cancel]')?.click();closeModal()};modal.oncancel=e=>{if((dirty||coverPending)&&!confirm('Discard unsaved changes?'))e.preventDefault();else $('#coverPhotoEditor')?.querySelector('[data-cancel]')?.click()};const read=form.elements.read,ownedBox=form.elements.owned,borrowed=form.elements.borrowed,statusBox=form.elements.status,tbr=form.elements.tbr;
+function viewBook(id){const b=books.find(x=>x.id===id);if(!b)return;modal.dataset.bookEditor='';modal.oninput=modal.onchange=modal.oncancel=null;modal.style.maxHeight=modal.style.top=modal.style.bottom=modal.style.margin='';modal.innerHTML='<div class="book-actions row spread"><h2>Book Details</h2><div class="row"><button id="editDetails">Edit</button><button class="secondary" onclick="closeModal()">Close</button></div></div><div class="row detail-hero">'+cover(b,true)+'<div><h2>'+esc(b.title)+'</h2><p>'+esc(b.author||'Unknown author')+'</p>'+'<p>'+[['Owned',b.owned&&!b.borrowed],['Read',b.status==='Finished'],['TBR',b.tbr],['Wishlist',b.wishlist],['Borrowed',b.borrowed],['Book Club',b.bookClub],['Signed Copy',b.signed],['First Edition',b.firstEdition],['ARC',b.arc]].filter(x=>x[1]).map(x=>'<span class="pill">'+x[0]+'</span>').join('')+'</p></div></div><div class="detail-rating">'+ratingStars(b.rating)+'</div><dl class="book-detail-list">'+bookDetailFields(b)+(known(b.durationMinutes)&&Number(b.durationMinutes)>0?'<div><dt>Audiobook Duration</dt><dd>'+durationText(b.durationMinutes)+'</dd></div>':'')+'</dl>'+(b.signaturePhoto?'<h3>Signature Photo</h3>'+signaturePhotoImage(b.signaturePhoto):'')+'<h3>Reading History</h3>'+((b.readings||[]).map(x=>'<p>'+esc(x.started||'Unknown start')+' → '+esc(x.finished||'In progress')+(x.note?' · '+esc(x.note):'')+'</p>').join('')||'<p class="muted">No reading dates recorded.</p>');$('#editDetails').onclick=()=>editBook(id,{},true);bookDialogLayout()}
+function editBook(id,prefill={},forceEdit=false){if(tab==='more'&&moreTab==='health'&&healthField)healthScroll=true;const existing=books.find(b=>b.id===id);if(existing&&!forceEdit){viewBook(id);return}const b=existing||{owned:false,tbr:false,wishlist:false,borrowed:false,bookClub:false,status:'Not started',rating:0,readings:[],...prefill,language:['en','eng'].includes(prefill.language)?'English':prefill.language||'English'};modal.dataset.bookEditor='true';let currentCover=b.cover||'',signaturePhoto=b.signaturePhoto||'',rating=quarterRating(b.rating),lastStar=0,crop=coverCrop(b),readings=JSON.parse(JSON.stringify(b.readings||[]));const dup=books.find(x=>x.id!==id&&b.isbn&&normISBN(x.isbn)===normISBN(b.isbn));modal.innerHTML=`<div class="book-actions row spread"><h2>${existing?'Edit Book':'Add Book'}</h2><div class="row"><button type="submit" form="bookform">${rapidActive&&!existing?'Save &amp; Scan Next':'Save'}</button><button type="button" class="secondary" id="closeEditor">Close</button></div></div>${dup?`<div class="card">An edition with this ISBN is already logged: ${esc(dup.title)}. <button data-id="${esc(dup.id)}" onclick="editBook(this.dataset.id)">Open Existing Record</button></div>`:''}<div class="row"><div id="coverPreview">${cover(b,true)}</div><div style="flex:1"><label>Personal Cover Photo</label><button type="button" id="photoCamera">Take Cover Photo</button><label for="photo">Choose Existing Cover Image</label><input id="photo" type="file" accept="image/*"><label>Or Paste an HTTPS Cover Image URL</label><input id="coverURL" type="url" placeholder="https://…"><button type="button" class="secondary" id="useCoverURL">Use Image URL</button> <button type="button" class="secondary" id="findCoverWeb">Find Cover Online</button><p class="muted" id="coverNote">Verify the cover matches your edition.</p><button type="button" class="secondary" id="removeCover">Remove Cover</button></div></div><details id="cropControls"><summary>Crop / Adjust Cover</summary><label for="coverZoom">Zoom</label><input type="range" id="coverZoom" min="1" max="3" step=".05" value="${crop.zoom}"><label for="coverX">Horizontal Position</label><input type="range" id="coverX" min="0" max="100" value="${crop.x}"><label for="coverY">Vertical Position</label><input type="range" id="coverY" min="0" max="100" value="${crop.y}"><button type="button" class="secondary" id="resetCrop">Reset Crop</button></details><form id="bookform"><h3 style="margin-top:15px">Collections</h3>${[['owned','I Own This Book'],['tbr','To Be Read'],['wishlist','Wishlist'],['read','Already Read'],['bookClub','Book Club'],['borrowed','Borrowed']].map(([k,l])=>`<label class="check"><input type="checkbox" name="${k}" ${(k==='read'?b.status==='Finished':b[k])?'checked':''}> ${l}</label>`).join('')}<div id="readDateWrap" hidden><label for="readDate">Date Finished (optional; required for annual totals)</label><input type="date" id="readDate"></div><div id="borrowedWrap" hidden><label>Borrowed From (optional)</label><input name="borrowedSource" placeholder="Library, friend, Kindle Unlimited…" value="${esc(b.borrowedSource)}"></div><button type="button" class="secondary" id="acquire">Mark Acquired</button>${fields.map(([k,l,t])=>`<label for="f-${k}">${l}</label><input id="f-${k}" name="${k}" type="${t||'text'}" ${k==='title'?'required':''} ${t==='number'?'min="0" step="'+(k==='price'?'0.01':'1')+'"':''} value="${esc(b[k])}">`).join('')}<label>Format</label><select name="format">${['','Hardcover','Paperback','Mass market paperback','Other','eBook','Kindle eBook','Audiobook'].map(v=>`<option ${b.format===v?'selected':''}>${v}</option>`).join('')}</select>${[['signed','Signed by author'],['firstEdition','First edition'],['arc','Advance Reader Copy (ARC)']].map(([k,l])=>`<label class="check"><input type="checkbox" name="${k}" ${b[k]?'checked':''}>${l}</label>`).join('')}<section id="signatureDetails" class="card" ${b.signed?'':'hidden'}><h3>Signed Copy Details</h3><label>Signature Type</label><select name="signatureType">${['','Personally signed','Personalized inscription','Signed edition','Signed bookplate','Multiple author signatures'].map(v=>`<option ${b.signatureType===v?'selected':''}>${v}</option>`).join('')}</select><label>Signed by</label><input name="signedBy" value="${esc(b.signedBy)}" placeholder="Author name"><label>Date signed (optional)</label><input type="date" name="signedDate" value="${esc(b.signedDate)}"><label>Signing Event or Location</label><input name="signingEvent" value="${esc(b.signingEvent)}"><label>Inscription or Memories</label><textarea name="signatureNotes" rows="3">${esc(b.signatureNotes)}</textarea><label>Photograph of Signed Page</label><div id="signaturePreview">${signaturePhotoImage(signaturePhoto)}</div><button type="button" id="signatureCamera">Take Signature Photo</button><label for="signatureFile">Choose Existing Signature Image</label><input id="signatureFile" type="file" accept="image/*"><button type="button" class="secondary" id="removeSignature">Remove Signature Photo</button></section><section class="card"><h3>Optional Valuation</h3><p class="muted">Purchase price is above. Enter USD amounts only when known. Physical copies count toward insurance totals.</p>${b.retailSource?`<p class="muted">Suggested retail price: ${esc(b.retailSource)} · ${esc(b.retailDate)}. Verify the format and price before saving.</p>`:""}${[['retailValue','Original retail price'],['marketValue','Estimated market value'],['replacementValue','Estimated replacement cost']].map(([k,l])=>`<label>${l} ($)</label><input name="${k}" type="number" min="0" step="0.01" value="${esc(b[k])}">`).join('')}<label>Valuation Source</label><select name="valuationSource">${['','Personal estimate','Publisher retail price','Comparable online sale','Professional appraisal','Purchase receipt'].map(v=>`<option ${b.valuationSource===v?'selected':''}>${v}</option>`).join('')}</select><label>Valuation Date</label><input type="date" name="valuationDate" value="${esc(b.valuationDate)}"><label>Valuation Notes / Evidence Links</label><textarea name="valuationNotes" rows="3">${esc(b.valuationNotes)}</textarea></section><label>Digital platform (optional)</label><input name="digitalPlatform" placeholder="Kindle, Audible, etc." value="${esc(b.digitalPlatform)}"><label>ASIN (optional)</label><input name="asin" value="${esc(b.asin)}"><label>Narrator (optional)</label><input name="narrator" value="${esc(b.narrator)}"><label>Audiobook Duration (optional)</label>${durationInputs(b.durationMinutes)}<label>Description</label><textarea name="description" rows="4">${esc(b.description)}</textarea><h3 style="margin-top:20px">Reading Journal</h3><label>Status</label><select name="status">${['Not started','Reading','Finished','Did not finish'].map(v=>`<option ${b.status===v?'selected':''}>${v}</option>`).join('')}</select><label>Priority</label><select name="priority">${['Normal','High','Next up','Low'].map(v=>`<option ${b.priority===v?'selected':''}>${v}</option>`).join('')}</select><label>Current Page</label><input name="currentPage" type="number" min="0" value="${esc(b.currentPage)}"><label>My Rating</label><div class="row" id="rating"></div><label>My Thoughts and Feelings</label><textarea name="notes" rows="5">${esc(b.notes)}</textarea><label>Favorite Quotes</label><textarea name="quotes" rows="3">${esc(b.quotes)}</textarea><label>Wishlist / Reading Notes</label><textarea name="wishNotes" rows="2">${esc(b.wishNotes)}</textarea><label>Target Price</label><input name="targetPrice" type="number" min="0" step="0.01" value="${esc(b.targetPrice)}"><h3 style="margin-top:20px">Reading History</h3><div id="readingHistory"></div><label>Started</label><input id="started" type="date"><label>Finished (leave blank if still reading)</label><input id="finished" type="date"><p><button type="button" class="secondary" id="addReading">Record Reading Session</button></p><div class="row"><button type="submit" class="primary action-button">${rapidActive&&!existing?'Save &amp; Scan Next':'Save book'}</button>${rapidActive&&!existing?'<button type="submit" class="secondary" id="saveFinish">Save &amp; Finish</button>':''}${existing?'<button type="button" class="danger" id="deleteBook">Delete</button>':''}</div></form>`;bookDialogLayout();const form=$('#bookform');let dirty=false;modal.oninput=()=>{dirty=true};modal.onchange=()=>{dirty=true};$('#closeEditor').onclick=()=>{if((dirty||coverPending||signaturePending)&&!confirm('Discard unsaved changes?'))return;closeModal()};modal.oncancel=e=>{if((dirty||coverPending||signaturePending)&&!confirm('Discard unsaved changes?'))e.preventDefault()};const read=form.elements.read,ownedBox=form.elements.owned,borrowed=form.elements.borrowed,statusBox=form.elements.status,tbr=form.elements.tbr;
 function syncCollections(){read.checked=statusBox.value==='Finished';$('#readDateWrap').hidden=!read.checked;$('#borrowedWrap').hidden=!borrowed.checked;if(read.checked)tbr.checked=false}
 read.onchange=()=>{statusBox.value=read.checked?'Finished':statusBox.value==='Finished'?'Not started':statusBox.value;syncCollections()};statusBox.onchange=syncCollections;tbr.onchange=()=>{if(tbr.checked&&read.checked){statusBox.value='Not started';syncCollections()}};ownedBox.onchange=()=>{if(ownedBox.checked)borrowed.checked=false;syncCollections()};borrowed.onchange=()=>{if(borrowed.checked)ownedBox.checked=false;syncCollections()};syncCollections();
 const genreInput=form.elements.genre;let selectedGenres=bookGenres(b).slice();genreInput.value='';genreInput.placeholder='Search or add a genre';genreInput.autocomplete='off';
@@ -268,11 +704,44 @@ form.querySelectorAll('[data-step]').forEach(btn=>btn.onclick=()=>{const el=$('#
 function showCover(){ $('#coverPreview').innerHTML=cover({cover:currentCover,coverZoom:crop.zoom,coverX:crop.x,coverY:crop.y},true);$('#cropControls').hidden=!currentCover}
 function resetCrop(){crop={zoom:1,x:50,y:50};for(const k of ['zoom','x','y'])$('#cover'+k[0].toUpperCase()+k.slice(1)).value=crop[k];showCover()}
 for(const k of ['zoom','x','y'])$('#cover'+k[0].toUpperCase()+k.slice(1)).oninput=e=>{crop[k]=Number(e.target.value);showCover()};$('#resetCrop').onclick=()=>{dirty=true;resetCrop()};showCover();setTimeout(fitBookDialog,0);
-form.elements.signed.onchange=()=>{$('#signatureDetails').hidden=!form.elements.signed.checked};let signaturePending=false;$('#signatureCamera').onchange=$('#signatureFile').onchange=async e=>{if(!e.target.files[0])return;signaturePending=true;try{signaturePhoto=await imageData(e.target.files[0]);$('#signaturePreview').innerHTML=cover({cover:signaturePhoto},true)}catch(err){alert(err.message)}finally{signaturePending=false}};$('#removeSignature').onclick=()=>{dirty=true;signaturePhoto='';$('#signaturePreview').innerHTML='';$('#signatureFile').value='';$('#signatureCamera').value=''};function stars(){const focused=document.activeElement?.dataset.ratingStar;$('#rating').innerHTML=ratingStars(rating,true);$('#rating').querySelectorAll('[data-rating-star]').forEach(btn=>btn.onclick=()=>{const index=Number(btn.dataset.ratingStar);rating=lastStar===index?nextStarRating(rating,index):index;lastStar=index;dirty=true;stars()});if(focused)$('#rating').querySelector('[data-rating-star="'+focused+'"]')?.focus({preventScroll:true})}stars();function history(){ $('#readingHistory').innerHTML=readings.map((r,i)=>`<div class="card"><small>${esc(r.started||'Unknown start')} → ${esc(r.finished||'In progress')}</small><p>${esc(r.note)}</p><button type="button" class="secondary" data-remove="${i}">Remove</button></div>`).join('')||'<p class="muted">No reading sessions recorded.</p>';$('#readingHistory').querySelectorAll('button').forEach(btn=>btn.onclick=()=>{readings.splice(Number(btn.dataset.remove),1);dirty=true;history();syncCollections()})}history();$('#addReading').onclick=()=>{const started=$('#started').value,finished=$('#finished').value;if(!started&&!finished)return alert('Enter a start or finish date.');if(started&&finished&&started>finished)return alert('Finish date must be after start date.');readings.push({started,finished,note:''});if(finished)form.elements.status.value='Finished';else form.elements.status.value='Reading';$('#started').value=$('#finished').value='';dirty=true;history();syncCollections()};let coverPending=false;$('#photoCamera').onchange=$('#photo').onchange=async e=>{if(!e.target.files[0]||coverPending)return;coverPending=true;try{const result=await coverPhotoEditor(e.target.files[0],$('#coverPhotoEditor'));if(result&&form.isConnected){currentCover=result;dirty=true;resetCrop()}}catch(err){alert(err.message)}finally{coverPending=false;e.target.value=''}};$('#findCoverWeb').onclick=()=>window.open('https://www.google.com/search?tbm=isch&q='+encodeURIComponent([form.elements.title.value,form.elements.author.value,form.elements.isbn.value,'book cover'].join(' ')),'_blank','noopener,noreferrer');$('#useCoverURL').onclick=()=>{const url=$('#coverURL').value.trim();if(!/^https:\/\//i.test(url))return alert('Enter a direct HTTPS image URL.');if(coverPending)return alert('Finish or cancel your cover crop first.');coverPending=true;const img=new Image();img.onload=()=>{if(img.naturalWidth<10||img.naturalHeight<10){coverPending=false;return alert('No usable image found.')}currentCover=url;dirty=true;resetCrop();coverPending=false};img.onerror=()=>{coverPending=false;alert('Image unavailable. Try downloading the cover and choosing the file instead.')};img.src=url};$('#removeCover').onclick=()=>{currentCover='';dirty=true;resetCrop()};$('#acquire').onclick=()=>{form.elements.owned.checked=true;borrowed.checked=false;form.elements.wishlist.checked=false;form.elements.acquired.value=today();dirty=true;syncCollections()};form.onsubmit=async e=>{e.preventDefault();if(cloudBusy)return alert('Library sync is busy. Please try saving again in a moment.');const finish=e.submitter?.id==='saveFinish';if(coverPending)return alert('Please wait for the cover photo to finish processing.');if(signaturePending)return alert('Please wait for the signature photo to finish processing.');const values=Object.fromEntries(new FormData(form));for(const k of ['owned','tbr','wishlist','signed','firstEdition','arc','borrowed','bookClub'])values[k]=form.elements[k].checked;delete values.read;if(genreInput.value.trim())addGenre(genreInput.value);values.genres=selectedGenres.slice();values.genre=values.genres.join(', ');values.durationMinutes=Number(values.durationHours)*60+Number(values.durationMins)||'';delete values.durationHours;delete values.durationMins;if(values.borrowed)values.owned=false;else values.borrowedSource='';values.title=values.title.trim();if(!values.title)return alert('Enter a title.');if(!values.owned&&!values.tbr&&!values.wishlist&&!values.borrowed&&!values.bookClub&&values.status!=='Finished'&&!confirm('Save without a collection or read status?'))return;const other=books.find(x=>x.id!==id&&values.isbn&&normISBN(x.isbn)===normISBN(values.isbn));if(other&&!confirm('This ISBN is already logged. Save another copy?'))return;if(values.status==='Finished'){const finished=$('#readDate').value;if(finished&&!readings.some(r=>r.finished===finished)){if(finished>today())return alert('Date finished cannot be in the future.');readings.push({started:'',finished,note:''})}values.tbr=false}const next={...b,...values,genreManual:true,id:id||uid(),cover:currentCover,coverZoom:crop.zoom,coverX:crop.x,coverY:crop.y,signaturePhoto,rating,readings,added:b.added||new Date().toISOString()};const before=physical().length,previous=books;books=existing?books.map(x=>x.id===id?next:x):[...books,next];const bulk=rapidActive&&!existing;if(await commit()){if(bulk&&!existing){rapid.added++;rapidSummary()}if(existing){modal.oninput=modal.onchange=modal.oncancel=null;viewBook(id)}else closeModal(bulk&&!finish);toast(settings.physicalGoalEnabled!==false&&before<settings.ownershipGoal&&physical().length>=settings.ownershipGoal?'Congratulations! Library milestone achieved!':bookSavedMessage(),'success');if(bulk&&finish){finishRapid()}else if(bulk&&tab==='add'){const chk=$('#bulk');if(chk)chk.checked=true;startScan()}}else books=previous};if(dup){const open=modal.querySelector('[data-id]');if(open)open.onclick=()=>{if(!dirty||confirm('Discard unsaved changes?'))viewBook(dup.id)}}if(existing)$('#deleteBook').onclick=async()=>{if(!confirm('Permanently delete this book and its journal?'))return;const previous=books;books=books.filter(x=>x.id!==id);if(await commit()){closeModal();toast('Book deleted')}else books=previous}}
+form.elements.signed.onchange=()=>{$('#signatureDetails').hidden=!form.elements.signed.checked};let coverPending=false, signaturePending=false;
+async function chooseBookPhoto(signature, file) {
+  if (coverPending || signaturePending) return;
+  if (signature) signaturePending=true; else coverPending=true;
+  try {
+    const selected=file || await captureBookPhoto(signature);
+    if (!selected || !form.isConnected || !modal.open) return;
+    const result=await editBookPhoto(selected,form,signature);
+    if (!result || !form.isConnected || !modal.open) return;
+    if (signature) {
+      signaturePhoto=result;
+      $('#signaturePreview').innerHTML=signaturePhotoImage(result);
+    } else {
+      currentCover=result;
+      resetCrop();
+    }
+    dirty=true;
+  } catch (err) {
+    if (form.isConnected && modal.open) alert(err.message || 'The photo could not be opened.');
+  } finally {
+    if (signature) signaturePending=false; else coverPending=false;
+  }
+}
+$('#photoCamera').onclick=()=>chooseBookPhoto(false);
+$('#signatureCamera').onclick=()=>chooseBookPhoto(true);
+for (const [input,signature] of [[$('#photo'),false],[$('#signatureFile'),true]]) {
+  input.onchange=()=>{
+    const file=input.files[0];
+    input.value='';
+    if (file) chooseBookPhoto(signature,file);
+  };
+}
+$('#removeSignature').onclick=()=>{dirty=true;signaturePhoto='';$('#signaturePreview').replaceChildren()};
+function stars(){const focused=document.activeElement?.dataset.ratingStar;$('#rating').innerHTML=ratingStars(rating,true);$('#rating').querySelectorAll('[data-rating-star]').forEach(btn=>btn.onclick=()=>{const index=Number(btn.dataset.ratingStar);rating=lastStar===index?nextStarRating(rating,index):index;lastStar=index;dirty=true;stars()});if(focused)$('#rating').querySelector('[data-rating-star="'+focused+'"]')?.focus({preventScroll:true})}stars();function history(){ $('#readingHistory').innerHTML=readings.map((r,i)=>`<div class="card"><small>${esc(r.started||'Unknown start')} → ${esc(r.finished||'In progress')}</small><p>${esc(r.note)}</p><button type="button" class="secondary" data-remove="${i}">Remove</button></div>`).join('')||'<p class="muted">No reading sessions recorded.</p>';$('#readingHistory').querySelectorAll('button').forEach(btn=>btn.onclick=()=>{readings.splice(Number(btn.dataset.remove),1);dirty=true;history();syncCollections()})}history();$('#addReading').onclick=()=>{const started=$('#started').value,finished=$('#finished').value;if(!started&&!finished)return alert('Enter a start or finish date.');if(started&&finished&&started>finished)return alert('Finish date must be after start date.');readings.push({started,finished,note:''});if(finished)form.elements.status.value='Finished';else form.elements.status.value='Reading';$('#started').value=$('#finished').value='';dirty=true;history();syncCollections()};$('#findCoverWeb').onclick=()=>window.open('https://www.google.com/search?tbm=isch&q='+encodeURIComponent([form.elements.title.value,form.elements.author.value,form.elements.isbn.value,'book cover'].join(' ')),'_blank','noopener,noreferrer');$('#useCoverURL').onclick=()=>{const url=$('#coverURL').value.trim();if(!/^https:\/\//i.test(url))return alert('Enter a direct HTTPS image URL.');if(coverPending)return alert('Finish or cancel your cover crop first.');coverPending=true;const img=new Image();img.onload=()=>{if(img.naturalWidth<10||img.naturalHeight<10){coverPending=false;return alert('No usable image found.')}currentCover=url;dirty=true;resetCrop();coverPending=false};img.onerror=()=>{coverPending=false;alert('Image unavailable. Try downloading the cover and choosing the file instead.')};img.src=url};$('#removeCover').onclick=()=>{currentCover='';dirty=true;resetCrop()};$('#acquire').onclick=()=>{form.elements.owned.checked=true;borrowed.checked=false;form.elements.wishlist.checked=false;form.elements.acquired.value=today();dirty=true;syncCollections()};form.onsubmit=async e=>{e.preventDefault();if(cloudBusy)return alert('Library sync is busy. Please try saving again in a moment.');const finish=e.submitter?.id==='saveFinish';if(coverPending)return alert('Please wait for the cover photo to finish processing.');if(signaturePending)return alert('Please wait for the signature photo to finish processing.');const values=Object.fromEntries(new FormData(form));for(const k of ['owned','tbr','wishlist','signed','firstEdition','arc','borrowed','bookClub'])values[k]=form.elements[k].checked;delete values.read;if(genreInput.value.trim())addGenre(genreInput.value);values.genres=selectedGenres.slice();values.genre=values.genres.join(', ');values.durationMinutes=Number(values.durationHours)*60+Number(values.durationMins)||'';delete values.durationHours;delete values.durationMins;if(values.borrowed)values.owned=false;else values.borrowedSource='';values.title=values.title.trim();if(!values.title)return alert('Enter a title.');if(!values.owned&&!values.tbr&&!values.wishlist&&!values.borrowed&&!values.bookClub&&values.status!=='Finished'&&!confirm('Save without a collection or read status?'))return;const other=books.find(x=>x.id!==id&&values.isbn&&normISBN(x.isbn)===normISBN(values.isbn));if(other&&!confirm('This ISBN is already logged. Save another copy?'))return;if(values.status==='Finished'){const finished=$('#readDate').value;if(finished&&!readings.some(r=>r.finished===finished)){if(finished>today())return alert('Date finished cannot be in the future.');readings.push({started:'',finished,note:''})}values.tbr=false}const next={...b,...values,genreManual:true,id:id||uid(),cover:currentCover,coverZoom:crop.zoom,coverX:crop.x,coverY:crop.y,signaturePhoto,rating,readings,added:b.added||new Date().toISOString()};const before=physical().length,previous=books;books=existing?books.map(x=>x.id===id?next:x):[...books,next];const bulk=rapidActive&&!existing;if(await commit()){if(bulk&&!existing){rapid.added++;rapidSummary()}if(existing){modal.oninput=modal.onchange=modal.oncancel=null;viewBook(id)}else closeModal(bulk&&!finish);toast(settings.physicalGoalEnabled!==false&&before<settings.ownershipGoal&&physical().length>=settings.ownershipGoal?'Congratulations! Library milestone achieved!':bookSavedMessage(),'success');if(bulk&&finish){finishRapid()}else if(bulk&&tab==='add'){const chk=$('#bulk');if(chk)chk.checked=true;startScan()}}else books=previous};if(dup){const open=modal.querySelector('[data-id]');if(open)open.onclick=()=>{if(!dirty||confirm('Discard unsaved changes?'))viewBook(dup.id)}}if(existing)$('#deleteBook').onclick=async()=>{if(!confirm('Permanently delete this book and its journal?'))return;const previous=books;books=books.filter(x=>x.id!==id);if(await commit()){closeModal();toast('Book deleted')}else books=previous}}
 function genrePie(reads){if(!reads.length)return '<p class="muted">Record completed books with dates to see your genre breakdown.</p>';const counts=new Map();for(const x of reads){const gs=genreLabels(x.book);for(const genre of gs){const c=counts.get(genre)||{n:0,weight:0};c.n++;c.weight+=1/gs.length;counts.set(genre,c)}}const entries=[...counts].sort((a,b)=>b[1].weight-a[1].weight||a[0].localeCompare(b[0]));const colors=['#986687','#477e73','#c59445','#756eb0','#b45d56','#567e9d','#a4a35a','#b47c48'];let offset=0;const segments=entries.map(([g,{n,weight}],i)=>{const start=offset;offset+=100*weight/reads.length;const color=colors[i%colors.length];return {g,n,weight,color,segment:color+' '+start+'% '+offset+'%'}});return '<div class="genre-chart"><div class="genre-pie" role="img" aria-label="Genre distribution; see counts below" style="background:conic-gradient('+segments.map(x=>x.segment).join(',')+')"></div><ul>'+segments.map(x=>'<li><i style="background:'+x.color+'"></i><span>'+esc(x.g)+'</span><strong>'+x.n+' ('+Math.round(100*x.weight/reads.length)+'%)</strong></li>').join('')+'</ul></div>'}
 function goals(){yearNow=new Date().getFullYear();const years=[...new Set([...Array.from({length:11},(_,i)=>yearNow+i),...Object.keys(settings.goals).map(Number),...books.flatMap(b=>(b.readings||[]).filter(r=>r.finished).map(r=>Number(r.finished.slice(0,4))))])].filter(Number.isFinite).sort((a,b)=>b-a);$('#app').innerHTML='<h2>My Goals</h2>'+(settings.physicalGoalEnabled!==false?`<div class="card"><h3>Library Milestone</h3><div class="stat">${physical().length} / ${settings.ownershipGoal}</div>${bar(physical().length,settings.ownershipGoal)}<label>Physical Book Collection Goal</label><form id="ownershipForm" class="row"><input style="flex:1" type="number" min="1" max="100000" required value="${settings.ownershipGoal}"><button>Save</button></form></div>`:'')+(settings.readingChallengeEnabled!==false?`<div class="card"><h3>Annual Reading Challenge</h3><label>Year</label><select id="year">${years.map(y=>`<option ${y===yearNow?'selected':''}>${y}</option>`).join('')}</select><div id="goalContent"></div></div>`:'');if($('#ownershipForm'))$('#ownershipForm').onsubmit=async e=>{e.preventDefault();const old=settings.ownershipGoal;settings.ownershipGoal=Number(e.target.querySelector('input').value);if(await commit())toast('Goal updated','success');else settings.ownershipGoal=old};function update(){const y=Number($('#year').value),r=completions(y),g=goal(y),months=Array(12).fill(0);r.forEach(x=>months[Number(x.finished.slice(5,7))-1]++);const elapsed=y===yearNow?(Date.now()-new Date(y,0,1))/(new Date(y+1,0,1)-new Date(y,0,1)):y<yearNow?1:0,expected=Math.floor(g*elapsed);$('#goalContent').innerHTML=`<div class="stat" style="margin-top:15px">${r.length} / ${g}</div>${bar(r.length,g)}<p class="muted">${Math.max(0,g-r.length)} remaining · ${r.length>=g?'Goal achieved!':y===yearNow?r.length>=expected?'On pace':'Behind pace by '+(expected-r.length)+' books':y<yearNow?'Year complete':'Upcoming year'}</p><label>Books to Read</label><form id="annualForm" class="row"><input style="flex:1" type="number" min="1" max="10000" required value="${g}"><button>Save</button></form><h3 style="margin-top:20px">${y} · A year in books</h3><div class="grid"><div><div class="stat">${r.length}</div><small>Completed readings</small></div><div><div class="stat">${r.reduce((s,x)=>s+(Number(x.book.pages)||0),0).toLocaleString()}</div><small>Pages Read</small><small>${r.filter(x=>!known(x.book.pages)||Number(x.book.pages)<=0).length} completions without a page count</small></div></div><h3 style="margin-top:20px">Genres Read</h3>${genrePie(r)}<p class="muted">Multi-genre books count once overall, with their share divided between genres.</p><h3 style="margin-top:20px">Monthly Reading</h3>${months.map((n,i)=>`<div class="chartrow"><span>${new Date(2020,i,1).toLocaleString('en',{month:'short'})}</span>${bar(n,Math.max(1,...months))}<span>${n}</span></div>`).join('')}<h3 style="margin-top:20px">Completed Books</h3>${r.map(x=>bookRow(x.book)).join('')||'<p class="muted">Nothing recorded yet.</p>'}`;$('#annualForm').onsubmit=async e=>{e.preventDefault();const old=clone(settings.goals);settings.goals[y]=Number(e.target.querySelector('input').value);if(await commit()){if($('#year')){$('#year').value=String(y);update()}toast('Reading goal updated','success')}else settings.goals=old}}if($('#year')){$('#year').onchange=update;update()}}
 function downloadFile(name,data,type){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-function more(){const genres={};owned().forEach(b=>{for(const g of genreLabels(b))genres[g]=(genres[g]||0)+1});$('#app').innerHTML=`<h2>Library Tools</h2>${valueCard()}<div class="card"><h3>Personalize Your Library</h3><form id="nameForm"><label>Library Name</label><input required maxlength="100" value="${esc(settings.libraryName||"Trista's Personal Library")}"><p><button>Save Name</button></p></form></div><div class="card"><h3>Collection Statistics</h3><div class="grid"><div><div class="stat">${owned().length}</div><small>Owned books</small></div><div><div class="stat">${new Set(owned().map(b=>b.author).filter(Boolean)).size}</div><small>Distinct author entries</small></div><div><div class="stat">${owned().reduce((s,b)=>s+(Number(b.pages)||0),0).toLocaleString()}</div><small>Pages owned</small></div><div><div class="stat">${books.filter(b=>b.rating).length?(books.reduce((s,b)=>s+(b.rating||0),0)/books.filter(b=>b.rating).length).toFixed(1):'—'}</div><small>Average rating</small></div><div><div class="stat">${owned().filter(b=>b.arc===true).length}</div><small>Advance Reader Copies</small></div></div><h3 style="margin-top:20px">Genre Breakdown</h3>${Object.entries(genres).sort((a,b)=>b[1]-a[1]).map(([g,n])=>`<button class="genre-stat" data-genre="${esc(g)}"><span>${esc(g)}</span><small>${n} · ${Math.round(n/Math.max(1,owned().length)*100)}%</small></button>${bar(n,Math.max(1,owned().length))}`).join('')||'<p class="muted">No books cataloged yet.</p>'}</div><div class="card"><h3>Back Up Your Library</h3><p>Version 1.13.5 saves signed-in records to the cloud. Export a full backup regularly.</p><button id="export">Export Full Backup</button> <button class="secondary" id="csv">Export CSV</button><label>Restore from a backup (replaces cloud records)</label><input type="file" id="restore" accept=".json,application/json"></div>`;$('#app').querySelectorAll('.genre-stat').forEach(btn=>btn.onclick=()=>showGenre(btn.dataset.genre));$('#nameForm').onsubmit=async e=>{e.preventDefault();const old=settings.libraryName;settings.libraryName=e.target.querySelector('input').value.trim()||"Trista's Personal Library";if(await commit())toast('Library name updated','success');else settings.libraryName=old};$('#export').onclick=()=>downloadFile('thousandth-chapter-backup.json',JSON.stringify({version:1,books,settings}),'application/json');$('#csv').onclick=()=>{const keys=['title','author','isbn','genre','publisher','published','pages','series','format','owned','tbr','wishlist','status','rating','shelf','notes','signed','firstEdition','arc','signatureType','signedBy','signedDate','signingEvent','signatureNotes','price','retailValue','marketValue','replacementValue','valuationSource','valuationDate','valuationNotes','digitalPlatform','asin','narrator','durationMinutes'];const cell=v=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"';downloadFile('library.csv',[keys.join(','),...books.map(b=>keys.map(k=>cell(b[k])).join(','))].join('\r\n'),'text/csv')};$('#restore').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{await restoreLibrary(JSON.parse(await f.text()))}catch(err){alert(err.message)}}}
+function more(){const genres={};owned().forEach(b=>{for(const g of genreLabels(b))genres[g]=(genres[g]||0)+1});$('#app').innerHTML=`<h2>Library Tools</h2>${valueCard()}<div class="card"><h3>Personalize Your Library</h3><form id="nameForm"><label>Library Name</label><input required maxlength="100" value="${esc(settings.libraryName||"Trista's Personal Library")}"><p><button>Save Name</button></p></form></div><div class="card"><h3>Collection Statistics</h3><div class="grid"><div><div class="stat">${owned().length}</div><small>Owned books</small></div><div><div class="stat">${new Set(owned().map(b=>b.author).filter(Boolean)).size}</div><small>Distinct author entries</small></div><div><div class="stat">${owned().reduce((s,b)=>s+(Number(b.pages)||0),0).toLocaleString()}</div><small>Pages owned</small></div><div><div class="stat">${books.filter(b=>b.rating).length?(books.reduce((s,b)=>s+(b.rating||0),0)/books.filter(b=>b.rating).length).toFixed(1):'—'}</div><small>Average rating</small></div><div><div class="stat">${owned().filter(b=>b.arc===true).length}</div><small>Advance Reader Copies</small></div></div><h3 style="margin-top:20px">Genre Breakdown</h3>${Object.entries(genres).sort((a,b)=>b[1]-a[1]).map(([g,n])=>`<button class="genre-stat" data-genre="${esc(g)}"><span>${esc(g)}</span><small>${n} · ${Math.round(n/Math.max(1,owned().length)*100)}%</small></button>${bar(n,Math.max(1,owned().length))}`).join('')||'<p class="muted">No books cataloged yet.</p>'}</div><div class="card"><h3>Back Up Your Library</h3><p>Version 1.14.0 saves signed-in records to the cloud. Export a full backup regularly.</p><button id="export">Export Full Backup</button> <button class="secondary" id="csv">Export CSV</button><label>Restore from a backup (replaces cloud records)</label><input type="file" id="restore" accept=".json,application/json"></div>`;$('#app').querySelectorAll('.genre-stat').forEach(btn=>btn.onclick=()=>showGenre(btn.dataset.genre));$('#nameForm').onsubmit=async e=>{e.preventDefault();const old=settings.libraryName;settings.libraryName=e.target.querySelector('input').value.trim()||"Trista's Personal Library";if(await commit())toast('Library name updated','success');else settings.libraryName=old};$('#export').onclick=()=>downloadFile('thousandth-chapter-backup.json',JSON.stringify({version:1,books,settings}),'application/json');$('#csv').onclick=()=>{const keys=['title','author','isbn','genre','publisher','published','pages','series','format','owned','tbr','wishlist','status','rating','shelf','notes','signed','firstEdition','arc','signatureType','signedBy','signedDate','signingEvent','signatureNotes','price','retailValue','marketValue','replacementValue','valuationSource','valuationDate','valuationNotes','digitalPlatform','asin','narrator','durationMinutes'];const cell=v=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"';downloadFile('library.csv',[keys.join(','),...books.map(b=>keys.map(k=>cell(b[k])).join(','))].join('\r\n'),'text/csv')};$('#restore').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{await restoreLibrary(JSON.parse(await f.text()))}catch(err){alert(err.message)}}}
 async function restoreLibrary(data){
  if(!cloudReady||cloudBusy||pendingAdds.length||offlineSyncOwner)throw Error('Sync pending books before restoring a backup.');
  if(data?.version!==1||!Array.isArray(data.books)||!data.books.every(b=>b&&typeof b.id==='string'&&b.id.length>0&&b.id.length<=1500&&!b.id.includes('/')&&b.id!=='.'&&b.id!=='..'&&!/^__.*__$/.test(b.id)&&typeof b.title==='string'&&(!b.readings||Array.isArray(b.readings))&&(!b.rating||Number.isInteger(b.rating)&&b.rating>=1&&b.rating<=5)&&new TextEncoder().encode(JSON.stringify(b)).length<=900000)||new Set(data.books.map(b=>b.id)).size!==data.books.length)throw Error('Invalid backup or oversized book record.');
@@ -420,10 +889,10 @@ function equalCanonical(a,b){const norm=x=>Array.isArray(x)?x.map(norm):x&&typeo
 async function importLegacy(){if(!legacy?.books?.length||!cloudReady||cloudBusy)return;if(pendingAdds.length||offlineSyncOwner)return alert('Sync pending books before importing.');if(!confirm('Import '+legacy.books.length+' local records into this signed-in account? Existing cloud records with the same ID will not be overwritten.'))return;cloudBusy=true;status('Importing local books…');try{const refs=cloudRefs();let added=0;for(let i=0;i<legacy.books.length;i+=50){const batch=legacy.books.slice(i,i+50);for(const b of batch){if(new TextEncoder().encode(JSON.stringify(b)).length>900000)throw Error('A local book has oversized photographs; export a backup and reduce them before retrying')}const n=await sdk.runTransaction(store,async tx=>{const snaps=await Promise.all(batch.map(b=>tx.get(sdk.doc(refs.books,b.id))));let count=0;batch.forEach((b,j)=>{if(!snaps[j].exists()){tx.set(sdk.doc(refs.books,b.id),clone(b));count++}});return count});added+=n}await sdk.runTransaction(store,async tx=>{const p=await tx.get(refs.settings);if(!p.exists())tx.set(refs.settings,{...defaults(),...clone(legacy.settings||{})})});adopt(await pullCloud());render();status('Cloud synced');;toast(added+' local books imported. Original local backup retained.')}catch(e){status('Import incomplete — safe to retry');alert(e.message)}finally{cloudBusy=false}}
 
 let enrollmentPending=false;
-const registrationModes={invite:'Invitation only',approval:'Administrator approval',open:'Open registration'};
+const registrationModes={closed:'Closed',invite:'Invitation only',approval:'Administrator approval',open:'Open registration'};
 const registrationRef=()=>sdk.doc(store,'appConfig','registration');
 async function readRegistration(){try{const s=await sdk.getDocFromServer(registrationRef());const mode=s.data()?.mode;return Object.hasOwn(registrationModes,mode)?mode:'invite'}catch{return 'invite'}}
-async function enrollAccount(user){if(!user.emailVerified||!user.email)return 'verify';if(await redeemInvitation(user))return 'accepted';const mode=await readRegistration(),email=normalizedEmail(user.email),approval=sdk.doc(store,'approvedUsers',user.uid);if(mode==='open'){try{await sdk.runTransaction(store,async tx=>{const s=await tx.get(approval);if(s.exists()){if(!s.data().enabled)throw Error('Account suspended');return}tx.set(approval,{enabled:true,email,joinedAt:sdk.serverTimestamp()})});return 'accepted'}catch(e){if(e.code==='permission-denied')return 'unavailable';throw e}}if(mode==='approval'){const ref=sdk.doc(store,'accessRequests',user.uid);try{return await sdk.runTransaction(store,async tx=>{const s=await tx.get(ref);if(s.exists())return s.data().status==='declined'?'declined':'pending';tx.set(ref,{email,status:'pending',requestedAt:sdk.serverTimestamp()});return 'pending'})}catch(e){if(e.code==='permission-denied')return 'unavailable';throw e}}return 'invite'}
+async function enrollAccount(user){if(!user.emailVerified||!user.email)return 'verify';const mode=await readRegistration();if(mode==='closed')return 'closed';if(await redeemInvitation(user))return 'accepted';const email=normalizedEmail(user.email),approval=sdk.doc(store,'approvedUsers',user.uid);if(mode==='open'){try{await sdk.runTransaction(store,async tx=>{const s=await tx.get(approval);if(s.exists()){if(!s.data().enabled)throw Error('Account suspended');return}tx.set(approval,{enabled:true,email,joinedAt:sdk.serverTimestamp()})});return 'accepted'}catch(e){if(e.code==='permission-denied')return 'unavailable';throw e}}if(mode==='approval'){const ref=sdk.doc(store,'accessRequests',user.uid);try{return await sdk.runTransaction(store,async tx=>{const s=await tx.get(ref);if(s.exists())return s.data().status==='declined'?'declined':'pending';tx.set(ref,{email,status:'pending',requestedAt:sdk.serverTimestamp()});return 'pending'})}catch(e){if(e.code==='permission-denied')return 'unavailable';throw e}}return 'invite'}
 const invitationEmail=()=>new URL(location.href).searchParams.get('invite')||'';
 const normalizedEmail=v=>String(v||'').trim().toLowerCase();
 async function redeemInvitation(user){
@@ -453,7 +922,7 @@ function onboardingScreen(user){const root=$('#app');$('#nav').innerHTML='';docu
 
 function invitationControls(){
  const el=document.createElement('div');el.className='card';el.innerHTML='<h3>Invited to join?</h3><p>Registration requires an invitation sent to your verified email address.</p><form id="inviteRegister"><label>Email Address</label><input type="email" required autocomplete="email">'+passwordFields()+'<p><button type="submit">Create Invited Account</button></p></form><p id="inviteMessage" role="status"></p>';$('#app').append(el);
- const form=el.querySelector('form');const validate=bindPasswordFields(form);form.elements[0].value=invitationEmail();readRegistration().then(mode=>{if(!el.isConnected)return;el.querySelector('h3').textContent=mode==='invite'?'Invited to join?':'New to The Thousandth Chapter?';el.querySelector('p').textContent=mode==='invite'?'Registration requires an invitation sent to your verified email address.':mode==='approval'?'Create and verify your account to request access.':'Create and verify your account to start your own library.';form.querySelector('button').textContent=mode==='invite'?'Create invited account':mode==='approval'?'Create account & request access':'Create account'});
+ const form=el.querySelector('form');const validate=bindPasswordFields(form);form.hidden=true;form.elements[0].value=invitationEmail();readRegistration().then(mode=>{if(!el.isConnected)return;if(mode==='closed'){el.querySelector('h3').textContent='Registration Closed';el.querySelector('p').textContent='Existing users can sign in above.';form.hidden=true;return}form.hidden=false;el.querySelector('h3').textContent=mode==='invite'?'Invited to join?':'New to The Thousandth Chapter?';el.querySelector('p').textContent=mode==='invite'?'Registration requires an invitation sent to your verified email address.':mode==='approval'?'Create and verify your account to request access.':'Create and verify your account to start your own library.';form.querySelector('button').textContent=mode==='invite'?'Create invited account':mode==='approval'?'Create account & request access':'Create account'});
  form.onsubmit=async e=>{e.preventDefault();if(!validate())return;const email=normalizedEmail(form.elements[0].value),password=form.elements.newPassword.value,btn=form.querySelector('button');btn.disabled=true;enrollmentPending=true;
  try{const result=await sdk.createUserWithEmailAndPassword(auth,email,password);try{await accountEmail('verify');verificationScreen(result.user,'Verification email requested. Check your inbox and spam.',true)}catch(err){verificationScreen(result.user,'Account created, but verification email request failed: '+(err.code||err.message))}}
  catch(err){if(auth.currentUser&&!cloudReady)await sdk.signOut(auth).catch(()=>{});loginScreen(err.code==='auth/email-already-in-use'?'An account already exists. Sign in with your original method.': 'Registration could not finish: '+(err.code||err.message));}
@@ -522,21 +991,125 @@ async function completeLibraryStartup(user){
  cloudReady=true;tab=new URLSearchParams(location.search).get('section')==='sharing'?'more':'home';if(tab==='more')moreTab='sharing';status(syncLabel());render();initializeNativePush();clearInterval(refreshTimer);refreshTimer=setInterval(()=>refreshCloud(),15000);syncPendingBooks();if(legacy?.books?.length)toast('Existing local books available to import under Manage.');
 }
 function invitationPanel(){
- const user=cloudUser;if(!user)return;
- const d=document.createElement('div');d.className='card';d.innerHTML='<h3>My Invitations</h3><p class="muted">Invite someone to join the app. This does not share your library. Only your own invitations are shown.</p><form id="newInvite"><label>Invite by Email</label><input type="email" required maxlength="254"><p><button>Send Invitation</button></p></form><p id="inviteStatus" role="status"></p><div id="myInvites"></div>';$('#app').append(d);
- const info=d.querySelector('#inviteStatus'),form=d.querySelector('form'),list=d.querySelector('#myInvites');
- const link=email=>'https://thousandth-chapter-dev.web.app/?invite='+encodeURIComponent(email);
- let sending=false;
- async function send(email,action){if(sending)return;sending=true;const buttons=[...d.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);info.textContent='Requesting invitation email…';try{const f=await firebaseModule('functions');if(auth.currentUser?.uid!==user.uid)throw Error('Account changed');const call=f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),'sendInvitation');const result=await call({email,action});if(!d.isConnected)return;form.reset();await load();info.textContent=result.data?.status==='sent'?'E-mail: Sent. Check the recipient inbox.':'Invitation saved; email delivery is not confirmed.'}catch(e){if(d.isConnected){await load();info.textContent='Email request failed: '+(e.message||e.code||'Try again later.')}}finally{sending=false;buttons.forEach(b=>b.disabled=false)}}
- let loading=false;async function load(){if(loading||!d.isConnected||cloudUser?.uid!==user.uid)return;loading=true;try{const rows=await sdk.getDocsFromServer(sdk.query(sdk.collection(store,'invitations'),sdk.where('createdBy','==',user.uid)));if(!d.isConnected||cloudUser?.uid!==user.uid)return;list.replaceChildren();for(const doc of rows.docs){const i=doc.data(),row=document.createElement('div');row.className='card';const p=document.createElement('p');p.className='connection-heading';const email=document.createElement('span');email.textContent=doc.id;email.className='single-line-email';email.title=doc.id;email.tabIndex=0;email.onclick=()=>alert(doc.id);email.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();alert(doc.id)}};p.append(email,statusBadge(i.status==='pending'&&i.expiresAt<=Date.now()?'Expired':i.status));row.append(p);const state=document.createElement('p');state.className='muted';state.textContent='E-mail: '+({sent:'Sent',sending:'Sending or awaiting confirmation',failed:'Sending failed'}[i.delivery?.status]||'Not sent through the app');row.append(state);if(i.status==='pending'&&i.expiresAt>Date.now()){for(const [label,action] of [['Resend invitation',()=>send(doc.id,'resend')],['Copy link',async()=>{try{await navigator.clipboard.writeText(link(doc.id));toast('Invitation copied')}catch{prompt('Copy invitation link',link(doc.id))}}],['Cancel',async()=>{if(!confirm('Cancel this invitation?'))return;await sdk.updateDoc(doc.ref,{status:'revoked'});await load()}]]){const b=document.createElement('button');b.className='secondary';b.textContent=label;b.onclick=async()=>{try{await action()}catch(e){info.textContent=e.message}};row.append(b)}}list.append(row)}info.textContent=rows.size+' invitations you created.'}catch(e){info.textContent='Invitations unavailable: '+(e.code||e.message)}finally{loading=false}}
- form.onsubmit=async e=>{e.preventDefault();const email=normalizedEmail(form.elements[0].value);if(email===normalizedEmail(user.email)){info.textContent='Choose another email address.';return}await send(email,'create')};
- d._loadConnections=load;
+ const user=cloudUser;
+ if(!isBetaOwner(user))return;
+ const card=document.createElement('section');
+ card.className='card';
+ card.innerHTML=`<h3>Beta Management</h3>
+ <form data-mode><label>Registration<select name="mode"><option value="closed">Closed</option><option value="invite">Invite Only</option><option value="open">Open</option></select></label><button>Save Registration Mode</button></form>
+ <form data-invite><label>Tester Email<input name="email" type="email" autocomplete="off" maxlength="254" required></label>
+ <fieldset><legend>Testing Platforms</legend><label><input type="checkbox" name="platform" value="android"> Android</label><label><input type="checkbox" name="platform" value="ios"> iPhone or iPad</label><label><input type="checkbox" name="platform" value="web"> Web</label></fieldset>
+ <p class="muted">For Android, also add the tester in Google Play Console. For iPhone or iPad, invite them in TestFlight.</p><button>Send Beta Invitation</button></form>
+ <p data-status role="status" aria-live="polite"></p><div data-requests></div><div data-list></div>
+ <button type="button" class="secondary" data-refresh>Refresh List</button> <button type="button" class="secondary" data-next hidden>Next Testers</button> <button type="button" class="secondary" data-first hidden>First Page</button><div data-members></div><button type="button" class="secondary" data-members-next hidden>Next Accounts</button> <button type="button" class="secondary" data-members-first hidden>First Accounts Page</button>`;
+ $('#app').append(card);
+ const status=card.querySelector('[data-status]'),modeForm=card.querySelector('[data-mode]'),inviteForm=card.querySelector('[data-invite]');
+ let busy=false,mode=null,after='',next='',memberAfter='',memberNext='';
+ const current=()=>card.isConnected&&auth.currentUser?.uid===user.uid;
+ async function api(name,data){
+  const f=await firebaseModule('functions');
+  if(!current())throw Error('Account changed.');
+  return (await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),name)(data)).data;
+ }
+ function button(parent,label,action){
+  const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;b.onclick=action;parent.append(b);
+ }
+ function heading(container,label){const h=document.createElement('h4');h.textContent=label;container.append(h)}
+ function row(container,email,detail){
+  const div=document.createElement('div');div.className='card';
+  const e=document.createElement('strong');e.textContent=email;e.style.overflowWrap='anywhere';
+  const p=document.createElement('p');p.textContent=detail;div.append(e,p);container.append(div);return div;
+ }
+ const platformNames={android:'Android',ios:'iPhone / iPad',web:'Web'};
+ function draw(data){
+  mode=data.mode;
+  if(mode==='approval'&&!modeForm.elements.mode.querySelector('[value="approval"]')){
+   const option=new Option('Administrator Approval (current)','approval');option.disabled=true;modeForm.elements.mode.add(option);
+  }
+  modeForm.elements.mode.value=mode;
+  const pending=card.querySelector('[data-requests]'),list=card.querySelector('[data-list]');pending.replaceChildren();list.replaceChildren();
+  if(data.requests.length)heading(pending,'Pending Access Requests');
+  for(const tester of data.requests){
+   const item=row(pending,tester.email,'Awaiting approval');
+   if(mode!=='closed')button(item,'Approve',()=>change('approve',tester));
+   button(item,'Decline',()=>change('decline',tester));
+  }
+  heading(list,'Beta Invitations');
+  if(!data.entries.length)list.append(document.createTextNode('No invitations on this page.'));
+  const deliveryLabels={sent:'Sent',sending:'Awaiting confirmation',failed:'Failed',unknown:'Unknown'};
+  for(const tester of data.entries){
+   const summary='Invited for '+tester.platforms.map(p=>platformNames[p]||p).join(', ')+' · '+tester.status+' · Email: '+(deliveryLabels[tester.emailStatus]||'Unknown');
+   const item=row(list,tester.email,summary);
+   if(tester.status==='pending'&&mode!=='closed'){
+    button(item,'Approve Verified Tester',()=>change('approve',tester));
+    button(item,'Resend Email',()=>send(tester.email,tester.platforms,'resend'));
+   }
+   if(tester.status==='revoked'&&tester.hasAccount&&mode!=='closed')button(item,'Restore App Access',()=>change('approve',tester));
+   if(['pending','paused','accepted'].includes(tester.status))button(item,tester.status==='accepted'?'Revoke App Access':'Cancel Invitation',()=>change('revoke',tester));
+  }
+  next=data.next;card.querySelector('[data-next]').hidden=!next;card.querySelector('[data-first]').hidden=!after;
+ }
+ async function fetchMembers(cursor){
+  const data=await api('betaAdministration',{action:'members',after:cursor});if(!current())return;
+  memberAfter=cursor;memberNext=data.next;const list=card.querySelector('[data-members]');list.replaceChildren();heading(list,'App Access');
+  for(const member of data.members){
+   const item=row(list,member.email||member.uid,member.owner?'Owner':member.enabled?'Approved':'Access disabled');
+   if(!member.owner && member.email && (member.enabled || member.restorable && mode!=='closed')){
+    const action=member.enabled?'suspendMember':'restoreMember',label=member.enabled?'Revoke App Access':'Restore App Access';
+    button(item,label,()=>{if(!confirm(label+' for '+member.email+'?'))return;
+     run(async()=>{await api('betaAdministration',{action,uid:member.uid,email:member.email});await fetchPage(after);return 'App access updated.'})});
+   }
+  }
+  card.querySelector('[data-members-next]').hidden=!memberNext;card.querySelector('[data-members-first]').hidden=!memberAfter;
+ }
+ async function fetchPage(cursor){
+  const data=await api('betaAdministration',{action:'list',after:cursor});
+  if(current()){after=cursor;draw(data);await fetchMembers(memberAfter)}
+ }
+ async function run(job){
+  if(busy||!current())return;busy=true;status.textContent='';
+  card.querySelectorAll('button').forEach(b=>b.disabled=true);
+  try{const message=await job();if(current()&&message)status.textContent=message}
+  catch(e){if(current())status.textContent=e.message||'Unable to complete this request.'}
+  finally{busy=false;if(current()){
+   card.querySelectorAll('button').forEach(b=>b.disabled=false);
+   modeForm.querySelector('button').disabled=!mode;
+   inviteForm.querySelector('button').disabled=!mode||mode==='closed';
+  }}
+ }
+ function change(action,tester){
+  if(!confirm(({approve:'Approve app access for ',decline:'Decline the request from ',revoke:'Revoke this invitation or app access for '})[action]+tester.email+'?'))return;
+  run(async()=>{await api('betaAdministration',{action,email:tester.email,...(tester.uid?{uid:tester.uid}:{})});await fetchPage(after);return 'Tester status updated.'});
+ }
+ function send(email,platforms,action){
+  run(async()=>{
+   const result=await api('sendInvitation',{action,email,platforms});
+   if(action==='create')inviteForm.reset();
+   await fetchPage('');
+   return result.status==='sent'?'Invitation email sent.':'Invitation saved. Email delivery is awaiting confirmation.';
+  });
+ }
+ inviteForm.onsubmit=e=>{e.preventDefault();const inputs=new FormData(inviteForm),platforms=inputs.getAll('platform');
+  if(!platforms.length){status.textContent='Select at least one testing platform.';return}send(inputs.get('email'),platforms,'create')};
+ modeForm.onsubmit=e=>{e.preventDefault();const value=modeForm.elements.mode.value;if(!mode||value===mode)return;
+  if(!confirm('Set registration to '+modeForm.elements.mode.selectedOptions[0].text+'?'))return;
+  run(async()=>{await api('betaAdministration',{action:'mode',mode:value,previous:mode});await fetchPage(after);return 'Registration mode saved.'})};
+ card.querySelector('[data-next]').onclick=()=>run(()=>fetchPage(next));
+ card.querySelector('[data-first]').onclick=()=>run(()=>fetchPage(''));
+ card.querySelector('[data-members-next]').onclick=()=>run(()=>fetchMembers(memberNext));
+ card.querySelector('[data-members-first]').onclick=()=>run(()=>fetchMembers(''));
+ card._loadBeta=()=>run(()=>fetchPage(''));
+ card.querySelector('[data-refresh]').onclick=card._loadBeta;
+ modeForm.querySelector('button').disabled=true;inviteForm.querySelector('button').disabled=true;
+}
+function isBetaOwner(user){
+ return user?.uid==='8VwXmPywiwNV4Gnun34s3yBMP6U2'&&user.emailVerified===true&&normalizedEmail(user.email)==='jemartin1979@gmail.com';
 }
 async function accountEmail(action,email){const f=await firebaseModule('functions');return f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),'sendAccountEmail')({action,...(action==='reset'?{email}:{})});}
 function verificationScreen(user,message='',sent=false){
  cloudReady=false;$('#nav').innerHTML='';document.querySelector('header small').textContent='Verify your email';const root=$('#app');root.innerHTML='<h2>Verify Your Email</h2><div class="card"><p>Confirm your email before opening your library.</p><p id="verifyAddress"></p><p id="verifyMessage" role="status"></p><button id="verifyResend">Resend Verification Email</button> <button id="verifyCheck" class="secondary">I’ve verified my email</button><p><button id="verifyDecline" class="secondary" hidden>Decline Invitation</button> <button id="verifyExit" class="secondary">Sign Out / Use Another Address</button></p></div>';$('#verifyAddress').textContent=user.email||'';const msg=$('#verifyMessage'),resend=$('#verifyResend'),check=$('#verifyCheck');msg.textContent=message||'Check your inbox and spam folder.';let deadline=sent?Date.now()+60000:0;function tick(){if(!resend.isConnected)return;const n=Math.max(0,Math.ceil((deadline-Date.now())/1000));resend.disabled=n>0;resend.textContent=n?'Resend in '+n+' seconds':'Resend verification email';if(n)setTimeout(tick,1000)}tick();resend.onclick=async()=>{resend.disabled=true;try{await accountEmail('verify');deadline=Date.now()+60000;msg.textContent='Verification email requested. Check your inbox and spam.'}catch(e){msg.textContent='Unable to request email: '+(e.code||e.message);deadline=Date.now()+60000}tick()};check.onclick=async()=>{check.disabled=true;try{await user.reload();if(!user.emailVerified){msg.textContent='Not verified yet. Open the link in your email and try again.';return}await user.getIdToken(true);location.reload()}catch(e){msg.textContent='Unable to check verification: '+(e.code||e.message)}finally{check.disabled=false}};const decline=$('#verifyDecline');decline.hidden=normalizedEmail(invitationEmail())!==normalizedEmail(user.email);decline.onclick=async()=>{if(!confirm('Decline this invitation?'))return;decline.disabled=true;try{await user.reload();if(!user.emailVerified){msg.textContent='Verify your email first so only you can decline this invitation.';return}await user.getIdToken(true);await sdk.updateDoc(sdk.doc(store,'invitations',normalizedEmail(user.email)),{status:'declined'});await sdk.signOut(auth);loginScreen('Invitation declined.')}catch(e){msg.textContent='Unable to decline: '+(e.code||e.message)}finally{decline.disabled=false}};$('#verifyExit').onclick=()=>sdk.signOut(auth);
 }
-function loginScreen(message=''){cloudReady=false;document.querySelector('header small').textContent='Your Personal Library';applyRememberedTheme();$('#nav').innerHTML='';$('#app').innerHTML='<h2>The Thousandth Chapter</h2><div class="card"><h3>Welcome to Your Library</h3><p>Use the same account on your iPhone and computer.</p><form id="loginForm"><div id="loginPasswordError" class="login-password-error" role="alert" hidden><strong>INCORRECT PASSWORD</strong><small>Check your email address and password.</small></div><label>Email</label><input id="loginEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required><p><label><input type="checkbox" id="showPassword"> Show password</label></p><p><button>Sign in</button> <button type="button" class="secondary" id="resetPassword">Forgot password?</button></p></form><div id="providerLogin"></div><p id="loginMessage" role="status"></p><small>Version 1.13.5</small></div>';$('#loginMessage').textContent=message;invitationControls();providerControls($('#providerLogin'),false);$('#showPassword').onchange=e=>{$('#loginPassword').type=e.target.checked?'text':'password'};$('#resetPassword').onclick=async()=>{const email=$('#loginEmail').value.trim();if(!$('#loginEmail').reportValidity())return;try{await accountEmail('reset',email);$('#loginMessage').textContent='If this email has an account, a password reset email has been requested. Check inbox and spam.'}catch(err){$('#loginMessage').textContent='Reset failed: '+(err.code||err.message)}};const passwordError=$('#loginPasswordError');const clearPasswordError=()=>{passwordError.hidden=true;clearTimeout(passwordError.dismissTimer)};$('#loginEmail').addEventListener('input',clearPasswordError);$('#loginPassword').addEventListener('input',clearPasswordError);$('#loginForm').onsubmit=async e=>{e.preventDefault();const f=e.target,btn=f.querySelector('button');clearPasswordError();$('#loginMessage').textContent='';btn.disabled=true;try{await sdk.signInWithEmailAndPassword(auth,$('#loginEmail').value.trim(),$('#loginPassword').value)}catch(err){if(['auth/wrong-password','auth/invalid-credential','auth/invalid-login-credentials','auth/user-not-found'].includes(err.code)){passwordError.hidden=false;passwordError.dismissTimer=setTimeout(clearPasswordError,6500)}else $('#loginMessage').textContent='Unable to sign in: '+(err.code||err.message);btn.disabled=false}}}
+function loginScreen(message=''){cloudReady=false;document.querySelector('header small').textContent='Your Personal Library';applyRememberedTheme();$('#nav').innerHTML='';$('#app').innerHTML='<h2>The Thousandth Chapter</h2><div class="card"><h3>Welcome to Your Library</h3><p>Use the same account on your iPhone and computer.</p><form id="loginForm"><div id="loginPasswordError" class="login-password-error" role="alert" hidden><strong>INCORRECT PASSWORD</strong><small>Check your email address and password.</small></div><label>Email</label><input id="loginEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required><p><label><input type="checkbox" id="showPassword"> Show password</label></p><p><button>Sign in</button> <button type="button" class="secondary" id="resetPassword">Forgot password?</button></p></form><div id="providerLogin"></div><p id="loginMessage" role="status"></p><small>Version 1.14.0</small></div>';$('#loginMessage').textContent=message;invitationControls();providerControls($('#providerLogin'),false);$('#showPassword').onchange=e=>{$('#loginPassword').type=e.target.checked?'text':'password'};$('#resetPassword').onclick=async()=>{const email=$('#loginEmail').value.trim();if(!$('#loginEmail').reportValidity())return;try{await accountEmail('reset',email);$('#loginMessage').textContent='If this email has an account, a password reset email has been requested. Check inbox and spam.'}catch(err){$('#loginMessage').textContent='Reset failed: '+(err.code||err.message)}};const passwordError=$('#loginPasswordError');const clearPasswordError=()=>{passwordError.hidden=true;clearTimeout(passwordError.dismissTimer)};$('#loginEmail').addEventListener('input',clearPasswordError);$('#loginPassword').addEventListener('input',clearPasswordError);$('#loginForm').onsubmit=async e=>{e.preventDefault();const f=e.target,btn=f.querySelector('button');clearPasswordError();$('#loginMessage').textContent='';btn.disabled=true;try{await sdk.signInWithEmailAndPassword(auth,$('#loginEmail').value.trim(),$('#loginPassword').value)}catch(err){if(['auth/wrong-password','auth/invalid-credential','auth/invalid-login-credentials','auth/user-not-found'].includes(err.code)){passwordError.hidden=false;passwordError.dismissTimer=setTimeout(clearPasswordError,6500)}else $('#loginMessage').textContent='Unable to sign in: '+(err.code||err.message);btn.disabled=false}}}
 function cloudPanel(){const panel=document.createElement('div');panel.className='card';panel.innerHTML='<h3>Cloud Account</h3><p id="cloudStatus" role="status"></p><small id="cloudEmail"></small><p><button id="cloudRefresh" class="secondary">Refresh Cloud Library</button> <button id="cloudLogout" class="secondary">Sign Out</button></p>'+(legacy?.books?.length?'<button id="cloudImport">Import existing local books ('+legacy.books.length+')</button><p class="muted">Original device records are retained as a safety backup.</p>':'');$('#app').prepend(panel);$('#cloudEmail').textContent=cloudUser.email||'';const methods=document.createElement('div');panel.append(methods);providerControls(methods,true);status(cloudStatus);$('#cloudRefresh').onclick=()=>refreshCloud(true);$('#cloudLogout').onclick=async()=>{if(cloudBusy)return;if(confirm(pendingAdds.length?'Sign out? Unsynced books stay on this device and will sync when you sign back into this account.':'Sign out of the cloud library?'))await signOutWithPush()};if($('#cloudImport'))$('#cloudImport').onclick=importLegacy}
 // Native iOS uses bundled Firebase modules; no remote script imports or browser OAuth iframe at startup.
 async function firebaseModule(name){
@@ -560,7 +1133,7 @@ async function iosStartupDeadline(work,label,ms=20000){
  finally{clearTimeout(timer)}
 }
 function showStartupSplash(){$('#app').innerHTML='<div class="startup-splash" role="status" aria-label="Opening The Thousandth Chapter"><img src="icon-192.png" alt="" width="144" height="144"></div>'}
-async function startCloud(){try{checkAndroidAtStartup()}catch(e){console.warn("Optional update initialization failed",e)};if(!globalThis.Capacitor?.isNativePlatform?.()){refreshWebUpdate();window.addEventListener('focus',refreshWebUpdate)}try{db=await iosStartupDeadline(openDB(),'Opening local library');legacy=await iosStartupDeadline(read(),'Reading local library');if(!globalThis.Capacitor?.isNativePlatform?.()&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});const [a,b,c]=await iosStartupDeadline(Promise.all([firebaseModule('app'),firebaseModule('auth'),firebaseModule('firestore')]),'Loading Firebase modules');sdk={...a,...b,...c};const config=globalThis.TTC_TEST_CONFIG;if(!config?.projectId||config.projectId==='thousandth-chapter')throw Error('Version 1.7 requires a separate test Firebase project. Production library is protected.');const firebaseApp=a.initializeApp(config);auth=isIOSNative()?b.initializeAuth(firebaseApp,{persistence:[b.browserLocalPersistence,b.indexedDBLocalPersistence]}):b.getAuth(firebaseApp);store=c.getFirestore(firebaseApp);const actionParams=new URLSearchParams(location.search);if(actionParams.has('mode')&&actionParams.has('oobCode')){await authActionScreen(actionParams);return}if(actionParams.has('share')){history.replaceState(null,'',location.pathname);}if(isIOSNative()){await iosStartupDeadline(auth.authStateReady(),'Checking your sign-in session')}else await b.setPersistence(auth,b.browserLocalPersistence);b.onAuthStateChanged(auth,async user=>{clearInterval(refreshTimer);cloudReady=false;cloudBusy=false;pendingAdds=[];offlineCached=false;offlineConflicts.clear();pushMessage='';cloudUser=user;librarySource='own';libraryFilters={};listMode='owned';books=[];settings=defaults();cloudBase={books:[],settings:defaults()};if(modal.open)closeModal();if(enrollmentPending)return;if(!user){loginScreen(actionParams.has('share')?'Public library links are retired. Sign in to view libraries shared directly with your account.':'');return}$('#nav').innerHTML='';showStartupSplash();let savedState=null;try{if(!user.emailVerified&&user.email){verificationScreen(user);return}savedState=await offlineRecord(user.uid).catch(()=>null);if(cloudUser?.uid!==user.uid)return;pendingAdds=savedState?.pending||[];if(navigator.onLine===false)throw Object.assign(Error('Offline'),{code:'unavailable'});const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',user.uid)));const enrollment=access.exists()?(access.data().enabled===true?'accepted':'suspended'):await enrollAccount(user);if(enrollment!=='accepted'){const message={suspended:'This account is suspended. Contact the administrator.',verify:'Verify your email before continuing.',pending:'Your access request is awaiting administrator approval. Sign in again after approval.',declined:'Your access request was declined. Contact the administrator.',unavailable:'Registration is temporarily unavailable. Contact the administrator.',invite:'This account has no active invitation. Contact the administrator.'}[enrollment]||'Access unavailable.';await sdk.signOut(auth);loginScreen(message);return}const data=await offlineDeadline(pullCloud());if(cloudUser?.uid!==user.uid)return;const fresh=!data.hasSettings&&data.books.length===0&&(!access.exists()||access.data().joinedAt!=null);if(fresh||data.settings.onboardingComplete===false){const ref=cloudRefs().settings;await sdk.runTransaction(store,async tx=>{const current=await tx.get(ref);if(!current.exists())tx.set(ref,{libraryName:'My Personal Library',ownershipGoal:1000,goals:{},onboardingComplete:false})});if(cloudUser?.uid!==user.uid)return;const latest=await pullCloud();adopt(latest);if(!profileComplete(settings.userProfile)){profileSetupScreen(user);return}if(latest.settings.onboardingComplete===false){onboardingScreen(user);return}}else adopt(data);if(!profileComplete(settings.userProfile)){profileSetupScreen(user);return}await completeLibraryStartup(user)}catch(e){if(cloudUser?.uid!==user.uid)return;if(networkFailure(e)&&savedState?.snapshot&&savedState.snapshot.settings?.onboardingComplete!==false){pendingAdds=savedState.pending;offlineCached=true;adopt(savedState.snapshot);cloudReady=true;tab='home';status(syncLabel());render();refreshTimer=setInterval(()=>refreshCloud(),15000);return}$('#app').textContent='Unable to load cloud library: '+e.message;const btn=document.createElement('button');btn.textContent='Retry';btn.onclick=()=>location.reload();$('#app').append(btn)}});window.addEventListener('focus',()=>refreshCloud());window.addEventListener('online',()=>refreshCloud(true));window.addEventListener('offline',()=>{if(cloudReady){offlineCached=true;status(syncLabel())}});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshCloud()});}catch(e){$('#app').textContent='Unable to connect: '+e.message;const btn=document.createElement('button');btn.textContent='Retry';btn.onclick=()=>location.reload();$('#app').append(btn)}}
+async function startCloud(){try{checkAndroidAtStartup()}catch(e){console.warn("Optional update initialization failed",e)};if(!globalThis.Capacitor?.isNativePlatform?.()){refreshWebUpdate();window.addEventListener('focus',refreshWebUpdate)}try{db=await iosStartupDeadline(openDB(),'Opening local library');legacy=await iosStartupDeadline(read(),'Reading local library');if(!globalThis.Capacitor?.isNativePlatform?.()&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});const [a,b,c]=await iosStartupDeadline(Promise.all([firebaseModule('app'),firebaseModule('auth'),firebaseModule('firestore')]),'Loading Firebase modules');sdk={...a,...b,...c};const config=globalThis.TTC_TEST_CONFIG;if(!config?.projectId||config.projectId==='thousandth-chapter')throw Error('Version 1.7 requires a separate test Firebase project. Production library is protected.');const firebaseApp=a.initializeApp(config);auth=isIOSNative()?b.initializeAuth(firebaseApp,{persistence:[b.browserLocalPersistence,b.indexedDBLocalPersistence]}):b.getAuth(firebaseApp);store=c.getFirestore(firebaseApp);const actionParams=new URLSearchParams(location.search);if(actionParams.has('mode')&&actionParams.has('oobCode')){await authActionScreen(actionParams);return}if(actionParams.has('share')){history.replaceState(null,'',location.pathname);}if(isIOSNative()){await iosStartupDeadline(auth.authStateReady(),'Checking your sign-in session')}else await b.setPersistence(auth,b.browserLocalPersistence);b.onAuthStateChanged(auth,async user=>{clearInterval(refreshTimer);cloudReady=false;cloudBusy=false;pendingAdds=[];offlineCached=false;offlineConflicts.clear();stopPushPreferences();pushMessage='';cloudUser=user;librarySource='own';libraryFilters={};listMode='owned';books=[];settings=defaults();cloudBase={books:[],settings:defaults()};if(modal.open)closeModal();if(enrollmentPending)return;if(!user){loginScreen(actionParams.has('share')?'Public library links are retired. Sign in to view libraries shared directly with your account.':'');return}$('#nav').innerHTML='';showStartupSplash();let savedState=null;try{if(!user.emailVerified&&user.email){verificationScreen(user);return}savedState=await offlineRecord(user.uid).catch(()=>null);if(cloudUser?.uid!==user.uid)return;pendingAdds=savedState?.pending||[];if(navigator.onLine===false)throw Object.assign(Error('Offline'),{code:'unavailable'});const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',user.uid)));const enrollment=access.exists()?(access.data().enabled===true?'accepted':'suspended'):await enrollAccount(user);if(enrollment!=='accepted'){const message={closed:'Registration is closed. Contact the administrator.',suspended:'This account is suspended. Contact the administrator.',verify:'Verify your email before continuing.',pending:'Your access request is awaiting administrator approval. Sign in again after approval.',declined:'Your access request was declined. Contact the administrator.',unavailable:'Registration is temporarily unavailable. Contact the administrator.',invite:'This account has no active invitation. Contact the administrator.'}[enrollment]||'Access unavailable.';await sdk.signOut(auth);loginScreen(message);return}const data=await offlineDeadline(pullCloud());if(cloudUser?.uid!==user.uid)return;const fresh=!data.hasSettings&&data.books.length===0&&(!access.exists()||access.data().joinedAt!=null);if(fresh||data.settings.onboardingComplete===false){const ref=cloudRefs().settings;await sdk.runTransaction(store,async tx=>{const current=await tx.get(ref);if(!current.exists())tx.set(ref,{libraryName:'My Personal Library',ownershipGoal:1000,goals:{},onboardingComplete:false})});if(cloudUser?.uid!==user.uid)return;const latest=await pullCloud();adopt(latest);if(!profileComplete(settings.userProfile)){profileSetupScreen(user);return}if(latest.settings.onboardingComplete===false){onboardingScreen(user);return}}else adopt(data);if(!profileComplete(settings.userProfile)){profileSetupScreen(user);return}await completeLibraryStartup(user)}catch(e){if(cloudUser?.uid!==user.uid)return;if(networkFailure(e)&&savedState?.snapshot&&savedState.snapshot.settings?.onboardingComplete!==false){pendingAdds=savedState.pending;offlineCached=true;adopt(savedState.snapshot);cloudReady=true;tab='home';status(syncLabel());render();refreshTimer=setInterval(()=>refreshCloud(),15000);return}$('#app').textContent='Unable to load cloud library: '+e.message;const btn=document.createElement('button');btn.textContent='Retry';btn.onclick=()=>location.reload();$('#app').append(btn)}});window.addEventListener('focus',()=>refreshCloud());window.addEventListener('online',()=>refreshCloud(true));window.addEventListener('offline',()=>{if(cloudReady){offlineCached=true;status(syncLabel())}});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshCloud()});}catch(e){$('#app').textContent='Unable to connect: '+e.message;const btn=document.createElement('button');btn.textContent='Retry';btn.onclick=()=>location.reload();$('#app').append(btn)}}
 
 
 const themes={Classic:['#183b28','#b58b43','#f3ead6','#183526','#f8efd9','#fff0d0'],Bohemian:['#783d67','#d88436','#fff0df','#49283c','#fffaf2','#ffffff'],Garden:['#416b59','#b36b88','#f4f7eb','#263e34','#fffdf7','#ffffff'],Romantasy:['#342544','#9b65bc','#f1e6f7','#352544','#fffaff','#ffffff'],Cottage:['#8c4d45','#c58c45','#fff0df','#472b28','#fffaf3','#ffffff'],Rainbow:['#344663','#ce667e','#f5f4ff','#253448','#ffffff','#ffffff'],Lavender:['#69528e','#b17caa','#f7efff','#36274c','#fffaff','#ffffff'],Ocean:['#17647a','#288f92','#e6f7f7','#163e50','#ffffff','#ffffff'],Berry:['#772f58','#c15b83','#fff0f4','#4c253d','#fffaff','#ffffff'],Midnight:['#25243b','#c49a55','#222335','#f4eadb','#303149','#ffffff']};
@@ -648,7 +1221,7 @@ function connectedLibrariesPanel(){
 function quickReview(b){if(!b.cover){editBook(null,b);$('#coverNote').textContent='No cover found. Take a photo or find the correct cover online, then save and scan next.';return}const duplicate=books.some(x=>x.isbn&&b.isbn&&normISBN(x.isbn)===normISBN(b.isbn));modal.innerHTML='<h2>Review Scanned Book</h2><div class="row">'+cover(b,true)+'<div><h3>'+esc(b.title)+'</h3><p>'+esc(b.author)+'</p><small>'+esc(b.isbn)+'</small></div></div>'+(duplicate?'<p class="muted">This ISBN is already in your library. Save another copy only if intended.</p>':'')+'<label>Format</label><select id="quickFormat">'+['Hardcover','Paperback','Mass market paperback','Other','eBook','Kindle eBook','Audiobook'].map(x=>'<option '+(x===(b.format||'Paperback')?'selected':'')+'>'+x+'</option>').join('')+'</select><label class="check"><input type="checkbox" id="quickOwned"> I Own This Book</label><label class="check"><input type="checkbox" id="quickSigned"> Signed copy</label><label class="check"><input type="checkbox" id="quickArc"> Advance Reader Copy (ARC)</label><p><button type="button" class="primary action-button" id="quickSave">Save &amp; Scan Next</button> <button class="secondary" id="quickFinish">Save &amp; Finish</button> <button class="secondary" id="quickEdit">Full Details</button> <button class="secondary" id="quickSkip">Skip</button></p>';if(!modal.open)modal.showModal();$('#quickEdit').onclick=()=>editBook(null,{...b,format:$('#quickFormat').value,owned:$('#quickOwned').checked,signed:$('#quickSigned').checked,arc:$('#quickArc').checked});$('#quickSkip').onclick=()=>{startScan()};const saveQuick=async(finish)=>{if(cloudBusy)return;const buttons=[$('#quickSave'),$('#quickFinish'),$('#quickEdit'),$('#quickSkip')];buttons.forEach(btn=>btn.disabled=true);if(!$('#quickOwned').checked&&!confirm('Save without an ownership collection?')){buttons.forEach(btn=>btn.disabled=false);return}if(duplicate&&!confirm('Save another copy of this ISBN?')){buttons.forEach(btn=>btn.disabled=false);return}const old=books;books=[...books,{...b,id:uid(),format:$('#quickFormat').value,signed:$('#quickSigned').checked,arc:$('#quickArc').checked,owned:$('#quickOwned').checked,tbr:false,wishlist:false,status:'Not started',rating:0,readings:[],language:b.language||'English',added:new Date().toISOString(),acquired:$('#quickOwned').checked?today():''}];if(await commit()){rapid.added++;rapidSummary();if(finish){closeModal();toast(bookSavedMessage(),'success');finishRapid()}else if(rapidActive&&tab==='add'){toast(bookSavedMessage(),'success');startScan()}else{closeModal();toast(bookSavedMessage(),'success')}}else{books=old;buttons.forEach(btn=>btn.disabled=false)}};$('#quickSave').onclick=()=>saveQuick(false);$('#quickFinish').onclick=()=>saveQuick(true)}
 let moreTab='health',healthScope='owned',healthCategory='all',healthField='',healthOnlyMissing=false,healthPage=0,healthScroll=false;
 function openMore(t){moreTab=t;go('more')}
-function organizeMore(){const app=$('#app'),cards=[...app.children].filter(x=>x.classList.contains('card'));const tabs=[['health','Collection Health'],['statistics','Statistics & Value'],['settings','Appearance'],['profile','My Profile'],['sharing','Sharing & Invitations'],['backup','Backup & Data'],['account','Account & Updates'],['feedback','Feedback & Support']];const sectionByHeading={'Library Valuation':'statistics','Personalize Your Library':'settings','Collection Statistics':'statistics','Back Up Your Library':'backup','Import':'backup','Cloud Account':'account','My Profile':'profile','My Invitations':'sharing','Appearance & Themes':'settings','Goals & Challenges':'settings','Demo Library & Protected Reset':'backup','Book Covers':'health','Collection Health':'health','Application Updates':'account','Notifications':'account','Connected Libraries':'sharing','Feedback & Support':'feedback'};cards.forEach(c=>{c.dataset.moreSection=sectionByHeading[c.querySelector('h3')?.textContent]||'settings'});const nav=document.createElement('div');nav.className='more-tabs';nav.id='moreTabList';nav.setAttribute('role','tablist');nav.setAttribute('aria-label','Library tools');nav.innerHTML=tabs.map(([k,l])=>'<button role="tab" data-more="'+k+'">'+l+'</button>').join('');
+function organizeMore(){const app=$('#app'),cards=[...app.children].filter(x=>x.classList.contains('card'));const tabs=[['health','Collection Health'],['statistics','Statistics & Value'],['settings','Appearance'],['profile','My Profile'],['sharing','Sharing & Invitations'],['backup','Backup & Data'],['account','Account & Updates'],['feedback','Feedback & Support']];if(cards.some(c=>c._loadBeta))tabs.push(['beta','Beta Management']);const sectionByHeading={'Beta Management':'beta','Library Valuation':'statistics','Personalize Your Library':'settings','Collection Statistics':'statistics','Back Up Your Library':'backup','Import':'backup','Cloud Account':'account','My Profile':'profile','My Invitations':'sharing','Appearance & Themes':'settings','Goals & Challenges':'settings','Demo Library & Protected Reset':'backup','Book Covers':'health','Collection Health':'health','Application Updates':'account','Notifications':'account','Connected Libraries':'sharing','Feedback & Support':'feedback'};cards.forEach(c=>{c.dataset.moreSection=sectionByHeading[c.querySelector('h3')?.textContent]||'settings'});const nav=document.createElement('div');nav.className='more-tabs';nav.id='moreTabList';nav.setAttribute('role','tablist');nav.setAttribute('aria-label','Library tools');nav.innerHTML=tabs.map(([k,l])=>'<button role="tab" data-more="'+k+'">'+l+'</button>').join('');
  const h=[...app.children].find(c=>c.tagName==='H2');const rail=document.createElement('div');rail.className='more-rail';
  const track=document.createElement('div'),thumb=document.createElement('div');track.className='more-scroll-track';thumb.className='more-scroll-thumb';track.setAttribute('role','scrollbar');track.setAttribute('aria-label','Scroll library tool tabs');track.setAttribute('aria-controls',nav.id);track.setAttribute('aria-orientation','horizontal');track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax','100');track.tabIndex=0;track.append(thumb);rail.append(nav,track);
  // Some account cards are prepended by their own renderers. Move heading and rail ahead of every card.
@@ -665,7 +1238,7 @@ function organizeMore(){const app=$('#app'),cards=[...app.children].filter(x=>x.
  track.addEventListener('keydown',e=>{const steps={ArrowLeft:-48,ArrowRight:48,PageUp:-nav.clientWidth,PageDown:nav.clientWidth,Home:-maxScroll(),End:maxScroll()};if(Object.hasOwn(steps,e.key)){e.preventDefault();nav.scrollLeft+=steps[e.key];syncIndicator()}});
  nav.addEventListener('wheel',e=>{if(e.shiftKey||e.ctrlKey||Math.abs(e.deltaX)>Math.abs(e.deltaY)||!e.deltaY)return;const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?nav.clientWidth:1);const next=Math.max(0,Math.min(maxScroll(),nav.scrollLeft+delta));if(Math.abs(next-nav.scrollLeft)>0){nav.scrollLeft=next;e.preventDefault()}},{passive:false});
  if(window.ResizeObserver){const observer=new ResizeObserver(()=>{if(!rail.isConnected){observer.disconnect();return}syncIndicator()});observer.observe(nav)}
- function select(k){moreTab=k;cards.forEach(c=>{c.hidden=c.dataset.moreSection!==k});nav.querySelectorAll('button').forEach(b=>{const active=b.dataset.more===k;b.classList.toggle('active',active);b.setAttribute('aria-selected',String(active));if(active){const offset=b.offsetLeft;if(offset<nav.scrollLeft||offset+b.offsetWidth>nav.scrollLeft+nav.clientWidth)nav.scrollLeft=Math.max(0,offset-(nav.clientWidth-b.offsetWidth)/2)}});if(k!=='settings')applyTheme();syncIndicator();if(k==='sharing')refreshSharing();if(k==='account'&&playDistribution&&isAndroidNative())refreshPlayOnAccount()}
+ function select(k){moreTab=k;cards.forEach(c=>{c.hidden=c.dataset.moreSection!==k});nav.querySelectorAll('button').forEach(b=>{const active=b.dataset.more===k;b.classList.toggle('active',active);b.setAttribute('aria-selected',String(active));if(active){const offset=b.offsetLeft;if(offset<nav.scrollLeft||offset+b.offsetWidth>nav.scrollLeft+nav.clientWidth)nav.scrollLeft=Math.max(0,offset-(nav.clientWidth-b.offsetWidth)/2)}});if(k!=='settings')applyTheme();syncIndicator();if(k==='sharing')refreshSharing();if(k==='beta')cards.find(c=>c.dataset.moreSection==='beta')?._loadBeta?.();if(k==='account'&&playDistribution&&isAndroidNative())refreshPlayOnAccount()}
  function refreshSharing(){if(rail.isConnected&&moreTab==='sharing'&&!document.hidden&&!modal.open)cards.filter(c=>c.dataset.moreSection==='sharing').forEach(c=>c._loadConnections?.())}
  const sharingTimer=setInterval(()=>{if(!rail.isConnected){clearInterval(sharingTimer);window.removeEventListener('focus',refreshSharing);return}refreshSharing()},30000);window.addEventListener('focus',refreshSharing);
  nav.querySelectorAll('button').forEach(b=>b.onclick=()=>select(b.dataset.more));select(moreTab==='invitations'?'sharing':tabs.some(([k])=>k===moreTab)?moreTab:'settings');requestAnimationFrame(syncIndicator);if(moreTab==='health'&&healthScroll){healthScroll=false;$('#healthResults')?.scrollIntoView({block:'nearest'})}}
@@ -694,7 +1267,7 @@ function clearRequiredUpdate(platform){if(requiredUpdate?.platform!==platform)re
 function queueRequiredUpdate(platform,label,action){requiredUpdate={platform,label,action};renderRequiredUpdate()}
 function renderRequiredUpdate(){clearTimeout(requiredGateTimer);if(!requiredUpdate)return;if(modal.open||cloudBusy){requiredGateTimer=setTimeout(renderRequiredUpdate,500);return}let g=document.getElementById('requiredUpdateGate');if(!g){g=document.createElement('dialog');g.id='requiredUpdateGate';g.setAttribute('aria-labelledby','requiredUpdateTitle');g.innerHTML='<h2 id="requiredUpdateTitle">Update Required</h2><p data-required-label></p><p>Install the latest available version to continue. Your saved library and settings stay with your account.</p><button type="button" class="primary" data-required-now>Update Now</button><p role="status" data-required-status></p>';g.addEventListener('cancel',e=>e.preventDefault());document.body.append(g)}g.querySelector('[data-required-label]').textContent=requiredUpdate.label;g.querySelector('[data-required-now]').onclick=async()=>{const button=g.querySelector('[data-required-now]'),msg=g.querySelector('[data-required-status]');button.disabled=true;try{await requiredUpdate.action();msg.textContent='Finish installing the update, then reopen the app.'}catch(e){msg.textContent='Unable to start the update. Try again when connected. '+(e.message||'')}finally{button.disabled=false}};if(!g.open)g.showModal()}
 async function refreshWebUpdate(){if(globalThis.Capacitor?.isNativePlatform?.())return;await loadUpdatePolicy();try{const res=await fetch('sw.js?check='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!res.ok)return;const version=(await res.text()).match(/thousandth-chapter-v([0-9.]+)/)?.[1];if(!version||compareUpdateVersions(version,nativeUpdateVersion)<=0){clearRequiredUpdate('web');return}if(!updateRequired('web',nativeUpdateVersion)){clearRequiredUpdate('web');toast('Version '+version+' is available in Manage → Account & Updates');return}queueRequiredUpdate('web','Version '+version+' is available.',async()=>{const reg=await navigator.serviceWorker?.getRegistration();if(reg)await reg.update();const url=new URL(location.href);url.searchParams.set('update',Date.now());location.replace(url.href)})}catch{}}
-const nativeUpdateVersion='1.13.5';
+const nativeUpdateVersion='1.14.0';
 const playDistribution=false;
 let playUpdateRequest=null,playUpdateInfo=null,playUpdateDismissedVersion=null,playUpdateLastCheck=0,playUpdateError=false;
 function playUpdater(){return globalThis.Capacitor?.Plugins?.TTCPlayUpdater}
@@ -703,11 +1276,10 @@ function renderPlayUpdateViews(){
  const out=document.querySelector('[data-play-status]'),button=document.querySelector('[data-open-play]'),check=document.querySelector('[data-check-play]');
  if(out&&button&&check){
   check.disabled=!!playUpdateRequest;
-  if(playUpdateInfo?.available)showPlayStatus(out,button,playUpdateInfo);
-  else if(playUpdateRequest){out.textContent='Checking Google Play…';button.hidden=false}
-  else if(playUpdateError){out.textContent='Unable to check right now. Try again or open Google Play.';button.hidden=false}
+  if(playUpdateRequest){out.textContent='Checking Google Play…';button.hidden=true}
+  else if(playUpdateError){out.textContent='Unable to check right now. Try again when online.';button.hidden=true}
   else if(playUpdateInfo)showPlayStatus(out,button,playUpdateInfo);
-  else{out.textContent='Update availability has not been checked yet.';button.hidden=false}
+  else{out.textContent='Update availability has not been checked yet.';button.hidden=true}
  }
 }
 function findPlayUpdate(){
@@ -728,9 +1300,9 @@ function showPlayNotice(info){
  notice.querySelector('[data-play-now]').onclick=async()=>{try{await openPlayUpdate()}catch(e){notice.querySelector('[data-play-message]').textContent='Unable to open Google Play. Open it manually to update.'}};
  notice.querySelector('[data-play-later]').onclick=()=>{playUpdateDismissedVersion=info.versionCode;notice.hidden=true};
 }
-function showPlayStatus(out,button,info){out.textContent=info.available?'An update is available through Google Play.':info.known?'You are running the latest available version.':'Google Play could not determine update availability.';button.hidden=!info.available&&info.known}
+function showPlayStatus(out,button,info){out.textContent=info.known&&info.available?'An update is available through Google Play.':info.known?'You are running the latest available version.':'Google Play could not determine update availability.';button.hidden=!(info.known&&info.available)}
 function playUpdatePanel(){
- const d=document.createElement('div');d.className='card';d.innerHTML='<h3>Application Updates</h3><p>Installed version '+nativeUpdateVersion+'</p><p class="muted">Updates are managed by Google Play.</p><div class="row"><button type="button" data-check-play>Check for Updates</button><button type="button" class="secondary" data-open-play>Open Google Play</button></div><p data-play-status role="status"></p>';$('#app').append(d);
+ const d=document.createElement('div');d.className='card';d.innerHTML='<h3>Application Updates</h3><div class="update-version-row"><span>Installed version '+nativeUpdateVersion+'</span><button type="button" data-check-play>Check for Updates</button></div><button type="button" class="secondary" data-open-play hidden>Open Google Play</button><p data-play-status role="status"></p>';$('#app').append(d);
  const check=d.querySelector('[data-check-play]'),open=d.querySelector('[data-open-play]'),out=d.querySelector('[data-play-status]');
  renderPlayUpdateViews();
  open.onclick=async()=>{try{await openPlayUpdate()}catch(e){out.textContent='Unable to open Google Play. Open it manually to update.'}};
@@ -756,7 +1328,7 @@ function enforceDevUpdate(info){if(compareUpdateVersions(info.version,nativeUpda
 function showAndroidUpdate(out,download,info){enforceDevUpdate(info);const newer=compareUpdateVersions(info.version,nativeUpdateVersion)>0;out.textContent=newer?'Version '+info.version+' is available.\n'+info.notes:'No update available. You are running the latest version ('+nativeUpdateVersion+').';download.hidden=!newer;download.onclick=async()=>{try{await globalThis.Capacitor.Plugins.TTCUpdater.openDownload({url:info.url});out.textContent='Download opened in your browser. Open the downloaded APK and confirm Update. Your existing library stays in place.'}catch(e){out.textContent='Unable to open download: '+(e.message||e)}}}
 function checkAndroidAtStartup(){if(!isAndroidNative()||androidUpdateStarted)return;androidUpdateStarted=true;initializeNativeDistribution();if(playDistribution)return;loadUpdatePolicy().then(()=>findAndroidUpdate()).then(info=>{enforceDevUpdate(info);if(compareUpdateVersions(info.version,nativeUpdateVersion)>0){toast('Version '+info.version+' available in Manage → Account & Updates');const out=$('#updateResult'),download=$('#downloadAndroidUpdate');if(out&&download)showAndroidUpdate(out,download,info)}}).catch(()=>{})}
 
-function updatePanel(){if(playDistribution&&isAndroidNative()){playUpdatePanel();return}const d=document.createElement('div');d.className='card';d.innerHTML='<h3>Application Updates</h3><p>Installed version 1.13.5</p><button id="checkAppUpdate">Check for Updates</button><p id="updateResult" role="status"></p>';$('#app').append(d);if(isAndroidNative()){const download=document.createElement('button');download.id='downloadAndroidUpdate';download.textContent='Download & Install Update';download.hidden=true;d.append(download);$('#updateResult').style.whiteSpace='pre-wrap';if(androidUpdateInfo)showAndroidUpdate($('#updateResult'),download,androidUpdateInfo)}$('#checkAppUpdate').onclick=async()=>{const out=$('#updateResult'),btn=$('#checkAppUpdate');btn.disabled=true;out.textContent='Checking…';try{if(isAndroidNative()){const download=$('#downloadAndroidUpdate');download.hidden=true;try{showAndroidUpdate(out,download,await findAndroidUpdate())}catch(e){out.textContent='Unable to check for updates. Try again when online. '+(e.message||'')}return}if(globalThis.Capacitor?.isNativePlatform?.()){out.textContent=isIOSNative()?'For this beta, open TestFlight to check for and install updates.':'Native updates are not yet configured for this platform.';return}const r=await fetch('sw.js?check='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('Unavailable');const v=(await r.text()).match(/thousandth-chapter-v([0-9.]+)/)?.[1];if(!v)throw Error('Version unavailable');if(v===nativeUpdateVersion){out.textContent='No update available. You are running version 1.13.5.';return}out.textContent='Published version '+v+' is available. Preparing update…';const reg=await navigator.serviceWorker?.getRegistration();if(reg){await reg.update();const worker=reg.installing||reg.waiting;if(worker&&worker.state!=='activated'){await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Update activation timed out')),20000);const check=()=>{if(worker.state==='activated'){clearTimeout(timer);resolve()}else if(worker.state==='redundant'){clearTimeout(timer);reject(Error('Update installation failed'))}};worker.addEventListener('statechange',check);check()})}}const url=new URL(location.href);url.searchParams.set('update',Date.now());location.replace(url.href)}catch(e){out.textContent='Update could not finish. Close and reopen the app, then check again. '+(e.message||'')}finally{btn.disabled=false}}}
+function updatePanel(){if(playDistribution&&isAndroidNative()){playUpdatePanel();return}const d=document.createElement('div');d.className='card';d.innerHTML='<h3>Application Updates</h3><div class="update-version-row"><span>Installed version '+nativeUpdateVersion+'</span><button type="button" id="checkAppUpdate">Check for Updates</button></div><p id="updateResult" role="status"></p>';$('#app').append(d);if(isAndroidNative()){const download=document.createElement('button');download.id='downloadAndroidUpdate';download.textContent='Download & Install Update';download.hidden=true;d.append(download);$('#updateResult').style.whiteSpace='pre-wrap';if(androidUpdateInfo)showAndroidUpdate($('#updateResult'),download,androidUpdateInfo)}$('#checkAppUpdate').onclick=async()=>{const out=$('#updateResult'),btn=$('#checkAppUpdate');btn.disabled=true;out.textContent='Checking…';try{if(isAndroidNative()){const download=$('#downloadAndroidUpdate');download.hidden=true;try{showAndroidUpdate(out,download,await findAndroidUpdate())}catch(e){out.textContent='Unable to check for updates. Try again when online. '+(e.message||'')}return}if(globalThis.Capacitor?.isNativePlatform?.()){out.textContent=isIOSNative()?'For this beta, open TestFlight to check for and install updates.':'Native updates are not yet configured for this platform.';return}const r=await fetch('sw.js?check='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('Unavailable');const v=(await r.text()).match(/thousandth-chapter-v([0-9.]+)/)?.[1];if(!v)throw Error('Version unavailable');if(compareUpdateVersions(v,nativeUpdateVersion)<=0){out.textContent='You are running version '+nativeUpdateVersion+'.';return}out.textContent='Published version '+v+' is available. Preparing update…';const reg=await navigator.serviceWorker?.getRegistration();if(reg){await reg.update();const worker=reg.installing||reg.waiting;if(worker&&worker.state!=='activated'){await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Update activation timed out')),20000);const check=()=>{if(worker.state==='activated'){clearTimeout(timer);resolve()}else if(worker.state==='redundant'){clearTimeout(timer);reject(Error('Update installation failed'))}};worker.addEventListener('statechange',check);check()})}}const url=new URL(location.href);url.searchParams.set('update',Date.now());location.replace(url.href)}catch(e){out.textContent='Update could not finish. Close and reopen the app, then check again. '+(e.message||'')}finally{btn.disabled=false}}}
 
 
 let feedbackDraft=null,feedbackSending=false;
@@ -923,6 +1495,90 @@ function goodreadsPanel(){const d=modal;d.innerHTML='<h2>Goodreads Import</h2><p
 
 try{applyRememberedTheme()}catch(e){console.warn("Theme initialization failed",e)}
 if(isIOSNative()&&document.getElementById&&document.querySelector('header')?.before)initializeIOSLayout();
+// Event choices belong to the account. The operating-system grant and token stay on the device.
+const pushCategories = {
+ invitation: 'New Library Invitations',
+ accepted: 'Accepted Library Invitations',
+ revoked: 'Shared Library Access Revoked',
+ disconnected: 'Someone Leaves Your Library',
+ bookAdded: 'Books Added to Shared Lists'
+};
+let pushPreferences = null;
+function stopPushPreferences() {
+ const previous = pushPreferences;
+ pushPreferences = null;
+ previous?.unsubscribe();
+}
+function refreshPushPreferenceControls() {
+ const fieldset = $('#pushCategories');
+ if (!fieldset) return;
+ const session = pushPreferences;
+ fieldset.disabled = !session?.ready;
+ for (const input of fieldset.querySelectorAll('input')) {
+  input.checked = session?.ready && session.values[input.name] !== false;
+ }
+ $('#pushPreferenceStatus').textContent = session?.message || '';
+ $('#retryPushPreferences').hidden = !session?.failed;
+}
+function watchPushPreferences() {
+ const uid = cloudUser?.uid;
+ if (!uid || !cloudReady || pushPreferences?.uid === uid) return;
+ stopPushPreferences();
+ const ref = sdk.doc(store, 'users', uid, 'preferences', 'notifications');
+ const session = {uid, ref, ready: false, values: {}, message: '', unsubscribe: () => {}};
+ pushPreferences = session;
+ session.unsubscribe = sdk.onSnapshot(ref, {includeMetadataChanges: true}, snapshot => {
+  if (pushPreferences !== session || cloudUser?.uid !== uid) return;
+  // A cache miss on a new device is not the account's saved choice.
+  if (snapshot.metadata.fromCache && !snapshot.exists() && !session.ready) {
+   session.message = 'Waiting for your account settings…';
+  } else {
+   // Before 1.14 all categories were delivered to opted-in devices. Read missing keys
+   // with that behavior; never write defaults over preferences from another device.
+   session.ready = true;
+   session.values = snapshot.data() || {};
+   session.message = snapshot.metadata.hasPendingWrites ? 'Waiting to sync changes…' : '';
+  }
+  refreshPushPreferenceControls();
+ }, () => {
+  if (pushPreferences !== session) return;
+  session.ready = false;
+  session.message = 'Unable to load notification preferences.';
+  session.failed = true;
+  refreshPushPreferenceControls();
+ });
+}
+async function setPushPreference(kind, enabled) {
+ const session = pushPreferences;
+ if (!session?.ready || cloudUser?.uid !== session.uid || auth.currentUser?.uid !== session.uid ||
+     !Object.prototype.hasOwnProperty.call(pushCategories, kind) || typeof enabled !== 'boolean') return;
+ try {
+  await sdk.setDoc(session.ref, {[kind]: enabled}, {merge: true});
+ } catch {
+  if (pushPreferences !== session) return;
+  session.message = 'Unable to save this notification preference. Try again.';
+  refreshPushPreferenceControls();
+ }
+}
+function addPushPreferenceControls(panel) {
+ if (pushPreferences?.failed) stopPushPreferences();
+ watchPushPreferences();
+ const checks = Object.entries(pushCategories).map(([key, label]) =>
+  '<label class="check"><input type="checkbox" name="' + key + '"> ' + label + '</label>'
+ ).join('');
+ panel.insertAdjacentHTML('beforeend', '<fieldset id="pushCategories" disabled><legend>Account Alerts</legend>' +
+  '<p class="muted">Choose which alerts to receive on all your enabled devices.</p>' + checks +
+  '</fieldset><small id="pushPreferenceStatus" role="status"></small>' +
+  '<button type="button" id="retryPushPreferences" class="secondary" hidden>Retry</button>');
+ panel.querySelector('#retryPushPreferences').onclick = () => {
+  stopPushPreferences();
+  watchPushPreferences();
+  refreshPushPreferenceControls();
+ };
+ panel.querySelector('#pushCategories').onchange = event => setPushPreference(event.target.name, event.target.checked);
+ refreshPushPreferenceControls();
+}
+
 // Native push is opt-in per account, on this device only.
 const pushStorageKey='ttc-native-push-v1';
 let pushQueue=Promise.resolve(),pushListening=false,pushMessage='',pushBusy=false;
@@ -1000,11 +1656,12 @@ async function signOutWithPush(){
 }
 function pushPanel(){
  const d=document.createElement('div');d.className='card';
- d.innerHTML='<h3>Notifications</h3><p>Receive alerts for new library invitations, accepted connections, changes to shared library access, and books added to lists shared with you.</p>';
+ d.innerHTML='<h3>Notifications</h3>';
+ $('#app').append(d);
  const plugin=pushPlugin();
- if(!plugin){d.insertAdjacentHTML('beforeend','<p class="muted">Push notifications are available in the Android and iPhone/iPad beta apps.</p>');$('#app').append(d);return}
- d.insertAdjacentHTML('beforeend','<p id="pushStatus" role="status"></p><div class="row"><button id="pushEnable"></button><button id="pushTest" class="secondary">Send Test Notification</button></div><small>Applies only to this account on this device.</small>');
- $('#app').append(d);const enabled=!!cloudUser?.uid&&pushLocal()?.uid===cloudUser?.uid;showPushStatus(pushMessage||(enabled?'Notifications enabled on this device.':'Notifications are off.'));
+ if(!plugin){d.insertAdjacentHTML('beforeend','<p class="muted">To receive push notifications, enable them in the Android or iPhone/iPad app.</p>');addPushPreferenceControls(d);return}
+ d.insertAdjacentHTML('beforeend','<p id="pushStatus" role="status"></p><div class="push-device-actions"><button id="pushEnable"></button><button id="pushTest" class="secondary">Send Test Notification</button></div>');
+ addPushPreferenceControls(d);const enabled=!!cloudUser?.uid&&pushLocal()?.uid===cloudUser?.uid;showPushStatus(pushMessage||(enabled?'Notifications enabled on this device.':'Notifications are off.'));
  async function run(action){if(pushBusy)return;pushBusy=true;showPushStatus('Working…');try{await queuePush(action)}catch(e){showPushStatus(e.message||'Notification setup failed. Try again.')}finally{pushBusy=false;showPushStatus(pushMessage)}}
  $('#pushEnable').onclick=()=>run(async()=>{const uid=cloudUser?.uid;if(pushLocal()?.uid===uid){await disableNativePush(uid);return}const prior=pushLocal();if(prior&&prior.uid!==uid){await plugin.deleteToken();savePushLocal(null)}let permission=(await plugin.checkPermissions()).receive;if(permission!=='granted')permission=(await plugin.requestPermissions()).receive;if(permission!=='granted')throw Error('Allow notifications in your device settings to enable alerts.');await prepareAndroidPushChannel();const {token}=await plugin.getToken();await registerPushToken(uid,token)});
  $('#pushTest').onclick=()=>run(async()=>{const prior=pushLocal();if(prior?.uid!==cloudUser?.uid)throw Error('Enable notifications first.');await pushCall('test',prior.token,prior.uid);showPushStatus('Test submitted. Check your notification tray; delivery is not guaranteed.')});

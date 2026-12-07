@@ -54,6 +54,20 @@ map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:tru
  await bookChange('shared',{owned:true},{owned:true,tbr:true,wishlist:true});assert.equal(sent.length,5);
  await bookChange('edit',{owned:true,tbr:true,wishlist:true},{owned:true,tbr:true,wishlist:true,title:'Changed'});assert.equal(sent.length,5);
  await bookChange('old-event',undefined,{tbr:true},now);assert.equal(sent.length,5);
+ // Account choices apply to all recipient tokens. The actor's choices do not filter the guest.
+ const prefs='users/b/preferences/notifications';
+ map.set('users/a/preferences/notifications',{bookAdded:false});
+ map.set(prefs,{bookAdded:false,invitation:false});
+ await bookChange('muted',undefined,{tbr:true});assert.equal(sent.length,5);
+ map.set(prefs,{bookAdded:true,invitation:false});
+ await bookChange('muted',undefined,{tbr:true});assert.equal(sent.length,5); // Retry of muted event stays muted.
+ const nextRow={...row,createdAt:now+400,expiresAt:now+10000};
+ map.set('libraryConnectionsV1/another',nextRow);
+ const nextInvite={params:{id:'another'},data:{before:{data:()=>undefined},after:{data:()=>nextRow}}};
+ await event(nextInvite);assert.equal(sent.length,5);
+ map.delete(prefs);await event(nextInvite);assert.equal(sent.length,5);
+ await bookChange('enabled-again',undefined,{tbr:true});assert.equal(sent.pop().token,b);assert.equal(sent.length,5);
+ map.set(prefs,{test:false,invitation:false,revoked:false,bookAdded:false}); // Explicit test remains per-device.
  map.delete('libraryConnectionsV1/connection');
  await bookChange('no-access',undefined,{tbr:true});assert.equal(sent.length,5);
  await call('a','unregister',a);now+=61000;

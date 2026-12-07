@@ -1,7 +1,7 @@
 name: Sharing security tests
 on:
   push:
-    branches: [work-sharing-v1.10.0, work-connected-v1.10.0, candidate-v1.10.0, play-v1.10.0, work-v1.10.1, play-v1.10.1, work-v1.11.0, play-v1.11.0, work-v1.12.0, play-v1.12.0, work-v1.12.1, play-v1.12.1, work-v1.12.2, play-v1.12.2, work-v1.12.3, play-v1.12.3, work-v1.12.5, play-v1.12.5]
+    branches: [work-sharing-v1.10.0, work-connected-v1.10.0, candidate-v1.10.0, play-v1.10.0, work-v1.10.1, play-v1.10.1, work-v1.11.0, play-v1.11.0, work-v1.12.0, play-v1.12.0, work-v1.12.1, play-v1.12.1, work-v1.12.2, play-v1.12.2, work-v1.12.3, play-v1.12.3, work-v1.12.5, play-v1.12.5, candidate-v1.14.0]
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,4 +22,4 @@ jobs:
       - run: npm install --prefix functions
       - run: npm run check
       - run: npm --prefix functions test
-      - run: npx firebase emulators:exec --only firestore --project demo-ttc-sharing --config firebase.sharing-test.json "node scripts/test-sharing-rules.cjs && node scripts/test-connections-emulator.cjs"
+      - run: npx firebase emulators:exec --only firestore --project demo-ttc-sharing --config firebase.sharing-test.json "node scripts/test-sharing-rules.cjs && node scripts/test-connections-emulator.cjs && node scripts/test-notification-sync-emulator.cjs"

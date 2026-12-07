@@ -15,6 +15,7 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
  const fail=(code,message)=>{throw new HttpsError(code,message)};
  const root=db.collection('pushDevicesV1');
  const approved=async uid=>(await db.doc('approvedUsers/'+uid).get()).data()?.enabled===true;
+ const preferenceRef=uid=>db.doc('users/'+uid+'/preferences/notifications');
  const valid=t=>typeof t==='string'&&t.length>=20&&t.length<=4096&&/^[A-Za-z0-9_:\-.]+$/.test(t);
  const ref=t=>root.doc(hash(t));
  const options=(kind,token)=>({token,notification:{title:'The Thousandth Chapter',body:copy[kind]},data:{kind},android:{ttl:3600000,priority:'high',notification:{channelId:'ttc_library_alerts',sound:'default',icon:'ic_ttc_notification'}},apns:{headers:{'apns-expiration':String(Math.floor(now()/1000)+3600)},payload:{aps:{sound:'default'}}}});
@@ -88,7 +89,13 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
   if(['revoked','disconnected'].includes(kind)){if(current)return;}
   else if(current?.status!==after.status||current?.createdAt!==after.createdAt)return;
   const log=db.doc('pushEventDeliveriesV1/'+hash(event.params.id+':'+kind+':'+stamp+(['revoked','disconnected'].includes(kind)?':'+before.createdAt:'')));
-  if(!await db.runTransaction(async tx=>{if((await tx.get(log)).exists)return false;tx.set(log,{kind,createdAt:now()});return true}))return;
+  const deliver=await db.runTransaction(async tx=>{
+   const [prior,preferences]=await Promise.all([tx.get(log),tx.get(preferenceRef(uid))]);
+   if(prior.exists)return false;
+   tx.set(log,{kind,createdAt:now()});
+   return preferences.data()?.[kind]!==false;
+  });
+  if(!deliver)return;
   const devices=await root.where('uid','==',uid).limit(30).get();
   await Promise.allSettled(devices.docs.map(d=>send(d.data(),kind)));
  }
@@ -108,10 +115,10 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
    if(!guest||guest===uid||snapshot.data()?.status!=='accepted'||!await approved(guest))continue;
    const log=db.doc('pushEventDeliveriesV1/'+hash('book:'+event.id+':'+guest));
    const reserved=await db.runTransaction(async tx=>{
-    const [saved,current,currentBook,ownerGrant,guestGrant]=await Promise.all([tx.get(log),tx.get(snapshot.ref),tx.get(book),tx.get(db.doc('approvedUsers/'+uid)),tx.get(db.doc('approvedUsers/'+guest))]);
+    const [saved,current,currentBook,ownerGrant,guestGrant,preferences]=await Promise.all([tx.get(log),tx.get(snapshot.ref),tx.get(book),tx.get(db.doc('approvedUsers/'+uid)),tx.get(db.doc('approvedUsers/'+guest)),tx.get(preferenceRef(guest))]);
     const connection=current.data(),record=currentBook.data();
     if(saved.exists||ownerGrant.data()?.enabled!==true||guestGrant.data()?.enabled!==true||connection?.status!=='accepted'||connection.ownerUid!==uid||connection.guestUid!==guest||!Number.isFinite(connection.acceptedAt)||connection.acceptedAt>stamp||!Array.isArray(connection.collections)||!added.some(k=>connection.collections.includes(k)&&record?.[k]===true))return false;
-    tx.set(log,{kind:'bookAdded',createdAt:now()});return true;
+    tx.set(log,{kind:'bookAdded',createdAt:now()});return preferences.data()?.bookAdded!==false;
    });
    if(!reserved)continue;
    const devices=await root.where('uid','==',guest).limit(30).get();

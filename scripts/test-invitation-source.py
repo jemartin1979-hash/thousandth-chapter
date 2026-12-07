@@ -1,0 +1,98 @@
+"""Offline contract tests for the one-function fallback, with the REST operations mocked."""
+import copy
+import importlib.util
+import io
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+import zipfile
+
+filename = Path(__file__).with_name('update-invitation-source.py')
+spec = importlib.util.spec_from_file_location('update_invitation_source', filename)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+DENIAL = "403 Permission secretmanager.versions.get denied for RESEND_API_KEY"
+SOURCE = {'index.js': b'new', 'package.json': b'{}'}
+
+def archive(files):
+    target = io.BytesIO()
+    with zipfile.ZipFile(target, 'w') as writer:
+        for key, value in files.items():
+            writer.writestr(key, value)
+    return target.getvalue()
+
+class Recovery(unittest.TestCase):
+    def setUp(self):
+        self.fn = {
+            'name': module.FUNCTION, 'state': 'ACTIVE', 'environment': 'GEN_2', 'updateTime': 'start',
+            'buildConfig': {'entryPoint':'sendInvitation', 'runtime':'nodejs22', 'serviceAccount':'build'},
+            'serviceConfig': {'revision':'r1', 'serviceAccountEmail':'runtime', 'environmentVariables':{'A':'alpha'},
+                              'secretEnvironmentVariables':[{'key':'RESEND_API_KEY','secret':'RESEND_API_KEY','version':'3'}]}
+        }
+        self.remote = archive({'index.js':b'old'})
+        self.calls = []
+        self.uploaded = None
+        for key,replacement in [('command',lambda *args:b'sha'),('api',self.api),
+                                ('storage',self.storage),('runtime_sources',lambda:SOURCE)]:
+            mock = patch.object(module,key,replacement)
+            mock.start()
+            self.addCleanup(mock.stop)
+        self.baseline = module.capture(module.live())
+
+    def api(self, method, path, body=None):
+        self.calls.append((method, path, body))
+        if method == 'GET' and path == module.FUNCTION:
+            return copy.deepcopy(self.fn)
+        if path.endswith(':generateDownloadUrl'):
+            return {'downloadUrl':'read'}
+        if path.endswith(':generateUploadUrl'):
+            return {'uploadUrl':'write', 'storageSource':{'bucket':'b','object':'o'}}
+        if method == 'PATCH':
+            self.assertEqual(body,{'name':module.FUNCTION,'buildConfig':{'source':{'storageSource':{'bucket':'b','object':'o'}}}})
+            self.assertEqual(path,module.FUNCTION+'?updateMask=buildConfig.source')
+            self.fn['serviceConfig']['revision']='r2'
+            self.remote = self.uploaded
+            return {'name':module.LOCATION+'/operations/op-1'}
+        if '/operations/' in path:
+            return {'done':True}
+        raise AssertionError(path)
+
+    def storage(self,method,url,body=None):
+        if method == 'GET' and url == 'read': return self.remote
+        if method == 'PUT' and url == 'write': self.uploaded = body; return b''
+        raise AssertionError((method,url))
+
+    def test_patch(self):
+        module.recover(self.baseline,DENIAL)
+        self.assertEqual(self.fn['serviceConfig']['revision'],'r2')
+        self.assertTrue(any('/operations/' in path for _,path,_ in self.calls))
+        with zipfile.ZipFile(io.BytesIO(self.uploaded)) as packed: self.assertEqual(sorted(packed.namelist()),sorted(SOURCE))
+
+    def test_already_updated(self):
+        self.remote = archive(SOURCE)
+        self.fn['serviceConfig']['revision']='r2'
+        module.recover(self.baseline,DENIAL)
+        self.assertFalse(any(method == 'PATCH' for method,*_ in self.calls))
+
+    def test_ambiguous_partial(self):
+        self.fn['serviceConfig']['revision']='r2'
+        with self.assertRaisesRegex(RuntimeError,'changed during'):
+            module.recover(self.baseline,DENIAL)
+        self.assertIsNone(self.uploaded)
+
+    def test_refuse_permission_and_config_change(self):
+        with self.assertRaisesRegex(RuntimeError,'did not identify'):
+            module.recover(self.baseline,'403 cloudfunctions.functions.update denied')
+        self.fn['serviceConfig']['serviceAccountEmail']='other'
+        self.remote = archive(SOURCE)
+        with self.assertRaisesRegex(RuntimeError,'configuration changed'):
+            module.recover(self.baseline,DENIAL)
+        self.assertIsNone(self.uploaded)
+
+    def test_secret_binding_required(self):
+        self.fn['serviceConfig']['secretEnvironmentVariables']=[]
+        with self.assertRaisesRegex(RuntimeError,'mail-secret binding'):
+            module.recover(self.baseline,DENIAL)
+
+if __name__ == '__main__':
+    unittest.main()

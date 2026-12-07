@@ -1,5 +1,8 @@
 # Firebase Functions automation
-A dedicated backend-release branch deploys only explicitly named Functions to the development project after tests pass. For v1.13.3, the native-push codebase contains nativePush, notifyLibraryConnectionPush, notifySharedBookPush and libraryProfileConnections. The new callable lists authorized connections with projected profiles and atomically records the disconnection initiator before removing access. Its isolated firebase.push.json means Firebase CLI does not inspect the existing email secret or deploy the default codebase.. Do not deploy all functions, rules, indexes, storage, or hosting from this workflow. Future updates must review the --only list before promoting the branch. Keep the workflow disabled until keyless Google Cloud Workload Identity Federation (WIF) is configured. No JSON key or personal Firebase refresh token is required.
+
+The backend-release branch deploys to thousandth-chapter-dev. The workflow compares the active Firestore rules with the checked-in registration and sharing rules before deployment. It does not publish Firestore rules.
+
+The default `sendInvitation` callable handles beta invitation emails. Its deployment is scoped to that function. A mail-secret metadata denial can trigger a source-only update of the existing function, with checks on its active revision, runtime identity and secret binding. The native-push codebase contains the betaAdministration and libraryProfileConnections callables, device registration and push delivery. Each codebase deploys when its source changes. Deploy backend changes before promoting matching app versions.
 
 Repository Variables:
 - TTC_FUNCTIONS_WIF_PROVIDER: full projects/NUMBER/locations/global/workloadIdentityPools/POOL/providers/PROVIDER identifier.

@@ -133,9 +133,6 @@ dialog.book-dialog[open]{display:flex;flex-direction:column;overflow:hidden;padd
 .genre-tag{border:1px solid var(--line);color:var(--ink);background:var(--card);border-radius:20px;padding:6px 10px;font-size:.9rem}
 .genre-actions{margin-top:5px;flex-wrap:wrap}
 .genre-options{max-height:230px}
-.photo-crop-stage{width:100%;max-width:420px;margin:auto;line-height:0}
-.photo-crop-stage canvas{display:block;width:100%;height:auto;touch-action:none}
-[data-crop-preview] img{display:block;max-width:180px;max-height:260px;margin:8px auto}
 .linked-method-row{display:grid;grid-template-columns:minmax(0,1fr) max-content minmax(90px,auto);align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid var(--line)}
 .linked-method-row button{padding:8px 10px;font-size:.85rem}
 .linked-method-row .status-badge{justify-self:end;text-align:right}
@@ -197,6 +194,13 @@ html:not(.native-app) #toast.toast-success{position:fixed;bottom:calc(90px + env
 .connection-heading .profile-avatar+strong{flex:1;min-width:0;overflow-wrap:anywhere}
 .connection-library-name{margin:6px 0;font-weight:600}
 
+
+.push-device-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.push-device-actions button{width:100%;min-width:0;min-height:44px;padding:8px 5px;white-space:normal;overflow-wrap:anywhere}
+#pushCategories{border:0;padding:0;margin:16px 0 4px;min-width:0}
+#pushCategories legend{font-weight:600;padding:0}
+#pushCategories p{margin:4px 0 8px}
+
 .profile-submit-actions{display:flex;gap:10px;align-items:stretch;margin-top:12px}
 .profile-submit-actions>button{flex:1 1 0;min-width:0;min-height:48px;border:2px solid var(--gold);border-radius:9px;padding:10px 6px;font-weight:600;text-align:center}
 .profile-submit-actions>button.primary{background:var(--green);color:var(--headerInk)}
@@ -208,3 +212,26 @@ html:not(.native-app) #toast.toast-success{position:fixed;bottom:calc(90px + env
 #requiredUpdateGate button[data-required-now]:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 #requiredUpdateGate button[data-required-now]:active:not(:disabled){filter:brightness(.9)}
 .play-update-notice button[data-play-now]{border:2px solid var(--gold);min-height:44px}
+
+.update-version-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}.update-version-row button{width:auto;min-height:44px;margin:0}
+
+/* Book and signature photo review */
+dialog.book-photo-dialog[open]{display:flex;flex-direction:column;overflow:hidden;padding:0;width:min(calc(100% - 16px),610px);max-height:90vh;max-height:90dvh;background:var(--paper);color:var(--ink)}
+.book-photo-dialog .photo-dialog-heading,.book-photo-dialog .photo-dialog-actions{position:static;flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;background:var(--paper);color:var(--ink);text-align:left}
+.book-photo-dialog .photo-dialog-heading{border-bottom:1px solid var(--line)}
+.book-photo-dialog h2{margin:0;font-size:1.25rem}
+.book-photo-dialog .photo-dialog-actions{justify-content:flex-end;border-top:1px solid var(--line)}
+.book-photo-body{overflow:auto;overscroll-behavior:contain;min-height:0;padding:10px 18px}
+.book-photo-body p{margin:0 0 12px}
+.book-photo-body video,.book-photo-body [data-result]{display:block;max-height:46vh;max-height:46dvh;max-width:100%;object-fit:contain;margin:0 auto 12px}
+.book-photo-body [data-outline]{position:relative;width:min(100%,calc(44vh * var(--image-ratio)));width:min(100%,calc(44dvh * var(--image-ratio)));margin:20px auto;line-height:0}
+.book-photo-body [data-outline] canvas{display:block;width:100%;height:auto}
+.book-photo-body [hidden]{display:none!important}
+.book-photo-body .photo-corner{position:absolute;width:42px;height:42px;min-height:0;margin:0;padding:0;transform:translate(-50%,-50%);background:transparent;border:0;touch-action:none;cursor:move;z-index:1;box-shadow:none}
+.book-photo-body .photo-corner::after{content:'';display:block;margin:auto;width:14px;height:14px;border-radius:50%;border:3px solid white;background:#493348;box-shadow:0 0 0 1px #292329}
+.book-photo-body .photo-tools{display:flex;flex-wrap:wrap;gap:6px}
+.book-photo-body .photo-tools button{margin:0}
+.book-photo-body [data-light]{margin:8px 0}
+.book-photo-body [data-light] select{width:auto;margin:0 0 0 6px}
+.book-photo-body label.check{margin-top:12px}
+.signature-photo-preview{display:block;max-width:100%;max-height:180px;object-fit:contain}

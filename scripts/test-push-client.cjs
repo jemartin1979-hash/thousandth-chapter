@@ -19,3 +19,63 @@ const run=s=>vm.runInContext(s,ctx);
  duringChannel=null;run("openPushDestination('revoked')");run("openPushDestination('bookAdded')");assert.deepEqual(dest,['sharing','sharing']);
  console.log('PASS: Android native notification details, channel, revocation, account switch, iOS isolation and tap routing');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+// Exercise independent Android, iOS and web processes against one preference document.
+// The small Firestore double publishes snapshots to every subscriber for that exact UID.
+async function crossDevicePreferences() {
+ const docs=new Map(), subscriptions=new Map(), writes=[];
+ const snapshot=path=>({exists:()=>docs.has(path),data:()=>docs.get(path),metadata:{fromCache:false,hasPendingWrites:false}});
+ const sdk={
+  doc:(store,...segments)=>segments.join('/'),
+  onSnapshot(path,options,callback) {
+   const subscribers=subscriptions.get(path)||new Set();
+   subscriptions.set(path,subscribers);
+   subscribers.add(callback);
+   callback(snapshot(path));
+   return ()=>subscribers.delete(callback);
+  },
+  async setDoc(path,changes,options) {
+   assert.equal(options.merge,true);
+   writes.push({...changes});
+   docs.set(path,{...docs.get(path),...changes});
+   for(const callback of subscriptions.get(path)||[])callback(snapshot(path));
+  }
+ };
+ const source=src.slice(src.indexOf('const pushCategories ='),src.indexOf('// Native push is opt-in'));
+ assert.ok(source.includes('function setPushPreference('));
+ const makeDevice=uid=>{
+  const inputs=['invitation','accepted','revoked','disconnected','bookAdded'].map(name=>({name}));
+  const status={},retry={},fieldset={querySelectorAll:()=>inputs};
+  const user={uid},device=vm.createContext({
+   cloudReady:true,cloudUser:user,auth:{currentUser:user},sdk,store:{},
+   $:id=>({'#pushCategories':fieldset,'#pushPreferenceStatus':status,'#retryPushPreferences':retry}[id])
+  });
+  vm.runInContext(source,device);
+  vm.runInContext('watchPushPreferences()',device);
+  return {device,checked:key=>inputs.find(i=>i.name===key).checked,
+   set:(key,value)=>device.setPushPreference(key,value)};
+ };
+ const android=makeDevice('a'),ios=makeDevice('a'),different=makeDevice('b');
+ assert.equal(ios.checked('bookAdded'),true);
+ assert.equal(writes.length,0,'Upgrading a device must not overwrite any settings');
+ await Promise.all([android.set('bookAdded',false),ios.set('accepted',false)]);
+ const web=makeDevice('a');
+ for(const device of [android,ios,web]) {
+  assert.equal(device.checked('bookAdded'),false);
+  assert.equal(device.checked('accepted'),false);
+  assert.equal(device.checked('invitation'),true);
+ }
+ assert.equal(different.checked('bookAdded'),true);
+ await web.set('invitation',false);
+ assert.equal(android.checked('invitation'),false);
+ assert.equal(ios.checked('invitation'),false);
+ assert.deepEqual(writes,[{bookAdded:false},{accepted:false},{invitation:false}]);
+ const path='users/a/preferences/notifications';
+ const lastCallback=[...subscriptions.get(path)].at(-1);
+ vm.runInContext("stopPushPreferences(); cloudUser={uid:'b'};auth.currentUser=cloudUser;watchPushPreferences()",web.device);
+ lastCallback(snapshot(path));
+ assert.equal(web.checked('bookAdded'),true,'Late callbacks from another account are ignored');
+ assert.equal(subscriptions.get(path).size,2,'Old account listener removed');
+}
+crossDevicePreferences().then(()=>console.log('PASS: cross-device category synchronization, upgrade defaults and account isolation'))
+ .catch(error=>{console.error(error);process.exitCode=1});

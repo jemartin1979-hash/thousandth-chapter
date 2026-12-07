@@ -1,3 +1,11 @@
+# Version 1.14.0 — Beta management, notification settings and book photos
+
+- The verified owner can manage beta registration, send platform-specific invitations and review, suspend or restore tester access in Manage → Beta Management. Invitations identify the separate Google Play and TestFlight enrollment steps.
+- Choose invitation, connection and shared-book alerts per account. Preferences sync across signed-in devices. Device permission, registration and test delivery remain independent.
+- Photograph covers and signatures with automatic framing, editable corners, perspective correction and optional shadow reduction. Compatible rear cameras support continuous focus and automatic or manual lighting.
+- Check for Updates sits beside the installed version. On Android, Open Google Play appears after Play confirms an available update.
+- This release uses the existing beta update policy and existing account and library records.
+
 # Version 1.13.5 — Update button visibility
 - Give the required update action a full-width, high-visibility themed button with gold border. Make the optional update action clearly bordered too. Update behavior unchanged.
 

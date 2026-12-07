@@ -41,6 +41,17 @@ function lendingService({db,HttpsError,project,now=Date.now,documentId=()=> '__n
   if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development project only.');
   const uid=request.auth?.uid,email=String(request.auth?.token?.email||'').trim().toLowerCase(),d=request.data||{},stamp=now();
   if(!safeId(uid)||request.auth?.token?.email_verified!==true||!email||(await approval(uid).get()).data()?.enabled!==true)fail('permission-denied','Verified approved account required.');
+  if(d.action==='loanBookStatus'){
+   if(!safeId(d.bookId))fail('invalid-argument','Invalid copy.');
+   return db.runTransaction(async tx=>{
+    const [access,lock]=await Promise.all([tx.get(approval(uid)),tx.get(locks.doc(lockId(uid,d.bookId)))]);
+    if(access.data()?.enabled!==true)fail('permission-denied','Account unavailable.');
+    if(!lock.exists)return {open:false};
+    const r=(await tx.get(loans.doc(lock.data().loanId))).data();
+    if(!r||r.ownerUid!==uid||r.bookId!==d.bookId)fail('failed-precondition','Loan status unavailable.');
+    return {open:!terminal.has(r.status)&&!(r.status==='requested'&&r.expiresAt<=stamp),status:r.status};
+   });
+  }
   if(d.action==='loanList'){
    const field=d.direction==='lending'?'ownerUid':d.direction==='borrowing'?'borrowerUid':null;
    if(!field||(d.after&&!hex(d.after)))fail('invalid-argument','Invalid loan list.');

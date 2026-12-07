@@ -15,7 +15,7 @@ jobs:
       contents: read
       id-token: write
     env:
-      WORKER_URL: https://us-central1-thousandth-chapter-dev.cloudfunctions.net/deliverSharedBookDigests
+      WORKER_URL: https://deliversharedbookdigests-hpyqg6a47q-uc.a.run.app
     steps:
       - name: Authenticate to the private notification worker
         id: identity

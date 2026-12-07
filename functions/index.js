@@ -244,9 +244,27 @@ async function sendOptionalAlert(id,incoming){
  // An ambiguous or temporary result stays pending. The scheduled retry reuses the provider key.
  if(response.status<500&&![408,409,429].includes(response.status))return finish('rejected');
 }
+async function sendBetaApproval(id,incoming){
+ if(!/^beta-approval-[0-9a-f]{64}$/.test(id))return;
+ const job=db.doc('adminEmailIssues/'+id),current=(await job.get()).data();
+ if(current?.type!=='betaApproval'||current.status!=='pending'||current.attempt!==incoming.attempt||current.approvedBy!=='8VwXmPywiwNV4Gnun34s3yBMP6U2'||typeof current.email!=='string'||current.email.length>254||!/^\S+@\S+\.\S+$/.test(current.email)||current.email.includes('/'))return;
+ const email=current.email,finish=async status=>db.runTransaction(async tx=>{const row=(await tx.get(job)).data();if(row?.status==='pending'&&row.attempt===current.attempt){const {nextAttempt,...record}=row;tx.set(job,{...record,status,updatedAt:FieldValue.serverTimestamp()})}});
+ if(!Number.isFinite(current.createdAt)||Date.now()-current.createdAt>=86400000)return finish('expired');
+ const [roster,user,config]=await Promise.all([db.doc('betaTesterRoster/'+email).get(),getAuth().getUserByEmail(email).catch(e=>{if(e.code==='auth/user-not-found')return null;throw e}),db.doc('appConfig/registration').get()]);
+ const member=user?(await db.doc('approvedUsers/'+user.uid).get()).data():null;
+ const preapproved=roster.data()?.status==='approved'&&roster.data()?.approvedBy===current.approvedBy&&roster.data()?.email===email;
+ if(config.data()?.mode==='closed'||member?.enabled===false||user?.disabled||!(member?.enabled===true&&user?.emailVerified||preapproved))return finish('skipped');
+ const day=new Date().toISOString().slice(0,10),quota=db.doc('invitationEmailLimits/global-'+day),reservation=db.doc('betaApprovalEmailReservations/'+id);
+ const allowed=await db.runTransaction(async tx=>{const [old,q]=await Promise.all([tx.get(reservation),tx.get(quota)]);if(old.exists)return true;if((q.data()?.count||0)>=MAX_GLOBAL)return false;tx.set(quota,{count:FieldValue.increment(1),day},{merge:true});tx.set(reservation,{createdAt:FieldValue.serverTimestamp()});return true});
+ if(!allowed)return finish('limited');
+ const response=await fetch('https://api.resend.com/emails',{method:'POST',signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-'+id},body:JSON.stringify({from:'The Thousandth Chapter <notifications@thethousandthchapter.com>',to:[email],subject:'You’re approved for The Thousandth Chapter beta!',text:'Your access to The Thousandth Chapter beta is approved. Sign in or create an account using this email address, and verify it if needed.\n\nOpen your library: '+APP_URL+'\n\nIf you have not installed the mobile beta, follow your existing Google Play or TestFlight enrollment instructions.'})});
+ if(response.ok){if(typeof(await response.json()).id==='string')return finish('accepted');return}
+ if(response.status<500&&![408,409,429].includes(response.status))return finish('rejected');
+}
 exports.notifyAdminIssue=onDocumentWritten({...eventOptions,document:'adminEmailIssues/{issue}'},async event=>{
   if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
   const before=event.data?.before.data(),after=event.data?.after.data();
+  if(after?.type==='betaApproval'&&after.status==='pending'&&before?.attempt!==after.attempt)return sendBetaApproval(event.params.issue,after);
   if(after?.type==='libraryAlert'&&after.status==='pending'&&before?.attempt!==after.attempt)
     return sendOptionalAlert(event.params.issue,after);
   if(!before&&after&&['provider','backend'].includes(after.kind))await adminAlert(after.kind,event.params.issue);

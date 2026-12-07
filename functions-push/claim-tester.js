@@ -22,16 +22,20 @@ async function claimTesterApproval(request, {auth, db, fail, timestamp}) {
     if (grant.exists) return {status:grant.data().enabled === true ? 'accepted' : 'suspended'};
     if (config.data()?.mode === 'closed') return {status:'closed'};
     const roster = (await tx.get(rosterRef)).data();
+    const requestRef=db.doc('accessRequests/'+session.uid);
+    const pending=(await tx.get(requestRef)).data();
+    const requestAccess=()=>{if(request.data?.requestAccess!==true)return {status:'unlisted'};if(pending?.status==='declined')return {status:'declined'};if(!pending)tx.set(requestRef,{email,status:'pending',requestedAt:timestamp(),ownerAlertPending:true});return {status:'pending'}};
     if (roster?.status === 'approved' && roster.approvedBy === OWNER_UID && roster.email === email) {
       tx.update(rosterRef, {status:'claimed', claimedUid:session.uid, claimedAt:timestamp()});
     } else {
       // A claimed/withdrawn approval must not be reused, including via an old invitation.
-      if (roster) return {status:'unlisted'};
+      if (roster) return requestAccess();
       const legacyRef = db.doc('invitations/' + email);
       const invite = (await tx.get(legacyRef)).data();
-      if (invite?.status !== 'pending' || !(invite.expiresAt > Date.now())) return {status:'unlisted'};
+      if (invite?.status !== 'pending' || !(invite.expiresAt > Date.now())) return requestAccess();
       tx.update(legacyRef, {status:'accepted', acceptedUid:session.uid, acceptedAt:timestamp()});
     }
+    if(pending?.status==='pending')tx.update(requestRef,{status:'approved',reviewedAt:timestamp(),reviewedBy:OWNER_UID,ownerAlertPending:false});
     tx.set(access, {enabled:true, email, joinedAt:timestamp()});
     return {status:'accepted'};
   });

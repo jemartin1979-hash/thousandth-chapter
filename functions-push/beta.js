@@ -1,5 +1,6 @@
 'use strict';
 const {OWNER_UID,OWNERS_EMAIL,requireOwner,testerByEmail}=require('./beta-owner');
+const {randomUUID,createHash}=require('node:crypto');
 const modes = ['closed', 'invite', 'open'];
 const emailPattern = /^[a-z0-9.!#$%&'*+=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,63}$/i;
 
@@ -17,6 +18,8 @@ function betaService({auth, db, fail, timestamp, documentId}) {
   return async function handle(request) {
     await requireOwner(request, {auth, db, fail});
     const {action, ...data} = request.data || {};
+    const jobId='beta-approval-'+createHash('sha256').update(randomUUID()).digest('hex');
+    const mail=(tx,email)=>tx.set(db.doc('adminEmailIssues/'+jobId),{type:'betaApproval',email,approvedBy:OWNER_UID,status:'pending',createdAt:Date.now(),attempt:0,nextAttempt:Date.now()+600000});
     if (action === 'approveTesterEmail' || action === 'removeTesterEmail') {
       const email = validatedEmail(data.email, fail);
       const rosterRef = db.doc('betaTesterRoster/' + email);
@@ -34,6 +37,7 @@ function betaService({auth, db, fail, timestamp, documentId}) {
         }
         if (entry?.status !== 'approved') {
           tx.set(rosterRef, {email, status:'approved', approvedBy:OWNER_UID, updatedAt:timestamp()});
+          mail(tx,email);
         }
         return {status:'approved'};
       });
@@ -79,8 +83,8 @@ function betaService({auth, db, fail, timestamp, documentId}) {
       const cursor = data.after ? validatedEmail(data.after, fail) : '';
       let query = invitations.where('createdBy', '==', OWNER_UID).orderBy(documentId());
       if (cursor) query = query.startAfter(cursor);
-      const [config, page, pending] = await Promise.all([
-        registration.get(), query.limit(51).get(), requests.where('status', '==', 'pending').limit(50).get()
+      const [config, page, pending, roster] = await Promise.all([
+        registration.get(), query.limit(51).get(), requests.where('status', '==', 'pending').limit(50).get(),db.collection('betaTesterRoster').where('status','==','approved').limit(100).get()
       ]);
       const entries = page.docs.slice(0, 50).map(doc => {
         const row = doc.data();
@@ -88,7 +92,7 @@ function betaService({auth, db, fail, timestamp, documentId}) {
           platforms: row.platforms || ['web'], emailStatus: row.delivery?.status || 'unknown', hasAccount: Boolean(row.acceptedUid)};
       });
       return {mode: config.data()?.mode || 'invite', entries, next: page.size > 50 ? entries.at(-1).email : '',
-        requests: pending.docs.map(doc => ({uid: doc.id, email: doc.data().email}))};
+        roster:roster.docs.map(doc=>({email:doc.id,status:doc.data().status})),requests: pending.docs.map(doc => ({uid: doc.id, email: doc.data().email}))};
     }
     if (action === 'mode') {
       if (!modes.includes(data.mode)) fail('invalid-argument', 'Invalid registration mode.');
@@ -138,7 +142,8 @@ function betaService({auth, db, fail, timestamp, documentId}) {
         if (record?.enabled === false && !restore) fail('failed-precondition', 'This account is suspended.');
         if (record?.enabled === true && !(ownerInvite && row.acceptedUid === user.uid)) fail('failed-precondition', 'This user already has access.');
         if (!record?.enabled) tx.set(access, {enabled:true, email, joinedAt:record?.joinedAt || timestamp(), betaRevokedBy:null}, {merge:true});
-        if (pendingRequest) tx.update(joinRequest, {status:'approved', reviewedAt:timestamp(), reviewedBy:OWNER_UID});
+        if (pendingRequest) tx.update(joinRequest, {status:'approved', reviewedAt:timestamp(), reviewedBy:OWNER_UID,ownerAlertPending:false});
+        if(!record?.enabled)mail(tx,email);
         tx.set(invite, {createdBy:OWNER_UID, email, status:'accepted', acceptedUid:user.uid, acceptedAt:timestamp(),
           platforms:ownerInvite ? row.platforms || ['web'] : ['web']}, {merge:true});
         return {status:'accepted'};

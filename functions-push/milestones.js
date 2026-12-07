@@ -9,7 +9,7 @@ function optedIn(preferences, kind) {
   return push || email;
 }
 function target(settings, kind, year) {
-  const n = Number(kind === 'readingGoal' ? settings?.goals?.[year] ?? 50 : settings?.ownershipGoal ?? 1000);
+  const n = Number(kind === 'readingGoal' ? settings?.goals?.[year] ?? 0 : settings?.ownershipGoal ?? 1000);
   return Number.isSafeInteger(n) && n > 0 && n <= (kind === 'readingGoal' ? 10000 : 100000) ? n : 0;
 }
 function key(kind, year, n) {

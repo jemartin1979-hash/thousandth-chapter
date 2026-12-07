@@ -11,13 +11,14 @@ const templates = {
   readingGoal: 'You reached a reading goal milestone!',
   collectionGoal: 'You reached a physical collection goal milestone!',
   borrowedDue:'A borrowed book is due today. Open your library to see it.',
-  wishlistMatch:'A book on your wishlist is available in a connected library.'
+  wishlistMatch:'A book on your wishlist is available in a connected library.',
+  testerRequest:'A verified reader is awaiting beta approval.'
 };
 const legacyPush = new Set(['invitation','accepted','revoked','disconnected','bookAdded']);
 function channelChoices(preferences,kind) {
   const prefs = preferences || {};
   return {
-    push: typeof prefs[kind] === 'boolean' ? prefs[kind] : legacyPush.has(kind),
+    push: typeof prefs[kind] === 'boolean' ? prefs[kind] : legacyPush.has(kind)||kind==='testerRequest',
     email: typeof prefs['email_'+kind] === 'boolean' ? prefs['email_'+kind] : kind==='invitation'
   };
 }

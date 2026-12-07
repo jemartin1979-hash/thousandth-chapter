@@ -294,3 +294,6 @@ body:has(#testingNotice[open]){background:#f2ecf7}body:has(#testingNotice[open])
 
 /* Keep only the clearance required for the fixed navigation and safe area. */
 .sync-footer[hidden]{display:none!important}.sync-footer{margin:8px 0 0}html:not(.native-ios) main{padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+
+/* Connected loan management uses the existing theme and book dialog layout. */
+#openLending{margin:4px 0 8px}.loan-page{min-width:0}.loan-tabs,.loan-action-row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.loan-tabs button{flex:1}.loan-card{overflow-wrap:anywhere;margin-top:12px}.loan-card h3{margin-top:0}.loan-card p{margin:5px 0}.loan-state{display:inline-block;margin:6px 0;color:var(--ink)}.loan-overdue{display:inline-block;margin:6px 0;color:var(--ink);border:1px solid var(--gold);padding:4px 8px;border-radius:6px}.loan-action-row button{flex:1 1 140px;min-height:44px}.loan-page [hidden],#lendableWrap[hidden]{display:none!important}

@@ -1,3 +1,10 @@
+# Version 1.17.0 — Borrowing & Lending (development candidate)
+
+- Mark an owned physical copy as lendable. A connected reader with permission to view the inventory can request that copy. Signed copies and first editions are not automatically offered.
+- The lender approves or declines; either participant can cancel before handover. The lender confirms handover and can optionally set or update a return date. The borrower reports a return; the lender confirms receipt and releases the reservation. Loan history remains after closing or disconnecting.
+- Library → Borrowing & Lending provides separate borrowing and lending views, status, due dates, overdue indicators and history. The lender retains ownership; connected loans are tracked separately from manually cataloged borrowed books.
+- Server transactions prevent multiple open requests for a copy. Unanswered requests expire after seven days. Optional email and native push alerts cover requests, status updates, due-day and overdue reminders.
+
 # Version 1.16.1 — Tester administration and interface refinements
 
 - Preserve each saved annual reading target and its dated reading history. Home displays the current year, with a setup prompt if no target has been saved. Past years remain accessible, including years with zero completions.

@@ -69,6 +69,8 @@ jobs:
       - uses: google-github-actions/setup-gcloud@v3
       - name: Read active beta access rules
         run: python3 scripts/check-beta-rules.py
+      - name: Check registration migration access
+        run: python3 scripts/check-registration-access.py
       - name: Deploy owner-only beta invitation email
         if: steps.changes.outputs.functions == 'true'
         run: |

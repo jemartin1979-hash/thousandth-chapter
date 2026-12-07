@@ -1,0 +1,25 @@
+name: Library alert timer
+on:
+  schedule:
+    - cron: '3,13,23,33,43,53 * * * *'
+  push:
+    branches: [main]
+    paths: [.github/workflows/library-alert-timer.yml]
+  workflow_dispatch:
+
+permissions: {}
+jobs:
+  dispatch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Start the notification worker on its trusted deployment branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/library-alert-timer.yml/dispatches" \
+            -f ref=backend-release

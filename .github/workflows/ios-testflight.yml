@@ -8,7 +8,7 @@ permissions:
 jobs:
   compile:
     if: github.ref == 'refs/heads/ios-testflight-v1.12.4' || github.ref == 'refs/heads/work-v1.13.0'
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 45
     env:
       TTC_IOS_BUILD_NUMBER: ${{ github.run_number }}

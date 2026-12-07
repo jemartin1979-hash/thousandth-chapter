@@ -9,12 +9,20 @@ for(const [_,file] of webBuild.match(/for\(const f of \[([^\]]+)\]/)[1].matchAll
 function element(){return {textContent:'',innerHTML:'',children:[],style:{setProperty(){}},classList:{add(){},remove(){}},setAttribute(){},addEventListener(){},append(x){this.children.push(x)},querySelectorAll(){return []}}}
 async function smoke(native,platform="android") {
  const els=new Map(),get=s=>{if(!els.has(s))els.set(s,element());return els.get(s)};
- let dbAttempted=0;
- const context={console:{warn(){},error(){}},document:{querySelector:get,createElement:element,documentElement:element(),addEventListener(){}},window:{addEventListener(){}},localStorage:{getItem(key){return key==='ttc-testing-notice'?'1':null}},navigator:{},indexedDB:{open(){dbAttempted++;const r={error:Error('Simulated storage error')};queueMicrotask(()=>r.onerror());return r}},setTimeout,clearTimeout,fetch:async()=>{throw Error('offline')},location:{reload(){}},AbortSignal};
+ let dbAttempted=0,acknowledge;
+ const button={disabled:true,textContent:'I understand',addEventListener(name,fn){if(name==='click')acknowledge=fn}};
+ const notice={open:true,addEventListener(){},close(){this.open=false},showModal(){this.open=true},querySelector(){return button}};
+ const context={console:{warn(){},error(){}},document:{getElementById:id=>id==='testingNotice'?notice:null,querySelector:get,createElement:element,documentElement:element(),addEventListener(){}},window:{addEventListener(){}},localStorage:{getItem(key){return key==='ttc-testing-notice'?'1':null}},navigator:{},indexedDB:{open(){dbAttempted++;const r={error:Error('Simulated storage error')};queueMicrotask(()=>r.onerror());return r}},setTimeout,clearTimeout,fetch:async()=>{throw Error('offline')},location:{reload(){}},AbortSignal};
  if(native)context.Capacitor={isNativePlatform:()=>true,getPlatform:()=> platform,Plugins:{TTCUpdater:{setThemeStatusBar(){throw Error('Simulated native plugin failure')}}}};
  vm.createContext(context);
  const script=native&&platform==="android"?src.replace('const playDistribution=false;','const playDistribution=true;'):src;
- await vm.runInContext(script,context);
+ const startup=vm.runInContext(script,context);
+ assert.equal(dbAttempted,0,'Cold launch waits for acknowledgment');
+ assert.equal(button.disabled,false);
+ assert.equal(typeof acknowledge,'function');
+ acknowledge();
+ await startup;
+ assert.equal(button.disabled,true);
  if(native) {
   assert.equal(vm.runInContext('supportsNativeGoogle()',context),true);
   const methods=vm.runInContext('usableRemainingMethods({providerData:[{providerId:"password"},{providerId:"google.com"}]},"password",true,"'+platform+'")',context);

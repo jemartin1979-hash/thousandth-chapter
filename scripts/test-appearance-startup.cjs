@@ -1,0 +1,33 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const src=fs.readFileSync('app.js','utf8'),html=fs.readFileSync('index.html','utf8'),css=fs.readFileSync('style.css','utf8');
+const appearance=src.slice(src.indexOf('function appearancePanel()'),src.indexOf('async function findMissingCover'));
+const map=new Map(),notifications=[];
+const element=()=>({value:'',innerHTML:'',append(){},querySelectorAll(){return []}});
+function $(id){if(!map.has(id))map.set(id,element());return map.get(id)}
+let saved=true;
+const context={document:{createElement:element,documentElement:{style:{setProperty(){}}}},$,settings:{theme:'Classic'},themes:{Classic:['#abcdef'],Berry:['#123456']},themeKeys:['--green'],syncNativeStatusBar(){},clone:x=>({...x}),commit:async()=>saved,applyTheme(){},toast:(...args)=>notifications.push(args)};
+vm.createContext(context);vm.runInContext(appearance+';appearancePanel()',context);
+(async()=>{
+ $('#themeChoice').value='Berry';
+ await $('#saveTheme').onclick();
+ assert.equal(context.settings.theme,'Berry');
+ assert.deepEqual(notifications.pop(),['Theme saved successfully','success']);
+ saved=false;
+ $('#themeChoice').value='Classic';
+ await $('#saveTheme').onclick();
+ assert.equal(context.settings.theme,'Berry');
+ assert.equal(notifications.length,0);
+ saved=true;
+ await $('#resetTheme').onclick();
+ assert.equal(context.settings.theme,'Classic');
+ assert.deepEqual(notifications.pop(),['Default theme restored','success']);
+ assert.match(src,/toast\('Library name updated','success'\)/);
+ assert.match(css,/#toast\.toast-success\{background:#23753a/);
+ const splash=html.match(/<div class="startup-splash"[\s\S]*?<\/div>/)[0];
+ assert(splash.includes('src="icon-192.png"'));
+ assert(src.includes(splash));
+ for(const old of ['Starting The Thousandth Chapter…','Connecting to your private library…','Loading your cloud library…','Install on iPhone'])assert(!html.includes(old)&&!src.includes(old));
+ assert(!src.includes("textContent='Checking your sign-in session…'"));
+ assert(src.includes("textContent='Unable to connect: '")&&src.includes("textContent='Unable to load cloud library: '"));
+ console.log('PASS: theme save and reset confirmation, failed save rollback, green popup, icon-only splash, retry preservation and obsolete install instructions removed');
+})().catch(e=>{console.error(e);process.exitCode=1});

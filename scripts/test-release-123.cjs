@@ -2,7 +2,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const src=fs.readFileSync('app.js','utf8');
 assert(!JSON.parse(fs.readFileSync('package.json')).dependencies['@capacitor/app'],'Recovery must not load the new native App plugin');
 assert(!src.includes('initializeAndroidBack'));
-assert(fs.readFileSync('index.html','utf8').includes('Starting The Thousandth Chapter'));
+assert(fs.readFileSync('index.html','utf8').includes('class="startup-splash"'));
 const windowBuild=fs.readFileSync('scripts/build-play-aab.ps1','utf8');
 const webBuild=fs.readFileSync('scripts/build.mjs','utf8');
 const staged=new Set([...windowBuild.match(/foreach \(\$name in @\(([^)]*)\)\)/)[1].matchAll(/'([^']+)'/g)].map(m=>m[1]));

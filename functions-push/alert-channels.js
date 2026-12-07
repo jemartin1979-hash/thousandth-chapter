@@ -1,0 +1,97 @@
+'use strict';
+const {createHash}=require('node:crypto');
+const hash=value=>createHash('sha256').update(value).digest('hex');
+const templates = {
+  invitation: 'You have a new library connection invitation.',
+  accepted: 'A library connection invitation was accepted.',
+  revoked: 'Access to a shared library has ended.',
+  disconnected: 'A user disconnected from your shared library.',
+  bookAdded: 'A list shared with you has new books.',
+  requiredUpdate: 'A required update is available for The Thousandth Chapter.',
+  readingGoal: 'You reached a reading goal milestone!',
+  collectionGoal: 'You reached a physical collection goal milestone!',
+  borrowedDue:'A borrowed book is due today. Open your library to see it.'
+};
+const legacyPush = new Set(['invitation','accepted','revoked','disconnected','bookAdded']);
+function channelChoices(preferences,kind) {
+  const prefs = preferences || {};
+  return {
+    push: typeof prefs[kind] === 'boolean' ? prefs[kind] : legacyPush.has(kind),
+    email: typeof prefs['email_'+kind] === 'boolean' ? prefs['email_'+kind] : kind==='invitation'
+  };
+}
+function alertBody(kind,count) {
+  if(kind==='bookAdded' && Number.isSafeInteger(count) && count>0)
+    return count===1 ? 'One book was added to a list shared with you.' : count+' books were added to lists shared with you.';
+  return templates[kind];
+}
+// Only trusted backend event handlers can reach this dispatcher. Recipient addresses
+// and installed device tokens are always resolved server side.
+function alertDispatcher({db,sendPush,now}) {
+  return async function deliverAlert({uid,kind,eventId,emailEventId,platform,distribution,counts,allowEmail=true,allowPush=true}) {
+    if(!Object.hasOwn(templates,kind)||!uid||!eventId) throw Error('Invalid alert event.');
+    const key=hash(JSON.stringify([uid,kind,eventId]));
+    const log=db.doc('alertDeliveriesV2/'+key);
+    const prefs=db.doc('users/'+uid+'/preferences/notifications');
+    const approval=db.doc('approvedUsers/'+uid);
+    const enabled=await db.runTransaction(async tx=>{
+      const [prior,settings,grant]=await Promise.all([tx.get(log),tx.get(prefs),tx.get(approval)]);
+      const choices=channelChoices(settings.data(),kind);
+      const previous=prior.data();
+      const push=choices.push && allowPush && platform!=='web' && (!counts || counts.push>0);
+      // Invitation email is handled by the connection creation/resend callable.
+      const email=choices.email && allowEmail && kind!=='invitation' && (!counts || counts.email>0);
+      const permitted=grant.data()?.enabled===true;
+      if(!previous)tx.set(log,{kind,push:permitted&&push,email:permitted&&email,createdAt:now()});
+      return {push:permitted&&push&&previous?.push!==false,email:permitted&&email&&previous?.email!==false,
+        createdAt:previous?.createdAt??now()};
+    });
+    // Resend idempotency keys expire after 24 hours; never replay a stale notification.
+    if(now()-enabled.createdAt>=86400000)return;
+    const deliverPush=async()=>{
+      if(!enabled.push)return;
+      const devices=await db.collection('pushDevicesV1').where('uid','==',uid).limit(30).get();
+      await Promise.all(devices.docs.map(async device=>{
+        const row=device.data();
+        if((platform&&row.platform!==platform)||(distribution&&row.distribution!==distribution)||row.expiresAt<=now())return;
+        const receipt=db.doc('alertPushReceiptsV2/'+hash(key+':'+device.id));
+        const reserved=await db.runTransaction(async tx=>{
+          if((await tx.get(receipt)).exists)return false;
+          tx.set(receipt,{createdAt:now()});return true;
+        });
+        if(!reserved)return;
+        try{await sendPush(row,kind,alertBody(kind,counts?.push),true)}
+        catch(error){
+          // The provider rejected this attempt, or a preflight read failed before sending.
+          await db.runTransaction(async tx=>{tx.delete(receipt)});
+          throw error;
+        }
+      }));
+    };
+    const deliverEmail=async()=>{
+      if(!enabled.email)return;
+      const emailKey=emailEventId ? hash(JSON.stringify([uid,kind,emailEventId])) : key;
+      // The existing secret-bound email function listens to this private collection.
+      // The job contains a recipient UID and fixed template identifier only.
+      const job=db.doc('adminEmailIssues/library-alert-'+emailKey);
+      const day=new Date(now()).toISOString().slice(0,10);
+      const quota=db.doc('alertEmailLimitsV2/'+day);
+      const personal=db.doc('alertEmailLimitsV2/'+day+'-'+hash(uid));
+      await db.runTransaction(async tx=>{
+        const [old,global,account]=await Promise.all([tx.get(job),tx.get(quota),tx.get(personal)]);
+        if(old.exists)return;
+        const record={type:'libraryAlert',uid,kind,createdAt:now(),attempt:0};
+        if(counts)record.count=counts.email;
+        if((global.data()?.count||0)>=80||(account.data()?.count||0)>=20){
+          tx.set(job,{...record,status:'limited'});return;
+        }
+        tx.set(quota,{count:(global.data()?.count||0)+1});
+        tx.set(personal,{count:(account.data()?.count||0)+1});
+        tx.set(job,{...record,status:'pending',nextAttempt:now()+600000});
+      });
+    };
+    const attempts=await Promise.allSettled([deliverPush(),deliverEmail()]);
+    for(const attempt of attempts)if(attempt.status==='rejected')throw attempt.reason;
+  };
+}
+module.exports={channelChoices,alertBody,alertDispatcher};

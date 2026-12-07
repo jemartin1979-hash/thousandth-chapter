@@ -1,7 +1,7 @@
 name: Verify camera review and catalog lookup
 on:
   push:
-    branches: [candidate-v1.14.1, candidate-v1.14.2]
+    branches: [candidate-v1.14.1, candidate-v1.14.2, candidate-v1.15.0]
 permissions:
   contents: read
 jobs:
@@ -21,6 +21,8 @@ jobs:
         run: node scripts/test-photo-browser.cjs
       - name: Verify the first-launch notice and required update flow
         run: node scripts/test-testing-notice.cjs
+      - name: Verify pinned Manage controls and available sign-in methods
+        run: node scripts/test-manage-browser.cjs
       - name: Check two published edition cross-references
         continue-on-error: true
         run: node scripts/check-public-editions.cjs

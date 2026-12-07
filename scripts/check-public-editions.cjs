@@ -8,7 +8,7 @@ const fetchPublic=async(url,options)=>{
  const u=new URL(url);
  assert.equal(u.origin,'https://openlibrary.org');
  await new Promise(r=>setTimeout(r,Math.max(0,1100-(Date.now()-last))));last=Date.now();
- return fetch(u,{...options,headers:{'User-Agent':'TheThousandthChapter/1.14.1 (support@thethousandthchapter.com)','Accept':'application/json'}});
+ return fetch(u,{...options,headers:{'User-Agent':'TheThousandthChapter/1.15.0 (support@thethousandthchapter.com)','Accept':'application/json'}});
 };
 const ctx=vm.createContext({fetch:fetchPublic,setTimeout,clearTimeout,AbortController});
 vm.runInContext(src.slice(start,end),ctx);

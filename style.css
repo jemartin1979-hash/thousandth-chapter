@@ -55,6 +55,19 @@ header{container-type:size;container-type:inline-size}header small,header span:n
 .more-scroll-track .more-scroll-thumb{top:7px;height:4px;background:var(--gold);pointer-events:none}
 .more-scroll-track:hover .more-scroll-thumb,.more-scroll-track:focus-visible .more-scroll-thumb{top:5px;height:8px}
 .more-scroll-track:focus-visible{outline:2px solid var(--gold);border-radius:4px}
+/* One sticky header in the Manage page's existing scroll container. */
+main:has(> .more-rail){padding-top:4px}
+.more-rail{
+ position:sticky;top:env(safe-area-inset-top,0px);z-index:3;
+ gap:2px;margin-bottom:8px;padding:4px 0 2px;
+ background:var(--paper);border-bottom:1px solid var(--line);
+}
+.native-app .more-rail{top:0}
+.more-rail>h2{margin:0;line-height:1.15}
+.more-rail .more-tabs{padding:3px 0 1px}
+.more-scroll-track[aria-disabled="true"]{cursor:default}
+#providerLogin button:disabled{opacity:.8;cursor:default}
+
 /* Private connected-library selector and shared browsing */
 .library-picker-heading{margin:12px 0 6px}.library-picker-heading select{font:400 clamp(21px,5vw,31px) Georgia,serif;color:var(--ink);background:var(--card);border:1px solid var(--gold);border-radius:12px;width:100%;padding:12px 34px 12px 12px;min-height:48px}.connected-book summary{cursor:pointer;list-style:none}.connected-owner{display:block;margin-top:4px}.connected-book summary .row{align-items:center}.connected-book summary p{margin:6px 0 0}
 
@@ -263,3 +276,11 @@ dialog.book-photo-dialog[open]{display:flex;flex-direction:column;overflow:hidde
 .book-photo-body .photo-tools button{margin:0}
 .book-photo-body label.check{margin-top:12px}
 .signature-photo-preview{display:block;max-width:100%;max-height:180px;object-fit:contain}
+
+.alert-channels { width: 100%; border-collapse: collapse; margin-block: .5rem; }
+.alert-channels th { text-align: start; }
+.alert-channels tbody th { font-weight: 500; }
+.alert-channels td, .alert-channels thead th:not(:first-child) { text-align: center; width: 3.25rem; }
+.alert-channels tbody tr { border-top: 1px solid var(--line); }
+.alert-channels td label { min-height: 44px; min-width: 44px; margin: 0; display: grid; place-items: center; }
+.alert-channels input[type=checkbox] { width: 1.15rem; height: 1.15rem; margin: 0; }

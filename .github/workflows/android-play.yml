@@ -114,3 +114,22 @@ jobs:
       - name: Clean private build inputs
         if: always()
         run: rm -f "$RUNNER_TEMP/google-services-play.json" "$RUNNER_TEMP/play-upload.jks" android/app/google-services.json
+
+  mark-play-availability:
+    needs: build-upload
+    if: startsWith(github.ref, 'refs/heads/play-v') && vars.TTC_ANDROID_UPLOAD_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Record the version accepted by the internal track
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#play-v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="play-ready-v$version"
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/refs" -X POST -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          fi

@@ -44,7 +44,7 @@ async function crossDevicePreferences() {
  const source=src.slice(src.indexOf('const pushCategories ='),src.indexOf('// Native push is opt-in'));
  assert.ok(source.includes('function setPushPreference('));
  const makeDevice=uid=>{
-  const inputs=['invitation','accepted','revoked','disconnected','bookAdded'].map(name=>({name}));
+  const inputs=['invitation','accepted','revoked','disconnected','bookAdded','readingGoal','collectionGoal','requiredUpdate'].flatMap(name=>['email','push'].map(channel=>({name,dataset:{channel}})));
   const status={},retry={},fieldset={querySelectorAll:()=>inputs};
   const user={uid},device=vm.createContext({
    cloudReady:true,cloudUser:user,auth:{currentUser:user},sdk,store:{},
@@ -52,8 +52,8 @@ async function crossDevicePreferences() {
   });
   vm.runInContext(source,device);
   vm.runInContext('watchPushPreferences()',device);
-  return {device,checked:key=>inputs.find(i=>i.name===key).checked,
-   set:(key,value)=>device.setPushPreference(key,value)};
+  return {device,checked:(key,channel='push')=>inputs.find(i=>i.name===key&&i.dataset.channel===channel).checked,
+   set:(key,value,channel='push')=>device.setPushPreference(key,value,channel)};
  };
  const android=makeDevice('a'),ios=makeDevice('a'),different=makeDevice('b');
  assert.equal(ios.checked('bookAdded'),true);
@@ -70,6 +70,15 @@ async function crossDevicePreferences() {
  assert.equal(android.checked('invitation'),false);
  assert.equal(ios.checked('invitation'),false);
  assert.deepEqual(writes,[{bookAdded:false},{accepted:false},{invitation:false}]);
+ assert.equal(ios.checked('invitation','email'),true);
+ assert.equal(ios.checked('bookAdded','email'),false);
+ assert.equal(ios.checked('collectionGoal','push'),false);
+ await android.set('bookAdded',true,'email');
+ await ios.set('readingGoal',true,'push');
+ assert.equal(web.checked('bookAdded','email'),true);
+ assert.equal(web.checked('bookAdded','push'),false);
+ assert.equal(web.checked('readingGoal','push'),true);
+ assert.equal(web.checked('readingGoal','email'),false);
  const path='users/a/preferences/notifications';
  const lastCallback=[...subscriptions.get(path)].at(-1);
  vm.runInContext("stopPushPreferences(); cloudUser={uid:'b'};auth.currentUser=cloudUser;watchPushPreferences()",web.device);

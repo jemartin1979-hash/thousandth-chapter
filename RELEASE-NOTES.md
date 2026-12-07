@@ -1,3 +1,12 @@
+# Version 1.15.0 — Goals, account setup and notification choices
+
+- On Goals, select which goal cards appear on Home. Both targets and all reading history stay available on Goals.
+- Library Tools, the Manage tabs and their horizontal slider stay in reach as you scroll. Apple and Facebook sign-in and linking display Unavailable on all platforms.
+- Approved testers can choose Create Account and verify their approved email. The owner can approve a tester’s email before an account exists. Signing up does not send an app invitation. Invitations to share a private library still work.
+- Under Manage → Account & Updates → Notifications, choose email, native push, both, or neither separately for each optional alert. Previous push choices carry forward.
+- New opt-in alerts cover required updates available for a tester’s distribution, annual reading and physical collection milestones, and borrowed books with a return date. Shared book additions are grouped into summaries.
+- Enter an optional Return Due Date on a borrowed book to enable a due-day alert around 9 a.m. in the time zone where you entered the date.
+
 # Version 1.14.2 — First-launch testing notice
 
 - The testing notice replaces the in-app splash screen. Choose I understand to continue directly into the app. Future launches skip the notice, including for testers who already acknowledged it in 1.14.1.

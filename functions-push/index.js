@@ -1,24 +1,59 @@
 'use strict';
 const {onCall,HttpsError}=require('firebase-functions/v2/https');
 const {onDocumentWritten}=require('firebase-functions/v2/firestore');
+const {onSchedule}=require('firebase-functions/v2/scheduler');
 const {initializeApp}=require('firebase-admin/app');
+const {getAuth}=require('firebase-admin/auth');
 const {getFirestore}=require('firebase-admin/firestore');
 const {getMessaging}=require('firebase-admin/messaging');
 const {pushService}=require('./push');
 initializeApp();
 const service=()=>pushService({db:getFirestore(),messaging:getMessaging(),HttpsError,project:()=>process.env.GCLOUD_PROJECT});
 exports.nativePush=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:30},request=>service().callable(request));
-exports.notifyLibraryConnectionPush=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:60,document:'libraryConnectionsV1/{id}'},event=>service().event(event));
-exports.notifySharedBookPush=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:120,document:'users/{uid}/books/{bookId}'},event=>service().bookEvent(event));
+exports.notifyLibraryConnectionPush=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:60,retry:true,document:'libraryConnectionsV1/{id}'},event=>service().event(event));
+const {borrowedReminders} = require('./borrowed-reminders');
+const {releaseAlerts} = require('./release-alerts');
+const {milestoneService} = require('./milestones');
+function alertJobs() {
+ const alerts=service(), project=()=>process.env.GCLOUD_PROJECT;
+ const common={db:getFirestore(), deliverAlert:alerts.deliverAlert, project};
+ return {alerts,loans:borrowedReminders(common),releases:releaseAlerts(common),goals:milestoneService(common)};
+}
+async function finishJobs(tasks) {
+ const results=await Promise.allSettled(tasks);
+ const failed=results.find(result=>result.status==='rejected');
+ if(failed)throw failed.reason;
+}
+exports.notifySharedBookPush=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:120,retry:true,document:'users/{uid}/books/{bookId}'},async event=>{
+ if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
+ const {alerts,loans,goals}=alertJobs();
+ await finishJobs([alerts.bookEvent(event),loans.bookEvent(event),goals.bookEvent(event)]);
+});
+exports.trackLibraryAlertPreferences=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:120,retry:true,document:'users/{uid}/preferences/{preferenceId}'},async event=>{
+ if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
+ const {goals,releases}=alertJobs();
+ await finishJobs([goals.preferencesEvent(event),releases.preferencesEvent(event)]);
+});
+exports.deliverSharedBookDigests=onSchedule({region:'us-central1',schedule:'every 10 minutes',timeZone:'UTC',maxInstances:1,timeoutSeconds:300},async ()=>{
+ if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
+ const {alerts,loans,goals,releases}=alertJobs();
+ await finishJobs([alerts.flushDigests(),alerts.retryAlertMail(),loans.flush(),goals.flush(),releases.flush()]);
+});
 
 const {profileConnections}=require('./connections');
 exports.libraryProfileConnections=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:45},request=>profileConnections({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT})(request));
 
 const {betaService} = require('./beta');
-const {getAuth} = require('firebase-admin/auth');
 const {FieldPath,FieldValue} = require('firebase-admin/firestore');
 exports.betaAdministration = onCall({region:'us-central1',maxInstances:2,timeoutSeconds:40},async request=>{
   const fail=(code,message)=>{throw new HttpsError(code,message)};
   if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev') fail('failed-precondition','Development project only.');
   return betaService({auth:getAuth(),db:getFirestore(),fail,timestamp:()=>FieldValue.serverTimestamp(),documentId:()=>FieldPath.documentId()})(request);
+});
+
+const {claimTesterApproval} = require('./claim-tester');
+exports.claimTesterApproval = onCall({region:'us-central1',maxInstances:3,timeoutSeconds:30},request=>{
+  const fail=(code,message)=>{throw new HttpsError(code,message)};
+  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev') fail('failed-precondition','Development project only.');
+  return claimTesterApproval(request,{auth:getAuth(),db:getFirestore(),fail,timestamp:()=>FieldValue.serverTimestamp()});
 });

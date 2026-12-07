@@ -32,6 +32,13 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
   const reserved=await db.runTransaction(async tx=>{
    const row=(await tx.get(ref)).data();
    if(!row||row.ownerUid!==uid||row.status!=='pending'||row.expiresAt<=stamp||!await isApproved(tx,uid))error('permission-denied','Invitation unavailable.');
+   if(row.recipientUid){
+    const choices=(await tx.get(db.doc('users/'+row.recipientUid+'/preferences/notifications'))).data();
+    if(choices?.email_invitation===false){
+     tx.update(ref,{delivery:{status:'skipped',attempt,requestedAt:stamp}});
+     return {skipped:true};
+    }
+   }
    const global=db.doc('invitationEmailLimits/global-'+day),actor=db.doc('libraryConnectionMailLimits/user-'+digest(uid)+'-'+day),recipient=db.doc('invitationEmailLimits/recipient-'+row.recipientHash);
    const [g,a,r]=await Promise.all([tx.get(global),tx.get(actor),tx.get(recipient)]);
    if((g.data()?.count||0)>=80||(a.data()?.count||0)>=10||(r.data()?.lastAt||0)+600000>stamp)return null;
@@ -41,8 +48,9 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
    return {email:row.recipientEmail,ownerEmail:row.ownerEmail,recipientUid:row.recipientUid};
   });
   if(!reserved)return 'limited';
+  if(reserved.skipped)return 'skipped';
   let state='sending';
-  try{state=await notify({...reserved,attempt});if(!['sent','failed','sending'].includes(state))state='sending'}catch{}
+  try{state=await notify({...reserved,attempt});if(!['sent','failed','sending','skipped'].includes(state))state='sending'}catch{}
   await db.runTransaction(async tx=>{const row=(await tx.get(ref)).data();if(row?.delivery?.attempt===attempt)tx.update(ref,{delivery:{status:state,attempt,requestedAt:stamp,updatedAt:now()}})});
   return state;
  }

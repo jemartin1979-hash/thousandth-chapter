@@ -69,7 +69,7 @@ class NoRedirect(request.HTTPRedirectHandler):
 def get(path, params):
     qs = parse.urlencode(params)
     req = request.Request(BASE+path+'?'+qs, method='GET', headers={
-        'Authorization':'Bearer '+token('GET '+path), 'Accept':'application/json'})
+        'Authorization':'Bearer '+token('GET '+path+'?'+parse.unquote(qs)), 'Accept':'application/json'})
     with request.build_opener(NoRedirect()).open(req, timeout=25) as response:
         return json.load(response)
 
@@ -132,7 +132,12 @@ if __name__ == '__main__':
     try:
         sys.exit(main())
     except error.HTTPError as exc:
-        print(f'App Store Connect returned HTTP {exc.code}.', file=sys.stderr)
+        try:
+            details = json.loads(exc.read()).get('errors', [])
+            diagnostics = [(str(item.get('code', '')), str(item.get('source', {}).get('parameter', ''))) for item in details]
+        except ValueError:
+            diagnostics = []
+        print(f'App Store Connect returned HTTP {exc.code} for {parse.urlsplit(exc.geturl()).path}: {diagnostics}', file=sys.stderr)
     except (OSError, ValueError, KeyError, error.URLError) as exc:
         # Never log a request, response body, token, key, identity, or group name.
         print('TestFlight verification failed ('+type(exc).__name__+').', file=sys.stderr)

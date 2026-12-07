@@ -38,6 +38,7 @@ jobs:
                 gh api "repos/$GITHUB_REPOSITORY/check-runs/$job/annotations" --jq '.[] | [.annotation_level, .message] | @tsv' || true
               done
             done
+            exit 1
           fi
       - name: Check internal availability and encryption declaration
         if: steps.upload.outputs.ready == 'true'
@@ -46,3 +47,20 @@ jobs:
           API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
           API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
         run: python3 scripts/check-testflight.py --wait-seconds 1800
+
+  mark-testflight-availability:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Record the version confirmed for the internal TestFlight group
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          [[ "$GITHUB_REF_NAME" =~ ^verify-testflight-v([0-9]+\.[0-9]+\.[0-9]+)-b[0-9]+$ ]]
+          tag="testflight-ready-v${BASH_REMATCH[1]}"
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/refs" -X POST -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          fi

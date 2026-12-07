@@ -103,6 +103,17 @@ function checkHome(physical, reading) {
   assert.equal(context.settings.readingChallengeEnabled, true);
   assert.equal(prefs.elements.physical.checked, true);
   assert.equal(prefs.elements.reading.checked, true);
+  // Saved years with no readings and past years with reading history retain distinct states.
+  context.settings.goals[previousYear-1]=25;
+  openGoals(true,true);
+  selects['#year'].value=String(previousYear-1);selects['#year'].onchange();
+  assert.match(selects['#goalContent'].innerHTML, />0 \/ 25</);
+  delete context.settings.goals[previousYear];
+  selects['#year'].value=String(previousYear);selects['#year'].onchange();
+  assert.match(selects['#goalContent'].innerHTML,/No goal recorded/);
+  delete context.settings.goals[year];checkHome(true,true);
+  assert.match(app.innerHTML,/Set Your .* Reading Goal/);
+  assert.equal(context.settings.goals[previousYear-1],25);
   page = ''; preferencePanel = null;
   run("tab = 'more'; render()");
   assert.equal(preferencePanel, null, 'Manage no longer contains the Home visibility controls');

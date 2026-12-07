@@ -1,7 +1,7 @@
 name: Android Google Play internal beta
 on:
   push:
-    branches: ['play-v*', android-release-automation]
+    branches: ['play-v*', android-release-automation, work-v1.13.0]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-upload:
-    if: (startsWith(github.ref, 'refs/heads/play-v') || github.ref == 'refs/heads/android-release-automation') && vars.TTC_ANDROID_BUILD_ENABLED == 'true'
+    if: (startsWith(github.ref, 'refs/heads/play-v') || github.ref == 'refs/heads/android-release-automation' || github.ref == 'refs/heads/work-v1.13.0') && vars.TTC_ANDROID_BUILD_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -29,7 +29,7 @@ jobs:
           import json, os, re
           version=json.load(open('package.json'))['version']
           assert re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+',version)
-          assert os.environ['GITHUB_REF_NAME'] in ('play-v'+version, 'android-release-automation')
+          assert os.environ['GITHUB_REF_NAME'] in ('play-v'+version, 'android-release-automation','work-v'+version)
           major,minor,patch=map(int,version.split('.'))
           assert minor<100 and patch<100
           code=(major*10000+minor*100+patch)*10+1

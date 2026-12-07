@@ -33,6 +33,8 @@ try {
     foreach ($name in @('package.json','capacitor.config.json','index.html','app.js','style.css','sw.js','manifest.json','icon-192.png','icon-512.png','test-config.js','update-policy.json','scripts','native')) {
         Copy-Item (Join-Path $repo $name) $stage -Recurse
     }
+    New-Item -ItemType Directory -Path (Join-Path $stage 'functions') -Force | Out-Null
+    Copy-Item (Join-Path $repo 'functions/push.js') (Join-Path $stage 'functions/push.js')
     if (Test-Path (Join-Path $repo 'package-lock.json')) { Copy-Item (Join-Path $repo 'package-lock.json') $stage }
     Push-Location $stage
     try {

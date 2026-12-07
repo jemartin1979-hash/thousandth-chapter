@@ -38,6 +38,8 @@ UUID="$(/usr/libexec/PlistBuddy -c 'Print UUID' "$WORK/profile.plist")"
 PROFILE_NAME="$(/usr/libexec/PlistBuddy -c 'Print Name' "$WORK/profile.plist")"
 APP_IDENTIFIER="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$WORK/profile.plist")"
 [[ "$APP_IDENTIFIER" == "$APPLE_TEAM_ID.com.thethousandthchapter.app" ]] || { echo "::error::Provisioning profile has the wrong app identifier"; exit 1; }
+PUSH_ENV="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:aps-environment' "$WORK/profile.plist" 2>/dev/null || true)"
+[[ "$PUSH_ENV" == production ]] || { echo "::error::Regenerate the App Store profile with Push Notifications enabled and update TTC_IOS_PROFILE_BASE64."; exit 1; }
 mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 PROFILE_PATH="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$UUID.mobileprovision"
 cp "$WORK/profile.mobileprovision" "$PROFILE_PATH"
@@ -61,6 +63,9 @@ import plistlib, sys
 with open(sys.argv[1], 'wb') as f:
     plistlib.dump({'method':'app-store-connect','destination':'export','signingStyle':'manual','teamID':sys.argv[3],'signingCertificate':'Apple Distribution','provisioningProfiles':{'com.thethousandthchapter.app':sys.argv[2]}},f)
 PY
+codesign -d --entitlements :- "$WORK/App.xcarchive/Products/Applications/App.app" > "$WORK/signed-entitlements.plist" 2>/dev/null
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :aps-environment' "$WORK/signed-entitlements.plist")" == production ]] || { echo "::error::Signed app missing production push entitlement."; exit 1; }
+if [[ "${TTC_IOS_SKIP_UPLOAD:-false}" == true ]]; then echo "Signed candidate verified; TestFlight upload intentionally skipped."; exit 0; fi
 xcodebuild -exportArchive -archivePath "$WORK/App.xcarchive" -exportOptionsPlist "$WORK/export.plist" -exportPath "$WORK/export"
 mkdir -p "$HOME/.appstoreconnect/private_keys"
 KEY_FILE="$HOME/.appstoreconnect/private_keys/AuthKey_$API_KEY_ID.p8"

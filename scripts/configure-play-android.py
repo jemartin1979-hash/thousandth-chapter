@@ -86,6 +86,11 @@ elif phase == 'android':
     if 'android.permission.CAMERA' not in s:
         s = s.replace('</manifest>', '    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>')
         manifest.write_text(s, encoding='utf-8')
+    # Do not generate FCM registration tokens until user opts in.
+    s = manifest.read_text()
+    assert '</application>' in s
+    s = s.replace('</application>', '<meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />\n    </application>')
+    manifest.write_text(s)
     res = root/'src/main/res'
     for folder in list(res.glob('mipmap-*')) + list(res.glob('drawable*')):
         for p in folder.glob('ic_launcher*'):

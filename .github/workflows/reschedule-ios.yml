@@ -1,0 +1,27 @@
+name: Release the queued iOS runner slot
+on:
+  push:
+    branches: [reschedule-1.14.0-testflight]
+permissions:
+  actions: write
+  contents: read
+jobs:
+  reschedule:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cancel only the superseded unstarted beta build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: 52b950fc4297585d393fbff1c665048adf156c8e
+        run: |
+          path="repos/$GITHUB_REPOSITORY/actions/runs/47879195902"
+          run=$(gh api "$path")
+          test "$(jq -r '.head_sha' <<< "$run")" = "$EXPECTED_SHA"
+          test "$(jq -r '.head_branch' <<< "$run")" = ios-testflight-v1.12.4
+          test "$(jq -r '.name' <<< "$run")" = 'iOS TestFlight beta'
+          if [ "$(jq -r '.status' <<< "$run")" = queued ] && gh api "$path/jobs" --jq '.jobs[0].status' | grep -qx queued; then
+            gh api --method POST "$path/cancel"
+            echo 'Superseded queued build cancellation requested.'
+          else
+            echo 'The Mac build already changed state. Preserving its existing run.'
+          fi

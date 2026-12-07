@@ -4,6 +4,8 @@ on:
     branches: [backend-release]
     paths:
       - functions/**
+      - functions-push/**
+      - firebase.push.json
       - scripts/test-push.cjs
       - .github/workflows/firebase-functions.yml
   workflow_dispatch:
@@ -23,7 +25,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --prefix functions
-      - run: node --check functions/index.js && npm --prefix functions test && node scripts/test-push.cjs
+      - run: node --check functions/index.js && node --check functions-push/index.js && npm --prefix functions test && node scripts/test-push.cjs
   deploy:
     if: github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
     needs: verify
@@ -37,7 +39,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --prefix functions
+      - run: npm install --prefix functions-push
       - name: Verify workload identity configuration
         env:
           WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
@@ -49,4 +51,4 @@ jobs:
           service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
       - name: Deploy selected beta Functions only
         run: |
-          npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --only functions:nativePush,functions:notifyLibraryConnectionPush
+          npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.push.json --only functions:native-push

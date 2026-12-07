@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {pushService}=require('../functions/push');
+const {pushService}=require('../functions-push/push');
 class HttpsError extends Error{constructor(code,message){super(message);this.code=code}}
 const map=new Map(),sent=[];
 const snapshot=(path)=>({id:path.split('/').pop(),ref:doc(path),exists:map.has(path),data:()=>map.get(path)});

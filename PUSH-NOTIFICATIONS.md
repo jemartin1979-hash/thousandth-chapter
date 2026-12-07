@@ -3,11 +3,11 @@
 Manage > Account & Updates > Notifications. Enable on each device, allow system permission, then send a test. Alerts cover incoming and accepted library connections. All lock-screen text is generic; existing emails and connection records remain authoritative. Signing out unregisters the device and deletes its token when possible; if offline and both operations fail, old generic alerts may continue until token cleanup or the registration expires (30 days). A registration is account-bound, refreshed on app launch/focus, and closed on explicit disable. Web push is not included.
 
 ## Deployment (development Firebase only)
-After candidate build/test checks pass, deploy only the two new functions from the 1.13.0 checkout:
+After candidate build/test checks pass, deploy only the isolated native-push codebase (two new functions) from the 1.13.0 checkout:
 ```
-npm install --prefix functions
+npm install --prefix functions-push
 node scripts/test-push.cjs
-npx firebase-tools deploy --only functions:nativePush,functions:notifyLibraryConnectionPush --project thousandth-chapter-dev
+npx firebase-tools deploy --config firebase.push.json --only functions:native-push --project thousandth-chapter-dev
 ```
 No rules change: these new root collections are server-only and not matched by the existing public/user rules. Ensure Firebase Cloud Messaging API is enabled and the Cloud Functions runtime account has permission to send FCM. Do not deploy unrelated admin or account functions. Production APNs key and new matching App Store provisioning profile are configured by the account holder. The native build asserts production aps-environment entitlement before upload.
 

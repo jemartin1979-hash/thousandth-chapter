@@ -125,9 +125,15 @@ jobs:
       - name: Deploy beta enrollment and notification functions
         if: steps.changes.outputs.functions-push == 'true'
         run: |
-          names=(nativePush notifyLibraryConnectionPush notifySharedBookPush betaAdministration claimTesterApproval trackLibraryAlertPreferences libraryProfileConnections)
-          targets=$(IFS=,; echo "${names[*]/#/functions:native-push:}")
-          npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.push.json --only "$targets"
+          config=(--non-interactive --project thousandth-chapter-dev --config firebase.push.json)
+          callables=(nativePush betaAdministration claimTesterApproval libraryProfileConnections)
+          targets=$(IFS=,; echo "${callables[*]/#/functions:native-push:}")
+          npx --yes firebase-tools@14 deploy "${config[@]}" --only "$targets"
+          # Firebase CLI requires explicit confirmation to enable event retries.
+          # Restrict that confirmation to these three idempotent Firestore handlers.
+          triggers=(notifyLibraryConnectionPush notifySharedBookPush trackLibraryAlertPreferences)
+          targets=$(IFS=,; echo "${triggers[*]/#/functions:native-push:}")
+          npx --yes firebase-tools@14 deploy "${config[@]}" --only "$targets" --force
           for name in claimTesterApproval trackLibraryAlertPreferences; do
             state=$(gcloud functions describe "$name" --gen2 --region us-central1 \
               --project thousandth-chapter-dev --format='value(state)')

@@ -288,3 +288,6 @@ dialog.book-photo-dialog[open]{display:flex;flex-direction:column;overflow:hidde
 .alert-channels input[type=checkbox] { width: 1.15rem; height: 1.15rem; margin: 0; }
 
 .discovery-actions{display:flex;flex-wrap:wrap;gap:8px;padding:8px 0}.discovery-actions p{flex-basis:100%;margin:0}.discovery-actions button{flex:1;min-width:120px}#discoverWishlist{margin:4px 0 8px}
+
+/* Cover the initial document while the cold-start notice is visible, before JS runs. */
+body:has(#testingNotice[open]){background:#f2ecf7}body:has(#testingNotice[open]) > header,body:has(#testingNotice[open]) > nav{visibility:hidden}#testingNotice[open]{z-index:1000}#testingNotice button:disabled{opacity:.7}

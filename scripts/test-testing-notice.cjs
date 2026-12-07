@@ -65,7 +65,9 @@ async function verifyNotice(engine) {
     const update = page.getByRole('dialog', { name: 'Update Required' });
 
     await page.goto(origin + '/index.html', { waitUntil: 'commit' });
-    await assertInlineLoading(page);
+    await page.locator('#testingNotice[open]').waitFor();
+    assert.equal(await acknowledge.isDisabled(), true);
+    assert.equal(await page.locator('.startup-status').count(),0);
     startScript();
     await heading.waitFor();
     const copy = await notice.innerText();
@@ -92,21 +94,27 @@ async function verifyNotice(engine) {
     assert.equal(await notice.isVisible(), true);
     assert.equal(await notice.locator('img[src="icon-192.png"]').count(), 1);
     assert.equal(await page.locator('#app img:not(#testingNotice img)').count(), 0);
-    assert.equal(await page.evaluate(key => localStorage.getItem(key), noticeKey), '1');
+    assert.equal(await page.evaluate(key => localStorage.getItem(key), noticeKey), null);
     assert.equal(await page.evaluate(() => window.authStarts), 1);
     assert.ok(policyChecks > 0);
     await page.evaluate(() => window.notifyAuth(null));
     await signIn.waitFor();
     await notice.waitFor({ state: 'detached' });
 
-    await page.reload();
-    await page.waitForFunction(() => typeof window.notifyAuth === 'function');
-    await assertInlineLoading(page);
+    // A focus/visibility change while the runtime remains alive is not a new launch.
+    await page.evaluate(() => { window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')); });
     assert.equal(await notice.count(), 0);
+    // Legacy stored acknowledgments must not suppress cold-launch notices.
+    await page.evaluate(key => localStorage.setItem(key, '1'), noticeKey);
+    await page.reload();
+    await heading.waitFor();
+    assert.equal(await page.evaluate(() => window.authStarts), 0);
+    await acknowledge.click();
+    await page.waitForFunction(() => typeof window.notifyAuth === 'function');
     await page.evaluate(() => { window.notifyAuth({ uid: 'returning', emailVerified: true }); });
     await page.waitForFunction(() => typeof window.failAccessCheck === 'function');
-    await assertInlineLoading(page);
-    assert.equal(await notice.count(), 0);
+    assert.equal(await notice.isVisible(), true);
+    assert.equal(await notice.getByRole('button', {name:'Opening…'}).isDisabled(),true);
     await page.evaluate(() => window.failAccessCheck());
     await page.getByRole('button', { name: 'Retry' }).waitFor();
 
@@ -125,13 +133,14 @@ async function verifyNotice(engine) {
     updateAvailable = false;
     await update.getByRole('button', { name: 'Update Now' }).click();
     await page.waitForURL(url => url.searchParams.has('update'));
+    await heading.waitFor();
+    await acknowledge.click();
     await page.waitForFunction(() => typeof window.notifyAuth === 'function');
-    assert.equal(await notice.count(), 0);
     await page.evaluate(() => window.notifyAuth(null));
     await signIn.waitFor();
-    assert.equal(await page.evaluate(key => localStorage.getItem(key), noticeKey), '1');
+    assert.equal(await page.evaluate(key => localStorage.getItem(key), noticeKey), '0');
     assert.deepEqual(errors, []);
-    console.log('PASS ' + engine.name() + ': first launch, slow login and session restoration, required update and revised notice');
+    console.log('PASS ' + engine.name() + ': cold launches, background resume, slow session restoration and required updates');
   } finally {
     await browser.close();
   }

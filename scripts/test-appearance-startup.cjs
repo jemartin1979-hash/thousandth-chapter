@@ -24,8 +24,9 @@ vm.createContext(context);vm.runInContext(appearance+';appearancePanel()',contex
  assert.match(src,/toast\('Library name updated','success'\)/);
  assert.match(css,/#toast\.toast-success\{background:#23753a/);
  const initialMain=html.match(/<main id="app">([\s\S]*?)<\/main>/)[1];
- assert.match(initialMain,/role="status"[^>]*>\s*[^<\s]+/,'Startup should show accessible loading text');
- assert.doesNotMatch(initialMain,/<img\b|startup-splash/,'First paint must not show a separate logo splash');
+ assert.match(initialMain,/<dialog id="testingNotice" open aria-labelledby="testingNoticeTitle">/,'First paint shows the testing notice');
+ assert.match(initialMain,/I understand/);
+ assert.doesNotMatch(initialMain,/Opening your library|startup-splash/,'No separate loading screen before the notice');
  assert.doesNotMatch(css,/\.startup-splash\b/);
  for(const old of ['Starting The Thousandth Chapter…','Connecting to your private library…','Loading your cloud library…','Install on iPhone'])assert(!html.includes(old)&&!src.includes(old));
  assert(!src.includes("textContent='Checking your sign-in session…'"));

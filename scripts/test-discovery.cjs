@@ -1,0 +1,22 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const {profileConnections}=require('../functions-push/connections');
+const src=fs.readFileSync('app.js','utf8');
+const ctx=vm.createContext({books:[],media:b=>/audio/i.test(b.format||'')?'audio':/ebook/i.test(b.format||'')?'ebook':'physical'});
+vm.runInContext(src.slice(src.indexOf('function cleanISBN('),src.indexOf('async function fetchJSON('))+src.slice(src.indexOf('function discoveryIdentity('),src.indexOf('// Shared records remain view-only')),ctx);
+const a={title:'The Book',author:'A. Writer',isbn:'0306406152',format:'Hardcover'},b={...a,isbn:'9780306406157'};
+ctx.a=a;ctx.b=b;
+assert.equal(vm.runInContext('discoveryMatch(a,b)',ctx),'edition');
+ctx.b={...a,isbn:'',format:'Audiobook'};
+assert.equal(vm.runInContext('discoveryMatch(a,b)',ctx),'title');
+assert.equal(vm.runInContext('discoverySameRecord(a,b)',ctx),false);
+ctx.b={...b,sourceId:'x',owned:true,signed:true,firstEdition:true,arc:true,rating:5,notes:'private',replacementValue:300,cover:'data:image/jpeg;base64,AAA'};
+const copy=vm.runInContext("discoveryCopy(b,'wishlist','new','date')",ctx);
+assert.equal(copy.wishlist,true);assert.equal(copy.owned,false);assert.equal(copy.rating,0);
+for(const k of ['sourceId','signed','firstEdition','arc','notes','replacementValue','cover'])assert.equal(Object.hasOwn(copy,k),false);
+const id='a'.repeat(64),path='libraryConnectionsV1/'+id,rows=new Map([['approvedUsers/a',{enabled:true}],['approvedUsers/b',{enabled:true}],[path,{ownerUid:'a',guestUid:'b',status:'accepted',collections:['owned'],acceptedAt:100}]]);
+const doc=path=>({path,get:async()=>({data:()=>rows.get(path)})});
+const db={doc,collection:root=>({doc:id=>doc(root+'/'+id)}),runTransaction:fn=>fn({get:r=>r.get(),set:(r,v)=>rows.set(r.path,v)})};
+class HttpsError extends Error{constructor(code,msg){super(msg);this.code=code}}
+const handler=profileConnections({db,HttpsError,project:()=> 'thousandth-chapter-dev'});
+const call=(uid,collections)=>handler({auth:{uid,token:{email:uid+'@example.test',email_verified:true}},data:{action:'editCollections',id,collections}});
+(async()=>{await assert.rejects(call('b',['wishlist']),{code:'permission-denied'});await assert.rejects(call('a',[]),{code:'invalid-argument'});await assert.rejects(call('a',['private']),{code:'invalid-argument'});await call('a',['wishlist','tbr']);assert.deepEqual(rows.get(path).collections,['tbr','wishlist']);assert.equal(rows.get(path).acceptedAt,100);rows.set('approvedUsers/b',{enabled:false});await assert.rejects(call('a',['owned']),{code:'permission-denied'});console.log('PASS: ISBN and title matching, safe bibliographic copy and owner-only scope editing')})().catch(e=>{console.error(e);process.exitCode=1});

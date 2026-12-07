@@ -4,6 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {OWNER_UID}=require('../functions-push/beta-owner');
 const {betaService}=require('../functions-push/beta');
+const {claimTesterApproval}=require('../functions-push/claim-tester');
 const {checkedPlatforms,instructions}=require('../functions/beta-email');
 assert.equal(fs.readFileSync(path.join(__dirname,'../functions/beta-owner.js'),'utf8'),fs.readFileSync(path.join(__dirname,'../functions-push/beta-owner.js'),'utf8'));
 const fail=(code,msg)=>{throw Object.assign(Error(msg),{code})};
@@ -11,7 +12,7 @@ const ownerEmail='jemartin1979@gmail.com', email='tester@example.com';
 const users=new Map([[OWNER_UID,{uid:OWNER_UID,email:ownerEmail,emailVerified:true,tokensValidAfterTime:'2024-01-01T00:00:00Z'}],['tester',{uid:'tester',email,emailVerified:true}]]);
 const auth={getUser:async uid=>users.get(uid),getUsers:async ids=>({users:ids.map(({uid})=>users.get(uid)).filter(Boolean)}),getUserByEmail:async email=>[...users.values()].find(u=>u.email===email)||fail('auth/user-not-found','missing')};
 const rows=new Map([['approvedUsers/'+OWNER_UID,{enabled:true}],['invitations/'+email,{email,createdBy:OWNER_UID,status:'pending',platforms:['ios','android'],expiresAt:Date.now()+8e6}]]);
-function ref(path){return {path,get:async()=>({id:path.split('/').at(-1),ref:ref(path),data:()=>rows.get(path)})}}
+function ref(path){return {path,get:async()=>({id:path.split('/').at(-1),ref:ref(path),exists:rows.has(path),data:()=>rows.get(path)})}}
 function collection(name){
  const query=(predicate=()=>true,cursor='',count=Infinity)=>({
    where:(field,op,value)=>query(v=>predicate(v)&&v[field]===value,cursor,count),
@@ -64,6 +65,47 @@ const call=(data,auth=session)=>service({auth,data});
  assert.equal(first.members.length,50);assert.ok(second.members.length);assert.equal(second.next,'');
  assert.equal(new Set([...first.members,...second.members].map(x=>x.uid)).size,61);
 
+ const newcomer = 'new@example.org';
+ const tokenTime = 1800000000;
+ const nativeUser = {uid:'new',email:newcomer,emailVerified:true,tokensValidAfterTime:'2024-01-01T00:00:00Z'};
+ const newcomerSession = {uid:nativeUser.uid,token:{email:newcomer,email_verified:true,auth_time:tokenTime}};
+ users.set(nativeUser.uid,nativeUser);
+ const claim = (requestAuth=newcomerSession, data={}) => claimTesterApproval({auth:requestAuth,data},{
+   db,auth,fail,timestamp:()=>new Date()
+ });
+ assert.equal((await claim(newcomerSession,{email,platform:'ios'})).status,'unlisted');
+ assert(!rows.has('approvedUsers/new'));
+ await assert.rejects(call({action:'approveTesterEmail',email:newcomer},newcomerSession),{code:'permission-denied'});
+ await call({action:'approveTesterEmail',email:newcomer.toUpperCase()});
+ assert(!rows.has('invitations/'+newcomer));
+ assert(!rows.has('approvedUsers/new'));
+ assert.equal((await claim({...newcomerSession,token:{...newcomerSession.token,email:'other@example.org'}})).status,'verify');
+ assert.equal((await claim({...newcomerSession,token:{...newcomerSession.token,email_verified:false}})).status,'verify');
+ await call({action:'removeTesterEmail',email:newcomer});
+ assert.equal((await claim()).status,'unlisted');
+ await call({action:'approveTesterEmail',email:newcomer});
+ rows.set('appConfig/registration',{mode:'closed'});
+ assert.equal((await claim()).status,'closed');
+ rows.delete('appConfig/registration');
+ assert.equal((await claim()).status,'accepted');
+ assert.equal((await claim()).status,'accepted');
+ assert.equal(rows.get('betaTesterRoster/'+newcomer).claimedUid,nativeUser.uid);
+ assert.equal(rows.get('approvedUsers/new').enabled,true);
+ await assert.rejects(call({action:'removeTesterEmail',email:newcomer}),{code:'failed-precondition'});
+ await call({action:'suspendMember',uid:nativeUser.uid,email:newcomer});
+ assert.equal((await claim()).status,'suspended');
+ assert.equal(rows.get('approvedUsers/new').enabled,false);
+ const legacyEmail = 'prior@example.org';
+ const legacyUser = {...nativeUser,uid:'legacy',email:legacyEmail};
+ users.set(legacyUser.uid,legacyUser);
+ const legacySession = {uid:legacyUser.uid,token:{...newcomerSession.token,email:legacyEmail}};
+ const legacyRef='invitations/'+legacyEmail;
+ rows.set(legacyRef,{email:legacyEmail,createdBy:OWNER_UID,status:'pending',expiresAt:Date.now()-1});
+ assert.equal((await claim(legacySession)).status,'unlisted');
+ rows.get(legacyRef).expiresAt=Date.now()+60000;
+ assert.equal((await claim(legacySession)).status,'accepted');
+ assert.equal(rows.get(legacyRef).acceptedUid,legacyUser.uid);
+ assert.equal(rows.get('approvedUsers/legacy').enabled,true);
  assert.throws(()=>checkedPlatforms(['bogus'],fail),{code:'invalid-argument'});
  assert.match(instructions(['ios','android']),/TestFlight/);
  assert.match(instructions(['ios','android']),/play.google.com/);

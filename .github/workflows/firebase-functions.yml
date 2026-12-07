@@ -6,10 +6,14 @@ on:
       - functions/**
       - functions-push/**
       - scripts/test-beta.cjs
+      - scripts/test-invitation-source.py
       - scripts/update-invitation-source.py
       - scripts/check-beta-rules.py
       - firebase.push.json
       - scripts/test-push.cjs
+      - scripts/test-required-release-alerts.cjs
+      - scripts/test-borrowed-reminders.cjs
+      - scripts/test-goal-alerts.cjs
       - scripts/test-profile-connections.cjs
       - .github/workflows/firebase-functions.yml
   workflow_dispatch:
@@ -29,13 +33,23 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --prefix functions
-      - run: node --check functions/index.js && node --check functions-push/index.js && npm --prefix functions test && node scripts/test-push.cjs && node scripts/test-profile-connections.cjs && node scripts/test-beta.cjs
+      - name: Test mail, enrollment, notification delivery and alert scheduling
+        run: |
+          node --check functions/index.js
+          node --check functions-push/index.js
+          npm --prefix functions test
+          node scripts/test-beta.cjs
+          node scripts/test-push.cjs
+          node scripts/test-profile-connections.cjs
+          node scripts/test-required-release-alerts.cjs
+          node scripts/test-borrowed-reminders.cjs
+          node scripts/test-goal-alerts.cjs
       - run: python3 -B scripts/test-invitation-source.py
   deploy:
     if: github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
       id-token: write
@@ -71,20 +85,46 @@ jobs:
         run: python3 scripts/check-beta-rules.py
       - name: Check registration migration access
         run: python3 scripts/check-registration-access.py
-      - name: Deploy owner-only beta invitation email
+      - name: Deploy affected mail functions with their existing secret bindings
         if: steps.changes.outputs.functions == 'true'
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
           npm install --prefix functions
-          baseline="$RUNNER_TEMP/invitation-before.json"
-          log="$RUNNER_TEMP/invitation-deploy.log"
-          python3 scripts/update-invitation-source.py capture "$baseline"
-          if ! npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.json --only functions:sendInvitation > "$log" 2>&1; then
-            if ! python3 scripts/update-invitation-source.py recover "$baseline" "$log"; then
-              tail -20 "$log"
-              exit 1
+          for name in libraryConnections notifyAdminIssue sendInvitation; do
+            echo "Checking deployment for $name"
+            if [[ "${{ github.event_name }}" != workflow_dispatch ]]; then
+              paths=(functions/index.js functions/package-lock.json)
+              if ! diff -q <(git show "$BEFORE:functions/package.json" | jq -S 'del(.scripts.test)') \
+                           <(jq -S 'del(.scripts.test)' functions/package.json) >/dev/null; then
+                paths+=(functions/package.json)
+              fi
+              if [[ "$name" == sendInvitation ]]; then
+                paths+=(functions/beta-email.js functions/beta-owner.js)
+              elif [[ "$name" == libraryConnections ]]; then
+                paths+=(functions/connections.js)
+              else
+                paths+=('functions/*alert*.js' 'functions/*delivery*.js' 'functions/*optional*.js')
+              fi
+              if git diff --quiet "$BEFORE" HEAD -- "${paths[@]}"; then continue; fi
+              # sendInvitation and its local declarations occupy the first section
+              # of index.js. Changes elsewhere in the mail module need no invitation rollout.
+              if [[ "$name" == sendInvitation ]] && git diff --quiet "$BEFORE" HEAD -- "${paths[@]:1}"; then
+                if diff -q <(git show "$BEFORE:functions/index.js" | sed '/^exports.sendAccountEmail[ =]/,$d') \
+                           <(sed '/^exports.sendAccountEmail[ =]/,$d' functions/index.js) >/dev/null; then continue; fi
+              fi
             fi
-          fi
-      - name: Deploy beta management and push functions
+            baseline="$RUNNER_TEMP/${name}-before.json"
+            log="$RUNNER_TEMP/${name}-deploy.log"
+            python3 scripts/update-invitation-source.py --function "$name" capture "$baseline"
+            if ! npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.json --only "functions:$name" > "$log" 2>&1; then
+              python3 scripts/update-invitation-source.py --function "$name" recover "$baseline" "$log"
+            fi
+          done
+      - name: Deploy beta enrollment and notification functions
         if: steps.changes.outputs.functions-push == 'true'
         run: |
           npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.push.json --only functions:native-push
+          state=$(gcloud scheduler jobs describe firebase-schedule-deliverSharedBookDigests-us-central1 \
+            --project thousandth-chapter-dev --location us-central1 --format='value(state)')
+          test "$state" = ENABLED

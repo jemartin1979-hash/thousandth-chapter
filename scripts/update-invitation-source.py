@@ -1,4 +1,4 @@
-"""Recover a development sendInvitation source update after a Firebase CLI secret metadata lookup fails.
+"""Recover a named development mail function source update after a Firebase CLI secret metadata lookup fails.
 
 Run "capture BASELINE" before the usual named Firebase deploy. Only on failure run
 "recover BASELINE FIREBASE_LOG" from the same checkout/job with the same WIF credentials.
@@ -19,6 +19,7 @@ import zipfile
 
 PROJECT = "thousandth-chapter-dev"
 LOCATION = f"projects/{PROJECT}/locations/us-central1"
+MAIL_ENDPOINTS = ("sendInvitation", "libraryConnections", "notifyAdminIssue")
 FUNCTION = f"{LOCATION}/functions/sendInvitation"
 ALLOWED_PROJECTS = {PROJECT, "409262482559"}
 API = "https://cloudfunctions.googleapis.com/v2/"
@@ -70,13 +71,23 @@ def storage(method, url, body=None):
 
 def live():
     result = api("GET", FUNCTION)
-    expected = {f"projects/{project}/locations/us-central1/functions/sendInvitation" for project in ALLOWED_PROJECTS}
+    endpoint = FUNCTION.rsplit('/', 1)[1]
+    ensure(endpoint in MAIL_ENDPOINTS, "Expected a named development mail endpoint")
+    expected = {f"projects/{project}/locations/us-central1/functions/{endpoint}" for project in ALLOWED_PROJECTS}
     build = result.get("buildConfig", {})
     service = result.get("serviceConfig", {})
+    trigger = result.get("eventTrigger")
+    if endpoint == "notifyAdminIssue":
+        ensure(trigger and trigger.get("eventType") == "google.cloud.firestore.document.v1.written" and
+               any(f.get("attribute") == "document" and f.get("value") == "adminEmailIssues/{issue}" and
+                   f.get("operator") == "match-path-pattern" for f in trigger.get("eventFilters", [])),
+               "Existing optional email delivery trigger does not match adminEmailIssues/{issue}")
+    else:
+        ensure(not trigger, "Expected a callable mail function")
     ensure(result.get("name") in expected and result.get("environment") == "GEN_2" and
-           result.get("state") == "ACTIVE" and not result.get("eventTrigger") and
-           build.get("entryPoint") == "sendInvitation" and build.get("runtime") == "nodejs22",
-           "Expected an active Gen 2 Node 22 sendInvitation HTTPS function")
+           result.get("state") == "ACTIVE" and
+           build.get("entryPoint") == endpoint and build.get("runtime") == "nodejs22",
+           f"Expected an active Gen 2 Node 22 {endpoint} function")
     ensure(service.get("revision") and service.get("serviceAccountEmail") and
            any(s.get("key") == "RESEND_API_KEY" and s.get("secret") == "RESEND_API_KEY" and s.get("version")
                for s in service.get("secretEnvironmentVariables", [])),
@@ -144,9 +155,9 @@ def recover(baseline, log):
     ensure(baseline['commit'] == state['commit'], "The deploy checkout changed")
     if deployed_matches(sources):
         ensure(state['config'] == baseline['config'], 'The active function configuration changed during the primary deploy.')
-        print("The active invitation revision already contains this source. Skipping the update.")
+        print("The active mail revision already contains this source. Skipping the update.")
         return
-    ensure(baseline == state, "The active invitation function changed during the primary deploy. Inspect it first.")
+    ensure(baseline == state, "The active mail function changed during the primary deploy. Inspect it first.")
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED) as zipfile_out:
         for name, data in sources.items():
@@ -159,23 +170,26 @@ def recover(baseline, log):
     ensure(capture(live()) == state, "The live function changed while staging the source")
     update = {'name': fn['name'], 'buildConfig': {'source': {'storageSource': upload['storageSource']}}}
     operation = api('PATCH', FUNCTION + '?updateMask=buildConfig.source', update)
-    print("Invitation source update submitted. Waiting for the build and rollout.", flush=True)
+    print("Mail function source update submitted. Waiting for the build and rollout.", flush=True)
     await_operation(operation['name'])
     after = live()
     ensure(after['serviceConfig']['revision'] != baseline['revision'] and
            config_hash(after) == baseline['config'] and deployed_matches(sources),
            "Could not verify the new active revision, configuration and source")
-    print("Verified the active invitation revision, updated source, runtime identity and mail-secret binding.")
+    print("Verified the active mail revision, updated source, runtime identity and mail-secret binding.")
 
 
 def main():
+    global FUNCTION
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--function', choices=MAIL_ENDPOINTS, default='sendInvitation')
     stages = parser.add_subparsers(dest='stage', required=True)
     stages.add_parser('capture').add_argument('baseline', type=Path)
     recovery = stages.add_parser('recover')
     recovery.add_argument('baseline', type=Path)
     recovery.add_argument('firebase_log', type=Path)
     args = parser.parse_args()
+    FUNCTION = f"{LOCATION}/functions/{args.function}"
     if args.stage == 'capture':
         args.baseline.write_text(json.dumps(capture(live())))
         return
@@ -186,4 +200,4 @@ if __name__ == '__main__':
     try:
         main()
     except (RuntimeError, subprocess.CalledProcessError, OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
-        raise SystemExit(f"Invitation deployment unavailable: {exc}") from None
+        raise SystemExit(f"Mail function deployment unavailable: {exc}") from None

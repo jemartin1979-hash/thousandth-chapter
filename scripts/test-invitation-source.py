@@ -1,4 +1,4 @@
-"""Offline contract tests for the one-function fallback, with the REST operations mocked."""
+"""Offline contract tests for the named mail function source updates, with the REST operations mocked."""
 import copy
 import importlib.util
 import io
@@ -67,6 +67,30 @@ class Recovery(unittest.TestCase):
         self.assertEqual(self.fn['serviceConfig']['revision'],'r2')
         self.assertTrue(any('/operations/' in path for _,path,_ in self.calls))
         with zipfile.ZipFile(io.BytesIO(self.uploaded)) as packed: self.assertEqual(sorted(packed.namelist()),sorted(SOURCE))
+
+    def test_library_connections_binding_is_preserved(self):
+        name = module.LOCATION + '/functions/libraryConnections'
+        with patch.object(module, 'FUNCTION', name):
+            self.fn.update(name=name)
+            self.fn['buildConfig']['entryPoint'] = 'libraryConnections'
+            baseline = module.capture(module.live())
+            module.recover(baseline, DENIAL)
+            self.assertEqual(self.fn['serviceConfig']['revision'], 'r2')
+            self.assertEqual(self.fn['serviceConfig']['secretEnvironmentVariables'][0]['version'], '3')
+
+    def test_admin_mail_trigger_is_preserved(self):
+        name = module.LOCATION + '/functions/notifyAdminIssue'
+        with patch.object(module, 'FUNCTION', name):
+            self.fn.update(name=name, eventTrigger={
+                'eventType':'google.cloud.firestore.document.v1.written',
+                'eventFilters':[{'attribute':'document','value':'adminEmailIssues/{issue}','operator':'match-path-pattern'}]})
+            self.fn['buildConfig']['entryPoint'] = 'notifyAdminIssue'
+            baseline = module.capture(module.live())
+            module.recover(baseline, DENIAL)
+            self.assertEqual(self.fn['serviceConfig']['revision'], 'r2')
+            self.fn['eventTrigger']['eventFilters'][0]['value'] = 'unrelated/{id}'
+            with self.assertRaisesRegex(RuntimeError, 'does not match'):
+                module.live()
 
     def test_already_updated(self):
         self.remote = archive(SOURCE)

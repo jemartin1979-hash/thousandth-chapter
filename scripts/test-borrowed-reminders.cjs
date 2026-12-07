@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict');
+const {reminderTime}=require('../functions-push/borrowed-reminders');
+const book={borrowed:true,returnDueDate:'2027-03-14',returnDueZone:'America/Chicago'};
+assert.equal(new Date(reminderTime(book)).toISOString(),'2027-03-14T14:00:00.000Z');
+assert.equal(new Date(reminderTime({...book,returnDueDate:'2027-03-13'})).toISOString(),'2027-03-13T15:00:00.000Z');
+assert.equal(new Date(reminderTime({...book,returnDueDate:'2027-11-07'})).toISOString(),'2027-11-07T15:00:00.000Z');
+assert.equal(reminderTime({...book,borrowed:false}),null);
+assert.equal(reminderTime({...book,returnDueDate:'2027-02-30'}),null);
+assert.equal(reminderTime({...book,returnDueDate:''}),null);
+console.log('PASS: borrowed due date and reminder local time across daylight saving changes.');

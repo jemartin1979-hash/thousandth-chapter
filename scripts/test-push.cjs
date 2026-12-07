@@ -3,12 +3,13 @@ const {disconnectKey}=require('../functions-push/connections');
 const {pushService}=require('../functions-push/push');
 class HttpsError extends Error{constructor(code,message){super(message);this.code=code}}
 const map=new Map(),sent=[];
+const queued=()=>[...map].filter(([path,job])=>path.startsWith('adminEmailIssues/library-alert-')&&job.status==='pending').map(([,job])=>job);
 const snapshot=(path)=>({id:path.split('/').pop(),ref:doc(path),exists:map.has(path),data:()=>map.get(path)});
-function doc(path){return {id:path.split('/').pop(),path,get:async()=>snapshot(path)}}
-const query=(prefix,key,value)=>({limit(){return this},get:async()=>({docs:[...map.keys()].filter(p=>p.startsWith(prefix+'/')&&map.get(p)[key]===value).map(snapshot)})});
-const db={doc,collection:p=>({doc:id=>doc(p+'/'+id),where:(k,op,v)=>query(p,k,v)}),runTransaction:async fn=>fn({get:r=>r.get(),set:(r,d)=>map.set(r.path,d),delete:r=>map.delete(r.path)})};
-let now=Date.now();
-const {callable,event,bookEvent}=pushService({db,project:()=> 'thousandth-chapter-dev',HttpsError,now:()=>now,messaging:{send:async message=>sent.push(message)}});
+function doc(path){return {id:path.split('/').pop(),path,collection:key=>db.collection(path+'/'+key),get:async()=>snapshot(path)}}
+const query=(prefix,key,op,value)=>({limit(){return this},get:async()=>({docs:[...map.keys()].filter(p=>p.slice(0,p.lastIndexOf('/'))===prefix&&(op==='<='?map.get(p)[key]<=value:map.get(p)[key]===value)).map(snapshot)})});
+const db={doc,collection:p=>({doc:id=>doc(p+'/'+id),where:(k,op,v)=>query(p,k,op,v)}),runTransaction:async fn=>fn({get:r=>r.get(),set:(r,d)=>map.set(r.path,d),delete:r=>map.delete(r.path)})};
+let now=Date.UTC(2026,0,1,12);
+const {callable,event,bookEvent,flushDigests,deliverAlert}=pushService({db,project:()=> 'thousandth-chapter-dev',HttpsError,now:()=>now,messaging:{send:async message=>sent.push(message)}});
 const a='a'.repeat(80),b='b'.repeat(80),request=(uid,action,token,verified=true)=>({auth:{uid,token:{email_verified:verified}},data:{action,token,platform:'ios'}});
 const call=(...args)=>callable(request(...args));
 map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:true});
@@ -43,33 +44,48 @@ map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:tru
 
  // Book-added events are scoped to the allowed lists, with one alert per recipient.
  const sharing={...accepted,collections:['tbr','wishlist']};map.set('libraryConnectionsV1/connection',sharing);
- const bookPath='users/a/books/book1';
- const bookChange=async(id,before,after,stamp=now+10)=>{
+ const bookChange=async(id,before,after,stamp=now+10,bookId='book1')=>{
+  const bookPath='users/a/books/'+bookId;
   if(after)map.set(bookPath,after);else map.delete(bookPath);
-  await bookEvent({id,params:{uid:'a',bookId:'book1'},data:{before:{data:()=>before},after:{data:()=>after,updateTime:{toMillis:()=>stamp}}}});
+  await bookEvent({id,params:{uid:'a',bookId},data:{before:{data:()=>before},after:{data:()=>after,updateTime:{toMillis:()=>stamp}}}});
  };
- await bookChange('private',undefined,{owned:true});assert.equal(sent.length,4);
- await bookChange('shared',{owned:true},{owned:true,tbr:true,wishlist:true});
- assert.equal(sent.length,5);assert.equal(sent[4].token,b);assert.equal(sent[4].data.kind,'bookAdded');
- await bookChange('shared',{owned:true},{owned:true,tbr:true,wishlist:true});assert.equal(sent.length,5);
- await bookChange('edit',{owned:true,tbr:true,wishlist:true},{owned:true,tbr:true,wishlist:true,title:'Changed'});assert.equal(sent.length,5);
- await bookChange('old-event',undefined,{tbr:true},now);assert.equal(sent.length,5);
- // Account choices apply to all recipient tokens. The actor's choices do not filter the guest.
+ const flush=async()=>{now+=600000;await flushDigests();};
  const prefs='users/b/preferences/notifications';
  map.set('users/a/preferences/notifications',{bookAdded:false});
+ map.set(prefs,{email_bookAdded:true});
+ await bookChange('private',undefined,{owned:true});
+ await bookChange('shared',{owned:true},{owned:true,tbr:true,wishlist:true});
+ await bookChange('shared',{owned:true},{owned:true,tbr:true,wishlist:true});
+ await bookChange('second',undefined,{wishlist:true},now+10,'book2');
+ await bookChange('edit',{tbr:true},{tbr:true,title:'Changed'});
+ await bookChange('old-event',undefined,{tbr:true},now);
+ assert.equal(sent.length,4,'Batch additions wait for digest');
+ await flush();await flushDigests();
+ assert.equal(sent.length,5);assert.equal(sent.at(-1).token,b);assert.match(sent.at(-1).notification.body,/^2 books/);
+ assert.equal(queued().length,1);assert.equal(queued()[0].count,2);
  map.set(prefs,{bookAdded:false,invitation:false});
- await bookChange('muted',undefined,{tbr:true});assert.equal(sent.length,5);
+ await bookChange('muted',undefined,{tbr:true});
  map.set(prefs,{bookAdded:true,invitation:false});
- await bookChange('muted',undefined,{tbr:true});assert.equal(sent.length,5); // Retry of muted event stays muted.
+ await bookChange('muted',undefined,{tbr:true});await flush();assert.equal(sent.length,5);
  const nextRow={...row,createdAt:now+400,expiresAt:now+10000};
  map.set('libraryConnectionsV1/another',nextRow);
  const nextInvite={params:{id:'another'},data:{before:{data:()=>undefined},after:{data:()=>nextRow}}};
- await event(nextInvite);assert.equal(sent.length,5);
- map.delete(prefs);await event(nextInvite);assert.equal(sent.length,5);
- await bookChange('enabled-again',undefined,{tbr:true});assert.equal(sent.pop().token,b);assert.equal(sent.length,5);
- map.set(prefs,{test:false,invitation:false,revoked:false,bookAdded:false}); // Explicit test remains per-device.
- map.delete('libraryConnectionsV1/connection');
- await bookChange('no-access',undefined,{tbr:true});assert.equal(sent.length,5);
+ await event(nextInvite);map.delete(prefs);await event(nextInvite);assert.equal(sent.length,5);
+ await bookChange('enabled-again',undefined,{tbr:true});await flush();assert.equal(sent.at(-1).token,b);
+ const afterEnabled=sent.length;
+ await bookChange('revoked-before-digest',undefined,{tbr:true});map.delete('libraryConnectionsV1/connection');
+ await flush();assert.equal(sent.length,afterEnabled);
+ await bookChange('no-access',undefined,{tbr:true});await flush();assert.equal(sent.length,afterEnabled);
+ // Preferences and deterministic event IDs apply independently to push and email.
+ const uid='b',kind='readingGoal';
+ await deliverAlert({uid,kind,eventId:'goal-off'});assert.equal(sent.length,afterEnabled);
+ map.set(prefs,{email_readingGoal:true,readingGoal:false});
+ await deliverAlert({uid,kind,eventId:'goal-email'});await deliverAlert({uid,kind,eventId:'goal-email'});
+ assert.equal(queued().length,2);assert.equal(sent.length,afterEnabled);
+ map.set(prefs,{email_requiredUpdate:true,requiredUpdate:true});
+ await deliverAlert({uid,kind:'requiredUpdate',eventId:'v2-ios',emailEventId:'v2',platform:'ios',distribution:'ios'});
+ await deliverAlert({uid,kind:'requiredUpdate',eventId:'v2-android',emailEventId:'v2',platform:'android',distribution:'androidPlay'});
+ assert.equal(queued().length,3);assert.equal(sent.length,afterEnabled+1);
  await call('a','unregister',a);now+=61000;
  await assert.rejects(call('a','test',a),{code:'failed-precondition'});
  await call('b','register',a);await assert.rejects(call('a','test',a),{code:'failed-precondition'});

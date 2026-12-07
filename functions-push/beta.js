@@ -17,6 +17,27 @@ function betaService({auth, db, fail, timestamp, documentId}) {
   return async function handle(request) {
     await requireOwner(request, {auth, db, fail});
     const {action, ...data} = request.data || {};
+    if (action === 'approveTesterEmail' || action === 'removeTesterEmail') {
+      const email = validatedEmail(data.email, fail);
+      const rosterRef = db.doc('betaTesterRoster/' + email);
+      return db.runTransaction(async tx => {
+        const entry = (await tx.get(rosterRef)).data();
+        if (entry?.status === 'claimed') fail('failed-precondition', 'This tester has joined. Use App Access to manage the account.');
+        if (action === 'removeTesterEmail') {
+          const legacyRef = invitations.doc(email);
+          const legacy = (await tx.get(legacyRef)).data();
+          if (entry?.status === 'approved') tx.update(rosterRef, {status:'removed', updatedAt:timestamp()});
+          if (legacy?.createdBy === OWNER_UID && ['pending','beta-paused'].includes(legacy.status)) {
+            tx.update(legacyRef, {status:'revoked', revokedBy:OWNER_UID, revokedAt:timestamp()});
+          }
+          return {status:'removed'};
+        }
+        if (entry?.status !== 'approved') {
+          tx.set(rosterRef, {email, status:'approved', approvedBy:OWNER_UID, updatedAt:timestamp()});
+        }
+        return {status:'approved'};
+      });
+    }
     if (action === 'members') {
       const cursor = typeof data.after === 'string' ? data.after : '';
       if (cursor.length > 128 || cursor.includes('/')) fail('invalid-argument','Invalid page.');

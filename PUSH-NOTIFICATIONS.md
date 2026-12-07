@@ -1,20 +1,22 @@
-# Native push beta 1.13.0
+# Library notifications
 
-Manage > Account & Updates > Notifications. Enable on each device, allow system permission, then send a test. Alerts cover incoming and accepted library connections, ended access to accepted shared libraries, and new additions to shared Inventory, TBR and Wishlist lists. Android now uses a dedicated native alert channel and high-priority FCM delivery. The installed app must be opened after updating to initialize its channel. All lock-screen text is generic; existing emails and connection records remain authoritative. Signing out unregisters the device and deletes its token when possible; if offline and both operations fail, old generic alerts may continue until token cleanup or the registration expires (30 days). A registration is account-bound, refreshed on app launch/focus, and closed on explicit disable. Web push is not included.
+In **Manage → Account & Updates → Notifications**, choose Email, Push, both, or neither for each alert. Choices sync across devices. Push requires permission and registration on each iPhone or Android device. Web users can configure their account choices and receive email.
 
-## Deployment (development Firebase only)
-After candidate build/test checks pass, deploy only the isolated native-push codebase (three isolated push functions) from the 1.13.0 checkout:
-```
-npm install --prefix functions-push
-node scripts/test-push.cjs
-npx firebase-tools deploy --config firebase.push.json --only functions:native-push --project thousandth-chapter-dev
-```
-No rules change: these new root collections are server-only and not matched by the existing public/user rules. Ensure Firebase Cloud Messaging API is enabled and the Cloud Functions runtime account has permission to send FCM. Do not deploy unrelated admin or account functions. Production APNs key and new matching App Store provisioning profile are configured by the account holder. The native build asserts production aps-environment entitlement before upload.
+Existing accounts retain their push preferences. Library connection invitations retain their existing email default. Optional email for other categories and both channels for the new reminders start off. Email verification and password resets have their own delivery paths.
 
-## Test
-- Existing Android/iOS sign-ins and data intact; Manage icon/label.
-- Enable, deny, disable, re-enable; test alert while foregrounded and while in background.
-- From approved account A, invite approved B. B receives an alert; acceptance alerts A. Add a book to a shared list and verify only authorized viewers receive an alert; adding to an unshared list does not alert them. Revoke access and confirm B receives the access-ended alert. Email and in-app sharing still work.
-- Sign out and sign in as another account; no prior account alerts.
-- Test with both phone platforms, including device notification settings.
-- Validate Android internal upload and TestFlight build before broader release.
+Shared Inventory, TBR and Wishlist additions are grouped by recipient and connection in ten-minute windows. The worker checks that both users still have access and that the connection still includes the affected lists before delivering each digest. Device registration and sign-out continue to use the existing token lifecycle.
+
+## Testing delivery
+
+- Use two approved test accounts and a private shared list. Try Email, Push, both, and neither for each account. Switching devices should preserve the account choices.
+- Create and resend a connection invitation after the recipient disables invitation email. It should still appear in the app. Verify that accepting, revoking, and leaving notify the appropriate other user.
+- Add several books to a shared list. After its window closes and the scheduler runs, verify that the recipient gets a single summary on the selected channels. Confirm that private list additions and a revoked connection produce no digest.
+- Send a device test from a registered iPhone or Android device and check it in foreground and background. Check that signing out or disabling system permission stops notifications on that device.
+
+## Development deployment
+
+Deploy the updated default `libraryConnections` and `notifyAdminIssue` functions before deploying the isolated native-push codebase. The existing secret-bound mail function consumes private `adminEmailIssues/library-alert-{hash}` jobs, resolves the recipient from Firebase Auth and sends a fixed template. The original admin-alert handler continues to process its separate issue types. Notification email uses its own daily budget and stable Resend idempotency keys. A provider acceptance records submission to the provider.
+
+The native-push scheduler `deliverSharedBookDigests` runs every ten minutes. It flushes due digests and requests retries for optional email with uncertain or temporary provider results. Alert jobs expire after 24 hours. Firestore delivery records and digests are server-only. The code uses the existing registration rules, FCM registration, and mail provider.
+
+Run `node scripts/test-push.cjs`, `node scripts/test-push-client.cjs`, and `npm --prefix functions test`. Verify deployment of the default functions, isolated native-push functions, and scheduled job in the development project.

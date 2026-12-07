@@ -2,7 +2,9 @@
 const {createHash}=require('node:crypto');
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const {disconnectKey}=require('./connections');
+const {alertDispatcher,channelChoices}=require('./alert-channels');
 const TTL=30*86400000;
+const DIGEST_WINDOW=10*60*1000;
 const copy={
  test:'This is your test notification.',
  invitation:'You have a new library connection invitation.',
@@ -18,19 +20,21 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
  const preferenceRef=uid=>db.doc('users/'+uid+'/preferences/notifications');
  const valid=t=>typeof t==='string'&&t.length>=20&&t.length<=4096&&/^[A-Za-z0-9_:\-.]+$/.test(t);
  const ref=t=>root.doc(hash(t));
- const options=(kind,token)=>({token,notification:{title:'The Thousandth Chapter',body:copy[kind]},data:{kind},android:{ttl:3600000,priority:'high',notification:{channelId:'ttc_library_alerts',sound:'default',icon:'ic_ttc_notification'}},apns:{headers:{'apns-expiration':String(Math.floor(now()/1000)+3600)},payload:{aps:{sound:'default'}}}});
- async function send(row,kind){
+ const options=(kind,token,body)=>({token,notification:{title:'The Thousandth Chapter',body:body||copy[kind]},data:{kind},android:{ttl:3600000,priority:'high',notification:{channelId:'ttc_library_alerts',sound:'default',icon:'ic_ttc_notification'}},apns:{headers:{'apns-expiration':String(Math.floor(now()/1000)+3600)},payload:{aps:{sound:'default'}}}});
+ async function send(row,kind,body,allowRetry=false){
   if(!row?.token||row.expiresAt<=now()||!await approved(row.uid))return false;
   const device=ref(row.token),current=(await device.get()).data();
   if(current?.uid!==row.uid||current?.expiresAt<=now())return false;
-  try{await messaging.send(options(kind,row.token));return true}
+  try{await messaging.send(options(kind,row.token,body));return true}
   catch(e){
    if(['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(e.code)){
     await db.runTransaction(async tx=>{const old=(await tx.get(device)).data();if(old?.uid===row.uid&&old.updatedAt===row.updatedAt)tx.delete(device)});
    }
+   if(allowRetry&&['messaging/server-unavailable','messaging/message-rate-exceeded','messaging/quota-exceeded'].includes(e.code))throw e;
    return false;
   }
  }
+ const deliverAlert=alertDispatcher({db,sendPush:send,now});
  async function callable(request){
   if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development project only.');
   const uid=request.auth?.uid, data=request.data||{},action=data.action,token=data.token;
@@ -45,13 +49,15 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
   if(action==='register'){
    if(!['android','ios'].includes(data.platform))fail('invalid-argument','Native device required.');
    const stamp=now();
+   const validDistributions=data.platform==='ios'?['ios']:['androidPlay','androidDev'];
+   const distribution=validDistributions.includes(data.distribution)?data.distribution:(data.platform==='ios'?'ios':null);
    await db.runTransaction(async tx=>{
     const [old,devices,grant]=await Promise.all([tx.get(device),tx.get(root.where('uid','==',uid).limit(30)),tx.get(db.doc('approvedUsers/'+uid))]);
     if(grant.data()?.enabled!==true)fail('permission-denied','Account not approved.');
     const active=devices.docs.filter(d=>d.id!==device.id&&d.data().expiresAt>stamp);
     if(active.length>=10)fail('resource-exhausted','Too many registered devices.');
     for(const d of devices.docs)if(d.id!==device.id&&d.data().expiresAt<=stamp)tx.delete(d.ref);
-    if(old.data()?.uid!==uid||old.data()?.expiresAt<stamp+TTL-86400000)tx.set(device,{uid,token,platform:data.platform,updatedAt:stamp,expiresAt:stamp+TTL});
+    if(old.data()?.uid!==uid||old.data()?.expiresAt<stamp+TTL-86400000||(distribution&&old.data()?.distribution!==distribution))tx.set(device,{uid,token,platform:data.platform,distribution:distribution||(old.data()?.uid===uid?old.data()?.distribution:null)||null,updatedAt:stamp,expiresAt:stamp+TTL});
    });
    return {status:'enabled'};
   }
@@ -88,16 +94,10 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
   const current=(await db.doc('libraryConnectionsV1/'+event.params.id).get()).data();
   if(['revoked','disconnected'].includes(kind)){if(current)return;}
   else if(current?.status!==after.status||current?.createdAt!==after.createdAt)return;
-  const log=db.doc('pushEventDeliveriesV1/'+hash(event.params.id+':'+kind+':'+stamp+(['revoked','disconnected'].includes(kind)?':'+before.createdAt:'')));
-  const deliver=await db.runTransaction(async tx=>{
-   const [prior,preferences]=await Promise.all([tx.get(log),tx.get(preferenceRef(uid))]);
-   if(prior.exists)return false;
-   tx.set(log,{kind,createdAt:now()});
-   return preferences.data()?.[kind]!==false;
-  });
-  if(!deliver)return;
-  const devices=await root.where('uid','==',uid).limit(30).get();
-  await Promise.allSettled(devices.docs.map(d=>send(d.data(),kind)));
+  const eventId=event.params.id+':'+kind+':'+stamp+(['revoked','disconnected'].includes(kind)?':'+before.createdAt:'');
+  // The earlier release used these receipts. Eventarc can redeliver across a rollout.
+  if((await db.doc('pushEventDeliveriesV1/'+hash(eventId)).get()).exists)return;
+  await deliverAlert({uid,kind,eventId});
  }
  async function bookEvent(event){
   if(project()!=='thousandth-chapter-dev')return;
@@ -114,17 +114,68 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
    const guest=snapshot.data()?.guestUid;
    if(!guest||guest===uid||snapshot.data()?.status!=='accepted'||!await approved(guest))continue;
    const log=db.doc('pushEventDeliveriesV1/'+hash('book:'+event.id+':'+guest));
-   const reserved=await db.runTransaction(async tx=>{
-    const [saved,current,currentBook,ownerGrant,guestGrant,preferences]=await Promise.all([tx.get(log),tx.get(snapshot.ref),tx.get(book),tx.get(db.doc('approvedUsers/'+uid)),tx.get(db.doc('approvedUsers/'+guest)),tx.get(preferenceRef(guest))]);
+   await db.runTransaction(async tx=>{
+    const bucket=Math.floor(now()/DIGEST_WINDOW);
+    const digest=db.doc('sharedBookDigestsV1/'+hash(JSON.stringify([snapshot.id,guest,snapshot.data().acceptedAt,bucket])));
+    const bookReceipt=digest.collection('books').doc(hash(bookId));
+    const [saved,current,currentBook,ownerGrant,guestGrant,preferences,group,item]=await Promise.all([
+     tx.get(log),tx.get(snapshot.ref),tx.get(book),tx.get(db.doc('approvedUsers/'+uid)),
+     tx.get(db.doc('approvedUsers/'+guest)),tx.get(preferenceRef(guest)),tx.get(digest),tx.get(bookReceipt)
+    ]);
     const connection=current.data(),record=currentBook.data();
-    if(saved.exists||ownerGrant.data()?.enabled!==true||guestGrant.data()?.enabled!==true||connection?.status!=='accepted'||connection.ownerUid!==uid||connection.guestUid!==guest||!Number.isFinite(connection.acceptedAt)||connection.acceptedAt>stamp||!Array.isArray(connection.collections)||!added.some(k=>connection.collections.includes(k)&&record?.[k]===true))return false;
-    tx.set(log,{kind:'bookAdded',createdAt:now()});return preferences.data()?.bookAdded!==false;
+    if(saved.exists||ownerGrant.data()?.enabled!==true||guestGrant.data()?.enabled!==true||connection?.status!=='accepted'||connection.ownerUid!==uid||connection.guestUid!==guest||!Number.isFinite(connection.acceptedAt)||connection.acceptedAt>stamp||!Array.isArray(connection.collections)||!added.some(k=>connection.collections.includes(k)&&record?.[k]===true))return;
+    tx.set(log,{kind:'bookAdded',createdAt:now()});
+    const channels=channelChoices(preferences.data(),'bookAdded');
+    if(item.exists||(!channels.push&&!channels.email)||group.data()?.closed)return;
+    const counts=group.data()?.counts||{push:0,email:0};
+    tx.set(bookReceipt,{createdAt:now()});
+    tx.set(digest,{uid:guest,ownerUid:uid,connectionId:snapshot.id,acceptedAt:connection.acceptedAt,
+     collections:[...new Set([...(group.data()?.collections||[]),...added.filter(list=>connection.collections.includes(list)&&record[list]===true)])],counts:{push:counts.push+Number(channels.push),email:counts.email+Number(channels.email)},
+     dueAt:(bucket+1)*DIGEST_WINDOW});
    });
-   if(!reserved)continue;
-   const devices=await root.where('uid','==',guest).limit(30).get();
-   await Promise.allSettled(devices.docs.map(d=>send(d.data(),'bookAdded')));
   }
  }
- return {callable,event,bookEvent};
+ async function flushDigests(){
+  if(project()!=='thousandth-chapter-dev')return;
+  const due=await db.collection('sharedBookDigestsV1').where('dueAt','<=',now()).limit(100).get();
+  async function flush(item){
+   // Close the window transactionally. A concurrent importer cannot change an alert in flight.
+   const digest=await db.runTransaction(async tx=>{
+    const row=(await tx.get(item.ref)).data();
+    if(!row?.dueAt||row.dueAt>now())return null;
+    tx.set(item.ref,{...row,closed:true});
+    return row;
+   });
+   if(!digest)return;
+   const connection=(await db.doc('libraryConnectionsV1/'+digest.connectionId).get()).data();
+   if(connection?.status==='accepted'&&connection.ownerUid===digest.ownerUid&&connection.guestUid===digest.uid&&
+       connection.acceptedAt===digest.acceptedAt&&digest.collections.every(list=>connection.collections?.includes(list))&&await approved(digest.ownerUid)){
+    await deliverAlert({uid:digest.uid,kind:'bookAdded',eventId:item.id,counts:digest.counts});
+   }
+   // Removing dueAt retires the window while preserving its receipts against redelivery.
+   await db.runTransaction(async tx=>{
+    const row=(await tx.get(item.ref)).data();
+    if(row?.closed){const {dueAt,...finished}=row;tx.set(item.ref,finished);}
+   });
+  }
+  let firstError;
+  for(const item of due.docs){
+   try{await flush(item)}catch(error){firstError ||= error}
+  }
+  if(firstError)throw firstError;
+ }
+ async function retryAlertMail(){
+  if(project()!=='thousandth-chapter-dev')return;
+  const due=await db.collection('adminEmailIssues').where('nextAttempt','<=',now()).limit(100).get();
+  await Promise.all(due.docs.map(item=>db.runTransaction(async tx=>{
+   const job=(await tx.get(item.ref)).data();
+   if(job?.type!=='libraryAlert'||job.status!=='pending'||job.nextAttempt>now())return;
+   const {nextAttempt,...record}=job;
+   if(now()-job.createdAt>=86400000){tx.set(item.ref,{...record,status:'expired'});return}
+   const attempt=job.attempt+1;
+   tx.set(item.ref,{...record,attempt,nextAttempt:now()+Math.min(3600000,600000*2**Math.min(attempt,3))});
+  })));
+ }
+ return {callable,event,bookEvent,flushDigests,deliverAlert,retryAlertMail};
 }
 module.exports={pushService};

@@ -1,3 +1,10 @@
+# Version 1.12.5 — iOS layout and book search
+
+- Native iOS layout respects the top and bottom safe areas, with less unused space below navigation. Book details and editing dialogs stay within the visible screen and their controls remain above the scrollable content.
+- Google Books and Open Library searches now show ten results per page, with previous, next and numbered page navigation. Provider results are deduplicated; failed searches can be retried. An independently verified paperback ISBN/catalog reference covers the reported Dead Med search case.
+- Optional internal beta update; minimum supported version remains 1.12.4. No Firebase rules, functions, login or data changes. iOS device checks and real-world search tests are still required.
+- Camera scanning overhaul and push notifications are separate upcoming releases.
+
 # Version 1.10.1 — private sharing and library browsing
 
 - Retire all public snapshot links; the development rules must be deployed to block legacy URLs and old clients. Existing private connections and own books remain unchanged.

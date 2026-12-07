@@ -6,9 +6,9 @@ from launcher_artwork import development_launcher
 root=Path('android/app')
 gradle=root/'build.gradle'
 s=gradle.read_text()
-s,n=re.subn(r'(?m)^\s*versionCode\s+\d+\s*$', '\n        versionCode 11204',s)
+s,n=re.subn(r'(?m)^\s*versionCode\s+\d+\s*$', '\n        versionCode 11205',s)
 assert n==1, 'Expected one versionCode'
-s,n=re.subn(r'(?m)^\s*versionName\s+["\'][^"\']+["\']\s*$', '\n        versionName "1.12.4"',s)
+s,n=re.subn(r'(?m)^\s*versionName\s+["\'][^"\']+["\']\s*$', '\n        versionName "1.12.5"',s)
 assert n==1, 'Expected one versionName'
 # Explicitly override the default debug signing config, including runner-specific defaults.
 # This is appended after the generated Android block and uses the existing persistent key.

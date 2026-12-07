@@ -77,3 +77,7 @@ Download/extract the recovery release. Run `Build-Play-AAB.bat` using the same s
 ## v1.12.4 Home polish
 
 Download and extract this release; run `Build-Play-AAB.bat` using the existing upload key and Firebase configuration. Expected: `The-Thousandth-Chapter-1.12.4-112041.aab`. No backend or rules deployment is required. Verify 12 tiles in four rows of three, original goal order, four ownership labels on two lines, Favorites in Library filters and valuation under More.
+
+## v1.12.5 search and iOS layout
+
+Download and extract this release; run `Build-Play-AAB.bat` using the existing upload key and Firebase configuration. Expected: `The-Thousandth-Chapter-1.12.5-112051.aab`. No backend deployment required. Upload to internal testing only. Test Dead Med, broad title/author searches, ten-result pagination, selecting the correct edition, and ISBN scans.

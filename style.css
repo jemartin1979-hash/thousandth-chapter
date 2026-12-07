@@ -154,3 +154,21 @@ dialog.book-dialog[open]{display:flex;flex-direction:column;overflow:hidden;padd
 .dash-tile .dash-tile-label{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:0;min-height:2.3em;font-size:clamp(10px,3.2vw,15px);line-height:1.15;text-align:center}
 .dash-tile .dash-tile-label span{display:block;font:inherit;line-height:inherit}
 .dash-tile .dash-owned-line{white-space:nowrap}
+
+/* 1.12.5: native iOS safe areas belong outside the scrolling content, not inside header/navigation. */
+html.native-ios,html.native-ios body{height:100%;min-height:0;overflow:hidden;overscroll-behavior:none}
+html.native-ios body{box-sizing:border-box;height:100dvh;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);background:var(--green)}
+.native-ios #ios-scroll-shell{flex:1 1 auto;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:var(--paper)}
+.native-ios header{padding-top:6px}
+.native-ios main{padding-bottom:16px}
+.native-ios #nav{position:static;flex:none;padding:4px max(4px,env(safe-area-inset-right,0px)) 2px max(4px,env(safe-area-inset-left,0px));box-shadow:none}
+.native-ios #nav:empty{display:none}
+.native-ios dialog[open]{position:fixed;inset:calc(env(safe-area-inset-top,0px) + 8px) max(6px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 8px) max(6px,env(safe-area-inset-left,0px));margin:auto;width:min(calc(100% - max(6px,env(safe-area-inset-left,0px)) - max(6px,env(safe-area-inset-right,0px))),650px);max-height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 16px);box-sizing:border-box;overscroll-behavior:contain}
+.native-ios dialog.book-dialog[open]{overflow:hidden}
+.native-ios .book-dialog .book-actions{flex-shrink:0}
+.native-ios .book-dialog .book-scroll{flex:1 1 auto;min-height:0;overflow:auto}
+.search-pagination{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:5px;margin:12px 0}
+.search-pagination button{padding:8px 10px;min-height:40px}
+.search-pagination button:disabled{opacity:.55}
+.search-pagination button[aria-current=page]{opacity:1;font-weight:bold}
+.search-count{text-align:center}

@@ -1,3 +1,10 @@
+# Version 1.13.3 — Personal profiles and connection notifications
+- First and last names are required during initial approved account setup, including the first online launch for existing users. Photo is optional; use an existing photo or the device photo picker. Manage → My Profile allows changes later.
+- Profile names and optional avatars appear in accepted shared-library connections and on incoming, unexpired invitations. The server projects only those fields to authorized, approved accounts; no public profile search. Names are prefilled from the sign-in account when available, and Google photos can be explicitly selected when accessible.
+- Revoke sends a notification to the former viewer; leaving sends a notification to the library owner. The initiating user gets only the normal in-app confirmation. Legacy client deletions without a verified actor are intentionally silent rather than potentially self-directed.
+- Profile setup preserves libraries, preferences, goals, offline additions, and connections; an existing offline library remains accessible until the next online setup opportunity.
+- Deploy the isolated native-push backend first, then the optional Android, iOS and development web update (minimum supported 1.12.4).
+
 # Version 1.13.2 — Offline cataloging and personalized goals
 - Save new books offline after opening your signed-in library online; queued additions persist on-device and sync automatically when service returns.
 - Review duplicate books and choose the device copy, cloud copy, merged fields, or separate copies before syncing. Pending entries are removed only after cloud confirmation.

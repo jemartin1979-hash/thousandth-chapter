@@ -1,0 +1,34 @@
+const assert=require('node:assert/strict');
+const {profileConnections,publicProfile,disconnectKey}=require('../functions-push/connections');
+const {createHash}=require('node:crypto');
+const hash=s=>createHash('sha256').update(s).digest('hex');
+class HttpsError extends Error{constructor(code,msg){super(msg);this.code=code}}
+const rows=new Map(),snap=k=>({id:k.split('/').pop(),exists:rows.has(k),data:()=>rows.get(k)}),doc=k=>({path:k,get:async()=>snap(k)});
+const db={doc,collection:p=>({doc:id=>doc(p+'/'+id),where:(k,op,v)=>({limit(){return this},get:async()=>({docs:[...rows.keys()].filter(x=>x.startsWith(p+'/')&&rows.get(x)[k]===v).map(snap)})})}),runTransaction:async f=>f({get:r=>r.get(),set:(r,v)=>rows.set(r.path,v),delete:r=>rows.delete(r.path)})};
+const now=1000000,handler=profileConnections({db,HttpsError,project:()=> 'thousandth-chapter-dev',now:()=>now});
+const call=(uid,action,id,verified=true)=>handler({auth:{uid,token:{email:uid+'@example.com',email_verified:verified}},data:{action,id}});
+const key='a'.repeat(64),path='libraryConnectionsV1/'+key,otherKey='b'.repeat(64);
+const accepted={ownerUid:'a',ownerEmail:'a@example.com',recipientEmail:'b@example.com',recipientHash:hash('b@example.com'),recipientUid:'b',guestUid:'b',status:'accepted',collections:['owned'],libraryName:'Library A',createdAt:now-200,acceptedAt:now-100};
+(async()=>{
+ for(const uid of ['a','b','c'])rows.set('approvedUsers/'+uid,{enabled:true});
+ const photo='data:image/jpeg;base64,QUJD';
+ rows.set('users/a/preferences/library',{userProfile:{firstName:'Alice',lastName:'Reader',photo,private:'secret'},ownershipGoal:1000});
+ rows.set('users/b/preferences/library',{userProfile:{firstName:'Bob',lastName:'Books',photo:'https://tracker.invalid/photo'}});
+ rows.set(path,accepted);
+ assert.deepEqual((await call('b','list')).connections[0].profile,{firstName:'Alice',lastName:'Reader',photo});
+ assert.deepEqual((await call('a','list')).connections[0].profile,{firstName:'Bob',lastName:'Books',photo:''});
+ assert.deepEqual((await call('c','list')).connections,[]);
+ await assert.rejects(call('c','leave',key),{code:'permission-denied'});
+ await assert.rejects(call('a','leave',key),{code:'permission-denied'});
+ await assert.rejects(call('b','revoke',key),{code:'permission-denied'});
+ await assert.rejects(call('a','list',undefined,false),{code:'permission-denied'});
+ rows.set('approvedUsers/a',{enabled:false});assert.equal((await call('b','list')).connections[0].profile,null);rows.set('approvedUsers/a',{enabled:true});
+ await call('b','leave',key);assert(!rows.has(path));assert.deepEqual(rows.get('libraryDisconnectEventsV1/'+disconnectKey(key,accepted)),{actorUid:'b',recipientUid:'a',action:'leave',createdAt:now});
+ rows.set(path,{...accepted,createdAt:now-50,acceptedAt:now-20});const row=rows.get(path);await call('a','revoke',key);assert.deepEqual(rows.get('libraryDisconnectEventsV1/'+disconnectKey(key,row)),{actorUid:'a',recipientUid:'b',action:'revoke',createdAt:now});
+ const pending={...accepted,status:'pending',guestUid:'',expiresAt:now+1000};rows.set('libraryConnectionsV1/'+otherKey,pending);
+ assert.equal((await call('a','list')).connections[0].profile,null);assert.equal((await call('b','list')).connections[0].profile.firstName,'Alice');
+ rows.set('libraryConnectionsV1/'+otherKey,{...pending,expiresAt:now-1});assert.equal((await call('b','list')).connections[0].profile,null);
+ assert.equal(publicProfile({firstName:' ',lastName:'Reader'}),null);
+ assert.equal(publicProfile({firstName:'X',lastName:'Y',photo:'data:image/svg+xml;base64,AAAA'}).photo,'');
+ console.log('PASS: private profile projection, approved connections, invitations, suspension, unauthorized access, directional removal markers');
+})().catch(e=>{console.error(e);process.exitCode=1});

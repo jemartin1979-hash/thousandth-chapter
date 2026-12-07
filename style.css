@@ -74,6 +74,8 @@ main:has(> .more-rail){padding-top:4px}
 /* v1.11.0: clearly visible actions, separate status labels, scanner guide. */
 button.primary,button.action-button{appearance:none;-webkit-appearance:none;background:var(--green);color:var(--headerInk);border:1px solid var(--gold);border-radius:9px;min-height:44px;font-weight:600;text-align:center;padding:11px 15px}
 button.action-button{display:inline-flex;align-items:center;justify-content:center;white-space:normal}
+.book-cover-controls{flex:1 1 235px;min-width:0}
+.cover-photo-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:24rem;margin-bottom:10px}
 .connection-heading{display:flex;align-items:flex-start;gap:10px;justify-content:space-between}
 .connection-heading>:first-child{min-width:0;overflow-wrap:anywhere}
 .connection-status{margin-left:auto;text-align:right;white-space:nowrap;font-weight:700;font-size:13px;flex-shrink:0;padding:4px 7px;border-radius:6px;color:#4b4031;background:#f0e7d7}

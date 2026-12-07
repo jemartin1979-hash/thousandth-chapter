@@ -40,7 +40,12 @@ const tick = ()=>new Promise(r=>setImmediate(r));
     assert.match(src,new RegExp('<button type="button" id="'+button+'" class="primary action-button"[^>]*>Take '+label+' Photo</button>'));
     assert.match(src,new RegExp('<input id="'+input+'" type="file" accept="image/\\*" capture="environment" hidden>'));
   }
+  assert.match(src,/<button type="button" id="chooseCoverPhoto" class="primary action-button">Choose Cover Photo<\/button>/);
+  assert.match(src,/<input id="photo" type="file" accept="image\/\*" hidden>/);
   const browser=page();
+  browser.$('#chooseCoverPhoto').onclick();
+  assert.equal(browser.$('#photo').clicks,1);
+  assert.equal(browser.$('#coverCameraFile').clicks,0);
   for (const [button,capture,signature] of [['#photoCamera','#coverCameraFile',false],['#signatureCamera','#signatureCameraFile',true]]) {
     browser.$(button).onclick();
     assert.equal(browser.$(capture).clicks,1); // before even one asynchronous tick

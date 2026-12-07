@@ -298,61 +298,191 @@ async function startScan(){
  }catch(e){if(live()){stopScan();msg.textContent='Camera unavailable: '+(e.message||'Allow camera access and retry.')+scanPermissionHelp()+' You can enter the ISBN manually.'}}
 }
 const fields=[['title','Title'],['subtitle','Subtitle'],['author','Author(s)'],['isbn','ISBN'],['publisher','Publisher'],['published','Publication Date'],['pages','Pages','number'],['genre','Genre / Categories'],['series','Series'],['volume','Volume'],['language','Language'],['shelf','Bookcase / Shelf'],['acquired','Date Acquired','date'],['price','Purchase Price','number'],['edition','Edition'],['condition','Condition']];
-// Conservative cover detection: compare against sampled background colours, locate the
-// largest connected foreground and validate its four corners. Low-confidence photos
-// retain a full-frame selection for manual adjustment rather than silently cropping.
 function validQuad(q){if(q.length!==4||q.some(p=>!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)))return false;let area=0;for(let i=0;i<4;i++){const a=q[i],b=q[(i+1)%4],c=q[(i+2)%4];if((b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x)<=.0001)return false;area+=a.x*b.y-a.y*b.x}return area>.025}
-function detectCoverQuad(data,w,h){const frame=[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}],samples=[];for(let x=0;x<w;x+=Math.max(1,Math.floor(w/24))){for(const y of [0,h-1]){const i=(y*w+x)*4;samples.push([data[i],data[i+1],data[i+2]])}}for(let y=0;y<h;y+=Math.max(1,Math.floor(h/24))){for(const x of [0,w-1]){const i=(y*w+x)*4;samples.push([data[i],data[i+1],data[i+2]])}}const bg=[0,1,2].map(c=>samples.map(a=>a[c]).sort((a,b)=>a-b)[Math.floor(samples.length/2)]);const distances=samples.map(a=>Math.hypot(...a.map((v,c)=>v-bg[c]))).sort((a,b)=>a-b),threshold=Math.max(38,distances[Math.floor(distances.length*.9)]+20);const mask=new Uint8Array(w*h);for(let i=0;i<mask.length;i++){const k=i*4;mask[i]=Math.hypot(data[k]-bg[0],data[k+1]-bg[1],data[k+2]-bg[2])>threshold?1:0}const visited=new Uint8Array(w*h),queue=new Int32Array(w*h);let best=[];for(let i=0;i<mask.length;i++){if(!mask[i]||visited[i])continue;let head=0,tail=1;queue[0]=i;visited[i]=1;while(head<tail){const p=queue[head++],x=p%w,y=Math.floor(p/w);for(const n of [x?p-1:-1,x<w-1?p+1:-1,y?p-w:-1,y<h-1?p+w:-1])if(n>=0&&mask[n]&&!visited[n]){visited[n]=1;queue[tail++]=n}}if(tail>best.length)best=Array.from(queue.subarray(0,tail))}if(best.length<w*h*.10||best.length>w*h*.93)return {points:frame,detected:false};const extrema=[Infinity,-Infinity,-Infinity,Infinity],q=[null,null,null,null];for(const p of best){const x=(p%w)/(w-1),y=Math.floor(p/w)/(h-1),a=[x+y,x-y,x+y,x-y];for(let i=0;i<4;i++)if((i===0||i===3)?a[i]<extrema[i]:a[i]>extrema[i]){extrema[i]=a[i];q[i]={x,y}}}if(!validQuad(q)||q.some(p=>p.x<.008||p.y<.008||p.x>.992||p.y>.992))return {points:frame,detected:false};return {points:q,detected:true}}
+function detectCoverQuad(data, width, height) {
+  const points = photoEdgeQuad(data, width, height);
+  return {points:points || fullPhotoFrame(), detected:Boolean(points)};
+}
 function quadMap(q,u,v){const [a,b,c,d]=q,dx1=b.x-c.x,dx2=d.x-c.x,dy1=b.y-c.y,dy2=d.y-c.y,dx3=a.x-b.x+c.x-d.x,dy3=a.y-b.y+c.y-d.y,det=dx1*dy2-dx2*dy1;const g= Math.abs(det)>1e-10?(dx3*dy2-dx2*dy3)/det:0,h=Math.abs(det)>1e-10?(dx1*dy3-dx3*dy1)/det:0,den=1+g*u+h*v;return {x:(a.x+(b.x-a.x+g*b.x)*u+(d.x-a.x+h*d.x)*v)/den,y:(a.y+(b.y-a.y+g*b.y)*u+(d.y-a.y+h*d.y)*v)/den}}
 function fullPhotoFrame() {
   return [{x:0, y:0}, {x:1, y:0}, {x:1, y:1}, {x:0, y:1}];
 }
 
-// Find four straight edges even when the tabletop or the book artwork is patterned.
-// Compare samples on either side of each line. Require agreement along the line
-// so a strong spot, such as a reflection, cannot determine a corner on its own.
-function photoEdgeQuad(data, width, height) {
-  const findLine = (vertical, farSide) => {
-    const along = vertical ? height : width;
-    const across = vertical ? width : height;
-    let best = null;
-    const first = Math.ceil(across * (farSide ? .54 : .025));
-    const last = Math.floor(across * (farSide ? .975 : .46));
-    const offset = Math.max(1, Math.round(across / 110));
-    for (let angle = -8; angle <= 8; angle++) {
-      const slope = angle * .045;
-      for (let center = first; center <= last; center++) {
-        let score = 0, hits = 0, count = 0;
-        for (let step = 0; step <= 32; step++) {
-          const u = .24 + .52 * step / 32;
-          const pos = Math.round(center + across * slope * (u - .5));
-          const coord = Math.round((along - 1) * u);
-          if (pos < offset || pos >= across - offset) continue;
-          const px = vertical ? coord * width + pos : pos * width + coord;
-          const stride = vertical ? offset : offset * width;
-          const a = 4 * (px - stride), b = 4 * (px + stride);
-          const delta = (Math.abs(data[a] - data[b]) + Math.abs(data[a+1] - data[b+1]) + Math.abs(data[a+2] - data[b+2])) / 3;
-          score += Math.min(75, delta);
-          if (delta >= 18) hits++;
-          count++;
-        }
-        if (count < 25 || hits < count * .72) continue;
-        score = score / count - Math.abs(slope) * 2;
-        if (score >= 27 && (!best || score > best.score)) best = {slope, intercept:center/(across-1)-slope*.5, score};
+// Score a change of material separately from a change in illumination. The
+// outside of a cast shadow often has the same hue as the surrounding table.
+function coverEdgeMaps(data, width, height) {
+  const size = width * height;
+  const rgb = new Float32Array(3 * size);
+  const palette = [];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const p = y * width + x;
+      const left = x ? p-1 : p, right = x+1 < width ? p+1 : p;
+      const top = y ? p-width : p, bottom = y+1 < height ? p+width : p;
+      for (let c=0; c<3; c++) {
+        rgb[3*p+c] = (4*data[4*p+c] + data[4*left+c] + data[4*right+c] +
+          data[4*top+c] + data[4*bottom+c]) / 8;
+      }
+      if (((!x || x===width-1) && y%6===0) || ((!y || y===height-1) && x%6===0)) {
+        const r=rgb[3*p], g=rgb[3*p+1], b=rgb[3*p+2];
+        if (!palette.some(a=>Math.abs(r-a[0])+Math.abs(g-a[1])+Math.abs(b-a[2])<35)) palette.push([r,g,b]);
       }
     }
-    return best;
+  }
+  const background = new Float32Array(size);
+  for (let p=0; p<size; p++) {
+    const r=rgb[3*p], g=rgb[3*p+1], b=rgb[3*p+2];
+    let best = 100;
+    for (const [pr,pg,pb] of palette) {
+      const dr=r-pr, dg=g-pg, db=b-pb;
+      const light=(dr+dg+db)/3, ratio=(r+g+b+25)/(pr+pg+pb+25);
+      const additive=(Math.abs(dr-light)+Math.abs(dg-light)+Math.abs(db-light))/3;
+      const scaled=(Math.abs(r-pr*ratio)+Math.abs(g-pg*ratio)+Math.abs(b-pb*ratio))/3;
+      const distance=Math.min(additive,scaled) + Math.abs(light)*.13;
+      if (distance<best) best=distance;
+    }
+    background[p]=best;
+  }
+  function axisMaps(vertical) {
+    const across=vertical?width:height, along=vertical?height:width, stride=vertical?1:width;
+    const radius=Math.max(2,Math.min(5,Math.round(across*.025)));
+    const maps=[new Float32Array(size),new Float32Array(size)];
+    for (let u=0; u<along; u++) for (let v=2; v<across-2; v++) {
+      const p=vertical?u*width+v:v*width+u, wide=Math.min(radius,v,across-1-v)*stride;
+      const l=3*(p-stride), r=3*(p+stride), wl=3*(p-wide), wr=3*(p+wide);
+      let narrow=0, broad=0, consistency=0;
+      for (let c=0; c<3; c++) {
+        const step=rgb[r+c]-rgb[l+c], sustained=rgb[wr+c]-rgb[wl+c];
+        narrow+=Math.abs(step); broad+=Math.abs(sustained);
+        if (step*sustained>0) consistency+=Math.min(Math.abs(step),Math.abs(sustained));
+      }
+      narrow/=3; broad/=3; consistency/=3;
+      // A thin printed rule has opposite transitions nearby. A penumbra
+      // changes brightness over several pixels. Reward a sustained sharp step.
+      const sharp=Math.min(1,narrow/(broad+1)*1.35);
+      const edge=Math.min(45,consistency)*(.3+.7*sharp) + Math.min(20,narrow)*.24;
+      const far=Math.min(radius*2,v,across-1-v)*stride;
+      const material=((background[p+wide]-background[p-wide]) + (background[p+far]-background[p-far]))/2;
+      for (let side=0; side<2; side++) {
+        const inward=side ? -material : material;
+        maps[side][p]=Math.max(0,edge*(.72+Math.max(-.45,Math.min(.75,inward/22))));
+      }
+    }
+    return maps;
+  }
+  return {vertical:axisMaps(true), horizontal:axisMaps(false)};
+}
+
+// Vote for straight boundaries anywhere in the image. Keep distinct lines
+// and prefix sums so each candidate can be scored between its actual corners.
+function coverLines(map,width,height,vertical) {
+  const across=vertical?width:height, along=vertical?height:width, mid=(along-1)/2;
+  const edges=[];
+  for (let u=0; u<along; u++) for (let v=2; v<across-2; v++) {
+    const p=vertical?u*width+v:v*width+u, stride=vertical?1:width, strength=map[p];
+    if (strength>=5 && strength>=map[p-stride] && strength>map[p+stride]) edges.push([u-mid,v,strength]);
+  }
+  const peaks=[];
+  for (let angle=-16; angle<=16; angle++) {
+    const slope=angle/20, votes=new Float32Array(across);
+    for (const [u,v,strength] of edges) {
+      const center=Math.round(v-u*slope);
+      if (center>0 && center<across-1) votes[center]+=Math.min(32,strength);
+    }
+    for (let v=2; v<across-2; v++) {
+      if (votes[v]>=votes[v-1] && votes[v]>votes[v+1]) {
+        const score=votes[v]+(votes[v-1]+votes[v+1])*.7;
+        if (score>along*.7) peaks.push({center:v,slope,score});
+      }
+    }
+  }
+  peaks.sort((a,b)=>b.score-a.score);
+  const lines=[];
+  for (const peak of peaks) {
+    if (lines.some(l=>Math.abs(l.center-peak.center)<3.3 && Math.abs(l.slope-peak.slope)*along<9)) continue;
+    const {center,slope}=peak, prefix=new Float32Array(along+1), hits=new Float32Array(along+1);
+    const intercept=center-slope*mid;
+    for (let u=0; u<along; u++) {
+      const v=Math.round(intercept+slope*u), p=vertical?u*width+v:v*width+u, stride=vertical?1:width;
+      const strength=v<2 || v>=across-2 ? 0 : Math.max(map[p],map[p-stride]*.84,map[p+stride]*.84);
+      prefix[u+1]=prefix[u]+Math.min(34,strength);
+      hits[u+1]=hits[u]+Number(strength>=5.5);
+    }
+    lines.push({center,slope,intercept,prefix,hits});
+    if (lines.length===11) break;
+  }
+  return lines;
+}
+
+function coverSideScore(line,start,end) {
+  const clamp = n=>Math.max(0,Math.min(line.prefix.length-1,Math.round(n)));
+  const a=clamp(start), b=clamp(end), len=b-a;
+  if (len<12) return 0;
+  const slice=(arr,i,j)=>(arr[j]-arr[i])/(j-i);
+  const coverage=slice(line.hits,a,b);
+  if (coverage<.56) return 0;
+  const inset=Math.max(3,Math.round(len*.17));
+  const corners=Math.min(slice(line.prefix,a,a+inset),slice(line.prefix,b-inset,b));
+  // A seam on a countertop continues well past the alleged book corners.
+  const lo=clamp(a-inset), hi=clamp(b+inset);
+  const extension=((a>lo ? slice(line.prefix,lo,a) : 0)+(hi>b ? slice(line.prefix,b,hi) : 0))/2;
+  return (.62*slice(line.prefix,a,b)+.38*corners)*coverage - .23*extension;
+}
+
+function photoEdgeQuad(data,width,height) {
+  if (Math.min(width,height)<20) return null;
+  const maps=coverEdgeMaps(data,width,height);
+  const [left,right]=maps.vertical.map(m=>coverLines(m,width,height,true));
+  const [top,bottom]=maps.horizontal.map(m=>coverLines(m,width,height,false));
+  const intersect=(v,h)=>{
+    const x=(v.intercept+v.slope*h.intercept)/(1-v.slope*h.slope);
+    return {x,y:h.intercept+h.slope*x};
   };
-  const left = findLine(true, false), right = findLine(true, true);
-  const top = findLine(false, false), bottom = findLine(false, true);
-  if (!left || !right || !top || !bottom) return null;
-  const intersect = (v, h) => {
-    const x = (v.intercept + v.slope * h.intercept) / (1 - v.slope * h.slope);
-    return {x, y:h.intercept+h.slope*x};
-  };
-  const points = [intersect(left,top), intersect(right,top), intersect(right,bottom), intersect(left,bottom)];
-  if (!validQuad(points) || points.some(p => p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1)) return null;
-  return points;
+  let best=null;
+  const candidates=[];
+  for (const l of left) for (const r of right) {
+    if (r.center-l.center<width*.19 || Math.abs(r.slope-l.slope)>.65) continue;
+    for (const t of top) for (const b of bottom) {
+      if (b.center-t.center<height*.19 || Math.abs(t.slope-b.slope)>.65) continue;
+      const q=[intersect(l,t),intersect(r,t),intersect(r,b),intersect(l,b)];
+      if (q.some(p=>p.x<.5 || p.y<.5 || p.x>width-1.5 || p.y>height-1.5)) continue;
+      const [tl,tr,br,bl]=q;
+      const area=((br.x-tl.x)*(bl.y-tr.y)-(br.y-tl.y)*(bl.x-tr.x))/(2*width*height);
+      if (area<.125 || area>.96) continue;
+      const scores=[coverSideScore(l,tl.y,bl.y),coverSideScore(r,tr.y,br.y),
+        coverSideScore(t,tl.x,tr.x),coverSideScore(b,bl.x,br.x)];
+      const weakest=Math.min(...scores);
+      if (weakest<4.5) continue;
+      const mean=scores.reduce((sum,n)=>sum+n,0)/4;
+      const score=(.58*mean+.42*weakest)*Math.pow(area,.42);
+      if (score<5.5) continue;
+      const candidate={q,score,weakest,area};
+      candidates.push(candidate);
+      if (!best || score>best.score) best=candidate;
+    }
+  }
+  if (!best) return null;
+  // An inset title panel can have stronger edges than the book itself.
+  // Prefer an independently supported outer cover when all four of its
+  // sides surround the panel by a visible margin.
+  const inner=best;
+  const margin=Math.max(2,Math.min(width,height)*.025);
+  function surroundsPanel(candidate) {
+    if (candidate.area<inner.area*1.55 || candidate.weakest<7 ||
+        candidate.score<inner.score*.48) return false;
+    return candidate.q.every((a,i)=>{
+      const b=candidate.q[(i+1)%4], dx=b.x-a.x, dy=b.y-a.y;
+      const required=margin*Math.hypot(dx,dy);
+      return inner.q.every(p=>dx*(p.y-a.y)-dy*(p.x-a.x)>required);
+    });
+  }
+  let outer=null;
+  for (const candidate of candidates) {
+    if ((!outer || candidate.score>outer.score) && surroundsPanel(candidate)) outer=candidate;
+  }
+  if (outer) best=outer;
+  const points=best.q.map(p=>({x:p.x/(width-1),y:p.y/(height-1)}));
+  return validQuad(points) ? points : null;
 }
 
 // Isolate ink on a mostly light sheet. A local average separates handwriting
@@ -404,10 +534,7 @@ function suggestPhotoFrame(data, w, h, signature) {
     const ink = detectSignatureInk(data,w,h);
     if (ink && validQuad(ink)) return {points:ink, detected:true};
   }
-  const color = detectCoverQuad(data,w,h);
-  if (color.detected) return color;
-  const edges = photoEdgeQuad(data,w,h);
-  return {points:edges || fullPhotoFrame(), detected:Boolean(edges)};
+  return detectCoverQuad(data,w,h);
 }
 
 function softenPhotoShadows(image) {
@@ -668,7 +795,7 @@ function durationText(v){const n=Math.max(0,Math.floor(Number(v)||0));return Mat
 function durationInputs(v){const n=Math.max(0,Math.floor(Number(v)||0));return '<div class="duration-fields">'+[['durationHours','Hours',Math.floor(n/60),9999],['durationMins','Minutes',n%60,59]].map(([k,l,x,max])=>'<div><label for="'+k+'">'+l+'</label><div class="row duration-step"><button type="button" class="secondary" data-step="-1" data-target="'+k+'" aria-label="Decrease '+l+'">−</button><input id="'+k+'" name="'+k+'" type="number" inputmode="numeric" min="0" max="'+max+'" step="1" value="'+x+'"><button type="button" class="secondary" data-step="1" data-target="'+k+'" aria-label="Increase '+l+'">+</button></div></div>').join('')+'</div>'}
 function bookDetailFields(b){return [...fields,['format','Format'],['digitalPlatform','Digital Platform'],['asin','ASIN'],['narrator','Narrator'],['borrowedSource','Borrowed From'],['returnDueDate','Return Due Date'],['status','Reading Status'],['priority','Priority'],['currentPage','Current Page'],['signedBy','Signed By'],['signatureType','Signature Type'],['signedDate','Date Signed'],['signingEvent','Signing Event'],['signatureNotes','Signature Notes'],['retailValue','Original Retail Price'],['marketValue','Market Value'],['replacementValue','Replacement Cost'],['valuationSource','Valuation Source'],['valuationDate','Valuation Date'],['valuationNotes','Valuation Notes'],['description','Description'],['notes','My Thoughts and Feelings'],['quotes','Favorite Quotes'],['wishNotes','Wishlist / Reading Notes'],['targetPrice','Target Price']].filter(([k])=>b[k]!=null&&String(b[k]).trim()!=='').map(([k,l])=>'<div><dt>'+esc(l)+'</dt><dd>'+esc(k==='genre'?bookGenres(b).join(', '):b[k])+'</dd></div>').join('')}
 function viewBook(id){const b=books.find(x=>x.id===id);if(!b)return;modal.dataset.bookEditor='';modal.oninput=modal.onchange=modal.oncancel=null;modal.style.maxHeight=modal.style.top=modal.style.bottom=modal.style.margin='';modal.innerHTML='<div class="book-actions row spread"><h2>Book Details</h2><div class="row"><button id="editDetails">Edit</button><button class="secondary" onclick="closeModal()">Close</button></div></div><div class="row detail-hero">'+cover(b,true)+'<div><h2>'+esc(b.title)+'</h2><p>'+esc(b.author||'Unknown author')+'</p>'+'<p>'+[['Owned',b.owned&&!b.borrowed],['Read',b.status==='Finished'],['TBR',b.tbr],['Wishlist',b.wishlist],['Borrowed',b.borrowed],['Book Club',b.bookClub],['Signed Copy',b.signed],['First Edition',b.firstEdition],['ARC',b.arc]].filter(x=>x[1]).map(x=>'<span class="pill">'+x[0]+'</span>').join('')+'</p></div></div><div class="detail-rating">'+ratingStars(b.rating)+'</div><dl class="book-detail-list">'+bookDetailFields(b)+(known(b.durationMinutes)&&Number(b.durationMinutes)>0?'<div><dt>Audiobook Duration</dt><dd>'+durationText(b.durationMinutes)+'</dd></div>':'')+'</dl>'+(b.signaturePhoto?'<h3>Signature Photo</h3>'+signaturePhotoImage(b.signaturePhoto):'')+'<h3>Reading History</h3>'+((b.readings||[]).map(x=>'<p>'+esc(x.started||'Unknown start')+' → '+esc(x.finished||'In progress')+(x.note?' · '+esc(x.note):'')+'</p>').join('')||'<p class="muted">No reading dates recorded.</p>');$('#editDetails').onclick=()=>editBook(id,{},true);bookDialogLayout()}
-function editBook(id,prefill={},forceEdit=false){if(tab==='more'&&moreTab==='health'&&healthField)healthScroll=true;const existing=books.find(b=>b.id===id);if(existing&&!forceEdit){viewBook(id);return}const b=existing||{owned:false,tbr:false,wishlist:false,borrowed:false,bookClub:false,status:'Not started',rating:0,readings:[],...prefill,language:['en','eng'].includes(prefill.language)?'English':prefill.language||'English'};modal.dataset.bookEditor='true';let currentCover=b.cover||'',signaturePhoto=b.signaturePhoto||'',rating=quarterRating(b.rating),lastStar=0,crop=coverCrop(b),readings=JSON.parse(JSON.stringify(b.readings||[]));const dup=books.find(x=>x.id!==id&&b.isbn&&normISBN(x.isbn)===normISBN(b.isbn));modal.innerHTML=`<div class="book-actions row spread"><h2>${existing?'Edit Book':'Add Book'}</h2><div class="row"><button type="submit" form="bookform">${rapidActive&&!existing?'Save &amp; Scan Next':'Save'}</button><button type="button" class="secondary" id="closeEditor">Close</button></div></div>${dup?`<div class="card">An edition with this ISBN is already logged: ${esc(dup.title)}. <button data-id="${esc(dup.id)}" onclick="editBook(this.dataset.id)">Open Existing Record</button></div>`:''}<div class="row"><div id="coverPreview">${cover(b,true)}</div><div style="flex:1"><label>Personal Cover Photo</label><button type="button" id="photoCamera" class="primary action-button" aria-label="Take Cover Photo">Take Cover Photo</button><input id="coverCameraFile" type="file" accept="image/*" capture="environment" hidden><label for="photo">Choose Existing Cover Image</label><input id="photo" type="file" accept="image/*"><label>Or Paste an HTTPS Cover Image URL</label><input id="coverURL" type="url" placeholder="https://…"><button type="button" class="secondary" id="useCoverURL">Use Image URL</button> <button type="button" class="secondary" id="findCoverWeb">Find Cover Online</button><p class="muted" id="coverNote">Verify the cover matches your edition.</p><button type="button" class="secondary" id="removeCover">Remove Cover</button></div></div><details id="cropControls"><summary>Crop / Adjust Cover</summary><label for="coverZoom">Zoom</label><input type="range" id="coverZoom" min="1" max="3" step=".05" value="${crop.zoom}"><label for="coverX">Horizontal Position</label><input type="range" id="coverX" min="0" max="100" value="${crop.x}"><label for="coverY">Vertical Position</label><input type="range" id="coverY" min="0" max="100" value="${crop.y}"><button type="button" class="secondary" id="resetCrop">Reset Crop</button></details><form id="bookform"><h3 style="margin-top:15px">Collections</h3>${[['owned','I Own This Book'],['tbr','To Be Read'],['wishlist','Wishlist'],['read','Already Read'],['bookClub','Book Club'],['borrowed','Borrowed']].map(([k,l])=>`<label class="check"><input type="checkbox" name="${k}" ${(k==='read'?b.status==='Finished':b[k])?'checked':''}> ${l}</label>`).join('')}<div id="readDateWrap" hidden><label for="readDate">Date Finished (optional; required for annual totals)</label><input type="date" id="readDate"></div><div id="borrowedWrap" hidden><label>Borrowed From (optional)</label><input name="borrowedSource" placeholder="Library, friend, Kindle Unlimited…" value="${esc(b.borrowedSource)}"><label for="borrowedDueDate">Return Due Date (optional)</label><input type="date" id="borrowedDueDate" name="returnDueDate" value="${esc(b.returnDueDate)}"></div><button type="button" class="secondary" id="acquire">Mark Acquired</button>${fields.map(([k,l,t])=>`<label for="f-${k}">${l}</label><input id="f-${k}" name="${k}" type="${t||'text'}" ${k==='title'?'required':''} ${t==='number'?'min="0" step="'+(k==='price'?'0.01':'1')+'"':''} value="${esc(b[k])}">`).join('')}<label>Format</label><select name="format">${['','Hardcover','Paperback','Mass market paperback','Other','eBook','Kindle eBook','Audiobook'].map(v=>`<option ${b.format===v?'selected':''}>${v}</option>`).join('')}</select>${[['signed','Signed by author'],['firstEdition','First edition'],['arc','Advance Reader Copy (ARC)']].map(([k,l])=>`<label class="check"><input type="checkbox" name="${k}" ${b[k]?'checked':''}>${l}</label>`).join('')}<section id="signatureDetails" class="card" ${b.signed?'':'hidden'}><h3>Signed Copy Details</h3><label>Signature Type</label><select name="signatureType">${['','Personally signed','Personalized inscription','Signed edition','Signed bookplate','Multiple author signatures'].map(v=>`<option ${b.signatureType===v?'selected':''}>${v}</option>`).join('')}</select><label>Signed by</label><input name="signedBy" value="${esc(b.signedBy)}" placeholder="Author name"><label>Date signed (optional)</label><input type="date" name="signedDate" value="${esc(b.signedDate)}"><label>Signing Event or Location</label><input name="signingEvent" value="${esc(b.signingEvent)}"><label>Inscription or Memories</label><textarea name="signatureNotes" rows="3">${esc(b.signatureNotes)}</textarea><label>Photograph of Signed Page</label><div id="signaturePreview">${signaturePhotoImage(signaturePhoto)}</div><button type="button" id="signatureCamera" class="primary action-button" aria-label="Take Signature Photo">Take Signature Photo</button><input id="signatureCameraFile" type="file" accept="image/*" capture="environment" hidden><label for="signatureFile">Choose Existing Signature Image</label><input id="signatureFile" type="file" accept="image/*"><button type="button" class="secondary" id="removeSignature">Remove Signature Photo</button></section><section class="card"><h3>Optional Valuation</h3><p class="muted">Purchase price is above. Enter USD amounts only when known. Physical copies count toward insurance totals.</p>${b.retailSource?`<p class="muted">Suggested retail price: ${esc(b.retailSource)} · ${esc(b.retailDate)}. Verify the format and price before saving.</p>`:""}${[['retailValue','Original retail price'],['marketValue','Estimated market value'],['replacementValue','Estimated replacement cost']].map(([k,l])=>`<label>${l} ($)</label><input name="${k}" type="number" min="0" step="0.01" value="${esc(b[k])}">`).join('')}<label>Valuation Source</label><select name="valuationSource">${['','Personal estimate','Publisher retail price','Comparable online sale','Professional appraisal','Purchase receipt'].map(v=>`<option ${b.valuationSource===v?'selected':''}>${v}</option>`).join('')}</select><label>Valuation Date</label><input type="date" name="valuationDate" value="${esc(b.valuationDate)}"><label>Valuation Notes / Evidence Links</label><textarea name="valuationNotes" rows="3">${esc(b.valuationNotes)}</textarea></section><label>Digital platform (optional)</label><input name="digitalPlatform" placeholder="Kindle, Audible, etc." value="${esc(b.digitalPlatform)}"><label>ASIN (optional)</label><input name="asin" value="${esc(b.asin)}"><label>Narrator (optional)</label><input name="narrator" value="${esc(b.narrator)}"><label>Audiobook Duration (optional)</label>${durationInputs(b.durationMinutes)}<label>Description</label><textarea name="description" rows="4">${esc(b.description)}</textarea><h3 style="margin-top:20px">Reading Journal</h3><label>Status</label><select name="status">${['Not started','Reading','Finished','Did not finish'].map(v=>`<option ${b.status===v?'selected':''}>${v}</option>`).join('')}</select><label>Priority</label><select name="priority">${['Normal','High','Next up','Low'].map(v=>`<option ${b.priority===v?'selected':''}>${v}</option>`).join('')}</select><label>Current Page</label><input name="currentPage" type="number" min="0" value="${esc(b.currentPage)}"><label>My Rating</label><div class="row" id="rating"></div><label>My Thoughts and Feelings</label><textarea name="notes" rows="5">${esc(b.notes)}</textarea><label>Favorite Quotes</label><textarea name="quotes" rows="3">${esc(b.quotes)}</textarea><label>Wishlist / Reading Notes</label><textarea name="wishNotes" rows="2">${esc(b.wishNotes)}</textarea><label>Target Price</label><input name="targetPrice" type="number" min="0" step="0.01" value="${esc(b.targetPrice)}"><h3 style="margin-top:20px">Reading History</h3><div id="readingHistory"></div><label>Started</label><input id="started" type="date"><label>Finished (leave blank if still reading)</label><input id="finished" type="date"><p><button type="button" class="secondary" id="addReading">Record Reading Session</button></p><div class="row"><button type="submit" class="primary action-button">${rapidActive&&!existing?'Save &amp; Scan Next':'Save book'}</button>${rapidActive&&!existing?'<button type="submit" class="secondary" id="saveFinish">Save &amp; Finish</button>':''}${existing?'<button type="button" class="danger" id="deleteBook">Delete</button>':''}</div></form>`;bookDialogLayout();const form=$('#bookform');let dirty=false;modal.oninput=()=>{dirty=true};modal.onchange=()=>{dirty=true};$('#closeEditor').onclick=()=>{if((dirty||coverPending||signaturePending)&&!confirm('Discard unsaved changes?'))return;closeModal()};modal.oncancel=e=>{if((dirty||coverPending||signaturePending)&&!confirm('Discard unsaved changes?'))e.preventDefault()};const read=form.elements.read,ownedBox=form.elements.owned,borrowed=form.elements.borrowed,statusBox=form.elements.status,tbr=form.elements.tbr;
+function editBook(id,prefill={},forceEdit=false){if(tab==='more'&&moreTab==='health'&&healthField)healthScroll=true;const existing=books.find(b=>b.id===id);if(existing&&!forceEdit){viewBook(id);return}const b=existing||{owned:false,tbr:false,wishlist:false,borrowed:false,bookClub:false,status:'Not started',rating:0,readings:[],...prefill,language:['en','eng'].includes(prefill.language)?'English':prefill.language||'English'};modal.dataset.bookEditor='true';let currentCover=b.cover||'',signaturePhoto=b.signaturePhoto||'',rating=quarterRating(b.rating),lastStar=0,crop=coverCrop(b),readings=JSON.parse(JSON.stringify(b.readings||[]));const dup=books.find(x=>x.id!==id&&b.isbn&&normISBN(x.isbn)===normISBN(b.isbn));modal.innerHTML=`<div class="book-actions row spread"><h2>${existing?'Edit Book':'Add Book'}</h2><div class="row"><button type="submit" form="bookform">${rapidActive&&!existing?'Save &amp; Scan Next':'Save'}</button><button type="button" class="secondary" id="closeEditor">Close</button></div></div>${dup?`<div class="card">An edition with this ISBN is already logged: ${esc(dup.title)}. <button data-id="${esc(dup.id)}" onclick="editBook(this.dataset.id)">Open Existing Record</button></div>`:''}<div class="row"><div id="coverPreview">${cover(b,true)}</div><div class="book-cover-controls"><label id="coverPhotoTitle">Personal Cover Photo</label><div class="cover-photo-actions" role="group" aria-labelledby="coverPhotoTitle"><button type="button" id="photoCamera" class="primary action-button" aria-label="Take Cover Photo">Take Cover Photo</button><button type="button" id="chooseCoverPhoto" class="primary action-button">Choose Cover Photo</button></div><input id="coverCameraFile" type="file" accept="image/*" capture="environment" hidden><input id="photo" type="file" accept="image/*" hidden><label for="coverURL">Or Paste a Cover Image URL</label><input id="coverURL" type="url" placeholder="https://…"><button type="button" class="secondary" id="useCoverURL">Use Image URL</button> <button type="button" class="secondary" id="findCoverWeb">Find Cover Online</button><p class="muted" id="coverNote">Verify the cover matches your edition.</p><button type="button" class="secondary" id="removeCover">Remove Cover</button></div></div><details id="cropControls"><summary>Crop / Adjust Cover</summary><label for="coverZoom">Zoom</label><input type="range" id="coverZoom" min="1" max="3" step=".05" value="${crop.zoom}"><label for="coverX">Horizontal Position</label><input type="range" id="coverX" min="0" max="100" value="${crop.x}"><label for="coverY">Vertical Position</label><input type="range" id="coverY" min="0" max="100" value="${crop.y}"><button type="button" class="secondary" id="resetCrop">Reset Crop</button></details><form id="bookform"><h3 style="margin-top:15px">Collections</h3>${[['owned','I Own This Book'],['tbr','To Be Read'],['wishlist','Wishlist'],['read','Already Read'],['bookClub','Book Club'],['borrowed','Borrowed']].map(([k,l])=>`<label class="check"><input type="checkbox" name="${k}" ${(k==='read'?b.status==='Finished':b[k])?'checked':''}> ${l}</label>`).join('')}<div id="readDateWrap" hidden><label for="readDate">Date Finished (optional; required for annual totals)</label><input type="date" id="readDate"></div><div id="borrowedWrap" hidden><label>Borrowed From (optional)</label><input name="borrowedSource" placeholder="Library, friend, Kindle Unlimited…" value="${esc(b.borrowedSource)}"><label for="borrowedDueDate">Return Due Date (optional)</label><input type="date" id="borrowedDueDate" name="returnDueDate" value="${esc(b.returnDueDate)}"></div><button type="button" class="secondary" id="acquire">Mark Acquired</button>${fields.map(([k,l,t])=>`<label for="f-${k}">${l}</label><input id="f-${k}" name="${k}" type="${t||'text'}" ${k==='title'?'required':''} ${t==='number'?'min="0" step="'+(k==='price'?'0.01':'1')+'"':''} value="${esc(b[k])}">`).join('')}<label>Format</label><select name="format">${['','Hardcover','Paperback','Mass market paperback','Other','eBook','Kindle eBook','Audiobook'].map(v=>`<option ${b.format===v?'selected':''}>${v}</option>`).join('')}</select>${[['signed','Signed by author'],['firstEdition','First edition'],['arc','Advance Reader Copy (ARC)']].map(([k,l])=>`<label class="check"><input type="checkbox" name="${k}" ${b[k]?'checked':''}>${l}</label>`).join('')}<section id="signatureDetails" class="card" ${b.signed?'':'hidden'}><h3>Signed Copy Details</h3><label>Signature Type</label><select name="signatureType">${['','Personally signed','Personalized inscription','Signed edition','Signed bookplate','Multiple author signatures'].map(v=>`<option ${b.signatureType===v?'selected':''}>${v}</option>`).join('')}</select><label>Signed by</label><input name="signedBy" value="${esc(b.signedBy)}" placeholder="Author name"><label>Date signed (optional)</label><input type="date" name="signedDate" value="${esc(b.signedDate)}"><label>Signing Event or Location</label><input name="signingEvent" value="${esc(b.signingEvent)}"><label>Inscription or Memories</label><textarea name="signatureNotes" rows="3">${esc(b.signatureNotes)}</textarea><label>Photograph of Signed Page</label><div id="signaturePreview">${signaturePhotoImage(signaturePhoto)}</div><button type="button" id="signatureCamera" class="primary action-button" aria-label="Take Signature Photo">Take Signature Photo</button><input id="signatureCameraFile" type="file" accept="image/*" capture="environment" hidden><label for="signatureFile">Choose Existing Signature Image</label><input id="signatureFile" type="file" accept="image/*"><button type="button" class="secondary" id="removeSignature">Remove Signature Photo</button></section><section class="card"><h3>Optional Valuation</h3><p class="muted">Purchase price is above. Enter USD amounts only when known. Physical copies count toward insurance totals.</p>${b.retailSource?`<p class="muted">Suggested retail price: ${esc(b.retailSource)} · ${esc(b.retailDate)}. Verify the format and price before saving.</p>`:""}${[['retailValue','Original retail price'],['marketValue','Estimated market value'],['replacementValue','Estimated replacement cost']].map(([k,l])=>`<label>${l} ($)</label><input name="${k}" type="number" min="0" step="0.01" value="${esc(b[k])}">`).join('')}<label>Valuation Source</label><select name="valuationSource">${['','Personal estimate','Publisher retail price','Comparable online sale','Professional appraisal','Purchase receipt'].map(v=>`<option ${b.valuationSource===v?'selected':''}>${v}</option>`).join('')}</select><label>Valuation Date</label><input type="date" name="valuationDate" value="${esc(b.valuationDate)}"><label>Valuation Notes / Evidence Links</label><textarea name="valuationNotes" rows="3">${esc(b.valuationNotes)}</textarea></section><label>Digital platform (optional)</label><input name="digitalPlatform" placeholder="Kindle, Audible, etc." value="${esc(b.digitalPlatform)}"><label>ASIN (optional)</label><input name="asin" value="${esc(b.asin)}"><label>Narrator (optional)</label><input name="narrator" value="${esc(b.narrator)}"><label>Audiobook Duration (optional)</label>${durationInputs(b.durationMinutes)}<label>Description</label><textarea name="description" rows="4">${esc(b.description)}</textarea><h3 style="margin-top:20px">Reading Journal</h3><label>Status</label><select name="status">${['Not started','Reading','Finished','Did not finish'].map(v=>`<option ${b.status===v?'selected':''}>${v}</option>`).join('')}</select><label>Priority</label><select name="priority">${['Normal','High','Next up','Low'].map(v=>`<option ${b.priority===v?'selected':''}>${v}</option>`).join('')}</select><label>Current Page</label><input name="currentPage" type="number" min="0" value="${esc(b.currentPage)}"><label>My Rating</label><div class="row" id="rating"></div><label>My Thoughts and Feelings</label><textarea name="notes" rows="5">${esc(b.notes)}</textarea><label>Favorite Quotes</label><textarea name="quotes" rows="3">${esc(b.quotes)}</textarea><label>Wishlist / Reading Notes</label><textarea name="wishNotes" rows="2">${esc(b.wishNotes)}</textarea><label>Target Price</label><input name="targetPrice" type="number" min="0" step="0.01" value="${esc(b.targetPrice)}"><h3 style="margin-top:20px">Reading History</h3><div id="readingHistory"></div><label>Started</label><input id="started" type="date"><label>Finished (leave blank if still reading)</label><input id="finished" type="date"><p><button type="button" class="secondary" id="addReading">Record Reading Session</button></p><div class="row"><button type="submit" class="primary action-button">${rapidActive&&!existing?'Save &amp; Scan Next':'Save book'}</button>${rapidActive&&!existing?'<button type="submit" class="secondary" id="saveFinish">Save &amp; Finish</button>':''}${existing?'<button type="button" class="danger" id="deleteBook">Delete</button>':''}</div></form>`;bookDialogLayout();const form=$('#bookform');let dirty=false;modal.oninput=modal.onchange=e=>{if(e.target.type!=='file')dirty=true};$('#closeEditor').onclick=()=>{if((dirty||coverPending||signaturePending)&&!confirm('Discard unsaved changes?'))return;closeModal()};modal.oncancel=e=>{if((dirty||coverPending||signaturePending)&&!confirm('Discard unsaved changes?'))e.preventDefault()};const read=form.elements.read,ownedBox=form.elements.owned,borrowed=form.elements.borrowed,statusBox=form.elements.status,tbr=form.elements.tbr;
 function syncCollections(){read.checked=statusBox.value==='Finished';$('#readDateWrap').hidden=!read.checked;$('#borrowedWrap').hidden=!borrowed.checked;if(read.checked)tbr.checked=false}
 read.onchange=()=>{statusBox.value=read.checked?'Finished':statusBox.value==='Finished'?'Not started':statusBox.value;syncCollections()};statusBox.onchange=syncCollections;tbr.onchange=()=>{if(tbr.checked&&read.checked){statusBox.value='Not started';syncCollections()}};ownedBox.onchange=()=>{if(ownedBox.checked)borrowed.checked=false;syncCollections()};borrowed.onchange=()=>{if(borrowed.checked)ownedBox.checked=false;syncCollections()};syncCollections();
 const genreInput=form.elements.genre;let selectedGenres=bookGenres(b).slice();genreInput.value='';genreInput.placeholder='Search or add a genre';genreInput.autocomplete='off';
@@ -708,6 +835,10 @@ async function chooseBookPhoto(signature, file, camera) {
     if (signature) signaturePending=false; else coverPending=false;
   }
 }
+$('#chooseCoverPhoto').onclick=()=>{
+  if (coverPending || signaturePending) return;
+  $('#photo').click();
+};
 for (const [button,captureInput,galleryInput,signature] of [
   [$('#photoCamera'),$('#coverCameraFile'),$('#photo'),false],
   [$('#signatureCamera'),$('#signatureCameraFile'),$('#signatureFile'),true]

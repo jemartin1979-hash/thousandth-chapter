@@ -6,6 +6,8 @@
 - Under Manage → Account & Updates → Notifications, choose email, native push, both, or neither separately for each optional alert. Previous push choices carry forward.
 - New opt-in alerts cover required updates available for a tester’s distribution, annual reading and physical collection milestones, and borrowed books with a return date. Shared book additions are grouped into summaries.
 - Enter an optional Return Due Date on a borrowed book to enable a due-day alert around 9 a.m. in the time zone where you entered the date.
+- Cover auto-crop looks for the book’s four outer edges on colored or textured surfaces and checks for cast shadows and inset artwork. You can adjust the suggested outline or keep the full photo.
+- Add and Edit Book now offer Take Cover Photo and Choose Cover Photo side by side. The link field reads “Or Paste a Cover Image URL”.
 
 # Version 1.14.2 — First-launch testing notice
 

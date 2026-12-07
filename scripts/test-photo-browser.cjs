@@ -16,6 +16,71 @@ async function openPhoto(page) {
   await page.getByRole('button', {name:'Use Crop', exact:true}).waitFor();
 }
 
+async function checkBookPhotoPicker(browser) {
+  const page=await browser.newPage({viewport:{width:320,height:640},isMobile:true,hasTouch:true});
+  try {
+    const html=fs.readFileSync('index.html','utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'');
+    await page.route('https://library.test/**',route=>route.request().resourceType()==='document' ?
+      route.fulfill({contentType:'text/html',body:html}) : route.abort());
+    await page.goto('https://library.test/');
+    await page.addStyleTag({content:css});
+    await page.addScriptTag({content:app.slice(0,app.lastIndexOf('acknowledgeTestingNotice().then('))});
+    const errors=[];
+    page.on('dialog',async dialog=>{errors.push(dialog.message());await dialog.dismiss()});
+    const original = await page.evaluate(()=>{
+      const canvas=document.createElement('canvas');canvas.width=90;canvas.height=120;
+      const ctx=canvas.getContext('2d');ctx.fillStyle='navy';ctx.fillRect(0,0,90,120);
+      const cover=canvas.toDataURL('image/png');
+      books=[{id:'known',title:'Original book',cover,owned:true,readings:[]}];
+      editBook('known',{},true);
+      return cover;
+    });
+    const choose=page.getByRole('button',{name:'Choose Cover Photo',exact:true});
+    const take=page.getByRole('button',{name:'Take Cover Photo',exact:true});
+    await choose.waitFor();
+    const boxes=await Promise.all([take.boundingBox(),choose.boundingBox()]);
+    assert.ok(Math.abs(boxes[0].y-boxes[1].y)<1 && boxes[1].x>=boxes[0].x+boxes[0].width,
+      'Both camera and gallery actions fit alongside one another at 320px');
+    assert.equal(await page.locator('#photo').isVisible(),false);
+    assert.equal(await page.getByLabel('Or Paste a Cover Image URL',{exact:true}).getAttribute('id'),'coverURL');
+    const source = await page.evaluate(()=>{
+      const canvas=document.createElement('canvas');canvas.width=180;canvas.height=250;
+      const ctx=canvas.getContext('2d');ctx.fillStyle='tan';ctx.fillRect(0,0,180,250);
+      ctx.fillStyle='teal';ctx.fillRect(32,32,120,176);
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    async function pick(files) {
+      const waiting=page.waitForEvent('filechooser');
+      await choose.focus();await choose.press('Enter');
+      const chooser=await waiting;
+      assert.equal(await chooser.element().getAttribute('capture'),null);
+      await chooser.setFiles(files);
+    }
+    const file={name:'gallery.png',mimeType:'image/png',buffer:Buffer.from(source,'base64')};
+    const preview=page.locator('#coverPreview img');
+    await pick([]);
+    assert.equal(await preview.getAttribute('src'),original);
+    await pick(file);
+    const crop=page.getByRole('dialog',{name:'Crop Book Cover'});
+    await crop.getByRole('button',{name:'Cancel',exact:true}).click();
+    assert.equal(await preview.getAttribute('src'),original);
+    await page.getByRole('button',{name:'Close',exact:true}).click();
+    assert.equal(await page.locator('#modal').isVisible(),false);
+    assert.deepEqual(errors,[],'Canceling the native picker or crop should leave the book untouched');
+    await page.evaluate(()=>editBook('known',{},true));
+    await pick(file);
+    await crop.getByRole('button',{name:'Use Crop',exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('#coverPreview img')?.getAttribute('src').startsWith('data:image/jpeg'));
+    assert.notEqual(await preview.getAttribute('src'),original);
+    await page.getByLabel('Or Paste a Cover Image URL').fill('http://example.test/cover.jpg');
+    await page.getByRole('button',{name:'Use Image URL'}).click();
+    assert.deepEqual(errors,['Enter a direct HTTPS image URL.']);
+    await page.evaluate(()=>{closeModal();editBook()});
+    await page.getByRole('heading',{name:'Add Book'}).waitFor();
+    assert.equal(await choose.isVisible(),true);
+  } finally {await page.close()}
+}
+
 async function smoke(engine, name) {
   const browser = await engine.launch();
   try {
@@ -102,7 +167,8 @@ async function smoke(engine, name) {
     assert.equal(await readOutput(),null);
     assert.equal(await page.locator('#modal[open]').count(),1);
     assert.deepEqual(errors,[]);
-    console.log('PASS '+name+': full original, outside-only dim, safe-area actions, adjusted crop, rotation, full photo and cancel.');
+    await checkBookPhotoPicker(browser);
+    console.log('PASS '+name+': camera and gallery controls, picker and crop cancellation, HTTPS validation, full original, outside-only dim, safe-area actions, adjusted crop, rotation, full photo and cancel.');
   } finally { await browser.close(); }
 }
 (async()=>{await smoke(chromium,'Chromium');await smoke(webkit,'WebKit');})().catch(err=>{console.error(err);process.exitCode=1});

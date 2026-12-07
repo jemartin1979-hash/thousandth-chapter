@@ -61,25 +61,30 @@ jobs:
         with:
           name: ios-compile-log
           path: ${{ runner.temp }}/ios-build.log
-      - name: Confirm 1.16.0 beta backend deployment
+      - name: Confirm 1.16.1 beta backend and client validation
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           version=$(node -p "require('./package.json').version")
-          if [ "$version" != "1.16.0" ]; then exit 0; fi
+          if [ "$version" != "1.16.1" ]; then exit 0; fi
           for attempt in $(seq 1 120); do
-            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47920122333")
-            test "$(jq -r .head_sha <<< "$run")" = "697e368a29e5ac1236e252b02571efd225c00050"
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47933979328")
+            test "$(jq -r .head_sha <<< "$run")" = "e478f936d166bb36deb6cce7510c90180e0c2e98"
             if [ "$(jq -r .status <<< "$run")" = completed ]; then
               test "$(jq -r .conclusion <<< "$run")" = success
-              jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47920122333/jobs")
+              jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47933979328/jobs")
               jq -e '[.jobs[] | select(.name=="deploy") | .steps[] | select(.name=="Deploy affected mail functions with their existing secret bindings" or .name=="Deploy beta enrollment and notification functions" or .name=="Deploy GitHub authenticated notification timer")] | length==3 and all(.conclusion=="success")' <<< "$jobs"
-              exit 0
+              client=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47933927970")
+              test "$(jq -r .head_sha <<< "$client")" = "81b2ae2c8e155222cc4e9e75f6ab2843d88e96bd"
+              if [ "$(jq -r .status <<< "$client")" = completed ]; then
+                test "$(jq -r .conclusion <<< "$client")" = success
+                exit 0
+              fi
             fi
             sleep 10
           done
-          echo "::error::1.16.0 backend deployment did not complete."
+          echo "::error::1.16.1 backend deployment did not complete."
           exit 1
       - name: Archive, sign and verify (upload only on TestFlight branch)
         if: vars.TTC_IOS_UPLOAD_ENABLED == 'true'

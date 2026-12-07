@@ -1,3 +1,7 @@
+# Version 1.14.2 — First-launch testing notice
+
+- The testing notice replaces the in-app splash screen. Choose I understand to continue directly into the app. Future launches skip the notice, including for testers who already acknowledged it in 1.14.1.
+
 # Version 1.14.1 — Take and review book photos
 
 - On first launch, testers acknowledge a notice about early testing and frequent required updates. It points to Manage → Feedback & Support for bug reports and feature requests. The app remembers the acknowledgment on that installation or browser.

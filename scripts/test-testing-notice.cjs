@@ -5,6 +5,15 @@ const origin = 'http://library.test';
 const noticeKey = 'ttc-testing-notice';
 const staticFiles = new Set(['/index.html', '/app.js', '/style.css', '/test-config.js', '/icon-192.png', '/manifest.json']);
 
+async function assertInlineLoading(page) {
+  const status = page.locator('#app [role="status"]');
+  await status.waitFor();
+  assert.ok((await status.innerText()).trim(), 'The loading status needs readable text');
+  assert.equal(await page.locator('#app img, .startup-splash').count(), 0);
+  const position = await status.evaluate(el => getComputedStyle(el).position);
+  assert.ok(!['absolute', 'fixed'].includes(position), 'The loading status should stay in the app layout');
+}
+
 async function verifyNotice(engine) {
   const browser = await engine.launch();
   try {
@@ -12,7 +21,9 @@ async function verifyNotice(engine) {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     let policyChecks = 0;
-    let updateAvailable = true;
+    let updateAvailable = false;
+    let startScript;
+    const delayedScript = new Promise(resolve => { startScript = resolve; });
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.pathname === '/update-policy.json') {
@@ -24,17 +35,27 @@ async function verifyNotice(engine) {
         return route.fulfill({ body: "const CACHE='thousandth-chapter-v" + version + "';" });
       }
       if (url.origin === origin && staticFiles.has(url.pathname)) {
+        if (url.pathname === '/app.js') await delayedScript;
         return route.fulfill({ path: url.pathname.slice(1) });
       }
       return route.abort();
     });
-    // Use the real startup code with an offline signed-out Firebase adapter.
+    // Hold authentication and a returning user's access check independently.
     await page.addInitScript(() => {
       window.authStarts = 0;
       window.TTCFirebaseModules = {
         app: { initializeApp() { window.authStarts++; return {}; } },
-        auth: { getAuth: () => ({}), setPersistence: async () => {}, onAuthStateChanged: (_, notify) => notify(null) },
-        firestore: { getFirestore: () => ({}) }
+        auth: { getAuth: () => ({}), setPersistence: async () => {}, onAuthStateChanged: (_, notify) => { window.notifyAuth = notify; } },
+        firestore: {
+          getFirestore: () => ({}),
+          doc: (_, ...parts) => parts.join('/'),
+          getDocFromServer: async path => {
+            if (path === 'approvedUsers/returning') {
+              return new Promise((_, reject) => { window.failAccessCheck = () => reject(Error('Test access failure')); });
+            }
+            return { data: () => ({ mode: 'invite' }) };
+          }
+        }
       };
     });
     const heading = page.getByRole('heading', { name: 'A note for our testers', exact: true });
@@ -43,7 +64,9 @@ async function verifyNotice(engine) {
     const signIn = page.locator('#loginForm');
     const update = page.getByRole('dialog', { name: 'Update Required' });
 
-    await page.goto(origin + '/index.html');
+    await page.goto(origin + '/index.html', { waitUntil: 'commit' });
+    await assertInlineLoading(page);
+    startScript();
     await heading.waitFor();
     const copy = await notice.innerText();
     assert.match(copy, /early testing/i);
@@ -63,22 +86,31 @@ async function verifyNotice(engine) {
       bounds.y >= -1 && bounds.y + bounds.height <= 361, 'Button must fit on a short phone screen');
     await acknowledge.focus();
     await page.keyboard.press('Enter');
-    await signIn.waitFor();
-    await update.waitFor();
-    assert.equal(await heading.count(), 0);
+    await page.waitForFunction(() => typeof window.notifyAuth === 'function');
+    const opening = notice.getByRole('button', { name: 'Opening…' });
+    assert.equal(await opening.isDisabled(), true);
+    assert.equal(await notice.isVisible(), true);
+    assert.equal(await notice.locator('img[src="icon-192.png"]').count(), 1);
+    assert.equal(await page.locator('#app img:not(#testingNotice img)').count(), 0);
     assert.equal(await page.evaluate(key => localStorage.getItem(key), noticeKey), '1');
     assert.equal(await page.evaluate(() => window.authStarts), 1);
     assert.ok(policyChecks > 0);
-    await page.keyboard.press('Escape');
-    assert.equal(await update.isVisible(), true);
-
-    updateAvailable = false;
-    await update.getByRole('button', { name: 'Update Now' }).click();
-    await page.waitForURL(url => url.searchParams.has('update'));
+    await page.evaluate(() => window.notifyAuth(null));
     await signIn.waitFor();
-    assert.equal(await heading.count(), 0);
-    assert.equal(await update.count(), 0);
+    await notice.waitFor({ state: 'detached' });
 
+    await page.reload();
+    await page.waitForFunction(() => typeof window.notifyAuth === 'function');
+    await assertInlineLoading(page);
+    assert.equal(await notice.count(), 0);
+    await page.evaluate(() => { window.notifyAuth({ uid: 'returning', emailVerified: true }); });
+    await page.waitForFunction(() => typeof window.failAccessCheck === 'function');
+    await assertInlineLoading(page);
+    assert.equal(await notice.count(), 0);
+    await page.evaluate(() => window.failAccessCheck());
+    await page.getByRole('button', { name: 'Retry' }).waitFor();
+
+    updateAvailable = true;
     await page.evaluate(key => localStorage.setItem(key, '0'), noticeKey);
     const checksBeforeReload = policyChecks;
     await page.reload();
@@ -86,10 +118,20 @@ async function verifyNotice(engine) {
     assert.equal(await signIn.count(), 0);
     assert.equal(policyChecks, checksBeforeReload);
     await acknowledge.click();
+    await update.waitFor();
+    await notice.waitFor({ state: 'detached' });
+    await page.keyboard.press('Escape');
+    assert.equal(await update.isVisible(), true);
+    updateAvailable = false;
+    await update.getByRole('button', { name: 'Update Now' }).click();
+    await page.waitForURL(url => url.searchParams.has('update'));
+    await page.waitForFunction(() => typeof window.notifyAuth === 'function');
+    assert.equal(await notice.count(), 0);
+    await page.evaluate(() => window.notifyAuth(null));
     await signIn.waitFor();
     assert.equal(await page.evaluate(key => localStorage.getItem(key), noticeKey), '1');
     assert.deepEqual(errors, []);
-    console.log('PASS ' + engine.name() + ': first launch, acknowledgment, required update and revised notice');
+    console.log('PASS ' + engine.name() + ': first launch, slow login and session restoration, required update and revised notice');
   } finally {
     await browser.close();
   }

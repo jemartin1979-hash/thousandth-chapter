@@ -23,11 +23,12 @@ vm.createContext(context);vm.runInContext(appearance+';appearancePanel()',contex
  assert.deepEqual(notifications.pop(),['Default theme restored','success']);
  assert.match(src,/toast\('Library name updated','success'\)/);
  assert.match(css,/#toast\.toast-success\{background:#23753a/);
- const splash=html.match(/<div class="startup-splash"[\s\S]*?<\/div>/)[0];
- assert(splash.includes('src="icon-192.png"'));
- assert(src.includes(splash));
+ const initialMain=html.match(/<main id="app">([\s\S]*?)<\/main>/)[1];
+ assert.match(initialMain,/role="status"[^>]*>\s*[^<\s]+/,'Startup should show accessible loading text');
+ assert.doesNotMatch(initialMain,/<img\b|startup-splash/,'First paint must not show a separate logo splash');
+ assert.doesNotMatch(css,/\.startup-splash\b/);
  for(const old of ['Starting The Thousandth Chapter…','Connecting to your private library…','Loading your cloud library…','Install on iPhone'])assert(!html.includes(old)&&!src.includes(old));
  assert(!src.includes("textContent='Checking your sign-in session…'"));
  assert(src.includes("textContent='Unable to connect: '")&&src.includes("textContent='Unable to load cloud library: '"));
- console.log('PASS: theme save and reset confirmation, failed save rollback, green popup, icon-only splash, retry preservation and obsolete install instructions removed');
+ console.log('PASS: theme save and reset confirmation, failed save rollback, green popup, inline startup status and retry preservation');
 })().catch(e=>{console.error(e);process.exitCode=1});

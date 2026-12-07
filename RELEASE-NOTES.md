@@ -1,3 +1,10 @@
+# Version 1.16.0 — Connected Library Discovery (candidate)
+
+- Add permitted bibliographic details from a view-only shared book to your own TBR or Wishlist without copying ownership or private data. Existing matching personal records retain their own data.
+- Find Wishlist Matches across connected inventories, distinguishing exact ISBN matches from title-and-author matches.
+- Edit Shared Lists on accepted outgoing connections without a new invitation. Only the owner can change shared scopes.
+- Opt-in email and native push wishlist match alerts require the updated backend and verification before release.
+
 # Version 1.15.0 — Goals, account setup and notification choices
 
 - On Goals, select which goal cards appear on Home. Both targets and all reading history stay available on Goals.

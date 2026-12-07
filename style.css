@@ -291,3 +291,6 @@ dialog.book-photo-dialog[open]{display:flex;flex-direction:column;overflow:hidde
 
 /* Cover the initial document while the cold-start notice is visible, before JS runs. */
 body:has(#testingNotice[open]){background:#f2ecf7}body:has(#testingNotice[open]) > header,body:has(#testingNotice[open]) > nav{visibility:hidden}#testingNotice[open]{z-index:1000}#testingNotice button:disabled{opacity:.7}
+
+/* Keep only the clearance required for the fixed navigation and safe area. */
+.sync-footer[hidden]{display:none!important}.sync-footer{margin:8px 0 0}html:not(.native-ios) main{padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}

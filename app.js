@@ -1073,7 +1073,7 @@ async function enrollAccount(user) {
   }
   const f = await firebaseModule('functions');
   const claim = f.httpsCallable(f.getFunctions(sdk.getApp(), 'us-central1'), 'claimTesterApproval');
-  const result = (await claim({})).data?.status;
+  const result = (await claim({requestAccess:true})).data?.status;
   if (result !== 'unlisted') return ['accepted','closed','suspended','verify','pending','declined'].includes(result) ? result : 'unavailable';
   if (mode === 'approval') {
     const ref = sdk.doc(store, 'accessRequests', user.uid);
@@ -1089,7 +1089,7 @@ async function enrollAccount(user) {
       throw error;
     }
   }
-  return 'pending';
+  return 'unlisted';
 }
 const invitationEmail=()=>new URL(location.href).searchParams.get('invite')||'';
 const normalizedEmail=v=>String(v||'').trim().toLowerCase();

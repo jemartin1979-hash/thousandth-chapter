@@ -19,6 +19,6 @@ const run=x=>vm.runInContext(x,ctx);
  assert.match(src,/logout.type='button'/);
  assert.match(src,/d.querySelector\('\.profile-submit-actions'\).append\(logout\)/);
  assert.match(fs.readFileSync('style.css','utf8'),/\.profile-submit-actions\{display:flex/);
- assert.match(src,/\['profile','My Profile'\]/);assert.match(src,/profileAvatar\(item.profile\)/);
+ assert.match(src,/\['profile','Profile & Appearance'\]/);assert.match(src,/profileAvatar\(item.profile\)/);
  console.log('PASS: required first and last name, prefill, optional validated photo, profile-only cloud merge and cache, account switch, startup gate and profile tab');
 })().catch(e=>{console.error(e);process.exitCode=1});

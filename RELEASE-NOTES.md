@@ -1,3 +1,10 @@
+# Version 1.16.1 — Tester administration and interface refinements
+
+- Preserve each saved annual reading target and its dated reading history. Home displays the current year, with a setup prompt if no target has been saved. Past years remain accessible, including years with zero completions.
+- Hide the normal Cloud synced footer, retaining meaningful sync warnings. Reduce unnecessary bottom clearance.
+- Collection Statistics appears before Library Valuation under Statistics & Value. Profile & Appearance combines profile, library naming and themes.
+- Owner-only Admin Panel includes pending verified access requests, approved tester emails, and member access management. Unapproved verified readers receive an approval-pending notice and can check status. The backend sends owner push alerts for new pending requests and approval emails.
+
 # Version 1.16.0 — Connected Library Discovery
 
 - The testing splash is visible on every cold launch, even if previously acknowledged. It stays until the reader taps I understand, then remains visible with Opening… until the destination is ready. Background resume does not show a second notice.

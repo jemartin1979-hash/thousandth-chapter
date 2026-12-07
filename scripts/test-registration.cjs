@@ -32,7 +32,7 @@ async function enroll({mode = 'open', existing, rosterStatus, user = verifiedUse
   const firebaseModule = async () => ({
     getFunctions: () => ({}), httpsCallable: (_, name) => async data => {
       assert.equal(name, 'claimTesterApproval');
-      assert.deepEqual(Object.keys(data), []);
+      assert.equal(data.requestAccess,true);
       return {data:{status:rosterStatus}};
     }
   });
@@ -86,7 +86,7 @@ async function signupForm(mode) {
   assert.deepEqual(await enroll({mode: 'closed'}), {status: 'closed', writes: []});
   // A suspension can race the initial grant check and be visible only in the transaction.
   assert.deepEqual(await enroll({existing: {enabled: false}}), {status:'suspended', writes:[]});
-  for (const status of ['accepted', 'unlisted', 'closed', 'suspended', 'verify']) {
+  for (const status of ['accepted', 'unlisted', 'closed', 'suspended', 'verify', 'pending', 'declined']) {
     assert.deepEqual(await enroll({mode:'invite', rosterStatus:status}), {status, writes:[]});
   }
   const administration = between('function invitationPanel(', 'function isBetaOwner(');

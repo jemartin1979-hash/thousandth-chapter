@@ -1,3 +1,9 @@
+# Version 1.14.1 — Take and review book photos
+
+- Take Cover Photo and Take Signature Photo open the system camera on Android and iOS. Choose an existing picture to use the photo library.
+- Review the full picture with the suggested crop outlined and the area outside the crop lightly shaded. Move a corner or edge, rotate the picture, or choose Use Full Photo. Cancel preserves the current photo.
+- Add a Book accepts supported book links and ASINs in Automatic Search. When Open Library supplies an exact edition cross-reference, the app fills the available metadata from that edition. Add a Book no longer displays retailer links or names.
+
 # Version 1.14.0 — Beta management, notification settings and book photos
 
 - The verified owner can manage beta registration, send platform-specific invitations and review, suspend or restore tester access in Manage → Beta Management. Invitations identify the separate Google Play and TestFlight enrollment steps.

@@ -16,6 +16,7 @@ info = plistlib.loads(p.read_bytes())
 info.update({
     'CFBundleDisplayName': 'The Thousandth Chapter',
     'FirebaseMessagingAutoInitEnabled': False,
+    'NSPhotoLibraryAddUsageDescription': 'Allow camera photos to be saved to Photos if you choose.',
     'NSCameraUsageDescription': 'Scan ISBN barcodes and take photos of book covers and signed pages.',
     'NSPhotoLibraryUsageDescription': 'Choose book cover and signature photographs for your personal library.',
 })

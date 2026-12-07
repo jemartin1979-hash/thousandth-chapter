@@ -79,7 +79,7 @@ function library(){
 let rapid={added:0,duplicates:0,review:0},rapidActive=false,lookupSequence=0;
 function rapidSummary(){}
 function finishRapid(){stopScan();rapidActive=false;if($('#bulk'))$('#bulk').checked=false;alert('Session complete: '+rapid.added+' added, '+rapid.duplicates+' duplicate scans, '+rapid.review+' unmatched scans.');rapid={added:0,duplicates:0,review:0};rapidSummary()}
-function add(){ $('#app').innerHTML=`<h2>Add a Book</h2><p class="muted" id="cloudStatus" role="status">${esc(syncLabel())}</p><div class="card"><h3>Scan ISBN Barcode</h3><p>Use your rear camera to scan the 978 or 979 barcode on the back of a book.</p><button onclick="startScan()">Open Camera</button> <label class="check"><input type="checkbox" id="bulk"> <span>Rapid cataloging<small class="rapid-explain">(Review matches before saving)</small></span></label><p><button class="secondary" onclick="finishRapid()">Finish Scanning Session</button></p></div><div class="card"><h3>Find a Book Online</h3><form id="lookup"><select id="lookupMode"><option value="auto">Automatic search</option><option value="isbn">ISBN</option><option value="title">Title</option><option value="author">Author</option><option value="asin">Amazon ASIN</option></select><input id="query" required placeholder="ISBN, title, author or ASIN"><p><button>Search Book Databases</button></p></form><div id="lookupResults"></div></div><button class="secondary" onclick="editBook(null)">Enter Book Manually</button>`;$('#lookup').onsubmit=e=>{e.preventDefault();lookup($('#query').value,$('#lookupMode').value)};$('#bulk').checked=rapidActive;$('#bulk').onchange=e=>{rapidActive=e.target.checked;if(!rapidActive)stopScan()};rapidSummary()}
+function add(){ $('#app').innerHTML=`<h2>Add a Book</h2><p class="muted" id="cloudStatus" role="status">${esc(syncLabel())}</p><div class="card"><h3>Scan ISBN Barcode</h3><p>Use your rear camera to scan the 978 or 979 barcode on the back of a book.</p><button onclick="startScan()">Open Camera</button> <label class="check"><input type="checkbox" id="bulk"> <span>Rapid cataloging<small class="rapid-explain">(Review matches before saving)</small></span></label><p><button class="secondary" onclick="finishRapid()">Finish Scanning Session</button></p></div><div class="card"><h3>Find a Book Online</h3><form id="lookup"><select id="lookupMode"><option value="auto">Automatic search</option><option value="isbn">ISBN</option><option value="title">Title</option><option value="author">Author</option><option value="asin">ASIN</option></select><input id="query" required placeholder="ISBN, title, author, ASIN or book link"><p><button>Search Book Databases</button></p></form><div id="lookupResults"></div></div><button class="secondary" onclick="editBook(null)">Enter Book Manually</button>`;$('#lookup').onsubmit=e=>{e.preventDefault();lookup($('#query').value,$('#lookupMode').value)};$('#bulk').checked=rapidActive;$('#bulk').onchange=e=>{rapidActive=e.target.checked;if(!rapidActive)stopScan()};rapidSummary()}
 function cleanISBN(s){return String(s).replace(/[^0-9X]/gi,'').toUpperCase()}
 function validISBN(s){if(/^97[89]\d{10}$/.test(s))return [...s].reduce((a,c,i)=>a+Number(c)*(i%2?3:1),0)%10===0;if(/^\d{9}[\dX]$/.test(s))return [...s].reduce((a,c,i)=>a+(c==='X'?10:Number(c))*(10-i),0)%11===0;return false}
 function normISBN(s){s=cleanISBN(s);if(s.length===10&&validISBN(s)){let p='978'+s.slice(0,9);return p+((10-[...p].reduce((a,c,i)=>a+Number(c)*(i%2?3:1),0)%10)%10)}return s}
@@ -90,7 +90,7 @@ function cleanSearchText(s){return String(s||'').toLowerCase().replace(/[^\p{L}\
 function mergeSearchBooks(results,rows){
  for(const b of rows){
   if(!b.title)continue;
-  const match=results.find(x=>b.isbn&&x.isbn&&normISBN(b.isbn)===normISBN(x.isbn)||!b.isbn&&!x.isbn&&cleanSearchText(x.title)===cleanSearchText(b.title)&&cleanSearchText(x.author)===cleanSearchText(b.author));
+  const match=results.find(x=>b.editionKey||x.editionKey?b.editionKey===x.editionKey:b.isbn&&x.isbn&&normISBN(b.isbn)===normISBN(x.isbn)||!b.isbn&&!x.isbn&&cleanSearchText(x.title)===cleanSearchText(b.title)&&cleanSearchText(x.author)===cleanSearchText(b.author));
   if(match){for(const k in b)if(!match[k])match[k]=b[k]}else results.push(b);
  }
 }
@@ -98,7 +98,71 @@ function googleBook(x){const v=x.volumeInfo||{};return {title:v.title||'',subtit
 function openLibraryBook(v,isbn){if(isbn)return {title:v.title,subtitle:v.subtitle||'',author:(v.authors||[]).map(a=>a.name).join(', '),isbn,publisher:(v.publishers||[]).map(a=>a.name).join(', '),published:v.publish_date||'',pages:v.number_of_pages||'',series:Array.isArray(v.series)?v.series.map(x=>typeof x==='string'?x:x.name||'').join(', '):typeof v.series==='string'?v.series:'',description:typeof v.notes==='string'?v.notes:'',genre:(v.subjects||[]).slice(0,3).map(a=>a.name).join(', '),cover:v.cover?.large||v.cover?.medium||''};
  return {title:v.title,subtitle:v.subtitle||'',author:(v.author_name||[]).join(', '),published:v.first_publish_year||'',genre:(v.subject||[]).slice(0,5).join(', '),language:v.language?.includes('eng')?'English':v.language?.[0]||'',publisher:(v.publisher||[]).length===1?v.publisher[0]:'',cover:v.cover_i?'https://covers.openlibrary.org/b/id/'+v.cover_i+'-M.jpg':'',isbn:'',pages:v.number_of_pages_median||''};
 }
+function searchIdentifier(input,mode) {
+ if(mode!=='auto'&&mode!=='asin')return null;
+ if(/^(?:https?:\/\/|www\.|(?:goodreads\.com|amazon\.[a-z.]+)\/)/i.test(input)){
+  let url;
+  try{url=new URL(/^https?:/i.test(input)?input:'https://'+input)}catch{return {invalidLink:true}}
+  if(url.username||url.password||url.port)return {invalidLink:true};
+  const host=url.hostname.toLowerCase().replace(/^(?:www|m|smile)\./,'');
+  if(host==='goodreads.com'){
+   const match=url.pathname.match(/^\/book\/show\/(\d{1,16})(?:[.-][^/]*)?\/?$/i);
+   if(match)return {field:'goodreads',value:match[1]};
+  }
+  if(/^amazon\.(?:com|ca|co\.uk|com\.au|de|fr|it|es|co\.jp|co\.in|in|com\.br|com\.mx|nl|se|pl|sg|ae|sa|ie|be|com\.be|co\.za|com\.tr)$/i.test(host)){
+   const match=url.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([a-z0-9]{10})(?:\/|$)/i);
+   if(match)return {field:'amazon',value:match[1].toUpperCase()};
+  }
+  return {invalidLink:true};
+ }
+ if(mode==='asin' ? /^[a-z0-9]{10}$/i.test(input) : /^B\d[A-Z0-9]{8}$/i.test(input))return {field:'amazon',value:input.toUpperCase()};
+ return null;
+}
+function verifiedEdition(details,id,expectedKey,work){
+ if(!details||details.key!==expectedKey||typeof details.title!=='string'||!details.title.trim())return null;
+ const ids=details.identifiers?.[id.field];
+ if(!Array.isArray(ids)||!ids.some(v=>typeof v==='string'&&v.trim().toUpperCase()===id.value))return null;
+ const names=value=>(Array.isArray(value)?value:[]).map(v=>typeof v==='string'?v:v?.name||'').filter(v=>typeof v==='string'&&v).join(', ');
+ // Many Open Library editions name an author only through a linked work.
+ const linkedWork=work&&Array.isArray(details.works)&&details.works.some(w=>w.key===work.key)?work:null;
+ const author=names(details.authors)||names(linkedWork?.author_name);
+ const isbn=[...(Array.isArray(details.isbn_13)?details.isbn_13:[]),...(Array.isArray(details.isbn_10)?details.isbn_10:[])].find(v=>typeof v==='string'&&/^[\dX\s-]+$/i.test(v)&&validISBN(cleanISBN(v)));
+ const language=details.languages?.[0]?.key?.split('/').pop()||'';
+ const format=String(details.physical_format||'').toLowerCase();
+ const formats={'hardcover':'Hardcover','hardback':'Hardcover','paperback':'Paperback','mass market paperback':'Mass market paperback'};
+ const cover=details.covers?.find?.(v=>Number.isSafeInteger(v)&&v>0);
+ const asin=details.identifiers.amazon?.find?.(v=>typeof v==='string'&&/^[a-z0-9]{10}$/i.test(v));
+ return {title:details.title,subtitle:details.subtitle||'',author,isbn:isbn?cleanISBN(isbn):'',
+  asin:id.field==='amazon'?id.value:asin?.toUpperCase()||'',publisher:names(details.publishers),published:details.publish_date||'',
+  pages:details.number_of_pages||'',series:typeof details.series==='string'?details.series:names(details.series),genre:names(details.subjects?.slice?.(0,5)),
+  description:typeof details.description==='string'?details.description:details.description?.value||'',
+  language:language==='eng'?'English':language,format:formats[format]||(/kindle/.test(format)?'Kindle eBook':/audio/.test(format)?'Audiobook':/ebook|e-book|electronic resource/.test(format)?'eBook':''),
+  cover:cover?'https://covers.openlibrary.org/b/id/'+cover+'-M.jpg':'',editionKey:expectedKey};
+}
+async function fetchIdentifierEditions(identifier,offset){
+ // Search finds works. The matching edition subquery identifies the edition records to verify.
+ const query='id_'+identifier.field+':"'+identifier.value+'"';
+ const search=await fetchJSON('https://openlibrary.org/search.json?fields=key,author_name,editions,editions.key&limit='+SEARCH_FETCH_SIZE+'&offset='+offset+'&q='+encodeURIComponent(query));
+ const hits=search.docs||[],total=Number.isFinite(search.numFound)?search.numFound:Number.isFinite(search.num_found)?search.num_found:null;
+ const candidates=new Map();
+ for(const hit of hits)for(const edition of hit.editions?.docs||[]){
+  if(typeof edition.key==='string'&&/^\/books\/OL\d+M$/.test(edition.key))candidates.set(edition.key,hit);
+ }
+ const editionKeys=[...candidates.keys()];
+ const rows=[];
+ if(editionKeys.length){
+  // The Books API accepts multiple edition IDs in a single request and resolves author names.
+  const bibkeys=editionKeys.map(key=>'OLID:'+key.slice(7));
+  const books=await fetchJSON('https://openlibrary.org/api/books?jscmd=details&format=json&bibkeys='+encodeURIComponent(bibkeys.join(',')));
+  for(let i=0;i<editionKeys.length;i++){
+   const book=verifiedEdition(books[bibkeys[i]]?.details,identifier,editionKeys[i],candidates.get(editionKeys[i]));
+   if(book)rows.push(book);
+  }
+ }
+ return {rows,count:hits.length,total};
+}
 async function fetchSearchSource(s,p){
+ if(s.identifier)return fetchIdentifierEditions(s.identifier,p.offset);
  const {q,mode,isbn}=s;
  if(p.name==='google'){
   const gq=isbn?'isbn:'+isbn:mode==='title'?'intitle:'+q:mode==='author'?'inauthor:'+q:q;
@@ -122,16 +186,18 @@ async function fetchSearchBatch(s){
  mergeSearchBooks(s.results,rows);
 }
 async function lookup(q,mode='auto'){
- const out=$('#lookupResults'),seq=++lookupSequence;if(!out)return;q=String(q).trim();const raw=cleanISBN(q),isbn=(mode==='isbn'||mode==='auto')&&validISBN(raw)?normISBN(raw):null;
- if(globalThis.navigator?.onLine===false){if(isbn){editBook(null,{isbn});return}out.textContent='Book databases require internet. Enter your book manually; it will sync when connected.';return}
+ const out=$('#lookupResults'),seq=++lookupSequence;if(!out)return;q=String(q).trim();const raw=cleanISBN(q),isbn=(mode==='isbn'||mode==='auto'||mode==='asin')&&/^[0-9X\s-]+$/i.test(q)&&validISBN(raw)?normISBN(raw):null;
+ const identifier=isbn?null:searchIdentifier(q,mode);
+ if(identifier?.invalidLink){activeBookSearch=null;out.textContent='Enter a book link, ISBN, title, author or ASIN.';return}
+ if(globalThis.navigator?.onLine===false){if(isbn){editBook(null,{isbn});return}if(identifier?.field==='amazon'){editBook(null,{asin:identifier.value,format:'eBook'});return}out.textContent='Book databases require internet. Enter your book manually; it will sync when connected.';return}
  if(mode==='isbn'&&!isbn){out.textContent='Enter a valid ISBN-10 or ISBN-13 (check all digits).';return}
- if(mode==='asin'&&!/^[A-Z0-9]{10}$/i.test(q)){out.textContent='Enter a 10-character Amazon ASIN.';return}
- const s={q,mode,isbn,out,seq,results:[],sources:['google','openlibrary'].map(name=>({name,offset:0,done:false,failed:false})),page:1,busy:false,aliasChecked:false};activeBookSearch=s;
+ if(mode==='asin'&&!isbn&&!identifier){out.textContent='Enter a 10-character ASIN.';return}
+ const s={q,mode,isbn,identifier,out,seq,results:[],sources:(identifier?['openlibrary']:['google','openlibrary']).map(name=>({name,offset:0,done:false,failed:false})),page:1,busy:false,aliasChecked:false};activeBookSearch=s;
  await showSearchPage(s,1);
 }
 async function showSearchPage(s,page,retry=false){
  if(!searchCurrent(s)||s.busy)return;s.busy=true;
- s.out.textContent=page===1?'Searching Google Books and Open Library…':'Loading more results…';
+ s.out.textContent=page===1?(s.identifier?'Looking up this edition…':'Searching Google Books and Open Library…'):'Loading more results…';
  try{
   // Fetch ahead by one match so a full page never promises a nonexistent next page.
   // Limit each click to three provider batches; duplicate-heavy queries can continue.
@@ -171,9 +237,9 @@ function renderSearchPage(s){
   button('Previous',page-1,page===1);const first=Math.max(1,Math.min(page-2,pages-4)),last=Math.min(pages,first+4);for(let n=first;n<=last;n++)button(String(n),n,n===page,n===page);button('Next',page+1,page>=pages&&!more);out.append(nav);
  }
  if(failed){const p=document.createElement('p');p.className='muted';p.textContent='One or more book databases could not respond. Results may be incomplete.';out.append(p);const b=document.createElement('button');b.className='secondary';b.textContent='Retry unavailable databases';b.onclick=()=>{for(const p of s.sources)p.failed=false;showSearchPage(s,s.page,true)};out.append(b)}
- if(isbn||mode==='asin'){const btn=document.createElement('button');btn.className='secondary';btn.textContent='Enter '+(isbn?'ISBN':'ASIN')+' manually';btn.onclick=()=>editBook(null,isbn?{isbn}:{asin:q,format:'eBook'});out.append(btn)}
- const extra=document.createElement('div');extra.className='card';extra.innerHTML='<small>More edition research (opens external sites; enter verified details manually)</small><div class="row"><a class="secondary" target="_blank" rel="noopener noreferrer" href="https://www.goodreads.com/search?q='+encodeURIComponent(q)+'">Goodreads</a><a class="secondary" target="_blank" rel="noopener noreferrer" href="https://www.amazon.com/s?k='+encodeURIComponent(q)+'&amp;i=stripbooks">Amazon</a></div>';out.append(extra);
- if(mode==='asin'){const note=document.createElement('p');note.className='muted';note.textContent='ASIN coverage is limited; verify the edition or search by title and author.';out.append(note)}
+ if(isbn||s.identifier?.field==='amazon'){const btn=document.createElement('button');btn.className='secondary';btn.textContent='Enter '+(isbn?'ISBN':'ASIN')+' manually';btn.onclick=()=>editBook(null,isbn?{isbn}:{asin:s.identifier.value,format:'eBook'});out.append(btn)}
+ if(!results.length&&s.identifier?.field==='goodreads'){const manual=document.createElement('button');manual.textContent='Enter Book Manually';manual.onclick=()=>editBook(null);out.append(manual)}
+ if(s.identifier?.field==='amazon'){const note=document.createElement('p');note.className='muted';note.textContent='ASIN coverage is limited; verify the edition or search by title and author.';out.append(note)}
 }
 let scanIdle=null,scanGeneration=0;
 function pauseScan(){const track=stream?.getVideoTracks?.()[0];if(track?.getSettings?.().torch)track.applyConstraints({advanced:[{torch:false}]}).catch(()=>{});scanGeneration++;if(scanStop){scanStop();scanStop=null}clearTimeout(scanIdle);if(stream)scanIdle=setTimeout(stopScan,180000)}
@@ -435,6 +501,21 @@ function openPhotoDialog(title, content) {
   return {dialog,result,finish};
 }
 
+function rotatePhotoOutline(points) {
+  // Clockwise rotation puts the previous bottom-left corner at the top left.
+  return [points[3], points[0], points[1], points[2]].map(p => ({x:1-p.y, y:p.x}));
+}
+
+function movePhotoOutline(points, index, edge, dx, dy) {
+  const nextIndex=(index+1)%4, moving=edge ? [index,nextIndex] : [index];
+  // Move an edge as a unit; keep it parallel and stop both endpoints at the image border.
+  const xs=moving.map(i=>points[i].x), ys=moving.map(i=>points[i].y);
+  dx=Math.max(-Math.min(...xs),Math.min(1-Math.max(...xs),dx));
+  dy=Math.max(-Math.min(...ys),Math.min(1-Math.max(...ys),dy));
+  const next=points.map((p,i)=>moving.includes(i) ? {x:p.x+dx,y:p.y+dy} : p);
+  return validQuad(next) ? next : null;
+}
+
 async function editBookPhoto(file, form, signature) {
   const img=new Image(), url=URL.createObjectURL(file);
   try {
@@ -444,7 +525,10 @@ async function editBookPhoto(file, form, signature) {
       img.src=url;
     });
     if (!form.isConnected || !modal.open) return null;
-    const source=document.createElement('canvas'), scale=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));
+    // Natural dimensions and drawImage use the same EXIF-aware image decode.
+    // All outline points and outputs use this one oriented pixel coordinate space.
+    let source=document.createElement('canvas');
+    const scale=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));
     source.width=Math.max(1,Math.round(img.naturalWidth*scale)); source.height=Math.max(1,Math.round(img.naturalHeight*scale));
     const sc=source.getContext('2d',{willReadFrequently:true});
     sc.fillStyle='#fff'; sc.fillRect(0,0,source.width,source.height);
@@ -453,223 +537,120 @@ async function editBookPhoto(file, form, signature) {
     sample.width=Math.max(2,Math.round(source.width*small)); sample.height=Math.max(2,Math.round(source.height*small));
     const ctx=sample.getContext('2d'); ctx.drawImage(source,0,0,sample.width,sample.height);
     const suggestion=suggestPhotoFrame(ctx.getImageData(0,0,sample.width,sample.height).data,sample.width,sample.height,signature);
-    let q=suggestion.points.map(p=>({...p}));
+    let points=suggestion.points;
     const {dialog,result,finish}=openPhotoDialog(signature?'Crop Signature':'Crop Book Cover',
-      '<div class="book-photo-body"><p data-instructions></p><img data-result alt="Cropped photo preview"><div data-outline hidden><canvas></canvas></div>'+
-      '<div class="photo-tools"><button type="button" class="secondary" data-edit>Adjust Corners</button><button type="button" class="secondary" data-full>Use Entire Photo</button>'+
-      '<button type="button" class="secondary" data-auto>Reset to Suggested Crop</button></div>'+
-      '<label class="check"><input type="checkbox" data-shadows> Reduce Shadows</label></div>'+
-      '<div class="photo-dialog-actions"><button type="button" data-apply>Use Photo</button></div>');
-    const el=key=>dialog.querySelector('[data-'+key+']'), stage=el('outline'), canvas=stage.querySelector('canvas'), preview=el('result');
-    canvas.width=source.width; canvas.height=source.height;
+      '<div class="book-photo-body photo-crop-body"><p>Drag the corners or edges to outline the area to keep.</p>'+
+      '<div data-outline><svg class="crop-overlay" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">'+
+      '<path class="crop-mask" fill-rule="evenodd"/><path class="crop-border" vector-effect="non-scaling-stroke"/>'+
+      '<path class="crop-line" vector-effect="non-scaling-stroke"/></svg></div>'+
+      '<div class="photo-tools"><button type="button" class="secondary" data-rotate>Rotate 90°</button>'+
+      '<button type="button" class="secondary" data-auto>Reset Outline</button></div>'+
+      '<label class="check"><input type="checkbox" data-shadows> Reduce Shadows in Crop</label><p data-photo-error role="alert"></p></div>'+
+      '<div class="photo-dialog-actions"><button type="button" class="secondary" data-full>Use Full Photo</button>'+
+      '<button type="button" data-apply>Use Crop</button></div>');
+    const el=key=>dialog.querySelector('[data-'+key+']'), stage=el('outline');
+    const overlay=stage.querySelector('svg'), mask=overlay.querySelector('.crop-mask');
+    const border=overlay.querySelector('.crop-border'), line=overlay.querySelector('.crop-line');
+    stage.prepend(source);
     stage.style.setProperty('--image-ratio',String(source.width/source.height));
-    const g=canvas.getContext('2d');
     el('shadows').checked=signature;
-    el('auto').hidden=!suggestion.detected;
-    let adjusting=false, corrected='';
-    const corners=['Top left','Top right','Bottom right','Bottom left'];
-    const handles=corners.map((corner,index)=>{
-      const btn=document.createElement('button');
-      btn.type='button'; btn.className='photo-corner'; btn.setAttribute('aria-label',corner+' corner. Drag or use the arrow keys.');
-      stage.append(btn);
-      function move(x,y) {
-        const next=q.slice();
-        next[index]={x:Math.max(0,Math.min(1,x)),y:Math.max(0,Math.min(1,y))};
-        if (validQuad(next)) {q=next;corrected='';draw();}
-      }
-      btn.onkeydown=e=>{
-        const dir={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+
+    let activePointer=null;
+    function bindDrag(target,index,edge) {
+      target.onpointerdown=event=>{
+        if (activePointer || event.button!==0) return;
+        const rect=source.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        activePointer={id:event.pointerId,target,points,x:event.clientX,y:event.clientY,rect};
+        target.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      };
+      target.onpointermove=event=>{
+        const drag=activePointer;
+        if (!drag || drag.target!==target || event.pointerId!==drag.id) return;
+        const next=movePhotoOutline(drag.points,index,edge,(event.clientX-drag.x)/drag.rect.width,(event.clientY-drag.y)/drag.rect.height);
+        if (next) {points=next;draw();}
+      };
+      target.onpointerup=target.onpointercancel=target.onlostpointercapture=event=>{
+        if (activePointer?.id===event.pointerId) activePointer=null;
+      };
+      target.onkeydown=event=>{
+        const dir={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];
         if (!dir) return;
-        e.preventDefault();
-        const step=e.shiftKey ? .025 : .005;
-        move(q[index].x+step*dir[0],q[index].y+step*dir[1]);
+        event.preventDefault();
+        const step=event.shiftKey ? .025 : .005;
+        const next=movePhotoOutline(points,index,edge,dir[0]*step,dir[1]*step);
+        if (next) {points=next;draw();}
       };
-      let pointer=null, offsetX=0, offsetY=0;
-      btn.onpointerdown=e=>{
-        if (pointer!==null) return;
-        const rect=canvas.getBoundingClientRect();
-        offsetX=q[index].x-(e.clientX-rect.left)/rect.width; offsetY=q[index].y-(e.clientY-rect.top)/rect.height;
-        pointer=e.pointerId; btn.setPointerCapture(pointer); e.preventDefault();
-      };
-      btn.onpointermove=e=>{
-        if (e.pointerId!==pointer) return;
-        const rect=canvas.getBoundingClientRect();
-        move((e.clientX-rect.left)/rect.width+offsetX,(e.clientY-rect.top)/rect.height+offsetY);
-      };
-      btn.onpointerup=btn.onpointercancel=btn.onlostpointercapture=()=>{pointer=null};
-      return btn;
+    }
+    const cornerNames=['Top left','Top right','Bottom right','Bottom left'], edgeNames=['Top','Right','Bottom','Left'];
+    const controls=cornerNames.map((name,i)=>{
+      const handle=document.createElement('button');
+      handle.type='button'; handle.className='photo-corner';
+      handle.setAttribute('aria-label',name+' corner. Drag or use the arrow keys.');
+      bindDrag(handle,i,false);
+      stage.append(handle);
+      const edge=document.createElementNS('http://www.w3.org/2000/svg','line');
+      edge.setAttribute('data-edge',edgeNames[i]); edge.setAttribute('vector-effect','non-scaling-stroke');
+      overlay.append(edge);
+      bindDrag(edge,i,true);
+      return {handle,edge};
     });
     function draw() {
-      g.drawImage(source,0,0);
-      g.beginPath(); g.rect(0,0,canvas.width,canvas.height);
-      q.forEach((p,i)=>i?g.lineTo(p.x*canvas.width,p.y*canvas.height):g.moveTo(p.x*canvas.width,p.y*canvas.height));
-      g.closePath(); g.fillStyle='rgba(0,0,0,.48)'; g.fill('evenodd');
-      g.beginPath();
-      q.forEach((p,i)=>i?g.lineTo(p.x*canvas.width,p.y*canvas.height):g.moveTo(p.x*canvas.width,p.y*canvas.height));
-      g.closePath();g.strokeStyle='#fff';g.lineWidth=Math.max(2,canvas.width/150);g.stroke();
-      q.forEach((p,i)=>{handles[i].style.left=p.x*100+'%';handles[i].style.top=p.y*100+'%'});
+      const outline=points.map((p,i)=>(i?'L':'M')+p.x+' '+p.y).join(' ')+' Z';
+      mask.setAttribute('d','M0 0 H1 V1 H0 Z '+outline);
+      border.setAttribute('d',outline); line.setAttribute('d',outline);
+      controls.forEach(({handle,edge},i)=>{
+        const from=points[i],to=points[(i+1)%4];
+        handle.style.left=from.x*100+'%'; handle.style.top=from.y*100+'%';
+        edge.setAttribute('x1',from.x); edge.setAttribute('y1',from.y);
+        edge.setAttribute('x2',to.x); edge.setAttribute('y2',to.y);
+      });
     }
-    function output() {
-      if (!corrected) corrected=rectifyCover(source,q,el('shadows').checked);
-      return corrected;
+    el('auto').onclick=()=>{activePointer=null;points=suggestion.points;draw();};
+    el('rotate').onclick=()=>{
+      activePointer=null;
+      const rotated=document.createElement('canvas');
+      rotated.width=source.height; rotated.height=source.width;
+      const g=rotated.getContext('2d',{willReadFrequently:true});
+      g.setTransform(0,1,-1,0,rotated.width,0);g.drawImage(source,0,0);g.resetTransform();
+      source.replaceWith(rotated);source=rotated;
+      points=rotatePhotoOutline(points);suggestion.points=rotatePhotoOutline(suggestion.points);
+      stage.style.setProperty('--image-ratio',String(source.width/source.height));draw();
+    };
+    function accept(full) {
+      try { finish(rectifyCover(source,full ? fullPhotoFrame() : points,!full && el('shadows').checked)); }
+      catch { el('photo-error').textContent='Unable to save this photo. Try again or choose a smaller image.'; }
     }
-    function display(edit) {
-      adjusting=edit;
-      el('instructions').textContent=edit?'Drag the four corners around the part you want to keep.':
-        (suggestion.detected?'Check the crop before using this photo.':'Check the full photo or adjust its corners to crop.');
-      el('edit').textContent=edit?'Preview Crop':'Adjust Corners';
-      stage.hidden=!edit; preview.hidden=edit;
-      if (edit) draw(); else preview.src=output();
-    }
-    el('edit').onclick=()=>display(!adjusting);
-    el('full').onclick=()=>{q=fullPhotoFrame();corrected='';display(false)};
-    el('auto').onclick=()=>{q=suggestion.points.map(p=>({...p}));corrected='';display(false)};
-    el('shadows').onchange=()=>{corrected='';display(false)};
-    el('apply').onclick=()=>finish(output());
-    display(!suggestion.detected);
+    el('apply').onclick=()=>accept(false);
+    el('full').onclick=()=>accept(true);
+    draw();
     return await result;
   } finally { URL.revokeObjectURL(url); }
 }
 
-function photoExposure(data) {
-  let lum=0, clipped=0, n=0;
-  for (let i=0; i<data.length; i+=4) {
-    lum+=.299*data[i]+.587*data[i+1]+.114*data[i+2];
-    if (Math.min(data[i],data[i+1],data[i+2])>=247) clipped++;
-    n++;
-  }
-  return {mean:lum/Math.max(1,n),clipped:clipped/Math.max(1,n)};
-}
-function autoPhotoLight(scene, before) {
-  if (!before) return scene.mean<81 && scene.clipped<.025 ? 'on' : 'wait';
-  return scene.clipped>.045 && scene.clipped>before.clipped+.035 ? 'glare' : 'wait';
+function nativeBookCamera() {
+  const cap=globalThis.Capacitor;
+  if (!cap?.isNativePlatform?.() || cap.isPluginAvailable?.('Camera')===false) return null;
+  return globalThis.TTCNativeCamera || cap.Plugins?.Camera || null;
 }
 
-async function captureBookPhoto(signature) {
-  stopScan();
-  const {dialog,result,finish}=openPhotoDialog(signature?'Photograph Signature':'Photograph Cover',
-    '<div class="book-photo-body"><video autoplay muted playsinline aria-label="Camera preview"></video>'+
-    '<p role="status" data-status>Opening your camera…</p><label data-light hidden>Camera Light <select><option value="auto">Auto</option><option value="off">Off</option><option value="on">On</option></select></label>'+
-    '<button type="button" class="secondary" data-retry hidden>Restart Camera</button>'+
-    '<button type="button" class="secondary" data-device>Use Device Camera</button><input type="file" hidden capture="environment" accept="image/*" data-picker></div>'+
-    '<div class="photo-dialog-actions"><button type="button" data-capture disabled>Take Photo</button></div>');
-  const el=key=>dialog.querySelector('[data-'+key+']'), video=dialog.querySelector('video'), mode=dialog.querySelector('select');
-  const sample=document.createElement('canvas'); sample.width=40;sample.height=30;
-  const ctx=sample.getContext('2d',{willReadFrequently:true});
-  let media=null, track=null, generation=0, timer=null, lightOn=false, lampTask=Promise.resolve();
-  let before=null, avoidGlare=false, darkSamples=0, settleUntil=0;
-  function stop() {
-    generation++;
-    clearInterval(timer);timer=null;
-    if (media) media.getTracks().forEach(t=>t.stop());
-    media=null;track=null;video.srcObject=null;lightOn=false;before=null;avoidGlare=false;darkSamples=0;
-    el('capture').disabled=true;el('light').hidden=true;
-  }
-  function light(on) {
-    const camera=track;
-    lampTask=lampTask.then(async()=>{
-      if (camera!==track || !camera || lightOn===on) return;
-      try {
-        await camera.applyConstraints({advanced:[{torch:on}]});
-        if (camera===track) {
-          lightOn=on;
-          settleUntil=Date.now()+750;
-        }
-      } catch {
-        if (camera===track) {
-          el('light').hidden=true;
-          el('status').textContent='Light control is unavailable. You can also use the device camera.';
-        }
-      }
+async function captureBookPhoto(camera) {
+  let photo;
+  try {
+    photo=await camera.getPhoto({
+      source:'CAMERA', direction:'REAR', resultType:'uri', allowEditing:false,
+      correctOrientation:true, saveToGallery:false, quality:95, width:2560, height:2560
     });
-    return lampTask;
+  } catch (err) {
+    if (/cancel(?:led|ed)|no image picked/i.test(err?.message || '')) return null;
+    if (/denied access to camera|camera permission/i.test(err?.message || '')) throw Error('Allow camera access in your phone settings to take a photo.');
+    throw err;
   }
-  async function measure() {
-    if (video.readyState<2 || !track || el('light').hidden || Date.now()<settleUntil || mode.value!=='auto' || avoidGlare) return;
-    ctx.drawImage(video,0,0,sample.width,sample.height);
-    const scene=photoExposure(ctx.getImageData(0,0,sample.width,sample.height).data);
-    const action=autoPhotoLight(scene,lightOn?before:null);
-    if (action==='on') {
-      if (++darkSamples>=2) {before=scene;await light(true);}
-    } else if (action==='glare') {
-      avoidGlare=true;
-      await light(false);
-      el('status').textContent='Reflected light detected. The camera light is off. Tilt the book slightly if needed.';
-    } else darkSamples=0;
-  }
-  mode.onchange=async()=>{
-    darkSamples=0;before=null;avoidGlare=false;
-    await light(mode.value==='on');
-    el('status').textContent='Frame the photo, then tap Take Photo.';
-  };
-  async function open() {
-    stop();
-    const token=generation;
-    el('retry').hidden=true;el('status').textContent='Opening your camera…';
-    if (!navigator.mediaDevices?.getUserMedia) {
-      el('status').textContent='Choose Use Device Camera to take a photo.';
-      return;
-    }
-    try {
-      const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}}});
-      if (token!==generation || !dialog.open) {stream.getTracks().forEach(t=>t.stop());return;}
-      media=stream;track=stream.getVideoTracks()[0];video.srcObject=stream;
-      const caps=track.getCapabilities?.() || {};
-      if (caps.focusMode?.includes('continuous')) {
-        await track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
-      }
-      if (token!==generation || !dialog.open) return;
-      await video.play();
-      if (token!==generation || !dialog.open) return;
-      // Some devices expose true/false capability arrays rather than a boolean.
-      el('light').hidden=!(caps.torch===true || (Array.isArray(caps.torch)&&caps.torch.includes(true)));
-      mode.value='auto';el('capture').disabled=false;
-      el('status').textContent='Frame the photo, then tap Take Photo.';
-      if (!el('light').hidden) timer=setInterval(()=>measure().catch(()=>{}),420);
-      track.onended=()=>{
-        if (token!==generation) return;
-        stop();el('retry').hidden=false;el('status').textContent='Camera paused.';
-      };
-    } catch {
-      if (token!==generation) return;
-      stop();el('retry').hidden=false;
-      el('status').textContent='The live camera could not open. Use the device camera or choose an existing photo.';
-    }
-  }
-  el('retry').onclick=open;
-  const picker=el('picker');
-  el('device').onclick=()=>{
-    stop();el('retry').hidden=false;
-    el('status').textContent='Use the device camera or restart the live preview.';
-    picker.value='';picker.click();
-  };
-  picker.onchange=()=>{if(picker.files[0]) finish(picker.files[0])};
-  el('capture').onclick=()=>{
-    if (!video.videoWidth || !video.videoHeight || !track) return;
-    const token=generation;
-    const shot=document.createElement('canvas');
-    const ratio=Math.min(1,1800/Math.max(video.videoWidth,video.videoHeight));
-    shot.width=Math.max(1,Math.round(video.videoWidth*ratio));shot.height=Math.max(1,Math.round(video.videoHeight*ratio));
-    shot.getContext('2d').drawImage(video,0,0,shot.width,shot.height);
-    el('capture').disabled=true;
-    shot.toBlob(blob=>{
-      if (!dialog.open || token!==generation) return;
-      if (blob) finish(blob);
-      else {el('capture').disabled=false;el('status').textContent='The photo could not be captured. Please try again.';}
-    },'image/jpeg',.94);
-  };
-  function hideCamera(e) {
-    if (e.type==='visibilitychange' && !document.hidden) return;
-    stop();el('retry').hidden=false;el('status').textContent='Camera paused.';
-  }
-  document.addEventListener('visibilitychange',hideCamera);
-  window.addEventListener('pagehide',hideCamera);
-  try {open();return await result}
-  finally {
-    document.removeEventListener('visibilitychange',hideCamera);
-    window.removeEventListener('pagehide',hideCamera);
-    stop();
-  }
+  if (!photo?.webPath) throw Error('The camera returned no photo. Please take it again.');
+  const response=await fetch(photo.webPath);
+  if (!response.ok) throw Error('The captured photo could not be opened. Please take it again.');
+  return response.blob();
 }
 
 function signaturePhotoImage(src) {
@@ -687,7 +668,7 @@ function durationText(v){const n=Math.max(0,Math.floor(Number(v)||0));return Mat
 function durationInputs(v){const n=Math.max(0,Math.floor(Number(v)||0));return '<div class="duration-fields">'+[['durationHours','Hours',Math.floor(n/60),9999],['durationMins','Minutes',n%60,59]].map(([k,l,x,max])=>'<div><label for="'+k+'">'+l+'</label><div class="row duration-step"><button type="button" class="secondary" data-step="-1" data-target="'+k+'" aria-label="Decrease '+l+'">−</button><input id="'+k+'" name="'+k+'" type="number" inputmode="numeric" min="0" max="'+max+'" step="1" value="'+x+'"><button type="button" class="secondary" data-step="1" data-target="'+k+'" aria-label="Increase '+l+'">+</button></div></div>').join('')+'</div>'}
 function bookDetailFields(b){return [...fields,['format','Format'],['digitalPlatform','Digital Platform'],['asin','ASIN'],['narrator','Narrator'],['borrowedSource','Borrowed From'],['status','Reading Status'],['priority','Priority'],['currentPage','Current Page'],['signedBy','Signed By'],['signatureType','Signature Type'],['signedDate','Date Signed'],['signingEvent','Signing Event'],['signatureNotes','Signature Notes'],['retailValue','Original Retail Price'],['marketValue','Market Value'],['replacementValue','Replacement Cost'],['valuationSource','Valuation Source'],['valuationDate','Valuation Date'],['valuationNotes','Valuation Notes'],['description','Description'],['notes','My Thoughts and Feelings'],['quotes','Favorite Quotes'],['wishNotes','Wishlist / Reading Notes'],['targetPrice','Target Price']].filter(([k])=>b[k]!=null&&String(b[k]).trim()!=='').map(([k,l])=>'<div><dt>'+esc(l)+'</dt><dd>'+esc(k==='genre'?bookGenres(b).join(', '):b[k])+'</dd></div>').join('')}
 function viewBook(id){const b=books.find(x=>x.id===id);if(!b)return;modal.dataset.bookEditor='';modal.oninput=modal.onchange=modal.oncancel=null;modal.style.maxHeight=modal.style.top=modal.style.bottom=modal.style.margin='';modal.innerHTML='<div class="book-actions row spread"><h2>Book Details</h2><div class="row"><button id="editDetails">Edit</button><button class="secondary" onclick="closeModal()">Close</button></div></div><div class="row detail-hero">'+cover(b,true)+'<div><h2>'+esc(b.title)+'</h2><p>'+esc(b.author||'Unknown author')+'</p>'+'<p>'+[['Owned',b.owned&&!b.borrowed],['Read',b.status==='Finished'],['TBR',b.tbr],['Wishlist',b.wishlist],['Borrowed',b.borrowed],['Book Club',b.bookClub],['Signed Copy',b.signed],['First Edition',b.firstEdition],['ARC',b.arc]].filter(x=>x[1]).map(x=>'<span class="pill">'+x[0]+'</span>').join('')+'</p></div></div><div class="detail-rating">'+ratingStars(b.rating)+'</div><dl class="book-detail-list">'+bookDetailFields(b)+(known(b.durationMinutes)&&Number(b.durationMinutes)>0?'<div><dt>Audiobook Duration</dt><dd>'+durationText(b.durationMinutes)+'</dd></div>':'')+'</dl>'+(b.signaturePhoto?'<h3>Signature Photo</h3>'+signaturePhotoImage(b.signaturePhoto):'')+'<h3>Reading History</h3>'+((b.readings||[]).map(x=>'<p>'+esc(x.started||'Unknown start')+' → '+esc(x.finished||'In progress')+(x.note?' · '+esc(x.note):'')+'</p>').join('')||'<p class="muted">No reading dates recorded.</p>');$('#editDetails').onclick=()=>editBook(id,{},true);bookDialogLayout()}
-function editBook(id,prefill={},forceEdit=false){if(tab==='more'&&moreTab==='health'&&healthField)healthScroll=true;const existing=books.find(b=>b.id===id);if(existing&&!forceEdit){viewBook(id);return}const b=existing||{owned:false,tbr:false,wishlist:false,borrowed:false,bookClub:false,status:'Not started',rating:0,readings:[],...prefill,language:['en','eng'].includes(prefill.language)?'English':prefill.language||'English'};modal.dataset.bookEditor='true';let currentCover=b.cover||'',signaturePhoto=b.signaturePhoto||'',rating=quarterRating(b.rating),lastStar=0,crop=coverCrop(b),readings=JSON.parse(JSON.stringify(b.readings||[]));const dup=books.find(x=>x.id!==id&&b.isbn&&normISBN(x.isbn)===normISBN(b.isbn));modal.innerHTML=`<div class="book-actions row spread"><h2>${existing?'Edit Book':'Add Book'}</h2><div class="row"><button type="submit" form="bookform">${rapidActive&&!existing?'Save &amp; Scan Next':'Save'}</button><button type="button" class="secondary" id="closeEditor">Close</button></div></div>${dup?`<div class="card">An edition with this ISBN is already logged: ${esc(dup.title)}. <button data-id="${esc(dup.id)}" onclick="editBook(this.dataset.id)">Open Existing Record</button></div>`:''}<div class="row"><div id="coverPreview">${cover(b,true)}</div><div style="flex:1"><label>Personal Cover Photo</label><button type="button" id="photoCamera">Take Cover Photo</button><label for="photo">Choose Existing Cover Image</label><input id="photo" type="file" accept="image/*"><label>Or Paste an HTTPS Cover Image URL</label><input id="coverURL" type="url" placeholder="https://…"><button type="button" class="secondary" id="useCoverURL">Use Image URL</button> <button type="button" class="secondary" id="findCoverWeb">Find Cover Online</button><p class="muted" id="coverNote">Verify the cover matches your edition.</p><button type="button" class="secondary" id="removeCover">Remove Cover</button></div></div><details id="cropControls"><summary>Crop / Adjust Cover</summary><label for="coverZoom">Zoom</label><input type="range" id="coverZoom" min="1" max="3" step=".05" value="${crop.zoom}"><label for="coverX">Horizontal Position</label><input type="range" id="coverX" min="0" max="100" value="${crop.x}"><label for="coverY">Vertical Position</label><input type="range" id="coverY" min="0" max="100" value="${crop.y}"><button type="button" class="secondary" id="resetCrop">Reset Crop</button></details><form id="bookform"><h3 style="margin-top:15px">Collections</h3>${[['owned','I Own This Book'],['tbr','To Be Read'],['wishlist','Wishlist'],['read','Already Read'],['bookClub','Book Club'],['borrowed','Borrowed']].map(([k,l])=>`<label class="check"><input type="checkbox" name="${k}" ${(k==='read'?b.status==='Finished':b[k])?'checked':''}> ${l}</label>`).join('')}<div id="readDateWrap" hidden><label for="readDate">Date Finished (optional; required for annual totals)</label><input type="date" id="readDate"></div><div id="borrowedWrap" hidden><label>Borrowed From (optional)</label><input name="borrowedSource" placeholder="Library, friend, Kindle Unlimited…" value="${esc(b.borrowedSource)}"></div><button type="button" class="secondary" id="acquire">Mark Acquired</button>${fields.map(([k,l,t])=>`<label for="f-${k}">${l}</label><input id="f-${k}" name="${k}" type="${t||'text'}" ${k==='title'?'required':''} ${t==='number'?'min="0" step="'+(k==='price'?'0.01':'1')+'"':''} value="${esc(b[k])}">`).join('')}<label>Format</label><select name="format">${['','Hardcover','Paperback','Mass market paperback','Other','eBook','Kindle eBook','Audiobook'].map(v=>`<option ${b.format===v?'selected':''}>${v}</option>`).join('')}</select>${[['signed','Signed by author'],['firstEdition','First edition'],['arc','Advance Reader Copy (ARC)']].map(([k,l])=>`<label class="check"><input type="checkbox" name="${k}" ${b[k]?'checked':''}>${l}</label>`).join('')}<section id="signatureDetails" class="card" ${b.signed?'':'hidden'}><h3>Signed Copy Details</h3><label>Signature Type</label><select name="signatureType">${['','Personally signed','Personalized inscription','Signed edition','Signed bookplate','Multiple author signatures'].map(v=>`<option ${b.signatureType===v?'selected':''}>${v}</option>`).join('')}</select><label>Signed by</label><input name="signedBy" value="${esc(b.signedBy)}" placeholder="Author name"><label>Date signed (optional)</label><input type="date" name="signedDate" value="${esc(b.signedDate)}"><label>Signing Event or Location</label><input name="signingEvent" value="${esc(b.signingEvent)}"><label>Inscription or Memories</label><textarea name="signatureNotes" rows="3">${esc(b.signatureNotes)}</textarea><label>Photograph of Signed Page</label><div id="signaturePreview">${signaturePhotoImage(signaturePhoto)}</div><button type="button" id="signatureCamera">Take Signature Photo</button><label for="signatureFile">Choose Existing Signature Image</label><input id="signatureFile" type="file" accept="image/*"><button type="button" class="secondary" id="removeSignature">Remove Signature Photo</button></section><section class="card"><h3>Optional Valuation</h3><p class="muted">Purchase price is above. Enter USD amounts only when known. Physical copies count toward insurance totals.</p>${b.retailSource?`<p class="muted">Suggested retail price: ${esc(b.retailSource)} · ${esc(b.retailDate)}. Verify the format and price before saving.</p>`:""}${[['retailValue','Original retail price'],['marketValue','Estimated market value'],['replacementValue','Estimated replacement cost']].map(([k,l])=>`<label>${l} ($)</label><input name="${k}" type="number" min="0" step="0.01" value="${esc(b[k])}">`).join('')}<label>Valuation Source</label><select name="valuationSource">${['','Personal estimate','Publisher retail price','Comparable online sale','Professional appraisal','Purchase receipt'].map(v=>`<option ${b.valuationSource===v?'selected':''}>${v}</option>`).join('')}</select><label>Valuation Date</label><input type="date" name="valuationDate" value="${esc(b.valuationDate)}"><label>Valuation Notes / Evidence Links</label><textarea name="valuationNotes" rows="3">${esc(b.valuationNotes)}</textarea></section><label>Digital platform (optional)</label><input name="digitalPlatform" placeholder="Kindle, Audible, etc." value="${esc(b.digitalPlatform)}"><label>ASIN (optional)</label><input name="asin" value="${esc(b.asin)}"><label>Narrator (optional)</label><input name="narrator" value="${esc(b.narrator)}"><label>Audiobook Duration (optional)</label>${durationInputs(b.durationMinutes)}<label>Description</label><textarea name="description" rows="4">${esc(b.description)}</textarea><h3 style="margin-top:20px">Reading Journal</h3><label>Status</label><select name="status">${['Not started','Reading','Finished','Did not finish'].map(v=>`<option ${b.status===v?'selected':''}>${v}</option>`).join('')}</select><label>Priority</label><select name="priority">${['Normal','High','Next up','Low'].map(v=>`<option ${b.priority===v?'selected':''}>${v}</option>`).join('')}</select><label>Current Page</label><input name="currentPage" type="number" min="0" value="${esc(b.currentPage)}"><label>My Rating</label><div class="row" id="rating"></div><label>My Thoughts and Feelings</label><textarea name="notes" rows="5">${esc(b.notes)}</textarea><label>Favorite Quotes</label><textarea name="quotes" rows="3">${esc(b.quotes)}</textarea><label>Wishlist / Reading Notes</label><textarea name="wishNotes" rows="2">${esc(b.wishNotes)}</textarea><label>Target Price</label><input name="targetPrice" type="number" min="0" step="0.01" value="${esc(b.targetPrice)}"><h3 style="margin-top:20px">Reading History</h3><div id="readingHistory"></div><label>Started</label><input id="started" type="date"><label>Finished (leave blank if still reading)</label><input id="finished" type="date"><p><button type="button" class="secondary" id="addReading">Record Reading Session</button></p><div class="row"><button type="submit" class="primary action-button">${rapidActive&&!existing?'Save &amp; Scan Next':'Save book'}</button>${rapidActive&&!existing?'<button type="submit" class="secondary" id="saveFinish">Save &amp; Finish</button>':''}${existing?'<button type="button" class="danger" id="deleteBook">Delete</button>':''}</div></form>`;bookDialogLayout();const form=$('#bookform');let dirty=false;modal.oninput=()=>{dirty=true};modal.onchange=()=>{dirty=true};$('#closeEditor').onclick=()=>{if((dirty||coverPending||signaturePending)&&!confirm('Discard unsaved changes?'))return;closeModal()};modal.oncancel=e=>{if((dirty||coverPending||signaturePending)&&!confirm('Discard unsaved changes?'))e.preventDefault()};const read=form.elements.read,ownedBox=form.elements.owned,borrowed=form.elements.borrowed,statusBox=form.elements.status,tbr=form.elements.tbr;
+function editBook(id,prefill={},forceEdit=false){if(tab==='more'&&moreTab==='health'&&healthField)healthScroll=true;const existing=books.find(b=>b.id===id);if(existing&&!forceEdit){viewBook(id);return}const b=existing||{owned:false,tbr:false,wishlist:false,borrowed:false,bookClub:false,status:'Not started',rating:0,readings:[],...prefill,language:['en','eng'].includes(prefill.language)?'English':prefill.language||'English'};modal.dataset.bookEditor='true';let currentCover=b.cover||'',signaturePhoto=b.signaturePhoto||'',rating=quarterRating(b.rating),lastStar=0,crop=coverCrop(b),readings=JSON.parse(JSON.stringify(b.readings||[]));const dup=books.find(x=>x.id!==id&&b.isbn&&normISBN(x.isbn)===normISBN(b.isbn));modal.innerHTML=`<div class="book-actions row spread"><h2>${existing?'Edit Book':'Add Book'}</h2><div class="row"><button type="submit" form="bookform">${rapidActive&&!existing?'Save &amp; Scan Next':'Save'}</button><button type="button" class="secondary" id="closeEditor">Close</button></div></div>${dup?`<div class="card">An edition with this ISBN is already logged: ${esc(dup.title)}. <button data-id="${esc(dup.id)}" onclick="editBook(this.dataset.id)">Open Existing Record</button></div>`:''}<div class="row"><div id="coverPreview">${cover(b,true)}</div><div style="flex:1"><label>Personal Cover Photo</label><button type="button" id="photoCamera" class="primary action-button" aria-label="Take Cover Photo">Take Cover Photo</button><input id="coverCameraFile" type="file" accept="image/*" capture="environment" hidden><label for="photo">Choose Existing Cover Image</label><input id="photo" type="file" accept="image/*"><label>Or Paste an HTTPS Cover Image URL</label><input id="coverURL" type="url" placeholder="https://…"><button type="button" class="secondary" id="useCoverURL">Use Image URL</button> <button type="button" class="secondary" id="findCoverWeb">Find Cover Online</button><p class="muted" id="coverNote">Verify the cover matches your edition.</p><button type="button" class="secondary" id="removeCover">Remove Cover</button></div></div><details id="cropControls"><summary>Crop / Adjust Cover</summary><label for="coverZoom">Zoom</label><input type="range" id="coverZoom" min="1" max="3" step=".05" value="${crop.zoom}"><label for="coverX">Horizontal Position</label><input type="range" id="coverX" min="0" max="100" value="${crop.x}"><label for="coverY">Vertical Position</label><input type="range" id="coverY" min="0" max="100" value="${crop.y}"><button type="button" class="secondary" id="resetCrop">Reset Crop</button></details><form id="bookform"><h3 style="margin-top:15px">Collections</h3>${[['owned','I Own This Book'],['tbr','To Be Read'],['wishlist','Wishlist'],['read','Already Read'],['bookClub','Book Club'],['borrowed','Borrowed']].map(([k,l])=>`<label class="check"><input type="checkbox" name="${k}" ${(k==='read'?b.status==='Finished':b[k])?'checked':''}> ${l}</label>`).join('')}<div id="readDateWrap" hidden><label for="readDate">Date Finished (optional; required for annual totals)</label><input type="date" id="readDate"></div><div id="borrowedWrap" hidden><label>Borrowed From (optional)</label><input name="borrowedSource" placeholder="Library, friend, Kindle Unlimited…" value="${esc(b.borrowedSource)}"></div><button type="button" class="secondary" id="acquire">Mark Acquired</button>${fields.map(([k,l,t])=>`<label for="f-${k}">${l}</label><input id="f-${k}" name="${k}" type="${t||'text'}" ${k==='title'?'required':''} ${t==='number'?'min="0" step="'+(k==='price'?'0.01':'1')+'"':''} value="${esc(b[k])}">`).join('')}<label>Format</label><select name="format">${['','Hardcover','Paperback','Mass market paperback','Other','eBook','Kindle eBook','Audiobook'].map(v=>`<option ${b.format===v?'selected':''}>${v}</option>`).join('')}</select>${[['signed','Signed by author'],['firstEdition','First edition'],['arc','Advance Reader Copy (ARC)']].map(([k,l])=>`<label class="check"><input type="checkbox" name="${k}" ${b[k]?'checked':''}>${l}</label>`).join('')}<section id="signatureDetails" class="card" ${b.signed?'':'hidden'}><h3>Signed Copy Details</h3><label>Signature Type</label><select name="signatureType">${['','Personally signed','Personalized inscription','Signed edition','Signed bookplate','Multiple author signatures'].map(v=>`<option ${b.signatureType===v?'selected':''}>${v}</option>`).join('')}</select><label>Signed by</label><input name="signedBy" value="${esc(b.signedBy)}" placeholder="Author name"><label>Date signed (optional)</label><input type="date" name="signedDate" value="${esc(b.signedDate)}"><label>Signing Event or Location</label><input name="signingEvent" value="${esc(b.signingEvent)}"><label>Inscription or Memories</label><textarea name="signatureNotes" rows="3">${esc(b.signatureNotes)}</textarea><label>Photograph of Signed Page</label><div id="signaturePreview">${signaturePhotoImage(signaturePhoto)}</div><button type="button" id="signatureCamera" class="primary action-button" aria-label="Take Signature Photo">Take Signature Photo</button><input id="signatureCameraFile" type="file" accept="image/*" capture="environment" hidden><label for="signatureFile">Choose Existing Signature Image</label><input id="signatureFile" type="file" accept="image/*"><button type="button" class="secondary" id="removeSignature">Remove Signature Photo</button></section><section class="card"><h3>Optional Valuation</h3><p class="muted">Purchase price is above. Enter USD amounts only when known. Physical copies count toward insurance totals.</p>${b.retailSource?`<p class="muted">Suggested retail price: ${esc(b.retailSource)} · ${esc(b.retailDate)}. Verify the format and price before saving.</p>`:""}${[['retailValue','Original retail price'],['marketValue','Estimated market value'],['replacementValue','Estimated replacement cost']].map(([k,l])=>`<label>${l} ($)</label><input name="${k}" type="number" min="0" step="0.01" value="${esc(b[k])}">`).join('')}<label>Valuation Source</label><select name="valuationSource">${['','Personal estimate','Publisher retail price','Comparable online sale','Professional appraisal','Purchase receipt'].map(v=>`<option ${b.valuationSource===v?'selected':''}>${v}</option>`).join('')}</select><label>Valuation Date</label><input type="date" name="valuationDate" value="${esc(b.valuationDate)}"><label>Valuation Notes / Evidence Links</label><textarea name="valuationNotes" rows="3">${esc(b.valuationNotes)}</textarea></section><label>Digital platform (optional)</label><input name="digitalPlatform" placeholder="Kindle, Audible, etc." value="${esc(b.digitalPlatform)}"><label>ASIN (optional)</label><input name="asin" value="${esc(b.asin)}"><label>Narrator (optional)</label><input name="narrator" value="${esc(b.narrator)}"><label>Audiobook Duration (optional)</label>${durationInputs(b.durationMinutes)}<label>Description</label><textarea name="description" rows="4">${esc(b.description)}</textarea><h3 style="margin-top:20px">Reading Journal</h3><label>Status</label><select name="status">${['Not started','Reading','Finished','Did not finish'].map(v=>`<option ${b.status===v?'selected':''}>${v}</option>`).join('')}</select><label>Priority</label><select name="priority">${['Normal','High','Next up','Low'].map(v=>`<option ${b.priority===v?'selected':''}>${v}</option>`).join('')}</select><label>Current Page</label><input name="currentPage" type="number" min="0" value="${esc(b.currentPage)}"><label>My Rating</label><div class="row" id="rating"></div><label>My Thoughts and Feelings</label><textarea name="notes" rows="5">${esc(b.notes)}</textarea><label>Favorite Quotes</label><textarea name="quotes" rows="3">${esc(b.quotes)}</textarea><label>Wishlist / Reading Notes</label><textarea name="wishNotes" rows="2">${esc(b.wishNotes)}</textarea><label>Target Price</label><input name="targetPrice" type="number" min="0" step="0.01" value="${esc(b.targetPrice)}"><h3 style="margin-top:20px">Reading History</h3><div id="readingHistory"></div><label>Started</label><input id="started" type="date"><label>Finished (leave blank if still reading)</label><input id="finished" type="date"><p><button type="button" class="secondary" id="addReading">Record Reading Session</button></p><div class="row"><button type="submit" class="primary action-button">${rapidActive&&!existing?'Save &amp; Scan Next':'Save book'}</button>${rapidActive&&!existing?'<button type="submit" class="secondary" id="saveFinish">Save &amp; Finish</button>':''}${existing?'<button type="button" class="danger" id="deleteBook">Delete</button>':''}</div></form>`;bookDialogLayout();const form=$('#bookform');let dirty=false;modal.oninput=()=>{dirty=true};modal.onchange=()=>{dirty=true};$('#closeEditor').onclick=()=>{if((dirty||coverPending||signaturePending)&&!confirm('Discard unsaved changes?'))return;closeModal()};modal.oncancel=e=>{if((dirty||coverPending||signaturePending)&&!confirm('Discard unsaved changes?'))e.preventDefault()};const read=form.elements.read,ownedBox=form.elements.owned,borrowed=form.elements.borrowed,statusBox=form.elements.status,tbr=form.elements.tbr;
 function syncCollections(){read.checked=statusBox.value==='Finished';$('#readDateWrap').hidden=!read.checked;$('#borrowedWrap').hidden=!borrowed.checked;if(read.checked)tbr.checked=false}
 read.onchange=()=>{statusBox.value=read.checked?'Finished':statusBox.value==='Finished'?'Not started':statusBox.value;syncCollections()};statusBox.onchange=syncCollections;tbr.onchange=()=>{if(tbr.checked&&read.checked){statusBox.value='Not started';syncCollections()}};ownedBox.onchange=()=>{if(ownedBox.checked)borrowed.checked=false;syncCollections()};borrowed.onchange=()=>{if(borrowed.checked)ownedBox.checked=false;syncCollections()};syncCollections();
 const genreInput=form.elements.genre;let selectedGenres=bookGenres(b).slice();genreInput.value='';genreInput.placeholder='Search or add a genre';genreInput.autocomplete='off';
@@ -705,11 +686,11 @@ function showCover(){ $('#coverPreview').innerHTML=cover({cover:currentCover,cov
 function resetCrop(){crop={zoom:1,x:50,y:50};for(const k of ['zoom','x','y'])$('#cover'+k[0].toUpperCase()+k.slice(1)).value=crop[k];showCover()}
 for(const k of ['zoom','x','y'])$('#cover'+k[0].toUpperCase()+k.slice(1)).oninput=e=>{crop[k]=Number(e.target.value);showCover()};$('#resetCrop').onclick=()=>{dirty=true;resetCrop()};showCover();setTimeout(fitBookDialog,0);
 form.elements.signed.onchange=()=>{$('#signatureDetails').hidden=!form.elements.signed.checked};let coverPending=false, signaturePending=false;
-async function chooseBookPhoto(signature, file) {
+async function chooseBookPhoto(signature, file, camera) {
   if (coverPending || signaturePending) return;
   if (signature) signaturePending=true; else coverPending=true;
   try {
-    const selected=file || await captureBookPhoto(signature);
+    const selected=file || await captureBookPhoto(camera);
     if (!selected || !form.isConnected || !modal.open) return;
     const result=await editBookPhoto(selected,form,signature);
     if (!result || !form.isConnected || !modal.open) return;
@@ -727,21 +708,31 @@ async function chooseBookPhoto(signature, file) {
     if (signature) signaturePending=false; else coverPending=false;
   }
 }
-$('#photoCamera').onclick=()=>chooseBookPhoto(false);
-$('#signatureCamera').onclick=()=>chooseBookPhoto(true);
-for (const [input,signature] of [[$('#photo'),false],[$('#signatureFile'),true]]) {
-  input.onchange=()=>{
-    const file=input.files[0];
-    input.value='';
-    if (file) chooseBookPhoto(signature,file);
+for (const [button,captureInput,galleryInput,signature] of [
+  [$('#photoCamera'),$('#coverCameraFile'),$('#photo'),false],
+  [$('#signatureCamera'),$('#signatureCameraFile'),$('#signatureFile'),true]
+]) {
+  button.onclick=()=>{
+    if (coverPending || signaturePending) return;
+    stopScan();
+    const camera=nativeBookCamera();
+    if (camera?.getPhoto) chooseBookPhoto(signature,null,camera);
+    else captureInput.click(); // Keep the mobile browser's original user activation.
   };
+  for (const input of [captureInput,galleryInput]) {
+    input.onchange=()=>{
+      const file=input.files[0];
+      input.value='';
+      if (file) chooseBookPhoto(signature,file);
+    };
+  }
 }
 $('#removeSignature').onclick=()=>{dirty=true;signaturePhoto='';$('#signaturePreview').replaceChildren()};
 function stars(){const focused=document.activeElement?.dataset.ratingStar;$('#rating').innerHTML=ratingStars(rating,true);$('#rating').querySelectorAll('[data-rating-star]').forEach(btn=>btn.onclick=()=>{const index=Number(btn.dataset.ratingStar);rating=lastStar===index?nextStarRating(rating,index):index;lastStar=index;dirty=true;stars()});if(focused)$('#rating').querySelector('[data-rating-star="'+focused+'"]')?.focus({preventScroll:true})}stars();function history(){ $('#readingHistory').innerHTML=readings.map((r,i)=>`<div class="card"><small>${esc(r.started||'Unknown start')} → ${esc(r.finished||'In progress')}</small><p>${esc(r.note)}</p><button type="button" class="secondary" data-remove="${i}">Remove</button></div>`).join('')||'<p class="muted">No reading sessions recorded.</p>';$('#readingHistory').querySelectorAll('button').forEach(btn=>btn.onclick=()=>{readings.splice(Number(btn.dataset.remove),1);dirty=true;history();syncCollections()})}history();$('#addReading').onclick=()=>{const started=$('#started').value,finished=$('#finished').value;if(!started&&!finished)return alert('Enter a start or finish date.');if(started&&finished&&started>finished)return alert('Finish date must be after start date.');readings.push({started,finished,note:''});if(finished)form.elements.status.value='Finished';else form.elements.status.value='Reading';$('#started').value=$('#finished').value='';dirty=true;history();syncCollections()};$('#findCoverWeb').onclick=()=>window.open('https://www.google.com/search?tbm=isch&q='+encodeURIComponent([form.elements.title.value,form.elements.author.value,form.elements.isbn.value,'book cover'].join(' ')),'_blank','noopener,noreferrer');$('#useCoverURL').onclick=()=>{const url=$('#coverURL').value.trim();if(!/^https:\/\//i.test(url))return alert('Enter a direct HTTPS image URL.');if(coverPending)return alert('Finish or cancel your cover crop first.');coverPending=true;const img=new Image();img.onload=()=>{if(img.naturalWidth<10||img.naturalHeight<10){coverPending=false;return alert('No usable image found.')}currentCover=url;dirty=true;resetCrop();coverPending=false};img.onerror=()=>{coverPending=false;alert('Image unavailable. Try downloading the cover and choosing the file instead.')};img.src=url};$('#removeCover').onclick=()=>{currentCover='';dirty=true;resetCrop()};$('#acquire').onclick=()=>{form.elements.owned.checked=true;borrowed.checked=false;form.elements.wishlist.checked=false;form.elements.acquired.value=today();dirty=true;syncCollections()};form.onsubmit=async e=>{e.preventDefault();if(cloudBusy)return alert('Library sync is busy. Please try saving again in a moment.');const finish=e.submitter?.id==='saveFinish';if(coverPending)return alert('Please wait for the cover photo to finish processing.');if(signaturePending)return alert('Please wait for the signature photo to finish processing.');const values=Object.fromEntries(new FormData(form));for(const k of ['owned','tbr','wishlist','signed','firstEdition','arc','borrowed','bookClub'])values[k]=form.elements[k].checked;delete values.read;if(genreInput.value.trim())addGenre(genreInput.value);values.genres=selectedGenres.slice();values.genre=values.genres.join(', ');values.durationMinutes=Number(values.durationHours)*60+Number(values.durationMins)||'';delete values.durationHours;delete values.durationMins;if(values.borrowed)values.owned=false;else values.borrowedSource='';values.title=values.title.trim();if(!values.title)return alert('Enter a title.');if(!values.owned&&!values.tbr&&!values.wishlist&&!values.borrowed&&!values.bookClub&&values.status!=='Finished'&&!confirm('Save without a collection or read status?'))return;const other=books.find(x=>x.id!==id&&values.isbn&&normISBN(x.isbn)===normISBN(values.isbn));if(other&&!confirm('This ISBN is already logged. Save another copy?'))return;if(values.status==='Finished'){const finished=$('#readDate').value;if(finished&&!readings.some(r=>r.finished===finished)){if(finished>today())return alert('Date finished cannot be in the future.');readings.push({started:'',finished,note:''})}values.tbr=false}const next={...b,...values,genreManual:true,id:id||uid(),cover:currentCover,coverZoom:crop.zoom,coverX:crop.x,coverY:crop.y,signaturePhoto,rating,readings,added:b.added||new Date().toISOString()};const before=physical().length,previous=books;books=existing?books.map(x=>x.id===id?next:x):[...books,next];const bulk=rapidActive&&!existing;if(await commit()){if(bulk&&!existing){rapid.added++;rapidSummary()}if(existing){modal.oninput=modal.onchange=modal.oncancel=null;viewBook(id)}else closeModal(bulk&&!finish);toast(settings.physicalGoalEnabled!==false&&before<settings.ownershipGoal&&physical().length>=settings.ownershipGoal?'Congratulations! Library milestone achieved!':bookSavedMessage(),'success');if(bulk&&finish){finishRapid()}else if(bulk&&tab==='add'){const chk=$('#bulk');if(chk)chk.checked=true;startScan()}}else books=previous};if(dup){const open=modal.querySelector('[data-id]');if(open)open.onclick=()=>{if(!dirty||confirm('Discard unsaved changes?'))viewBook(dup.id)}}if(existing)$('#deleteBook').onclick=async()=>{if(!confirm('Permanently delete this book and its journal?'))return;const previous=books;books=books.filter(x=>x.id!==id);if(await commit()){closeModal();toast('Book deleted')}else books=previous}}
 function genrePie(reads){if(!reads.length)return '<p class="muted">Record completed books with dates to see your genre breakdown.</p>';const counts=new Map();for(const x of reads){const gs=genreLabels(x.book);for(const genre of gs){const c=counts.get(genre)||{n:0,weight:0};c.n++;c.weight+=1/gs.length;counts.set(genre,c)}}const entries=[...counts].sort((a,b)=>b[1].weight-a[1].weight||a[0].localeCompare(b[0]));const colors=['#986687','#477e73','#c59445','#756eb0','#b45d56','#567e9d','#a4a35a','#b47c48'];let offset=0;const segments=entries.map(([g,{n,weight}],i)=>{const start=offset;offset+=100*weight/reads.length;const color=colors[i%colors.length];return {g,n,weight,color,segment:color+' '+start+'% '+offset+'%'}});return '<div class="genre-chart"><div class="genre-pie" role="img" aria-label="Genre distribution; see counts below" style="background:conic-gradient('+segments.map(x=>x.segment).join(',')+')"></div><ul>'+segments.map(x=>'<li><i style="background:'+x.color+'"></i><span>'+esc(x.g)+'</span><strong>'+x.n+' ('+Math.round(100*x.weight/reads.length)+'%)</strong></li>').join('')+'</ul></div>'}
 function goals(){yearNow=new Date().getFullYear();const years=[...new Set([...Array.from({length:11},(_,i)=>yearNow+i),...Object.keys(settings.goals).map(Number),...books.flatMap(b=>(b.readings||[]).filter(r=>r.finished).map(r=>Number(r.finished.slice(0,4))))])].filter(Number.isFinite).sort((a,b)=>b-a);$('#app').innerHTML='<h2>My Goals</h2>'+(settings.physicalGoalEnabled!==false?`<div class="card"><h3>Library Milestone</h3><div class="stat">${physical().length} / ${settings.ownershipGoal}</div>${bar(physical().length,settings.ownershipGoal)}<label>Physical Book Collection Goal</label><form id="ownershipForm" class="row"><input style="flex:1" type="number" min="1" max="100000" required value="${settings.ownershipGoal}"><button>Save</button></form></div>`:'')+(settings.readingChallengeEnabled!==false?`<div class="card"><h3>Annual Reading Challenge</h3><label>Year</label><select id="year">${years.map(y=>`<option ${y===yearNow?'selected':''}>${y}</option>`).join('')}</select><div id="goalContent"></div></div>`:'');if($('#ownershipForm'))$('#ownershipForm').onsubmit=async e=>{e.preventDefault();const old=settings.ownershipGoal;settings.ownershipGoal=Number(e.target.querySelector('input').value);if(await commit())toast('Goal updated','success');else settings.ownershipGoal=old};function update(){const y=Number($('#year').value),r=completions(y),g=goal(y),months=Array(12).fill(0);r.forEach(x=>months[Number(x.finished.slice(5,7))-1]++);const elapsed=y===yearNow?(Date.now()-new Date(y,0,1))/(new Date(y+1,0,1)-new Date(y,0,1)):y<yearNow?1:0,expected=Math.floor(g*elapsed);$('#goalContent').innerHTML=`<div class="stat" style="margin-top:15px">${r.length} / ${g}</div>${bar(r.length,g)}<p class="muted">${Math.max(0,g-r.length)} remaining · ${r.length>=g?'Goal achieved!':y===yearNow?r.length>=expected?'On pace':'Behind pace by '+(expected-r.length)+' books':y<yearNow?'Year complete':'Upcoming year'}</p><label>Books to Read</label><form id="annualForm" class="row"><input style="flex:1" type="number" min="1" max="10000" required value="${g}"><button>Save</button></form><h3 style="margin-top:20px">${y} · A year in books</h3><div class="grid"><div><div class="stat">${r.length}</div><small>Completed readings</small></div><div><div class="stat">${r.reduce((s,x)=>s+(Number(x.book.pages)||0),0).toLocaleString()}</div><small>Pages Read</small><small>${r.filter(x=>!known(x.book.pages)||Number(x.book.pages)<=0).length} completions without a page count</small></div></div><h3 style="margin-top:20px">Genres Read</h3>${genrePie(r)}<p class="muted">Multi-genre books count once overall, with their share divided between genres.</p><h3 style="margin-top:20px">Monthly Reading</h3>${months.map((n,i)=>`<div class="chartrow"><span>${new Date(2020,i,1).toLocaleString('en',{month:'short'})}</span>${bar(n,Math.max(1,...months))}<span>${n}</span></div>`).join('')}<h3 style="margin-top:20px">Completed Books</h3>${r.map(x=>bookRow(x.book)).join('')||'<p class="muted">Nothing recorded yet.</p>'}`;$('#annualForm').onsubmit=async e=>{e.preventDefault();const old=clone(settings.goals);settings.goals[y]=Number(e.target.querySelector('input').value);if(await commit()){if($('#year')){$('#year').value=String(y);update()}toast('Reading goal updated','success')}else settings.goals=old}}if($('#year')){$('#year').onchange=update;update()}}
 function downloadFile(name,data,type){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-function more(){const genres={};owned().forEach(b=>{for(const g of genreLabels(b))genres[g]=(genres[g]||0)+1});$('#app').innerHTML=`<h2>Library Tools</h2>${valueCard()}<div class="card"><h3>Personalize Your Library</h3><form id="nameForm"><label>Library Name</label><input required maxlength="100" value="${esc(settings.libraryName||"Trista's Personal Library")}"><p><button>Save Name</button></p></form></div><div class="card"><h3>Collection Statistics</h3><div class="grid"><div><div class="stat">${owned().length}</div><small>Owned books</small></div><div><div class="stat">${new Set(owned().map(b=>b.author).filter(Boolean)).size}</div><small>Distinct author entries</small></div><div><div class="stat">${owned().reduce((s,b)=>s+(Number(b.pages)||0),0).toLocaleString()}</div><small>Pages owned</small></div><div><div class="stat">${books.filter(b=>b.rating).length?(books.reduce((s,b)=>s+(b.rating||0),0)/books.filter(b=>b.rating).length).toFixed(1):'—'}</div><small>Average rating</small></div><div><div class="stat">${owned().filter(b=>b.arc===true).length}</div><small>Advance Reader Copies</small></div></div><h3 style="margin-top:20px">Genre Breakdown</h3>${Object.entries(genres).sort((a,b)=>b[1]-a[1]).map(([g,n])=>`<button class="genre-stat" data-genre="${esc(g)}"><span>${esc(g)}</span><small>${n} · ${Math.round(n/Math.max(1,owned().length)*100)}%</small></button>${bar(n,Math.max(1,owned().length))}`).join('')||'<p class="muted">No books cataloged yet.</p>'}</div><div class="card"><h3>Back Up Your Library</h3><p>Version 1.14.0 saves signed-in records to the cloud. Export a full backup regularly.</p><button id="export">Export Full Backup</button> <button class="secondary" id="csv">Export CSV</button><label>Restore from a backup (replaces cloud records)</label><input type="file" id="restore" accept=".json,application/json"></div>`;$('#app').querySelectorAll('.genre-stat').forEach(btn=>btn.onclick=()=>showGenre(btn.dataset.genre));$('#nameForm').onsubmit=async e=>{e.preventDefault();const old=settings.libraryName;settings.libraryName=e.target.querySelector('input').value.trim()||"Trista's Personal Library";if(await commit())toast('Library name updated','success');else settings.libraryName=old};$('#export').onclick=()=>downloadFile('thousandth-chapter-backup.json',JSON.stringify({version:1,books,settings}),'application/json');$('#csv').onclick=()=>{const keys=['title','author','isbn','genre','publisher','published','pages','series','format','owned','tbr','wishlist','status','rating','shelf','notes','signed','firstEdition','arc','signatureType','signedBy','signedDate','signingEvent','signatureNotes','price','retailValue','marketValue','replacementValue','valuationSource','valuationDate','valuationNotes','digitalPlatform','asin','narrator','durationMinutes'];const cell=v=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"';downloadFile('library.csv',[keys.join(','),...books.map(b=>keys.map(k=>cell(b[k])).join(','))].join('\r\n'),'text/csv')};$('#restore').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{await restoreLibrary(JSON.parse(await f.text()))}catch(err){alert(err.message)}}}
+function more(){const genres={};owned().forEach(b=>{for(const g of genreLabels(b))genres[g]=(genres[g]||0)+1});$('#app').innerHTML=`<h2>Library Tools</h2>${valueCard()}<div class="card"><h3>Personalize Your Library</h3><form id="nameForm"><label>Library Name</label><input required maxlength="100" value="${esc(settings.libraryName||"Trista's Personal Library")}"><p><button>Save Name</button></p></form></div><div class="card"><h3>Collection Statistics</h3><div class="grid"><div><div class="stat">${owned().length}</div><small>Owned books</small></div><div><div class="stat">${new Set(owned().map(b=>b.author).filter(Boolean)).size}</div><small>Distinct author entries</small></div><div><div class="stat">${owned().reduce((s,b)=>s+(Number(b.pages)||0),0).toLocaleString()}</div><small>Pages owned</small></div><div><div class="stat">${books.filter(b=>b.rating).length?(books.reduce((s,b)=>s+(b.rating||0),0)/books.filter(b=>b.rating).length).toFixed(1):'—'}</div><small>Average rating</small></div><div><div class="stat">${owned().filter(b=>b.arc===true).length}</div><small>Advance Reader Copies</small></div></div><h3 style="margin-top:20px">Genre Breakdown</h3>${Object.entries(genres).sort((a,b)=>b[1]-a[1]).map(([g,n])=>`<button class="genre-stat" data-genre="${esc(g)}"><span>${esc(g)}</span><small>${n} · ${Math.round(n/Math.max(1,owned().length)*100)}%</small></button>${bar(n,Math.max(1,owned().length))}`).join('')||'<p class="muted">No books cataloged yet.</p>'}</div><div class="card"><h3>Back Up Your Library</h3><p>Version 1.14.1 saves signed-in records to the cloud. Export a full backup regularly.</p><button id="export">Export Full Backup</button> <button class="secondary" id="csv">Export CSV</button><label>Restore from a backup (replaces cloud records)</label><input type="file" id="restore" accept=".json,application/json"></div>`;$('#app').querySelectorAll('.genre-stat').forEach(btn=>btn.onclick=()=>showGenre(btn.dataset.genre));$('#nameForm').onsubmit=async e=>{e.preventDefault();const old=settings.libraryName;settings.libraryName=e.target.querySelector('input').value.trim()||"Trista's Personal Library";if(await commit())toast('Library name updated','success');else settings.libraryName=old};$('#export').onclick=()=>downloadFile('thousandth-chapter-backup.json',JSON.stringify({version:1,books,settings}),'application/json');$('#csv').onclick=()=>{const keys=['title','author','isbn','genre','publisher','published','pages','series','format','owned','tbr','wishlist','status','rating','shelf','notes','signed','firstEdition','arc','signatureType','signedBy','signedDate','signingEvent','signatureNotes','price','retailValue','marketValue','replacementValue','valuationSource','valuationDate','valuationNotes','digitalPlatform','asin','narrator','durationMinutes'];const cell=v=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"';downloadFile('library.csv',[keys.join(','),...books.map(b=>keys.map(k=>cell(b[k])).join(','))].join('\r\n'),'text/csv')};$('#restore').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{await restoreLibrary(JSON.parse(await f.text()))}catch(err){alert(err.message)}}}
 async function restoreLibrary(data){
  if(!cloudReady||cloudBusy||pendingAdds.length||offlineSyncOwner)throw Error('Sync pending books before restoring a backup.');
  if(data?.version!==1||!Array.isArray(data.books)||!data.books.every(b=>b&&typeof b.id==='string'&&b.id.length>0&&b.id.length<=1500&&!b.id.includes('/')&&b.id!=='.'&&b.id!=='..'&&!/^__.*__$/.test(b.id)&&typeof b.title==='string'&&(!b.readings||Array.isArray(b.readings))&&(!b.rating||Number.isInteger(b.rating)&&b.rating>=1&&b.rating<=5)&&new TextEncoder().encode(JSON.stringify(b)).length<=900000)||new Set(data.books.map(b=>b.id)).size!==data.books.length)throw Error('Invalid backup or oversized book record.');
@@ -1109,7 +1100,7 @@ async function accountEmail(action,email){const f=await firebaseModule('function
 function verificationScreen(user,message='',sent=false){
  cloudReady=false;$('#nav').innerHTML='';document.querySelector('header small').textContent='Verify your email';const root=$('#app');root.innerHTML='<h2>Verify Your Email</h2><div class="card"><p>Confirm your email before opening your library.</p><p id="verifyAddress"></p><p id="verifyMessage" role="status"></p><button id="verifyResend">Resend Verification Email</button> <button id="verifyCheck" class="secondary">I’ve verified my email</button><p><button id="verifyDecline" class="secondary" hidden>Decline Invitation</button> <button id="verifyExit" class="secondary">Sign Out / Use Another Address</button></p></div>';$('#verifyAddress').textContent=user.email||'';const msg=$('#verifyMessage'),resend=$('#verifyResend'),check=$('#verifyCheck');msg.textContent=message||'Check your inbox and spam folder.';let deadline=sent?Date.now()+60000:0;function tick(){if(!resend.isConnected)return;const n=Math.max(0,Math.ceil((deadline-Date.now())/1000));resend.disabled=n>0;resend.textContent=n?'Resend in '+n+' seconds':'Resend verification email';if(n)setTimeout(tick,1000)}tick();resend.onclick=async()=>{resend.disabled=true;try{await accountEmail('verify');deadline=Date.now()+60000;msg.textContent='Verification email requested. Check your inbox and spam.'}catch(e){msg.textContent='Unable to request email: '+(e.code||e.message);deadline=Date.now()+60000}tick()};check.onclick=async()=>{check.disabled=true;try{await user.reload();if(!user.emailVerified){msg.textContent='Not verified yet. Open the link in your email and try again.';return}await user.getIdToken(true);location.reload()}catch(e){msg.textContent='Unable to check verification: '+(e.code||e.message)}finally{check.disabled=false}};const decline=$('#verifyDecline');decline.hidden=normalizedEmail(invitationEmail())!==normalizedEmail(user.email);decline.onclick=async()=>{if(!confirm('Decline this invitation?'))return;decline.disabled=true;try{await user.reload();if(!user.emailVerified){msg.textContent='Verify your email first so only you can decline this invitation.';return}await user.getIdToken(true);await sdk.updateDoc(sdk.doc(store,'invitations',normalizedEmail(user.email)),{status:'declined'});await sdk.signOut(auth);loginScreen('Invitation declined.')}catch(e){msg.textContent='Unable to decline: '+(e.code||e.message)}finally{decline.disabled=false}};$('#verifyExit').onclick=()=>sdk.signOut(auth);
 }
-function loginScreen(message=''){cloudReady=false;document.querySelector('header small').textContent='Your Personal Library';applyRememberedTheme();$('#nav').innerHTML='';$('#app').innerHTML='<h2>The Thousandth Chapter</h2><div class="card"><h3>Welcome to Your Library</h3><p>Use the same account on your iPhone and computer.</p><form id="loginForm"><div id="loginPasswordError" class="login-password-error" role="alert" hidden><strong>INCORRECT PASSWORD</strong><small>Check your email address and password.</small></div><label>Email</label><input id="loginEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required><p><label><input type="checkbox" id="showPassword"> Show password</label></p><p><button>Sign in</button> <button type="button" class="secondary" id="resetPassword">Forgot password?</button></p></form><div id="providerLogin"></div><p id="loginMessage" role="status"></p><small>Version 1.14.0</small></div>';$('#loginMessage').textContent=message;invitationControls();providerControls($('#providerLogin'),false);$('#showPassword').onchange=e=>{$('#loginPassword').type=e.target.checked?'text':'password'};$('#resetPassword').onclick=async()=>{const email=$('#loginEmail').value.trim();if(!$('#loginEmail').reportValidity())return;try{await accountEmail('reset',email);$('#loginMessage').textContent='If this email has an account, a password reset email has been requested. Check inbox and spam.'}catch(err){$('#loginMessage').textContent='Reset failed: '+(err.code||err.message)}};const passwordError=$('#loginPasswordError');const clearPasswordError=()=>{passwordError.hidden=true;clearTimeout(passwordError.dismissTimer)};$('#loginEmail').addEventListener('input',clearPasswordError);$('#loginPassword').addEventListener('input',clearPasswordError);$('#loginForm').onsubmit=async e=>{e.preventDefault();const f=e.target,btn=f.querySelector('button');clearPasswordError();$('#loginMessage').textContent='';btn.disabled=true;try{await sdk.signInWithEmailAndPassword(auth,$('#loginEmail').value.trim(),$('#loginPassword').value)}catch(err){if(['auth/wrong-password','auth/invalid-credential','auth/invalid-login-credentials','auth/user-not-found'].includes(err.code)){passwordError.hidden=false;passwordError.dismissTimer=setTimeout(clearPasswordError,6500)}else $('#loginMessage').textContent='Unable to sign in: '+(err.code||err.message);btn.disabled=false}}}
+function loginScreen(message=''){cloudReady=false;document.querySelector('header small').textContent='Your Personal Library';applyRememberedTheme();$('#nav').innerHTML='';$('#app').innerHTML='<h2>The Thousandth Chapter</h2><div class="card"><h3>Welcome to Your Library</h3><p>Use the same account on your iPhone and computer.</p><form id="loginForm"><div id="loginPasswordError" class="login-password-error" role="alert" hidden><strong>INCORRECT PASSWORD</strong><small>Check your email address and password.</small></div><label>Email</label><input id="loginEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required><p><label><input type="checkbox" id="showPassword"> Show password</label></p><p><button>Sign in</button> <button type="button" class="secondary" id="resetPassword">Forgot password?</button></p></form><div id="providerLogin"></div><p id="loginMessage" role="status"></p><small>Version 1.14.1</small></div>';$('#loginMessage').textContent=message;invitationControls();providerControls($('#providerLogin'),false);$('#showPassword').onchange=e=>{$('#loginPassword').type=e.target.checked?'text':'password'};$('#resetPassword').onclick=async()=>{const email=$('#loginEmail').value.trim();if(!$('#loginEmail').reportValidity())return;try{await accountEmail('reset',email);$('#loginMessage').textContent='If this email has an account, a password reset email has been requested. Check inbox and spam.'}catch(err){$('#loginMessage').textContent='Reset failed: '+(err.code||err.message)}};const passwordError=$('#loginPasswordError');const clearPasswordError=()=>{passwordError.hidden=true;clearTimeout(passwordError.dismissTimer)};$('#loginEmail').addEventListener('input',clearPasswordError);$('#loginPassword').addEventListener('input',clearPasswordError);$('#loginForm').onsubmit=async e=>{e.preventDefault();const f=e.target,btn=f.querySelector('button');clearPasswordError();$('#loginMessage').textContent='';btn.disabled=true;try{await sdk.signInWithEmailAndPassword(auth,$('#loginEmail').value.trim(),$('#loginPassword').value)}catch(err){if(['auth/wrong-password','auth/invalid-credential','auth/invalid-login-credentials','auth/user-not-found'].includes(err.code)){passwordError.hidden=false;passwordError.dismissTimer=setTimeout(clearPasswordError,6500)}else $('#loginMessage').textContent='Unable to sign in: '+(err.code||err.message);btn.disabled=false}}}
 function cloudPanel(){const panel=document.createElement('div');panel.className='card';panel.innerHTML='<h3>Cloud Account</h3><p id="cloudStatus" role="status"></p><small id="cloudEmail"></small><p><button id="cloudRefresh" class="secondary">Refresh Cloud Library</button> <button id="cloudLogout" class="secondary">Sign Out</button></p>'+(legacy?.books?.length?'<button id="cloudImport">Import existing local books ('+legacy.books.length+')</button><p class="muted">Original device records are retained as a safety backup.</p>':'');$('#app').prepend(panel);$('#cloudEmail').textContent=cloudUser.email||'';const methods=document.createElement('div');panel.append(methods);providerControls(methods,true);status(cloudStatus);$('#cloudRefresh').onclick=()=>refreshCloud(true);$('#cloudLogout').onclick=async()=>{if(cloudBusy)return;if(confirm(pendingAdds.length?'Sign out? Unsynced books stay on this device and will sync when you sign back into this account.':'Sign out of the cloud library?'))await signOutWithPush()};if($('#cloudImport'))$('#cloudImport').onclick=importLegacy}
 // Native iOS uses bundled Firebase modules; no remote script imports or browser OAuth iframe at startup.
 async function firebaseModule(name){
@@ -1267,7 +1258,7 @@ function clearRequiredUpdate(platform){if(requiredUpdate?.platform!==platform)re
 function queueRequiredUpdate(platform,label,action){requiredUpdate={platform,label,action};renderRequiredUpdate()}
 function renderRequiredUpdate(){clearTimeout(requiredGateTimer);if(!requiredUpdate)return;if(modal.open||cloudBusy){requiredGateTimer=setTimeout(renderRequiredUpdate,500);return}let g=document.getElementById('requiredUpdateGate');if(!g){g=document.createElement('dialog');g.id='requiredUpdateGate';g.setAttribute('aria-labelledby','requiredUpdateTitle');g.innerHTML='<h2 id="requiredUpdateTitle">Update Required</h2><p data-required-label></p><p>Install the latest available version to continue. Your saved library and settings stay with your account.</p><button type="button" class="primary" data-required-now>Update Now</button><p role="status" data-required-status></p>';g.addEventListener('cancel',e=>e.preventDefault());document.body.append(g)}g.querySelector('[data-required-label]').textContent=requiredUpdate.label;g.querySelector('[data-required-now]').onclick=async()=>{const button=g.querySelector('[data-required-now]'),msg=g.querySelector('[data-required-status]');button.disabled=true;try{await requiredUpdate.action();msg.textContent='Finish installing the update, then reopen the app.'}catch(e){msg.textContent='Unable to start the update. Try again when connected. '+(e.message||'')}finally{button.disabled=false}};if(!g.open)g.showModal()}
 async function refreshWebUpdate(){if(globalThis.Capacitor?.isNativePlatform?.())return;await loadUpdatePolicy();try{const res=await fetch('sw.js?check='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!res.ok)return;const version=(await res.text()).match(/thousandth-chapter-v([0-9.]+)/)?.[1];if(!version||compareUpdateVersions(version,nativeUpdateVersion)<=0){clearRequiredUpdate('web');return}if(!updateRequired('web',nativeUpdateVersion)){clearRequiredUpdate('web');toast('Version '+version+' is available in Manage → Account & Updates');return}queueRequiredUpdate('web','Version '+version+' is available.',async()=>{const reg=await navigator.serviceWorker?.getRegistration();if(reg)await reg.update();const url=new URL(location.href);url.searchParams.set('update',Date.now());location.replace(url.href)})}catch{}}
-const nativeUpdateVersion='1.14.0';
+const nativeUpdateVersion='1.14.1';
 const playDistribution=false;
 let playUpdateRequest=null,playUpdateInfo=null,playUpdateDismissedVersion=null,playUpdateLastCheck=0,playUpdateError=false;
 function playUpdater(){return globalThis.Capacitor?.Plugins?.TTCPlayUpdater}

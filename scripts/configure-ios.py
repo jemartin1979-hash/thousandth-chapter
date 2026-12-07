@@ -10,6 +10,7 @@ plist = Path('ios/App/App/Info.plist')
 data = plistlib.loads(plist.read_bytes())
 data.update({
     'CFBundleDisplayName': 'The Thousandth Chapter',
+    'NSPhotoLibraryAddUsageDescription': 'Allow camera photos to be saved to Photos if you choose.',
     'NSCameraUsageDescription': 'Scan ISBN barcodes and take photos of book covers and signed pages.',
     'NSPhotoLibraryUsageDescription': 'Choose book cover and signature photographs for your personal library.'
 })

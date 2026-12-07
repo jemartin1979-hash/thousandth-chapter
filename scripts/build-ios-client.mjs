@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 // inline UI handlers intentionally refer to global function declarations.
 await build({
   stdin: {
-    contents: "import * as app from 'firebase/app'; import * as auth from 'firebase/auth'; import * as firestore from 'firebase/firestore'; import * as functions from 'firebase/functions'; export { app, auth, firestore, functions };",
+    contents: "import { Camera } from '@capacitor/camera'; if (globalThis.Capacitor?.isNativePlatform?.()) globalThis.TTCNativeCamera=Camera; import * as app from 'firebase/app'; import * as auth from 'firebase/auth'; import * as firestore from 'firebase/firestore'; import * as functions from 'firebase/functions'; export { app, auth, firestore, functions };",
     resolveDir: process.cwd(),
   },
   bundle: true,

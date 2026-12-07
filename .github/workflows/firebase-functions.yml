@@ -1,0 +1,48 @@
+name: Firebase Functions beta deployment
+on:
+  push:
+    branches: [backend-release]
+    paths:
+      - functions/**
+      - scripts/test-push.cjs
+      - .github/workflows/firebase-functions.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ttc-dev-functions-deploy
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/backend-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix functions
+      - run: node --check functions/index.js && npm --prefix functions test && node scripts/test-push.cjs
+  deploy:
+    if: github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix functions
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - name: Deploy selected beta Functions only
+        run: |
+          npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --only functions:nativePush,functions:notifyLibraryConnectionPush

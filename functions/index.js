@@ -248,7 +248,6 @@ exports.libraryConnections=onCall({region:'us-central1',secrets:[apiKey],maxInst
 });
 
 // Account-bound native push, separate from durable in-app connection records.
-const {getMessaging}=require('firebase-admin/messaging');
-const push=require('./push').pushService({db,messaging:getMessaging(),HttpsError,project:()=>process.env.GCLOUD_PROJECT});
-exports.nativePush=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:30},push.callable);
-exports.notifyLibraryConnectionPush=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:60,document:'libraryConnectionsV1/{id}'},push.event);
+const nativePushService=()=>require('./push').pushService({db,messaging:require('firebase-admin/messaging').getMessaging(),HttpsError,project:()=>process.env.GCLOUD_PROJECT});
+exports.nativePush=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:30},request=>nativePushService().callable(request));
+exports.notifyLibraryConnectionPush=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:60,document:'libraryConnectionsV1/{id}'},event=>nativePushService().event(event));

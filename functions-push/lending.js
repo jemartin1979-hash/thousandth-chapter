@@ -1,0 +1,149 @@
+'use strict';
+const {createHash}=require('node:crypto');
+const {reminderTime}=require('./borrowed-reminders');
+const hash=parts=>createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+const lockId=(owner,book)=>hash([owner,book]);
+const safeId=x=>typeof x==='string'&&x.length>0&&x.length<=1500&&!x.includes('/')&&x!=='.'&&x!=='..'&&!/^__.*__$/.test(x);
+const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+const terminal=new Set(['returned','declined','cancelled','expired']);
+const isPhysicalOwned=b=>b?.owned===true&&b.borrowed!==true&&!/audio|ebook|e-book|kindle|digital/i.test(b.format||'');
+const canLend=b=>isPhysicalOwned(b)&&b.lendable===true&&typeof b.title==='string'&&b.title.trim().length>0;
+const shared=(r,owner,borrower)=>r?.status==='accepted'&&r.ownerUid===owner&&r.guestUid===borrower&&r.collections?.includes('owned');
+const copyText=(s,n)=>typeof s==='string'?s.slice(0,n):'';
+const snapshot=b=>({title:copyText(b.title,300),author:copyText(b.author,300),isbn:copyText(b.isbn,40),format:copyText(b.format,80)});
+const dayInZone=(stamp,zone)=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(stamp).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day};
+function nextDay(date){return new Date(Date.parse(date+'T00:00:00Z')+86400000).toISOString().slice(0,10)}
+function dueInfo(data,stamp,fail){
+ const date=data.dueDate||'',zone=data.dueZone||'UTC';
+ if(!date)return {dueDate:'',dueZone:'',dueAt:null,overdueAt:null};
+ if(typeof zone!=='string'||zone.length>100||typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date))fail('invalid-argument','Enter a valid return date.');
+ const dueAt=reminderTime({borrowed:true,returnDueDate:date,returnDueZone:zone});
+ if(!Number.isFinite(dueAt))fail('invalid-argument','Enter a valid return date and time zone.');
+ if(date<dayInZone(stamp,zone)||dueAt>stamp+366*86400000*5)fail('invalid-argument','Choose a return date from today through the next five years.');
+ return {dueDate:date,dueZone:zone,dueAt,overdueAt:reminderTime({borrowed:true,returnDueDate:nextDay(date),returnDueZone:zone})};
+}
+function projectLoan(id,r,uid,stamp){
+ const owner=r.ownerUid===uid;
+ return {id,direction:owner?'lending':'borrowing',bookId:r.bookId,book:r.book,otherEmail:owner?r.borrowerEmail:r.ownerEmail,libraryName:r.libraryName,status:r.status==='requested'&&r.expiresAt<=stamp?'expired':r.status,requestedAt:r.requestedAt,approvedAt:r.approvedAt||0,handedOverAt:r.handedOverAt||0,returnedAt:r.returnedAt||0,updatedAt:r.updatedAt,dueDate:r.dueDate||'',dueZone:r.dueZone||'',overdue:!!(r.status==='active'&&r.dueDate&&dayInZone(stamp,r.dueZone||'UTC')>r.dueDate)};
+}
+function lendingService({db,HttpsError,project,now=Date.now,documentId=()=> '__name__'}){
+ const fail=(code,message)=>{throw new HttpsError(code,message)};
+ const loans=db.collection('libraryLoansV1'),locks=db.collection('libraryLoanLocksV1'),jobs=db.collection('libraryLoanWorkV1');
+ const approval=uid=>db.doc('approvedUsers/'+uid),connection=id=>db.doc('libraryConnectionsV1/'+id),book=(uid,id)=>db.doc('users/'+uid+'/books/'+id);
+ const job=(tx,id,r,kind,recipient,dueAt,expected)=>tx.set(jobs.doc(hash([id,kind,recipient,expected])),{loanId:id,kind,recipient,dueAt,expected});
+ const alert=(tx,id,r,kind,recipient,stamp)=>job(tx,id,r,kind,recipient,stamp,r.revision);
+ const dueJobs=(tx,id,r)=>{if(!r.dueDate)return;for(const uid of [r.borrowerUid,r.ownerUid]){
+   job(tx,id,r,'loanDue',uid,r.dueAt,r.dueDate+'|'+r.dueZone+'|'+r.dueRevision);
+   job(tx,id,r,'loanOverdue',uid,r.overdueAt,r.dueDate+'|'+r.dueZone+'|'+r.dueRevision);
+ }};
+ const release=(tx,lock,id)=>{if(lock.data()?.loanId===id)tx.delete(lock.ref)};
+ async function callable(request){
+  if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development project only.');
+  const uid=request.auth?.uid,email=String(request.auth?.token?.email||'').trim().toLowerCase(),d=request.data||{},stamp=now();
+  if(!safeId(uid)||request.auth?.token?.email_verified!==true||!email||(await approval(uid).get()).data()?.enabled!==true)fail('permission-denied','Verified approved account required.');
+  if(d.action==='loanList'){
+   const field=d.direction==='lending'?'ownerUid':d.direction==='borrowing'?'borrowerUid':null;
+   if(!field||(d.after&&!hex(d.after)))fail('invalid-argument','Invalid loan list.');
+   let query=loans.where(field,'==',uid).orderBy(documentId());
+   if(d.after)query=query.startAfter(d.after);
+   const page=await query.limit(51).get(),rows=page.docs.slice(0,50);
+   return {loans:rows.map(x=>projectLoan(x.id,x.data(),uid,stamp)),next:page.docs.length>50?rows.at(-1).id:''};
+  }
+  if(d.action==='loanRequest'){
+   if(!hex(d.connectionId)||!safeId(d.bookId)||typeof d.requestId!=='string'||!/^[a-zA-Z0-9-]{12,80}$/.test(d.requestId))fail('invalid-argument','Invalid borrow request.');
+   const id=hash([uid,d.requestId]),ref=loans.doc(id),conn=connection(d.connectionId);
+   return db.runTransaction(async tx=>{
+    const [access,prior,c]=await Promise.all([tx.get(approval(uid)),tx.get(ref),tx.get(conn)]);
+    if(access.data()?.enabled!==true)fail('permission-denied','Account unavailable.');
+    if(prior.exists){const r=prior.data();if(r.borrowerUid!==uid||r.connectionId!==d.connectionId||r.bookId!==d.bookId)fail('invalid-argument','Request identifier already used.');return {id,status:r.status}}
+    const rel=c.data(),owner=rel?.ownerUid;
+    if(!safeId(owner)||owner===uid||!shared(rel,owner,uid))fail('permission-denied','Inventory sharing is no longer available.');
+    const lockRef=locks.doc(lockId(owner,d.bookId)),quota=db.doc('libraryLoanLimitsV1/'+hash([uid,new Date(stamp).toISOString().slice(0,10)]));
+    const [ownerGrant,copy,lock,budget]=await Promise.all([tx.get(approval(owner)),tx.get(book(owner,d.bookId)),tx.get(lockRef),tx.get(quota)]);
+    if(ownerGrant.data()?.enabled!==true||!canLend(copy.data()))fail('failed-precondition','This physical copy is not available for lending.');
+    if((budget.data()?.count||0)>=20)fail('resource-exhausted','Daily borrowing request limit reached.');
+    let stale=null;
+    if(lock.exists){
+      const oldId=lock.data().loanId;if(!hex(oldId))fail('failed-precondition','Copy is already reserved.');
+      const old=await tx.get(loans.doc(oldId)),row=old.data();
+      if(!row||row.ownerUid!==owner||row.bookId!==d.bookId)fail('failed-precondition','Copy is already reserved.');
+      if(row.status==='requested'&&row.expiresAt<=stamp)stale={ref:old.ref,row};
+      else if(!terminal.has(row.status))fail('failed-precondition','This copy already has a request or an active loan.');
+    }
+    const r={ownerUid:owner,borrowerUid:uid,ownerEmail:copyText(rel.ownerEmail,254),borrowerEmail:email,connectionId:d.connectionId,bookId:d.bookId,book:snapshot(copy.data()),libraryName:copyText(rel.libraryName,100),status:'requested',requestedAt:stamp,updatedAt:stamp,expiresAt:stamp+7*86400000,revision:1,dueRevision:0,dueDate:'',dueZone:''};
+    if(stale)tx.set(stale.ref,{...stale.row,status:'expired',updatedAt:stamp,revision:stale.row.revision+1});
+    tx.set(ref,r);tx.set(lockRef,{loanId:id});tx.set(quota,{count:(budget.data()?.count||0)+1,updatedAt:stamp});
+    alert(tx,id,r,'loanRequest',owner,stamp);job(tx,id,r,'expireRequest','',r.expiresAt,r.revision);
+    return {id,status:'requested'};
+   });
+  }
+  if(!['loanApprove','loanDecline','loanCancel','loanHandover','loanReturnRequest','loanConfirmReturn','loanChangeDue'].includes(d.action)||!hex(d.id))fail('invalid-argument','Invalid loan action.');
+  const ref=loans.doc(d.id);
+  return db.runTransaction(async tx=>{
+   const [access,snap]=await Promise.all([tx.get(approval(uid)),tx.get(ref)]),r=snap.data();
+   if(access.data()?.enabled!==true||!r||![r.ownerUid,r.borrowerUid].includes(uid))fail('permission-denied','Loan unavailable.');
+   const owner=r.ownerUid===uid,other=owner?r.borrowerUid:r.ownerUid;
+   if(!Number.isInteger(d.revision)||d.revision!==r.revision)fail('aborted','This loan changed. Refresh the list.');
+   if(terminal.has(r.status))fail('failed-precondition','This loan is closed.');
+   const lock=await tx.get(locks.doc(lockId(r.ownerUid,r.bookId)));
+   if(lock.data()?.loanId!==d.id)fail('failed-precondition','This loan no longer reserves the copy.');
+   let next={...r,updatedAt:stamp,revision:r.revision+1};
+   if(r.status==='requested'&&r.expiresAt<=stamp){
+    tx.set(ref,{...next,status:'expired'});release(tx,lock,d.id);return {status:'expired'};
+   }
+   if(d.action==='loanApprove'||d.action==='loanHandover'){
+    if(!owner||r.status!==(d.action==='loanApprove'?'requested':'approved'))fail('permission-denied','Only the lender can approve or confirm handover at this stage.');
+    const [rel,otherGrant,copy]=await Promise.all([tx.get(connection(r.connectionId)),tx.get(approval(r.borrowerUid)),tx.get(book(r.ownerUid,r.bookId))]);
+    if(!shared(rel.data(),r.ownerUid,r.borrowerUid)||otherGrant.data()?.enabled!==true||!(d.action==='loanApprove'?canLend(copy.data()):isPhysicalOwned(copy.data())))fail('failed-precondition','Sharing or the physical copy is no longer available. Cancel the request.');
+    if(d.action==='loanApprove')next={...next,status:'approved',approvedAt:stamp};
+    else next={...next,status:'active',handedOverAt:stamp,...dueInfo(d,stamp,fail),dueRevision:r.dueRevision+1};
+   }else if(d.action==='loanDecline'){
+    if(!owner||r.status!=='requested')fail('permission-denied','Only the lender can decline a pending request.');
+    next.status='declined';
+   }else if(d.action==='loanCancel'){
+    if(!['requested','approved'].includes(r.status))fail('failed-precondition','An active loan must be returned, not cancelled.');
+    next.status='cancelled';
+   }else if(d.action==='loanReturnRequest'){
+    if(owner||r.status!=='active')fail('permission-denied','Only the borrower can report a return.');
+    next.status='returnPending';next.returnReportedAt=stamp;
+   }else if(d.action==='loanConfirmReturn'){
+    if(!owner||!['active','returnPending'].includes(r.status))fail('permission-denied','Only the lender can confirm receipt.');
+    next.status='returned';next.returnedAt=stamp;
+   }else if(d.action==='loanChangeDue'){
+    if(!owner||r.status!=='active')fail('permission-denied','Only the lender can change the return date of an active loan.');
+    const due=dueInfo(d,stamp,fail);if(due.dueDate===r.dueDate&&due.dueZone===r.dueZone)return {status:r.status};
+    next={...next,...due,dueRevision:r.dueRevision+1};
+   }
+   tx.set(ref,next);
+   if(terminal.has(next.status))release(tx,lock,d.id);
+   alert(tx,d.id,next,'loanChanged',other,stamp);
+   if(['loanHandover','loanChangeDue'].includes(d.action))dueJobs(tx,d.id,next);
+   return {status:next.status};
+  });
+ }
+ async function flush(deliverAlert){
+  if(project()!=='thousandth-chapter-dev')return;
+  const stamp=now(),page=await jobs.where('dueAt','<=',stamp).orderBy('dueAt').limit(100).get();
+  let error;
+  for(const item of page.docs){try{
+    const j=item.data(),ref=loans.doc(j.loanId);
+    if(j.kind==='expireRequest'){
+     await db.runTransaction(async tx=>{
+      const [fresh,snap]=await Promise.all([tx.get(item.ref),tx.get(ref)]),r=snap.data();
+      if(!fresh.exists)return;
+      if(r?.status==='requested'&&r.expiresAt<=stamp){const lock=await tx.get(locks.doc(lockId(r.ownerUid,r.bookId)));tx.set(ref,{...r,status:'expired',updatedAt:stamp,revision:r.revision+1});release(tx,lock,j.loanId)}
+      tx.delete(item.ref);
+     });continue;
+    }
+    const r=(await ref.get()).data();
+    const participant=r&&[r.ownerUid,r.borrowerUid].includes(j.recipient);
+    const isReminder=['loanDue','loanOverdue'].includes(j.kind);
+    const valid=participant&&(isReminder?r.status==='active'&&r.dueDate&&j.expected===r.dueDate+'|'+r.dueZone+'|'+r.dueRevision: j.kind==='loanRequest'?r.status==='requested'&&r.expiresAt>stamp&&j.recipient===r.ownerUid:r.revision===j.expected);
+    if(valid)await deliverAlert({uid:j.recipient,kind:j.kind,eventId:item.id});
+    await item.ref.delete();
+   }catch(e){error||=e}}
+  if(error)throw error;
+ }
+ return {callable,flush};
+}
+module.exports={lendingService,canLend,isPhysicalOwned,lockId,projectLoan,dueInfo};

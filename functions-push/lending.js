@@ -24,7 +24,7 @@ function dueInfo(data,stamp,fail){
 }
 function projectLoan(id,r,uid,stamp){
  const owner=r.ownerUid===uid;
- return {id,direction:owner?'lending':'borrowing',bookId:r.bookId,book:r.book,otherEmail:owner?r.borrowerEmail:r.ownerEmail,libraryName:r.libraryName,status:r.status==='requested'&&r.expiresAt<=stamp?'expired':r.status,requestedAt:r.requestedAt,approvedAt:r.approvedAt||0,handedOverAt:r.handedOverAt||0,returnedAt:r.returnedAt||0,updatedAt:r.updatedAt,dueDate:r.dueDate||'',dueZone:r.dueZone||'',overdue:!!(r.status==='active'&&r.dueDate&&dayInZone(stamp,r.dueZone||'UTC')>r.dueDate)};
+ return {id,revision:r.revision,direction:owner?'lending':'borrowing',bookId:r.bookId,book:r.book,otherEmail:owner?r.borrowerEmail:r.ownerEmail,libraryName:r.libraryName,status:r.status==='requested'&&r.expiresAt<=stamp?'expired':r.status,requestedAt:r.requestedAt,approvedAt:r.approvedAt||0,handedOverAt:r.handedOverAt||0,returnedAt:r.returnedAt||0,updatedAt:r.updatedAt,dueDate:r.dueDate||'',dueZone:r.dueZone||'',overdue:!!(r.status==='active'&&r.dueDate&&dayInZone(stamp,r.dueZone||'UTC')>r.dueDate)};
 }
 function lendingService({db,HttpsError,project,now=Date.now,documentId=()=> '__name__'}){
  const fail=(code,message)=>{throw new HttpsError(code,message)};

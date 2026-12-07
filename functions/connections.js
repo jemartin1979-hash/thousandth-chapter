@@ -2,6 +2,8 @@
 const {createHash,randomUUID}=require('node:crypto');
 const digest=s=>createHash('sha256').update(s).digest('hex');
 const COLLECTIONS=['owned','tbr','wishlist'];
+const loanLockId=(owner,id)=>digest(JSON.stringify([owner,id]));
+const eligibleForLoan=(b,selected)=>selected.includes('owned')&&b?.owned===true&&b.borrowed!==true&&b.lendable===true&&typeof b.title==='string'&&b.title.trim()&&!/audio|ebook|e-book|kindle|digital/i.test(b.format||'');
 const FIELDS=['title','author','isbn','publisher','published','pages','genre','series','volume','language','edition','format','description','owned','tbr','wishlist','signed','firstEdition','arc','cover'];
 function projectBook(book,collections){
  const result={};
@@ -113,7 +115,16 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
     let query=db.collection('users/'+row.ownerUid+'/books').where(filters.length===1?filters[0]:Filter.or(...filters)).orderBy(FieldPath.documentId());
     if(cursor)query=query.startAfter(cursor);
     const snap=await tx.get(query.limit(31)),docs=snap.docs.slice(0,30),prefs=await tx.get(db.doc('users/'+row.ownerUid+'/preferences/library'));
-    return {libraryName:String(prefs.data()?.libraryName||row.libraryName||'Personal Library').slice(0,100),collections:selected,books:docs.map(d=>projectBook(d.data(),selected)),nextCursor:snap.docs.length>30?docs[docs.length-1].id:null};
+    const books=await Promise.all(docs.map(async d=>{
+     const b=d.data(),out=projectBook(b,selected);
+     if(eligibleForLoan(b,selected)){
+      // Only expose the copy identifier when the owner explicitly permits lending and inventory access.
+      const lock=(await tx.get(db.doc('libraryLoanLocksV1/'+loanLockId(row.ownerUid,d.id)))).data();
+      out.loanBookId=d.id;out.loanAvailability=lock?'reserved':'available';
+     }
+     return out;
+    }));
+    return {libraryName:String(prefs.data()?.libraryName||row.libraryName||'Personal Library').slice(0,100),collections:selected,books,nextCursor:snap.docs.length>30?docs[docs.length-1].id:null};
    });
   }
   error('invalid-argument','Unknown connection action.');

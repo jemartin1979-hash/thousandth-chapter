@@ -14,6 +14,11 @@ const {borrowedReminders} = require('./borrowed-reminders');
 const {releaseAlerts} = require('./release-alerts');
 const {milestoneService} = require('./milestones');
 const {discoveryAlerts}=require('./discovery');
+const {OWNER_UID}=require('./beta-owner');
+async function flushTesterRequests(db,deliverAlert){
+ const list=await db.collection('accessRequests').where('ownerAlertPending','==',true).limit(50).get();
+ for(const item of list.docs){const current=(await item.ref.get()).data();if(current?.status==='pending'&&current.ownerAlertPending===true)await deliverAlert({uid:OWNER_UID,kind:'testerRequest',eventId:'tester-request:'+item.id,allowEmail:false});await item.ref.set({ownerAlertPending:false},{merge:true})}
+}
 function alertJobs() {
  const alerts=service(), project=()=>process.env.GCLOUD_PROJECT;
  const common={db:getFirestore(), deliverAlert:alerts.deliverAlert, project};
@@ -38,7 +43,7 @@ const {alertWorker}=require('./run-alert-work');
 const processDueAlerts=alertWorker({
  db:getFirestore(),project:()=>process.env.GCLOUD_PROJECT,runJobs:async ()=>{
   const {alerts,loans,goals,releases,discovery}=alertJobs();
-  await finishJobs([alerts.flushDigests(),alerts.retryAlertMail(),loans.flush(),goals.flush(),releases.flush(),discovery.flush()]);
+  await finishJobs([alerts.flushDigests(),alerts.retryAlertMail(),loans.flush(),goals.flush(),releases.flush(),discovery.flush(),flushTesterRequests(getFirestore(),alerts.deliverAlert)]);
  }
 });
 const workerOptions={region:'us-central1',maxInstances:1,concurrency:1,timeoutSeconds:300};

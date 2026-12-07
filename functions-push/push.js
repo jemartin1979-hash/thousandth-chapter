@@ -169,7 +169,7 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
   const due=await db.collection('adminEmailIssues').where('nextAttempt','<=',now()).limit(100).get();
   await Promise.all(due.docs.map(item=>db.runTransaction(async tx=>{
    const job=(await tx.get(item.ref)).data();
-   if(job?.type!=='libraryAlert'||job.status!=='pending'||job.nextAttempt>now())return;
+   if(!['libraryAlert','betaApproval'].includes(job?.type)||job.status!=='pending'||job.nextAttempt>now())return;
    const {nextAttempt,...record}=job;
    if(now()-job.createdAt>=86400000){tx.set(item.ref,{...record,status:'expired'});return}
    const attempt=job.attempt+1;

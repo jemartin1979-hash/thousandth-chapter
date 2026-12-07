@@ -1,11 +1,11 @@
-# Version 1.16.0 — Connected Library Discovery (candidate)
+# Version 1.16.0 — Connected Library Discovery
 
 - The testing splash is visible on every cold launch, even if previously acknowledged. It stays until the reader taps I understand, then remains visible with Opening… until the destination is ready. Background resume does not show a second notice.
 
 - Add permitted bibliographic details from a view-only shared book to your own TBR or Wishlist without copying ownership or private data. Existing matching personal records retain their own data.
 - Find Wishlist Matches across connected inventories, distinguishing exact ISBN matches from title-and-author matches.
 - Edit Shared Lists on accepted outgoing connections without a new invitation. Only the owner can change shared scopes.
-- Opt-in email and native push wishlist match alerts require the updated backend and verification before release.
+- Opt-in email and native push wishlist match alerts are available in the notification preferences.
 
 # Version 1.15.0 — Goals, account setup and notification choices
 

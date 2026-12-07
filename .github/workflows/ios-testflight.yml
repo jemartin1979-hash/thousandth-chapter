@@ -5,11 +5,12 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   compile:
     if: github.ref == 'refs/heads/ios-testflight-v1.12.4' || github.ref == 'refs/heads/work-v1.13.0'
     runs-on: macos-26-intel
-    timeout-minutes: 45
+    timeout-minutes: 65
     env:
       TTC_IOS_BUILD_NUMBER: ${{ github.run_number }}
       TTC_IOS_EXPORT_EXEMPT: ${{ vars.TTC_IOS_EXPORT_EXEMPT || 'true' }}
@@ -60,6 +61,26 @@ jobs:
         with:
           name: ios-compile-log
           path: ${{ runner.temp }}/ios-build.log
+      - name: Confirm 1.16.0 beta backend deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version=$(node -p "require('./package.json').version")
+          if [ "$version" != "1.16.0" ]; then exit 0; fi
+          for attempt in $(seq 1 120); do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47920122333")
+            test "$(jq -r .head_sha <<< "$run")" = "697e368a29e5ac1236e252b02571efd225c00050"
+            if [ "$(jq -r .status <<< "$run")" = completed ]; then
+              test "$(jq -r .conclusion <<< "$run")" = success
+              jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47920122333/jobs")
+              jq -e '[.jobs[] | select(.name=="deploy") | .steps[] | select(.name=="Deploy affected mail functions with their existing secret bindings" or .name=="Deploy beta enrollment and notification functions" or .name=="Deploy GitHub authenticated notification timer")] | length==3 and all(.conclusion=="success")' <<< "$jobs"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::1.16.0 backend deployment did not complete."
+          exit 1
       - name: Archive, sign and verify (upload only on TestFlight branch)
         if: vars.TTC_IOS_UPLOAD_ENABLED == 'true'
         env:

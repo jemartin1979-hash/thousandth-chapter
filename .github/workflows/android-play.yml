@@ -46,7 +46,18 @@ jobs:
           printf '%s' "$PLAY_FIREBASE_JSON" > "$config"
           unset PLAY_FIREBASE_JSON
           python3 -m pip install --break-system-packages Pillow
-          sdkmanager "platforms;android-36" "build-tools;35.0.0"
+          # The hosted Android SDK may not expose sdkmanager on PATH.
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if ! test -f "$sdk/platforms/android-36/android.jar"; then
+            manager="$(find "$sdk/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -1)"
+            if test -n "$manager"; then "$manager" "platforms;android-36"; else echo "Gradle will resolve the required Android SDK platform."; fi
+          fi
+          python3 - "$config" <<'PY'
+          import json, sys
+          config=json.load(open(sys.argv[1],encoding='utf-8-sig'))
+          packages={c['client_info'].get('android_client_info',{}).get('package_name') for c in config['client']}
+          print('Development APK client present:', 'com.thousandthchapter.library' in packages)
+          PY
           python3 scripts/configure-play-android.py prepare "$config"
           if test -f package-lock.json; then npm ci; else npm install; fi
           npm run check

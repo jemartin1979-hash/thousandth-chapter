@@ -27,7 +27,7 @@ After signing in and opening the library online once on a device, existing appro
 
 Potential duplicates are matched by ISBN, ASIN, or title/author/format when identifiers are absent. Review the pending copy and the live cloud copy, then choose Keep Device Copy, Keep Cloud Copy, Merge Copies (choose conflicting values), or Keep Both for separate physical copies. The cloud record is checked again before applying the resolution. Clearing application/browser data or uninstalling before synchronization can remove unsynced books; do not do so while the app reports pending additions.
 
-Manage → Appearance → Goals & Challenges independently hides either the physical collection goal or the annual reading challenge. Targets, ownership and dated reading history remain intact; enabling either goal again recalculates the existing progress.
+On the Goals page, use **Show on Home Screen** to choose the Physical Book Collection Goal, the Annual Reading Challenge, both, or neither. Select **Save Goal Preferences** to apply your choices. Both goals, their targets, and their progress are always available on the Goals page.
 
 ## Personal profiles (1.13.3)
 Complete first and last name at initial online launch; profile picture is optional. Edit under Manage → My Profile. Only authorized accepted library connections and recipients of your unexpired invitations can see your profile through the protected callable. Existing books, goals and preferences remain unchanged.

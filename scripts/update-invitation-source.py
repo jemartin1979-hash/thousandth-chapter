@@ -102,7 +102,11 @@ def config_hash(fn):
     build = {k: fn['buildConfig'].get(k) for k in
              ('runtime', 'entryPoint', 'environmentVariables', 'serviceAccount', 'workerPool', 'dockerRepository')}
     labels = {k: v for k, v in fn.get('labels', {}).items() if k != 'firebase-functions-hash'}
-    return digest([service, build, labels, fn.get('kmsKeyName'), fn.get('eventTrigger')])
+    trigger = dict(fn.get('eventTrigger') or {})
+    if 'eventFilters' in trigger:
+        # All filters must match. The API may serialize them in any order.
+        trigger['eventFilters'] = sorted(trigger['eventFilters'], key=digest)
+    return digest([service, build, labels, fn.get('kmsKeyName'), trigger])
 
 
 def capture(fn):
@@ -157,7 +161,9 @@ def recover(baseline, log):
         ensure(state['config'] == baseline['config'], 'The active function configuration changed during the primary deploy.')
         print("The active mail revision already contains this source. Skipping the update.")
         return
-    ensure(baseline == state, "The active mail function changed during the primary deploy. Inspect it first.")
+    differences = [key for key in baseline if baseline[key] != state.get(key)]
+    ensure(not differences, "The active mail function changed during the primary deploy (" +
+           ", ".join(differences) + "). Inspect it first.")
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED) as zipfile_out:
         for name, data in sources.items():

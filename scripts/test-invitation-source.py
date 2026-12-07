@@ -83,12 +83,16 @@ class Recovery(unittest.TestCase):
         with patch.object(module, 'FUNCTION', name):
             self.fn.update(name=name, eventTrigger={
                 'eventType':'google.cloud.firestore.document.v1.written',
-                'eventFilters':[{'attribute':'document','value':'adminEmailIssues/{issue}','operator':'match-path-pattern'}]})
+                'eventFilters':[{'attribute':'document','value':'adminEmailIssues/{issue}','operator':'match-path-pattern'},
+                                {'attribute':'database','value':'(default)'}]})
             self.fn['buildConfig']['entryPoint'] = 'notifyAdminIssue'
             baseline = module.capture(module.live())
+            self.fn['eventTrigger']['eventFilters'].reverse()
             module.recover(baseline, DENIAL)
             self.assertEqual(self.fn['serviceConfig']['revision'], 'r2')
-            self.fn['eventTrigger']['eventFilters'][0]['value'] = 'unrelated/{id}'
+            self.fn['eventTrigger']['eventFilters'][0]['value'] = 'different-database'
+            self.assertNotEqual(module.capture(module.live())['config'], baseline['config'])
+            self.fn['eventTrigger']['eventFilters'][1]['value'] = 'unrelated/{id}'
             with self.assertRaisesRegex(RuntimeError, 'does not match'):
                 module.live()
 

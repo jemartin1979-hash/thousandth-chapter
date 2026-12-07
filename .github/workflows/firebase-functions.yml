@@ -38,6 +38,10 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --prefix functions
+      - name: Verify workload identity configuration
+        env:
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: test "$WIF_PROVIDER" = "projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github"
       - uses: google-github-actions/auth@v3
         with:
           project_id: thousandth-chapter-dev

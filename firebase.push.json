@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "source": "functions-push",
+    "codebase": "native-push",
+    "runtime": "nodejs22"
+  }
+}

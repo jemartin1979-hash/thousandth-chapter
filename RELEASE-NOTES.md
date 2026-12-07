@@ -1,3 +1,11 @@
+# Version 1.13.0 — Native push notifications and Manage
+
+- Rename More to Manage and replace the navigation icon with themed sliders.
+- Opt-in native Android and iOS notifications for incoming and accepted library connections, with an enable/disable control and test notification under Manage → Account & Updates → Notifications. Existing email and in-app sharing remain available.
+- Server-only push device registration and generic lock-screen messages protect private library details. Web push is not included.
+- The isolated native-push codebase deployed successfully via keyless GitHub Actions. Existing email functions, Firestore rules, and library records are untouched.
+- Optional beta update (minimum supported 1.12.4). Android and iOS signed candidate builds passed; real-device notification and account-switch testing are required.
+
 # Version 1.12.5 — iOS layout and book search
 
 - Native iOS layout respects the top and bottom safe areas, with less unused space below navigation. Book details and editing dialogs stay within the visible screen and their controls remain above the scrollable content.

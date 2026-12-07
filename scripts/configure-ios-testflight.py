@@ -15,6 +15,7 @@ p = app / 'Info.plist'
 info = plistlib.loads(p.read_bytes())
 info.update({
     'CFBundleDisplayName': 'The Thousandth Chapter',
+    'FirebaseMessagingAutoInitEnabled': False,
     'NSCameraUsageDescription': 'Scan ISBN barcodes and take photos of book covers and signed pages.',
     'NSPhotoLibraryUsageDescription': 'Choose book cover and signature photographs for your personal library.',
 })
@@ -33,6 +34,11 @@ s = project.read_text()
 for key, val in [('MARKETING_VERSION', version), ('CURRENT_PROJECT_VERSION', build), ('IPHONEOS_DEPLOYMENT_TARGET', '15.0')]:
     s, n = re.subn(r'\b' + key + r' = [^;]+;', f'{key} = {val};', s)
     assert n, f'Missing {key}'
+# Assign push entitlement to the generated App target; simulator is unsigned.
+entitlements = app / 'App.entitlements'
+entitlements.write_bytes(plistlib.dumps({'aps-environment': 'production'}))
+s, n = re.subn(r'(\bPRODUCT_BUNDLE_IDENTIFIER = "?com\.thethousandthchapter\.app"?;)', r'\1\n\t\t\t\tCODE_SIGN_ENTITLEMENTS = App/App.entitlements;', s)
+assert n, 'Missing application target bundle identifier'
 project.write_text(s)
 # Capacitor v7 uses CocoaPods by default. The Google SDK is an opt-in subspec.
 podfile = root / 'Podfile'
@@ -54,5 +60,21 @@ s = s.replace(marker, '''        if FirebaseApp.app() == nil, Bundle.main.path(f
             FirebaseApp.configure()
         }
 ''' + marker, 1)
+# Capawesome Firebase Messaging hooks.
+marker = '    func application(_ app: UIApplication, open url: URL'
+assert marker in s, 'Unexpected generated AppDelegate'
+s = s.replace(marker, """    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        NotificationCenter.default.post(name: .capacitorDidRegisterForRemoteNotifications, object: deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        NotificationCenter.default.post(name: .capacitorDidFailToRegisterForRemoteNotifications, object: error)
+    }
+
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        NotificationCenter.default.post(name: Notification.Name("didReceiveRemoteNotification"), object: completionHandler, userInfo: userInfo)
+    }
+
+""" + marker, 1)
 delegate.write_text(s)
 print(f'iOS version {version}, build {build}; Firebase configuration present: {google.exists()}')

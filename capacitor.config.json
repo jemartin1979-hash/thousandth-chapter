@@ -8,6 +8,12 @@
       "providers": [
         "google.com"
       ]
+    },
+    "FirebaseMessaging": {
+      "presentationOptions": [
+        "alert",
+        "sound"
+      ]
     }
   },
   "android": {

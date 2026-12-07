@@ -34,3 +34,8 @@ After the signing configuration is complete, enable the Actions variable TTC_IOS
 - Version shown in More; use TestFlight to install new beta builds.
 
 Native Apple sign-in, push notifications, and improved real-world automatic cover cropping are separate follow-up work. Public App Store review requirements must be checked before release.
+
+## Build 4 startup recovery
+Build 3 could remain at the private-library connection screen on a physical iPhone. Build 4 packages Firebase JS in the app rather than fetching executable modules from the CDN at startup, initializes JS authentication without the browser popup/redirect resolver, and bounds startup waits with visible retry errors. The native Google credential handoff is preserved. Existing account data and Firebase rules are unchanged. Device testing is still required.
+
+Minimum iOS deployment target is now 15.0. Apple also requires Xcode 27 / iOS 27 SDK from April 2027; update the runner before that deadline.

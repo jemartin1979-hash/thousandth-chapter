@@ -19,7 +19,12 @@ jobs:
           node-version: '22'
       - run: npm install
       - run: npm run check
+      - run: node scripts/test-ios-startup.cjs
       - run: npm run build
+      - name: Bundle Firebase for the iOS WebView
+        run: |
+          npm install --no-save --package-lock=false firebase@11.10.0 esbuild@0.25.12
+          node scripts/build-ios-client.mjs
       - run: python3 scripts/prepare-ios.py
       - run: npx cap add ios
       - name: Configure Apple target

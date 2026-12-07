@@ -30,7 +30,7 @@ if google.exists():
 p.write_bytes(plistlib.dumps(info))
 project = root / 'App.xcodeproj/project.pbxproj'
 s = project.read_text()
-for key, val in [('MARKETING_VERSION', version), ('CURRENT_PROJECT_VERSION', build)]:
+for key, val in [('MARKETING_VERSION', version), ('CURRENT_PROJECT_VERSION', build), ('IPHONEOS_DEPLOYMENT_TARGET', '15.0')]:
     s, n = re.subn(r'\b' + key + r' = [^;]+;', f'{key} = {val};', s)
     assert n, f'Missing {key}'
 project.write_text(s)
@@ -39,6 +39,7 @@ podfile = root / 'Podfile'
 s = podfile.read_text()
 marker = '  capacitor_pods'
 assert marker in s, 'Unexpected Capacitor Podfile'
+s = re.sub(r"platform :ios, '[^']+'", "platform :ios, '15.0'", s)
 s = s.replace(marker, marker + "\n  pod 'CapacitorFirebaseAuthentication/Google', :path => '../../node_modules/@capacitor-firebase/authentication'", 1)
 podfile.write_text(s)
 delegate = app / 'AppDelegate.swift'

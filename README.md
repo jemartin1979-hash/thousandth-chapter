@@ -31,3 +31,8 @@ On the Goals page, use **Show on Home Screen** to choose the Physical Book Colle
 
 ## Personal profiles (1.13.3)
 Complete first and last name at initial online launch; profile picture is optional. Edit under Manage → My Profile. Only authorized accepted library connections and recipients of your unexpired invitations can see your profile through the protected callable. Existing books, goals and preferences remain unchanged.
+
+
+## Google Books search quota
+
+To track Google Books requests for this app, enable the Books API in your Google Cloud project and configure a Books API-restricted client key as the GitHub Actions repository variable `TTC_GOOGLE_BOOKS_API_KEY`. Local builds accept the same environment variable. The published client includes this public key. Choose application restrictions compatible with each deployed client and verify requests from those clients. Check **Books API → Quotas & System Limits** in Google Cloud for the project's daily and per-minute limits before sizing a public launch. Open Library and the alternate Google Books catalog feed have their own availability and throttling.

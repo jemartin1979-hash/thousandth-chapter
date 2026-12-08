@@ -1,3 +1,12 @@
+# Version 1.17.2 candidate — Book search and cover images
+
+Distribution is on hold pending a primary catalog that serves title, author, ISBN and edition covers without a third-party lookup per reader search. The online provider improvements below cover supplemental lookups.
+
+- Find books by title, title and author, or ISBN. Search can recover from a catalog outage and ranks closer matches first. Separate editions can be selected even when some details are missing.
+- Select a search result to look for a higher-resolution cover for that edition. Readers can replace the cover in the editor.
+- The tester welcome screen and Feedback & Support explain how to send a screenshot from the iOS beta.
+- The TestFlight workflow now uses a branch named for the release version.
+
 # Version 1.17.0 — Borrowing & Lending
 
 - Mark an owned physical copy as lendable. A connected reader with permission to view the inventory can request that copy. Signed copies and first editions are not automatically offered.

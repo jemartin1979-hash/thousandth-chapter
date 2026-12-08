@@ -5,6 +5,14 @@ for(const f of ['index.html','app.js','style.css','sw.js','manifest.json','icon-
 await copyFile('node_modules/@fontsource/great-vibes/files/great-vibes-latin-400-normal.woff2','dist/great-vibes-latin-400-normal.woff2');
 await copyFile('node_modules/@fontsource/great-vibes/LICENSE','dist/great-vibes-LICENSE.txt');
 
+// This optional client key is public and should be restricted to the Books API.
+const booksKey = process.env.TTC_GOOGLE_BOOKS_API_KEY?.trim();
+if (booksKey) {
+  const configPath = 'dist/test-config.js';
+  const config = await readFile(configPath, 'utf8');
+  await writeFile(configPath, config + '\nglobalThis.TTC_GOOGLE_BOOKS_API_KEY = ' + JSON.stringify(booksKey) + ';\n');
+}
+
 // Bundle the SDK and barcode decoder so a previously signed-in user can cold-start offline.
 await import('./build-ios-client.mjs');
 await copyFile('node_modules/@zxing/browser/umd/zxing-browser.min.js','dist/zxing-browser.min.js');

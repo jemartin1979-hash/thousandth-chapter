@@ -28,7 +28,7 @@ function page(getPhoto) {
     }
   };
   vm.createContext(instance);
-  vm.runInContext("let currentCover='before',signaturePhoto='before',dirty=false;"+
+  vm.runInContext("let currentCover='before',signaturePhoto='before',dirty=false,catalog=false,allowAutomaticCover=false;"+
     section('function nativeBookCamera()', 'function signaturePhotoImage(')+
     section('let coverPending=false, signaturePending=false;', "$('#removeSignature').onclick"),instance);
   return {$, alerts, edited, nativeQueries, state:()=>vm.runInContext('({coverPending,signaturePending,currentCover,signaturePhoto,dirty})',instance)};

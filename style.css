@@ -99,7 +99,7 @@ html:not(.native-app) #toast{position:static;transform:none;max-width:850px;widt
 #modal[data-book-editor="true"]{scroll-padding-top:84px;overscroll-behavior:contain}
 #bookform input,#bookform textarea,#bookform select{scroll-margin-top:90px;scroll-margin-bottom:24px}
 .cover-wrap{overflow:hidden;border-radius:5px}
-.cover-wrap>img.cover{transform:scale(var(--cover-zoom,1));transform-origin:var(--cover-x,50%) var(--cover-y,50%)}
+.cover-wrap>.cover{transform:scale(var(--cover-zoom,1));transform-origin:var(--cover-x,50%) var(--cover-y,50%)}
 #cropControls{margin:12px 0;padding:10px;border:1px solid var(--line);border-radius:9px}
 #cropControls input[type=range]{padding:0;width:100%}
 .rating-stars{position:relative;display:inline-block;white-space:nowrap;font-size:1.3rem;line-height:1.4;color:var(--gold);font-family:Arial,sans-serif;letter-spacing:0}

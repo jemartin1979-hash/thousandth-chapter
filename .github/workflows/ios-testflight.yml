@@ -69,11 +69,11 @@ jobs:
           version=$(node -p "require('./package.json').version")
           if [ "$version" != "1.17.0" ]; then exit 0; fi
           for attempt in $(seq 1 120); do
-            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47952805509")
-            test "$(jq -r .head_sha <<< "$run")" = "df7d8e9c3ea5433e9c5a3d97c82a9a36ab464234"
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47958434772")
+            test "$(jq -r .head_sha <<< "$run")" = "eccc587e521de51516bbaeb23fba5de1ca4b668c"
             if [ "$(jq -r .status <<< "$run")" = completed ]; then
               test "$(jq -r .conclusion <<< "$run")" = success
-              jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47952805509/jobs")
+              jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47958434772/jobs")
               jq -e '[.jobs[] | select(.name=="deploy") | .steps[] | select(.name=="Deploy affected mail functions with their existing secret bindings" or .name=="Deploy beta enrollment and notification functions" or .name=="Deploy GitHub authenticated notification timer")] | length==3 and all(.conclusion=="success")' <<< "$jobs"
               client=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47952980023")
               test "$(jq -r .head_sha <<< "$client")" = "892aaced5687f77c4f1cf84c86cb526e325c6c9d"

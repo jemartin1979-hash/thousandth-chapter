@@ -7,7 +7,7 @@ function context(sdk,ready=Promise.resolve()){
  const local={}, indexed={};
  const auth={authStateReady:()=>ready};
  const modules={app:{initializeApp:()=>({})},auth:{browserLocalPersistence:local,indexedDBLocalPersistence:indexed,initializeAuth(app,options){initialized=true;assert.equal(options.persistence[0],local);assert.equal(options.persistence[1],indexed);assert(!options.popupRedirectResolver);return auth},getAuth(){throw Error('Browser auth must not initialize on iOS')},setPersistence(){throw Error('Browser persistence must not run on iOS')},onAuthStateChanged(){registered=true}},firestore:{getFirestore:()=>({})},functions:{getFunctions:()=>({})}};
- const ctx={isIOSNative:()=>true,Capacitor:{isNativePlatform:()=>true},TTCFirebaseModules:sdk?modules:undefined,TTC_TEST_CONFIG:{projectId:'thousandth-chapter-dev'},checkAndroidAtStartup(){},openDB:async()=>({}),read:async()=>null,navigator:{},location:{search:'',reload(){}},window:{addEventListener(){}},document:{createElement:()=>({})},$:()=>root,URLSearchParams,setTimeout,clearTimeout,console,db:null,legacy:null,sdk:null,auth:null,store:null};
+ const ctx={isIOSNative:()=>true,Capacitor:{isNativePlatform:()=>true},TTCFirebaseModules:sdk?modules:undefined,TTC_TEST_CONFIG:{projectId:'thousandth-chapter-dev'},checkAndroidAtStartup(){},initializeIOSUpdates(){},openDB:async()=>({}),read:async()=>null,navigator:{},location:{search:'',reload(){}},window:{addEventListener(){}},document:{createElement:()=>({})},$:()=>root,URLSearchParams,setTimeout,clearTimeout,console,db:null,legacy:null,sdk:null,auth:null,store:null};
  vm.createContext(ctx);
  return {ctx,root,registered:()=>registered,initialized:()=>initialized};
 }

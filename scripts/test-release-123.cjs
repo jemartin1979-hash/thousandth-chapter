@@ -12,7 +12,7 @@ async function smoke(native,platform="android") {
  let dbAttempted=0,acknowledge;
  const button={disabled:true,textContent:'I understand',addEventListener(name,fn){if(name==='click')acknowledge=fn}};
  const notice={open:true,addEventListener(){},close(){this.open=false},showModal(){this.open=true},querySelector(){return button}};
- const context={console:{warn(){},error(){}},document:{getElementById:id=>id==='testingNotice'?notice:null,querySelector:get,createElement:element,documentElement:element(),addEventListener(){}},window:{addEventListener(){}},localStorage:{getItem(key){return key==='ttc-testing-notice'?'1':null}},navigator:{},indexedDB:{open(){dbAttempted++;const r={error:Error('Simulated storage error')};queueMicrotask(()=>r.onerror());return r}},setTimeout,clearTimeout,fetch:async()=>{throw Error('offline')},location:{reload(){}},AbortSignal};
+ const context={console:{warn(){},error(){}},document:{getElementById:id=>id==='testingNotice'?notice:null,querySelector:get,createElement:element,documentElement:element(),addEventListener(){}},window:{addEventListener(){}},localStorage:{getItem(key){return key==='ttc-testing-notice'?'1':null}},navigator:{},indexedDB:{open(){dbAttempted++;const r={error:Error('Simulated storage error')};queueMicrotask(()=>r.onerror());return r}},setTimeout,clearTimeout,setInterval:()=>0,fetch:async()=>{throw Error('offline')},location:{reload(){}},AbortSignal};
  if(native)context.Capacitor={isNativePlatform:()=>true,getPlatform:()=> platform,Plugins:{TTCUpdater:{setThemeStatusBar(){throw Error('Simulated native plugin failure')}}}};
  vm.createContext(context);
  const script=native&&platform==="android"?src.replace('const playDistribution=false;','const playDistribution=true;'):src;

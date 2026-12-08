@@ -123,7 +123,32 @@ jobs:
             log="$RUNNER_TEMP/${name}-deploy.log"
             python3 scripts/update-invitation-source.py --function "$name" capture "$baseline"
             if ! npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.json --only "functions:$name" > "$log" 2>&1; then
-              python3 scripts/update-invitation-source.py --function "$name" recover "$baseline" "$log"
+              # Report only known error categories, not raw logs which may contain sensitive details.
+              python3 - "$log" <<'PY'
+          import re, sys
+          from pathlib import Path
+          log = Path(sys.argv[1]).read_text(errors='replace')
+          patterns = {
+              'Dependency registry rate limit (429)': r'(?i)E429|too many requests|HTTP Error: 429',
+              'Dependency registry temporary server failure': r'(?i)E50[0234]|ECONNRESET|ETIMEDOUT|EAI_AGAIN',
+              'Secret metadata permission denied': r'(?i)secretmanager\.(secrets|versions)\.get',
+              'Other authorization failure': r'(?i)permission.denied|HTTP Error: 403',
+              'Firebase function source analysis failed': r'(?i)failed to analyze|codebase could not be analyzed|cannot find module|SyntaxError',
+              'Cloud build or function update failed': r'(?i)build failed|failed to update|failed to create',
+              'Firebase CLI failed before deployment': r'(?i)npm error|npm ERR!',
+          }
+          for label, pattern in patterns.items():
+              if re.search(pattern, log): print(label)
+          for status in sorted(set(re.findall(r'HTTP Error: (\d{3})', log))):
+              print('Firebase API HTTP status: '+status)
+          PY
+              if grep -Eiq 'E429|too many requests|E50[0234]|ECONNRESET|ETIMEDOUT|EAI_AGAIN' "$log"; then
+                echo "Transient dependency download failure; retrying once."
+                sleep 30
+                npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.json --only "functions:$name" > "$log" 2>&1 || python3 scripts/update-invitation-source.py --function "$name" recover "$baseline" "$log"
+              else
+                python3 scripts/update-invitation-source.py --function "$name" recover "$baseline" "$log"
+              fi
             fi
           done
       - name: Deploy beta enrollment and notification functions

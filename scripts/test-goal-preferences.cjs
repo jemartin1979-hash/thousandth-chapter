@@ -55,6 +55,7 @@ function run(code) { return vm.runInContext(code, context); }
 run(part('const owned=', 'function valueCard(') + part('function render(){', 'function go(') +
   part('const defaultHomeTiles=', 'function bookRow(') + part('function libraryMatches(', 'function library(){') + part('function normalizedGenre(', 'function showGenre(') + part('function goals(){', 'function downloadFile(') +
   part('function goalPreferencesPanel(){', 'async function findMissingCover('));
+run('homeCustomizationPanel=()=>{}'); // Real customization is covered by the dedicated Home browser and unit tests.
 
 function openGoals(physical, reading) {
   run("tab = 'goals'; render()");

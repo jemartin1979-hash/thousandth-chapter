@@ -1,3 +1,11 @@
+# Version 1.19.0 — Profile & Appearance refinements (incremental beta)
+
+- Unified Profile, Appearance and Customize Home editor, with goal visibility checkboxes directly on the page.
+- Separate Home Tiles and Home Book Rows popups, one Library Source selector, checkboxes, ordering, Apply and Cancel.
+- Persistent Save and Close, draft changes, unsaved-change warning, and success/failure feedback for this editor.
+- Improved theme-aware contrast for Home customization and profile action buttons.
+- Existing account methods and beta access rules are unchanged. Apple and Facebook Login, account/subscription work, broader UI audit and Insurance Center are not included in this incremental build.
+
 # Version 1.18.0 — Virtual Bookshelf & Collections (beta candidate)
 
 - Customizable Home tiles and book rows; defaults remain unchanged.

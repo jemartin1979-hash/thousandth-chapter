@@ -1,3 +1,9 @@
+# Next v1.19.x update — unified compact action buttons (development)
+
+- Actual button elements now render their own compact border and fill, replacing the inset pseudo-element face and oversized tap rectangle.
+- Pressed and keyboard focus feedback stays within the visible button; existing button spacing and editor controls are retained.
+- Pending validation and physical-device verification. Not yet distributed.
+
 # Version 1.19.1 — Compact And Refined (incremental beta)
 
 - Compact 14 px action labels, inset outlined button faces, theme-aware colors and separate mobile touch targets.

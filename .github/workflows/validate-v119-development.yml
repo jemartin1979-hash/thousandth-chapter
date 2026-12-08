@@ -1,13 +1,13 @@
 name: v1.19 development validation (no distribution)
 on:
   push:
-    branches: [work-v1.19.0]
+    branches: [work-v1.19.0, work-v1.19.2]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   profile:
-    if: github.ref == 'refs/heads/work-v1.19.0'
+    if: github.ref == 'refs/heads/work-v1.19.0' || github.ref == 'refs/heads/work-v1.19.2'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -19,5 +19,6 @@ jobs:
       - run: node --check app.js
       - run: npx playwright install --with-deps chromium webkit
       - run: node scripts/test-profile-1190-browser.cjs
+      - run: node scripts/test-compact-buttons-1191.cjs
       - run: npm run check
       - run: npm run build

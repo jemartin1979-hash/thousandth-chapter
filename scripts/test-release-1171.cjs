@@ -1,0 +1,16 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const src=fs.readFileSync('app.js','utf8');
+const get=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)+1));
+const editor=get('function editBook(','function genrePie(');
+const positions=['Date Started','Date Finished','Star Rating','fields.map'].map(k=>editor.indexOf(k));assert.ok(positions.every((v,i)=>v>=0&&(!i||v>positions[i-1])));
+assert.ok(!editor.includes('Mark Acquired'));assert.ok(!editor.includes('name="wishNotes"'));assert.ok(!editor.includes('name="targetPrice"'));
+assert.ok(editor.indexOf('name="format"')<editor.indexOf('id="digitalBookFields"'));
+assert.match(editor,/\['eBook','Kindle eBook','Audiobook'\]\.includes/);
+assert.ok(editor.indexOf('Optional Valuation')>editor.indexOf('Reading History'));
+assert.match(src,/class="year-books-total"/);assert.match(src,/Completed Readings/);
+const context=vm.createContext({Date,Number,compareUpdateVersions:(a,b)=>{let aa=a.split('.').map(Number),bb=b.split('.').map(Number);for(let i=0;i<3;i++)if(aa[i]!==bb[i])return Math.sign(aa[i]-bb[i]);return 0},nativeUpdateVersion:'1.17.1',iosInstalledBuild:22});
+vm.runInContext(get('function latestTestFlightMarker(', 'async function openTestFlight('),context);
+const stamp=Date.now(),t=Math.floor(stamp/1000),rows=[{ref:'refs/tags/testflight-ready-v1.17.2-b23-t'+t},{ref:'refs/tags/testflight-ready-v1.18.0'},{ref:'refs/tags/testflight-ready-v9.0.0-b99-t1'}];
+const latest=context.latestTestFlightMarker(rows,stamp);assert.equal(latest.version,'1.17.2');assert.equal(latest.build,23);assert.equal(context.newerTestFlight(latest),true);assert.equal(context.newerTestFlight({version:'1.17.1',build:23}),true);assert.equal(context.newerTestFlight({version:'1.17.1',build:22}),false);assert.equal(context.newerTestFlight(null),false);
+const prefs=vm.createContext({});vm.runInContext(get('const pushCategories =','let pushPreferences ='),prefs);assert.equal(vm.runInContext("alertPreference({},'requiredUpdate','email')",prefs),true);assert.equal(vm.runInContext("alertPreference({},'requiredUpdate','push')",prefs),true);assert.equal(vm.runInContext("alertPreference({email_requiredUpdate:false},'requiredUpdate','email')",prefs),false);assert.equal(vm.runInContext("alertPreference({},'loanRequest','email')",prefs),false);assert.equal(vm.runInContext("Object.keys(alertGroups).length",prefs),5);
+console.log('PASS: 1.17.1 editor, approved goals labels, grouped default preferences and confirmed iOS marker comparison.');

@@ -37,6 +37,9 @@ if google.exists():
     schemes = info.setdefault('CFBundleURLTypes', [])
     schemes.append({'CFBundleTypeRole': 'Editor', 'CFBundleURLSchemes': [cfg['REVERSED_CLIENT_ID']]})
     info['GIDClientID'] = cfg['CLIENT_ID']
+if os.environ.get('TTC_IOS_TESTFLIGHT') == 'true':
+    queries = info.setdefault('LSApplicationQueriesSchemes', [])
+    if 'itms-beta' not in queries: queries.append('itms-beta')
 p.write_bytes(plistlib.dumps(info))
 project = root / 'App.xcodeproj/project.pbxproj'
 s = project.read_text()

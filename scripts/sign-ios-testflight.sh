@@ -58,6 +58,8 @@ end
 p.save
 RB
 xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$WORK/App.xcarchive" archive
+# Verify the actual signed archive before any upload.
+python3 scripts/check-ios-sdk.py "$WORK/App.xcarchive/Products/Applications/App.app/Info.plist"
 # Verify the archived binary metadata, not merely project settings.
 python3 - "$WORK/App.xcarchive/Products/Applications/App.app/Info.plist" <<'PYTHON'
 import os, plistlib, sys

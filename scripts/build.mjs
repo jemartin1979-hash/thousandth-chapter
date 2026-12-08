@@ -22,5 +22,11 @@ if(process.env.TTC_IOS_BUILD_NUMBER){
  if(!Number.isSafeInteger(number)||number<1)throw Error('Invalid iOS build number');
  const path='dist/app.js',source=await readFile(path,'utf8');
  if(!source.includes('const iosInstalledBuild=0;'))throw Error('Missing iOS build marker');
- await writeFile(path,source.replace('const iosInstalledBuild=0;','const iosInstalledBuild='+number+';'));
+ const testflight=process.env.TTC_IOS_TESTFLIGHT==='true';
+ if(!source.includes('const iosTestFlightDistribution=false;'))throw Error('Missing iOS distribution marker');
+ await writeFile(path,source.replace('const iosInstalledBuild=0;','const iosInstalledBuild='+number+';').replace('const iosTestFlightDistribution=false;','const iosTestFlightDistribution='+testflight+';'));
+ if(!testflight){
+  const html=await readFile('dist/index.html','utf8');
+  await writeFile('dist/index.html',html.replace(/<dialog id="testingNotice"[^>]*>[\s\S]*?<\/dialog>/,''));
+ }
 }

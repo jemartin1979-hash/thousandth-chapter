@@ -9,13 +9,19 @@ env:
 permissions:
   contents: read
   actions: read
+concurrency:
+  group: ttc-ios-testflight
+  cancel-in-progress: false
 jobs:
   compile:
     if: startsWith(github.ref, 'refs/heads/ios-testflight-v') || github.ref == 'refs/heads/work-v1.13.0'
-    runs-on: macos-26-intel
+    runs-on: xcode-27
     timeout-minutes: 65
     env:
       TTC_IOS_BUILD_NUMBER: ${{ github.run_number }}
+      TTC_IOS_TESTFLIGHT: 'true'
+      TTC_MIN_IOS_SDK: '27.0'
+      TTC_XCODE_PATH: /Applications/Xcode_27.1.app/Contents/Developer
       TTC_IOS_EXPORT_EXEMPT: ${{ vars.TTC_IOS_EXPORT_EXEMPT || 'true' }}
     steps:
       - uses: actions/checkout@v4
@@ -27,6 +33,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/verify-client-candidate.sh
+      - name: Select approved Xcode and enforce minimum iOS SDK
+        run: |
+          set -euo pipefail
+          test -d "$TTC_XCODE_PATH" || { echo "::error::Required stable Xcode toolchain unavailable"; exit 1; }
+          sudo xcode-select -s "$TTC_XCODE_PATH"
+          python3 scripts/check-ios-sdk.py
       - run: npm install
       - run: npm run check
       - run: node scripts/test-ios-startup.cjs

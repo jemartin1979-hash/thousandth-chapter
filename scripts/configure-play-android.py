@@ -88,6 +88,11 @@ elif phase == 'android':
         manifest.write_text(s, encoding='utf-8')
     # Do not generate FCM registration tokens until user opts in.
     s = manifest.read_text()
+    # Preserve existing state flags; enforce adjustResize for Android keyboard geometry.
+    s, count = re.subn(r'android:windowSoftInputMode="[^"]*"', 'android:windowSoftInputMode="adjustResize"', s, count=1)
+    if not count:
+        s, count = re.subn(r'<activity\\b', '<activity android:windowSoftInputMode="adjustResize"', s, count=1)
+    assert count == 1, 'Main activity missing keyboard configuration'
     assert '</application>' in s
     s = s.replace('</application>', '<meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />\n    </application>')
     s = s.replace('</application>', '<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="ttc_library_alerts" />\n        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_ttc_notification" />\n    </application>')

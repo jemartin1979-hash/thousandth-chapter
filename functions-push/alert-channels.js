@@ -12,7 +12,11 @@ const templates = {
   collectionGoal: 'You reached a physical collection goal milestone!',
   borrowedDue:'A borrowed book is due today. Open your library to see it.',
   wishlistMatch:'A book on your wishlist is available in a connected library.',
-  testerRequest:'A verified reader is awaiting beta approval.'
+  testerRequest:'A verified reader is awaiting beta approval.',
+  loanRequest: 'A connected reader requested to borrow a book.',
+  loanChanged: 'A borrowing or lending request has been updated.',
+  loanDue: 'A connected-library loan is due today.',
+  loanOverdue: 'A connected-library loan is overdue.'
 };
 const legacyPush = new Set(['invitation','accepted','revoked','disconnected','bookAdded']);
 function channelChoices(preferences,kind) {

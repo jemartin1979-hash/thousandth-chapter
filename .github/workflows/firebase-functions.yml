@@ -6,6 +6,7 @@ on:
       - functions/**
       - functions-push/**
       - scripts/test-beta.cjs
+      - scripts/test-lending-backend.cjs
       - scripts/test-invitation-source.py
       - scripts/select-backend-changes.py
       - scripts/test-select-backend-changes.py
@@ -43,6 +44,7 @@ jobs:
           node --check functions-push/index.js
           npm --prefix functions test
           node scripts/test-beta.cjs
+          node scripts/test-lending-backend.cjs
           node scripts/test-push.cjs
           node scripts/test-profile-connections.cjs
           node scripts/test-required-release-alerts.cjs

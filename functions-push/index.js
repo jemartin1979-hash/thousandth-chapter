@@ -43,14 +43,16 @@ const {alertWorker}=require('./run-alert-work');
 const processDueAlerts=alertWorker({
  db:getFirestore(),project:()=>process.env.GCLOUD_PROJECT,runJobs:async ()=>{
   const {alerts,loans,goals,releases,discovery}=alertJobs();
-  await finishJobs([alerts.flushDigests(),alerts.retryAlertMail(),loans.flush(),goals.flush(),releases.flush(),discovery.flush(),flushTesterRequests(getFirestore(),alerts.deliverAlert)]);
+  await finishJobs([alerts.flushDigests(),alerts.retryAlertMail(),loans.flush(),goals.flush(),releases.flush(),discovery.flush(),flushTesterRequests(getFirestore(),alerts.deliverAlert),lending().flush(alerts.deliverAlert)]);
  }
 });
 const workerOptions={region:'us-central1',maxInstances:1,concurrency:1,timeoutSeconds:300};
 exports.deliverSharedBookDigests=onRequest({...workerOptions,invoker:'private'},processDueAlerts);
 
 const {profileConnections}=require('./connections');
-exports.libraryProfileConnections=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:45},request=>profileConnections({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT})(request));
+const {lendingService}=require('./lending');
+const lending=()=>lendingService({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT,documentId:()=>FieldPath.documentId()});
+exports.libraryProfileConnections=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:45},request=>typeof request.data?.action==='string'&&request.data.action.startsWith('loan')?lending().callable(request):profileConnections({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT})(request));
 
 const {betaService} = require('./beta');
 const {FieldPath,FieldValue} = require('firebase-admin/firestore');

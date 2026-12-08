@@ -1,3 +1,11 @@
+# Version 1.19.1 — Compact And Refined (incremental beta)
+
+- Compact 14 px action labels, inset outlined button faces, theme-aware colors and separate mobile touch targets.
+- Improved spacing and visual density; preserve navigation and specialized controls.
+- Pinned actions for collection/shelf assignments, series checklists, sharing editors and rapid scanning; existing book/photo/profile controls retained.
+- Remove themed backgrounds behind available cover images; preserve proportional display and existing crop processing.
+- Full UI audit, account authentication and subscriptions remain in development.
+
 # Version 1.19.0 — Profile & Appearance refinements (incremental beta)
 
 - Unified Profile, Appearance and Customize Home editor, with goal visibility checkboxes directly on the page.

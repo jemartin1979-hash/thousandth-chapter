@@ -1,9 +1,11 @@
-# Version 1.17.0 — Borrowing & Lending (development candidate)
+# Version 1.17.0 — Borrowing & Lending
 
 - Mark an owned physical copy as lendable. A connected reader with permission to view the inventory can request that copy. Signed copies and first editions are not automatically offered.
 - The lender approves or declines; either participant can cancel before handover. The lender confirms handover and can optionally set or update a return date. The borrower reports a return; the lender confirms receipt and releases the reservation. Loan history remains after closing or disconnecting.
 - Library → Borrowing & Lending provides separate borrowing and lending views, status, due dates, overdue indicators and history. The lender retains ownership; connected loans are tracked separately from manually cataloged borrowed books.
 - Server transactions prevent multiple open requests for a copy. Unanswered requests expire after seven days. Optional email and native push alerts cover requests, status updates, due-day and overdue reminders.
+
+- Fixed insurance CSV export so formula-like leading characters are escaped without changing the original text. The 1.16.1 UI and administration changes are included.
 
 # Version 1.16.1 — Tester administration and interface refinements
 

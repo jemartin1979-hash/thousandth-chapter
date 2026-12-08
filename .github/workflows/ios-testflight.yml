@@ -75,8 +75,8 @@ jobs:
               test "$(jq -r .conclusion <<< "$run")" = success
               jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47952805509/jobs")
               jq -e '[.jobs[] | select(.name=="deploy") | .steps[] | select(.name=="Deploy affected mail functions with their existing secret bindings" or .name=="Deploy beta enrollment and notification functions" or .name=="Deploy GitHub authenticated notification timer")] | length==3 and all(.conclusion=="success")' <<< "$jobs"
-              client=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47952756343")
-              test "$(jq -r .head_sha <<< "$client")" = "db2e07e44ed066f82c39782ec0dbe024334e89f2"
+              client=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47952980023")
+              test "$(jq -r .head_sha <<< "$client")" = "892aaced5687f77c4f1cf84c86cb526e325c6c9d"
               if [ "$(jq -r .status <<< "$client")" = completed ]; then
                 test "$(jq -r .conclusion <<< "$client")" = success
                 exit 0

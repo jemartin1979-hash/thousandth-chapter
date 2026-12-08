@@ -1697,6 +1697,7 @@ async function refreshCloud(force=false){
  // rerender a form or replace its in-progress inputs.
  await syncPendingBooks();
  if(!cloudReady||cloudBusy||offlineSyncOwner||!cloudUser||modal.open)return;
+ const profileEditor=document.querySelector('[data-profile-editor]');if(profileEditor&&!profileEditor.hidden&&profileEditor._hasUnsaved?.())return;
  const active=document.activeElement;if(active?.matches('input,textarea,select')||!force&&profileComplete(settings.userProfile)&&(tab==='more'||tab==='goals'||tab==='add'))return;
  const owner=cloudUser.uid;cloudBusy=true;
  try{const data=await offlineDeadline(pullCloud());if(cloudUser?.uid!==owner)return;offlineCached=false;if(!profileComplete(data.settings.userProfile)){adopt(data);profileSetupScreen(cloudUser);return}const merged=mergePending(data.books,pendingAdds);if(!equal(merged,cloudBase.books)||!equal(data.settings,cloudBase.settings)){adopt(data);render()}status(syncLabel())}catch(e){if(cloudUser?.uid===owner){offlineCached=networkFailure(e);status(networkFailure(e)?syncLabel():'Cloud sync unavailable · local books retained')}}finally{if(cloudUser?.uid===owner)cloudBusy=false}
@@ -2093,6 +2094,7 @@ function profileAppearancePanel(){
   }catch(e){if(validOwner()){settings=previous;applyTheme(draft,false);toast('Unable To Save. '+(e.message||'Please Try Again.'),'error')}return false}
   finally{busy=false;if(d.isConnected){d.querySelectorAll('input,select,button').forEach(el=>el.disabled=false);fill()}}
  }
+ d._hasUnsaved=()=>dirty()||busy||photoBusy;
  function exit(){leaving=true;applyTheme(settings);go('home')}
  d._allowLeave=(proceed=exit)=>{
   if(leaving)return true;
@@ -2109,6 +2111,7 @@ function profileAppearancePanel(){
  function openOptions(kind){
   let selection=clone(kind==='tiles'?draft.homeTiles:draft.homeRows),source='own';
   const box=orgShell(kind==='tiles'?'Home Tiles':'Home Book Rows','<div class="profile-option-scroll" data-options></div><div class="profile-popup-footer row"><button type="button" data-apply>Apply</button><button type="button" class="secondary" data-cancel>Cancel</button></div>');
+  box.querySelector('.row.spread button')?.remove();
   const area=box.querySelector('[data-options]');
   function draw(){
    const pos=area.scrollTop;area.replaceChildren();

@@ -48,7 +48,7 @@ const context = vm.createContext({
   }
 });
 selects['header small'] = {};
-for (const name of ['library', 'add', 'more', 'cloudPanel', 'profilePanel', 'invitationPanel', 'appearancePanel', 'homeCustomizationPanel', 'bulkPanel',
+for (const name of ['library', 'add', 'more', 'cloudPanel', 'profileAppearancePanel', 'profilePanel', 'invitationPanel', 'appearancePanel', 'homeCustomizationPanel', 'bulkPanel',
   'importPanel', 'coverPanel', 'healthPanel', 'updatePanel', 'pushPanel', 'connectedLibrariesPanel', 'feedbackPanel', 'organizeMore']) context[name] = noop;
 function part(start, end) { return source.slice(source.indexOf(start), source.indexOf(end)); }
 function run(code) { return vm.runInContext(code, context); }
@@ -62,9 +62,8 @@ function openGoals(physical, reading) {
   assert.match(nav.innerHTML, /data-tab="goals"/);
   assert.match(app.innerHTML, /Library Milestone/);
   assert.match(app.innerHTML, /Annual Reading Challenge/);
-  assert.match(preferencePanel.innerHTML, /Show on Home Screen/i);
-  assert.equal(prefs.elements.physical.checked, physical);
-  assert.equal(prefs.elements.reading.checked, reading);
+  assert.equal(preferencePanel, null, 'Goals must not render Home visibility controls');
+  assert.doesNotMatch(app.innerHTML, /Show On Home Screen/i);
 }
 async function submit(physical, reading) {
   prefs.elements.physical.checked = physical;
@@ -86,7 +85,7 @@ function checkHome(physical, reading) {
     run("tab = 'goals'; render()");
     selects['#year'].value = String(previousYear);
     selects['#year'].onchange();
-    await submit(physical, reading);
+    context.settings.physicalGoalEnabled=physical; context.settings.readingChallengeEnabled=reading;
     assert.equal(selects['#year'].value, String(previousYear));
     assert.match(selects['#goalContent'].innerHTML, />1 \/ 20</);
     checkHome(physical, reading);
@@ -94,16 +93,6 @@ function checkHome(physical, reading) {
     assert.match(app.innerHTML, />2 \/ 1000</);
     assert.match(selects['#goalContent'].innerHTML, />2 \/ 50</);
   }
-  selects['#year'].value = String(previousYear);
-  selects['#year'].onchange();
-  saveSucceeds = false;
-  await submit(false, false);
-  assert.equal(selects['#year'].value, String(previousYear));
-  assert.equal(saveButton.disabled, false);
-  assert.equal(context.settings.physicalGoalEnabled, true);
-  assert.equal(context.settings.readingChallengeEnabled, true);
-  assert.equal(prefs.elements.physical.checked, true);
-  assert.equal(prefs.elements.reading.checked, true);
   // Saved years with no readings and past years with reading history retain distinct states.
   context.settings.goals[previousYear-1]=25;
   openGoals(true,true);
@@ -117,6 +106,6 @@ function checkHome(physical, reading) {
   assert.equal(context.settings.goals[previousYear-1],25);
   page = ''; preferencePanel = null;
   run("tab = 'more'; render()");
-  assert.equal(preferencePanel, null, 'Manage no longer contains the Home visibility controls');
-  console.log('PASS: Goals controls Home visibility, remains accessible, retains history and selected year, and restores checkboxes on save failure');
+  assert.equal(preferencePanel, null, 'Legacy Goals preference panel is not mounted');
+  console.log('PASS: Home visibility does not affect Goals access, history or selected year; legacy controls are not mounted');
 })().catch(error => { console.error(error); process.exitCode = 1; });

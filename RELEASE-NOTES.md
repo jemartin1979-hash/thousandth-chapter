@@ -1,3 +1,11 @@
+# Version 1.18.0 — Virtual Bookshelf & Collections (beta candidate)
+
+- Customizable Home tiles and book rows; defaults remain unchanged.
+- Named shelves, custom collections, series/boxed set checklists and possible duplicate review.
+- Cover management dialog and conservative automatic cropping.
+- Connected-library rows require explicitly authorized scopes and verified backend deployment.
+- Replacement pricing requires BooksRun API configuration; manual values remain available.
+
 # Version 1.17.3 candidate — Replacement value lookup
 
 - In Edit Book, tap **Get Estimated Replacement Value** to check the current price of a physical copy with the same ISBN and a matching condition. The estimate includes the seller’s quoted U.S. standard shipping, before tax.

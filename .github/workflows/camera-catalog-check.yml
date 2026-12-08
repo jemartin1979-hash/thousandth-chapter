@@ -14,6 +14,8 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-save playwright@1.57.0
+      - name: Verify native release configuration
+        run: python3 -B scripts/test-native-release-config.py
       - run: npm run check
       - name: Verify delivered-price quote matching
         run: node --test scripts/test-replacement-quote.cjs
@@ -21,6 +23,8 @@ jobs:
       - run: npx playwright install --with-deps chromium webkit
       - name: Open and review captured photos on phone-sized screens
         run: node scripts/test-photo-browser.cjs
+      - name: Verify Home tile symmetry
+        run: node scripts/test-home-browser.cjs
       - name: Verify Android keyboard layout on a short phone viewport
         run: node scripts/test-android-keyboard-browser.cjs
       - name: Verify the first-launch notice and required update flow

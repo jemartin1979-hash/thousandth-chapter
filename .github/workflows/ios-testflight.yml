@@ -19,6 +19,32 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Require successful 1.17.1 client and backend validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version=$(node -p "require('./package.json').version")
+          if [ "$version" != "1.17.1" ]; then exit 0; fi
+          for attempt in $(seq 1 120); do
+            client=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47985241056")
+            backend=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47984328763")
+            test "$(jq -r .head_sha <<< "$client")" = "fd78963897cea69eb93e655a18dd7093a138495f"
+            test "$(jq -r .head_sha <<< "$backend")" = "96535612e5e1a5a833ced2312bd175f40937ed47"
+            for run in "$client" "$backend"; do
+              if [ "$(jq -r .status <<< "$run")" = completed ]; then
+                test "$(jq -r .conclusion <<< "$run")" = success
+              fi
+            done
+            if [ "$(jq -r .conclusion <<< "$client")" = success ] && [ "$(jq -r .conclusion <<< "$backend")" = success ]; then
+              jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47984328763/jobs")
+              jq -e '[.jobs[] | select(.name=="deploy") | .steps[] | select(.name=="Deploy beta enrollment and notification functions" or .name=="Deploy private notification worker" or .name=="Deploy GitHub authenticated notification timer")] | length==3 and all(.conclusion=="success")' <<< "$jobs"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Release validation did not complete."
+          exit 1
       - run: npm install
       - run: npm run check
       - run: node scripts/test-ios-startup.cjs
@@ -61,31 +87,6 @@ jobs:
         with:
           name: ios-compile-log
           path: ${{ runner.temp }}/ios-build.log
-      - name: Confirm 1.17.0 beta backend and client validation
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          version=$(node -p "require('./package.json').version")
-          if [ "$version" != "1.17.0" ]; then exit 0; fi
-          for attempt in $(seq 1 120); do
-            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47958434772")
-            test "$(jq -r .head_sha <<< "$run")" = "eccc587e521de51516bbaeb23fba5de1ca4b668c"
-            if [ "$(jq -r .status <<< "$run")" = completed ]; then
-              test "$(jq -r .conclusion <<< "$run")" = success
-              jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47958434772/jobs")
-              jq -e '[.jobs[] | select(.name=="deploy") | .steps[] | select(.name=="Deploy affected mail functions with their existing secret bindings" or .name=="Deploy beta enrollment and notification functions" or .name=="Deploy GitHub authenticated notification timer")] | length==3 and all(.conclusion=="success")' <<< "$jobs"
-              client=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47952980023")
-              test "$(jq -r .head_sha <<< "$client")" = "892aaced5687f77c4f1cf84c86cb526e325c6c9d"
-              if [ "$(jq -r .status <<< "$client")" = completed ]; then
-                test "$(jq -r .conclusion <<< "$client")" = success
-                exit 0
-              fi
-            fi
-            sleep 10
-          done
-          echo "::error::1.17.0 backend deployment did not complete."
-          exit 1
       - name: Archive, sign and verify (upload only on TestFlight branch)
         if: vars.TTC_IOS_UPLOAD_ENABLED == 'true'
         env:
@@ -98,3 +99,36 @@ jobs:
           API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
           APPLE_TEAM_ID: ${{ secrets.TTC_APPLE_TEAM_ID }}
         run: bash scripts/sign-ios-testflight.sh
+
+  confirm-testflight:
+    needs: compile
+    if: github.ref == 'refs/heads/ios-testflight-v1.12.4' && vars.TTC_IOS_UPLOAD_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check actual TestFlight availability
+        env:
+          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
+          IOS_BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          export RELEASE_VERSION="$(node -p "require('./package.json').version")"
+          python3 scripts/check-testflight.py --wait-seconds 1800
+      - name: Publish verified TestFlight build readiness
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          set -eu
+          version="$(node -p "require('./package.json').version")"
+          stamp="$(date +%s)"
+          tag="testflight-ready-v$version-b$BUILD-t$stamp"
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -X POST -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
+          tag="testflight-ready-v$version"
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -X POST -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
+          fi

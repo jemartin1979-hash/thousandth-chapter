@@ -78,7 +78,7 @@ def summary(app_id):
     params = {'filter[app]':app_id, 'filter[version]':BUILD,
               'filter[preReleaseVersion.platform]':'IOS', 'include':'preReleaseVersion,buildBetaDetail,betaGroups',
               'fields[builds]':'version,processingState,expired,usesNonExemptEncryption,preReleaseVersion,buildBetaDetail,betaGroups',
-              'fields[preReleaseVersions]':'version,platform', 'fields[buildBetaDetails]':'internalBuildState',
+              'fields[preReleaseVersions]':'version,platform', 'fields[buildBetaDetails]':'internalBuildState,externalBuildState',
               'fields[betaGroups]':'isInternalGroup', 'limit[betaGroups]':50, 'limit':200}
     payload = get('/v1/builds',params)
     related = {(i['type'],i['id']):i.get('attributes',{}) for i in payload.get('included',[])}
@@ -93,14 +93,23 @@ def summary(app_id):
         beta = attributes(rel.get('buildBetaDetail',{}).get('data') or {}).get('internalBuildState')
         groups = rel.get('betaGroups',{}).get('data') or []
         internal = any(attributes(group).get('isInternalGroup') is True for group in groups)
+        # Do not require a build that has not been distributed to every configured
+        # beta group. External groups, if present, must have passed Apple's review.
+        group_page = get('/v1/apps/'+app_id+'/betaGroups', {'fields[betaGroups]':'isInternalGroup','limit':200})
+        required_groups = group_page.get('data', [])
+        group_ids = {g['id'] for g in groups}
+        all_groups = bool(required_groups) and not group_page.get('links', {}).get('next') and all(g['id'] in group_ids for g in required_groups)
+        external_present = any(g.get('attributes',{}).get('isInternalGroup') is False for g in required_groups)
+        external_state = attributes(rel.get('buildBetaDetail',{}).get('data') or {}).get('externalBuildState')
+        group_ready = all_groups and (not external_present or external_state=='IN_BETA_TESTING')
         processing = fields.get('processingState')
         encryption = fields.get('usesNonExemptEncryption')
         state = {'version':VERSION,'build':BUILD,'processing':processing,'internalState':beta,
                  'usesNonExemptEncryption':encryption,'expired':fields.get('expired'),
-                 'internalGroupConfirmed':internal}
+                 'internalGroupConfirmed':internal,'allGroupsReady':group_ready}
         if fields.get('expired') or processing in ('INVALID','FAILED') or beta in ('EXPIRED','PROCESSING_EXCEPTION'):
             return state, 1
-        ready = (processing=='VALID' and beta=='IN_BETA_TESTING' and internal
+        ready = (processing=='VALID' and beta=='IN_BETA_TESTING' and internal and group_ready
                  and fields.get('expired') is False and encryption is False)
         return state, 0 if ready else 2
     return {'version':VERSION,'build':BUILD,'status':'Exact iOS build not visible yet'}, 2

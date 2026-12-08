@@ -1,7 +1,7 @@
 name: Deploy development website
 on:
   push:
-    branches: [v1.7-cross-platform, play-v1.12.5, play-v1.13.0, play-v1.13.1, play-v1.13.2, play-v1.13.3, play-v1.13.4, play-v1.13.5, play-v1.14.0, play-v1.14.1, play-v1.14.2, play-v1.15.0, play-v1.16.0, play-v1.16.1, play-v1.17.0]
+    branches: [v1.7-cross-platform, play-v1.12.5, play-v1.13.0, play-v1.13.1, play-v1.13.2, play-v1.13.3, play-v1.13.4, play-v1.13.5, play-v1.14.0, play-v1.14.1, play-v1.14.2, play-v1.15.0, play-v1.16.0, play-v1.16.1, play-v1.17.0, play-v1.17.1]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/v1.7-cross-platform' || github.ref == 'refs/heads/play-v1.12.5' || github.ref == 'refs/heads/play-v1.13.0' || github.ref == 'refs/heads/play-v1.13.1' || github.ref == 'refs/heads/play-v1.13.2' || github.ref == 'refs/heads/play-v1.13.3' || github.ref == 'refs/heads/play-v1.13.4' || github.ref == 'refs/heads/play-v1.13.5' || github.ref == 'refs/heads/play-v1.14.0' || github.ref == 'refs/heads/play-v1.14.1' || github.ref == 'refs/heads/play-v1.14.2' || github.ref == 'refs/heads/play-v1.15.0' || github.ref == 'refs/heads/play-v1.16.0' || github.ref == 'refs/heads/play-v1.16.1' || github.ref == 'refs/heads/play-v1.17.0'
+    if: github.ref == 'refs/heads/v1.7-cross-platform' || github.ref == 'refs/heads/play-v1.12.5' || github.ref == 'refs/heads/play-v1.13.0' || github.ref == 'refs/heads/play-v1.13.1' || github.ref == 'refs/heads/play-v1.13.2' || github.ref == 'refs/heads/play-v1.13.3' || github.ref == 'refs/heads/play-v1.13.4' || github.ref == 'refs/heads/play-v1.13.5' || github.ref == 'refs/heads/play-v1.14.0' || github.ref == 'refs/heads/play-v1.14.1' || github.ref == 'refs/heads/play-v1.14.2' || github.ref == 'refs/heads/play-v1.15.0' || github.ref == 'refs/heads/play-v1.16.0' || github.ref == 'refs/heads/play-v1.16.1' || github.ref == 'refs/heads/play-v1.17.0' || github.ref == 'refs/heads/play-v1.17.1'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -19,6 +19,32 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Require successful 1.17.1 client and backend validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version=$(node -p "require('./package.json').version")
+          if [ "$version" != "1.17.1" ]; then exit 0; fi
+          for attempt in $(seq 1 120); do
+            client=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47985241056")
+            backend=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47984328763")
+            test "$(jq -r .head_sha <<< "$client")" = "fd78963897cea69eb93e655a18dd7093a138495f"
+            test "$(jq -r .head_sha <<< "$backend")" = "96535612e5e1a5a833ced2312bd175f40937ed47"
+            for run in "$client" "$backend"; do
+              if [ "$(jq -r .status <<< "$run")" = completed ]; then
+                test "$(jq -r .conclusion <<< "$run")" = success
+              fi
+            done
+            if [ "$(jq -r .conclusion <<< "$client")" = success ] && [ "$(jq -r .conclusion <<< "$backend")" = success ]; then
+              jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47984328763/jobs")
+              jq -e '[.jobs[] | select(.name=="deploy") | .steps[] | select(.name=="Deploy beta enrollment and notification functions" or .name=="Deploy private notification worker" or .name=="Deploy GitHub authenticated notification timer")] | length==3 and all(.conclusion=="success")' <<< "$jobs"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Release validation did not complete."
+          exit 1
       - name: Verify approved lavender artwork
         run: |
           echo "fc61924b2ed96e106f7293b83732c32ab5b39562448d9e6c1d5a79b9ed86a24c  icon-192.png" | sha256sum -c -
@@ -37,31 +63,6 @@ jobs:
             echo "::error::Configure the development Hosting service account secret before deploying."
             exit 1
           fi
-      - name: Confirm 1.17.0 beta backend and client validation
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          version=$(node -p "require('./package.json').version")
-          if [ "$version" != "1.17.0" ]; then exit 0; fi
-          for attempt in $(seq 1 120); do
-            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47958434772")
-            test "$(jq -r .head_sha <<< "$run")" = "eccc587e521de51516bbaeb23fba5de1ca4b668c"
-            if [ "$(jq -r .status <<< "$run")" = completed ]; then
-              test "$(jq -r .conclusion <<< "$run")" = success
-              jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47958434772/jobs")
-              jq -e '[.jobs[] | select(.name=="deploy") | .steps[] | select(.name=="Deploy affected mail functions with their existing secret bindings" or .name=="Deploy beta enrollment and notification functions" or .name=="Deploy GitHub authenticated notification timer")] | length==3 and all(.conclusion=="success")' <<< "$jobs"
-              client=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47952980023")
-              test "$(jq -r .head_sha <<< "$client")" = "892aaced5687f77c4f1cf84c86cb526e325c6c9d"
-              if [ "$(jq -r .status <<< "$client")" = completed ]; then
-                test "$(jq -r .conclusion <<< "$client")" = success
-                exit 0
-              fi
-            fi
-            sleep 10
-          done
-          echo "::error::1.17.0 backend deployment did not complete."
-          exit 1
       - name: Deploy development Hosting only
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:

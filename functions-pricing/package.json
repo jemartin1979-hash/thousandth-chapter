@@ -1,0 +1,11 @@
+{
+  "name": "thousandth-chapter-pricing-functions",
+  "private": true,
+  "main": "index.js",
+  "engines": {"node": "22"},
+  "scripts": {"test": "node --test ../scripts/test-replacement-quote.cjs"},
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.0.0"
+  }
+}

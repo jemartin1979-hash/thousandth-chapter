@@ -322,3 +322,5 @@ html.native-android:has(#android-scroll-shell) body{height:var(--ttc-android-vis
 .native-android dialog.book-dialog[open]{overflow:hidden}
 .native-android .book-dialog .book-scroll{flex:1 1 auto;min-height:0;overflow:auto}
 .testflight-feedback-tip{font-size:.9em;line-height:1.4}
+
+.home-tile-grid{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}.home-tile-row{display:flex;justify-content:center;gap:8px}.home-tile-row .dash-tile{flex:0 0 var(--home-tile-width,30%);width:var(--home-tile-width,30%);height:clamp(114px,34vw,155px);min-width:0;margin:0;padding:8px 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}.home-tile-row .dash-tile-label{font-size:.8rem;line-height:1.15;white-space:normal;overflow-wrap:normal;text-align:center;min-height:2.6em;display:flex;flex-direction:column;justify-content:center}.home-tile-row .dash-tile strong{font-size:1.3rem}.home-option{display:flex;gap:6px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)}.home-option label{flex:1;margin:0}.home-option button{padding:7px 9px}.dash-actions{display:grid;gap:8px}

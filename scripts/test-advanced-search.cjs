@@ -74,7 +74,7 @@ const context = vm.createContext({
   document: {createElement: element}, $: () => out, lookupSequence: 0, rapidActive: false,
   known: () => false, today: () => '', cover: () => '', esc: v => String(v || ''), normalizedGenre: () => '',
   fetch: live ? (url, options) => fetch(url, {...options, headers: {
-    'User-Agent': 'TheThousandthChapter/1.17.2 (support@thethousandthchapter.com)', Accept: 'application/json'
+    'User-Agent': 'TheThousandthChapter/'+require('../package.json').version+' (support@thethousandthchapter.com)', Accept: 'application/json'
   }}) : fixture
 });
 vm.runInContext(search, context);

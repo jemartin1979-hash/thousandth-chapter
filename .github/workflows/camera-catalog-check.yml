@@ -15,6 +15,8 @@ jobs:
           node-version: '22'
       - run: npm install --no-save playwright@1.57.0
       - run: npm run check
+      - name: Verify delivered-price quote matching
+        run: node --test scripts/test-replacement-quote.cjs
       - run: npm run build
       - run: npx playwright install --with-deps chromium webkit
       - name: Open and review captured photos on phone-sized screens

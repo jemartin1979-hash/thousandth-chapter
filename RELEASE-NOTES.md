@@ -1,3 +1,11 @@
+# Version 1.17.3 candidate — Replacement value lookup
+
+- In Edit Book, tap **Get Estimated Replacement Value** to check the current price of a physical copy with the same ISBN and a matching condition. The estimate includes the seller’s quoted U.S. standard shipping, before tax.
+- A quote fills an empty field. If the book already has an estimate, review the new amount and choose whether to use it. Tap **Save** to keep the amount and its dated price breakdown.
+- When there is no comparable offer with known shipping, the existing estimate stays available for manual editing.
+
+Live pricing requires a BooksRun key and a verified lookup through the deployed pricing service before tester rollout. [Pricing setup](PRICING-FUNCTION.md) · [Backend rollout](https://github.com/jemartin1979-hash/thousandth-chapter/pull/28)
+
 # Version 1.17.2 — Android keyboard, beta feedback and catalog improvements
 
 Approved for beta distribution. Supplemental provider improvements are included; the proposed independent primary catalog is a separate unfinished feature.

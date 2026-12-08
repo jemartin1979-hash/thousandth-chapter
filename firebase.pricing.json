@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "source": "functions-pricing",
+    "codebase": "pricing",
+    "runtime": "nodejs22"
+  }
+}

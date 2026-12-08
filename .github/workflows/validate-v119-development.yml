@@ -1,0 +1,23 @@
+name: v1.19 development validation (no distribution)
+on:
+  push:
+    branches: [work-v1.19.0]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  profile:
+    if: github.ref == 'refs/heads/work-v1.19.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.57.0
+      - run: node --check app.js
+      - run: npx playwright install --with-deps chromium webkit
+      - run: node scripts/test-profile-1190-browser.cjs
+      - run: npm run check
+      - run: npm run build

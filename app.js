@@ -28,7 +28,7 @@ function cover(b,large=false){const fallback=b.demo?coverArt(b,large):'<div clas
  }
  return '<div class="cover-wrap" style="--cover-zoom:'+crop.zoom+';--cover-x:'+crop.x+'%;--cover-y:'+crop.y+'%"><img class="cover '+(large?'coverlarge':'')+'" src="'+esc(b.cover)+'" alt="'+esc((b.title||'Book')+' cover')+'" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><div class="cover-fallback" hidden>'+fallback+'</div></div>'}
 function render(){yearNow=new Date().getFullYear();applyTheme();document.querySelector('header small').textContent=settings.libraryName||"Trista's Personal Library";const tabs=[['home','⌂','Home'],['library','▤','Library'],['add','＋','Add'],['goals','☆','Goals'],['more','☰','Manage']];$('#nav').innerHTML=tabs.map(([id,i,t])=>`<button class="${tab===id?'active':''}" data-tab="${id}"><b>${dashIcon(id)}</b>${t}</button>`).join('');$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.tab));({home,library,add,goals,more}[tab]||home)();if(tab==='more'){cloudPanel();profilePanel();invitationPanel();appearancePanel();bulkPanel();importPanel();coverPanel();healthPanel();updatePanel();pushPanel();connectedLibrariesPanel();feedbackPanel();organizeMore();}else if(tab==='home'){const p=document.createElement('p');p.id='cloudStatus';p.className='muted sync-footer';p.hidden=true;$('#app').append(p);status(cloudStatus)}updateOfflineReview()}
-function go(t){if(t!=='add')stopScan();tab=t;render();if(isIOSNative())document.getElementById("ios-scroll-shell")?.scrollTo(0,0);else window.scrollTo(0,0)}
+function go(t){if(t!=='add')stopScan();tab=t;render();if(isIOSNative())document.getElementById("ios-scroll-shell")?.scrollTo(0,0);else if(isAndroidNative())document.getElementById("android-scroll-shell")?.scrollTo(0,0);else window.scrollTo(0,0)}
 const dashPaths={"physical":"<rect x=\"3\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\"/><rect x=\"9\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\"/><path d=\"M17 4l4-1 2 17-4 1zM5 7h1m5 0h1\"/>","digital":"<rect x=\"2\" y=\"3\" width=\"15\" height=\"18\" rx=\"2\"/><rect x=\"14\" y=\"8\" width=\"8\" height=\"14\" rx=\"1.5\"/><path d=\"M7 18h3m7 1h2\"/>","ebook":"<path d=\"M12 6C8 3 4 3 2 4v15c4-1 7-1 10 2 3-3 6-3 10-2V4c-3-1-7-1-10 2zm0 0v15M5 8l4 1m-4 3 4 1m6-4 4-1m-4 5 4-1\"/>","audio":"<path d=\"M3 14v-3a9 9 0 0118 0v3M3 13h4v7H5a2 2 0 01-2-2zm18 0h-4v7h2a2 2 0 002-2z\"/>","tbr":"<path d=\"M4 3h13v8M4 3v18h10M4 17h8M8 7h5\"/><circle cx=\"18\" cy=\"17\" r=\"4.5\"/><path d=\"M18 14.5v2.7l1.7 1\"/>","wishlist":"<path d=\"M12 21S2 14 2 7a5 5 0 0110-1 5 5 0 0110 1c0 7-10 14-10 14z\"/>","signed":"<path d=\"M3 19c2-3 4-7 5-6 1 1-1 5 0 6 1 1 3-4 4-3s-1 4 1 4c3 0 4-3 6-3M14 12l5-8 3 2-5 8-4 2zM3 22h18\"/>","firstEdition":"<circle cx=\"12\" cy=\"9\" r=\"6\"/><path d=\"M8 14l-2 8 6-3 6 3-2-8M10.5 7.5l1.5-1v5m-1.5 0h3\"/>","arc":"<path d=\"M5 3h10l4 4v7M15 3v4h4M5 3v18h10M8 10h7m-7 4h5\"/><circle cx=\"18\" cy=\"18\" r=\"3\"/><path d=\"M16.5 20.5l-.5 2 2-1 2 1-.5-2\"/>","favorites":"<path d=\"M12 2l3 7 8 1-6 5 2 7-7-4-7 4 2-7-6-5 8-1z\"/>","borrowed":"<path d=\"M2 8l5-3 5 2 5-2 5 3-3 7-3 3-3-1-2 1-4-3-3-1zM7 5l2 4-2 5m10-9-2 4 3 5M10 9l2-2 4 3M11 13l5 4m-7-2 4 3\"/>","bookClub":"<circle cx=\"12\" cy=\"6\" r=\"3\"/><circle cx=\"5\" cy=\"9\" r=\"2\"/><circle cx=\"19\" cy=\"9\" r=\"2\"/><path d=\"M6 19v-3a6 6 0 0112 0v3H6zM2 18v-3a3 3 0 013-3m17 6v-3a3 3 0 00-3-3\"/>","read":"<path d=\"M4 3h14v8M4 3v18h10M4 17h7M8 7h6\"/><path d=\"M14 16l3 3 5-6\"/>","home":"<path d=\"M2 11L12 2l10 9M5 9v13h5v-8h4v8h5V9\"/>","library":"<path d=\"M3 3h4v19H3zM9 3h4v19H9zM16 4l4-1 4 18-4 1z\"/>","add":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M7 12h10M12 7v10\"/>","goals":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><circle cx=\"12\" cy=\"12\" r=\"5\"/><path d=\"M12 12L22 2\"/>","more":"<path d=\"M3 6h6m4 0h8M3 12h12m4 0h2M3 18h3m4 0h11\"/><circle cx=\"11\" cy=\"6\" r=\"2\"/><circle cx=\"17\" cy=\"12\" r=\"2\"/><circle cx=\"8\" cy=\"18\" r=\"2\"/>"};
 function dashIcon(k){return '<svg class="dash-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">'+(dashPaths[k]||dashPaths.tbr)+'</svg>'}
 function home(){yearNow=new Date().getFullYear();const n=physical().length,c=completions(yearNow).length,g=goal(yearNow),target=settings.ownershipGoal,a=physical(),tiles=[['Owned Physical Books',n,'physical'],['Owned Digital Books',owned().filter(b=>media(b)!=='physical').length,'digital'],['Read',books.filter(b=>b.status==='Finished').length,'read'],['To Be Read',books.filter(b=>b.tbr).length,'tbr'],['Wishlist',books.filter(b=>b.wishlist).length,'wishlist'],['Book Club',books.filter(b=>b.bookClub).length,'bookClub'],['Signed Copies',a.filter(b=>b.signed).length,'signed'],['First Editions',a.filter(b=>b.firstEdition).length,'firstEdition'],['Advanced Reader Copies',owned().filter(b=>b.arc===true).length,'arc']];const recent=books.slice().sort((a,b)=>String(b.added||'').localeCompare(String(a.added||''))).slice(0,6);$('#app').innerHTML='<div class="classic-dashboard">'+(settings.physicalGoalEnabled!==false?'<section class="dash-goal dash-panel"><div class="dash-emblem">'+dashIcon('physical')+'</div><div class="dash-content"><h2>Journey to '+target.toLocaleString()+' physical books</h2><div class="dash-number">'+n.toLocaleString()+' <span>/ '+target.toLocaleString()+'</span></div>'+bar(n,target)+'<div>'+Math.max(0,target-n).toLocaleString()+' books to go · '+Math.round(n/Math.max(1,target)*100)+'% complete</div></div></section>':'')+(settings.readingChallengeEnabled!==false?'<button class="dash-goal dash-panel dash-goal-button" onclick="go(\'goals\')"><div class="dash-emblem">'+dashIcon('tbr')+'</div><div class="dash-content"><h2>'+yearNow+' Reading Challenge</h2><div class="dash-number">'+(g?c+' <span>/ '+g+'</span></div>'+bar(c,g)+'<small>'+Math.max(0,g-c)+' books remaining</small>':'Set Your '+yearNow+' Reading Goal</div><small>'+c+' books completed this year</small>')+'</div></button>':'')+'<section class="dash-tiles">'+tiles.map(([l,num,k])=>'<button class="dash-tile" onclick="showList(\''+k+'\')">'+dashIcon(k)+'<span class="dash-tile-label">'+(l.startsWith('Owned ')?'<span class="dash-owned-line">Owned</span><span>'+esc(l.slice(6))+'</span>':esc(l))+'</span><strong>'+num.toLocaleString()+'</strong></button>').join('')+'</section><section class="dash-panel dash-recent"><div class="row spread"><h2>Recently Added</h2><button class="link" onclick="showList(\'all\')">View all ›</button></div><div class="dash-shelf">'+(recent.length?recent.map(b=>'<button class="dash-book" data-book="'+esc(b.id)+'" onclick="editBook(this.dataset.book)">'+cover(b,true)+'<span>'+esc(b.title)+'</span></button>').join(''):'<p>Your story starts with your first book.</p>')+'</div></section><div class="dash-actions"><button onclick="go(\'add\')">＋ Add or scan a book</button></div></div>'}
@@ -686,8 +686,54 @@ function initializeIOSLayout(){
  const header=document.querySelector('header'),main=$('#app'),shell=document.createElement('div');
  shell.id='ios-scroll-shell';header.before(shell);shell.append(header,main);
 }
+
+let androidImeGeometry=null,androidLayoutFrame=0,androidFocusTimer=0;
+function androidVisibleGeometry(layoutHeight,viewport,nativeGeometry){
+ const valid=n=>Number.isFinite(n)&&n>0;
+ const top=Number.isFinite(viewport?.offsetTop)?Math.max(0,viewport.offsetTop):0;
+ const height=Math.max(1,Math.min(valid(layoutHeight)?layoutHeight:Infinity,valid(viewport?.height)?viewport.height:Infinity,nativeGeometry?.keyboard&&valid(nativeGeometry.height)?Math.max(1,nativeGeometry.height-top):Infinity));
+ return {height,top,keyboard:!!nativeGeometry?.keyboard};
+}
+function androidLayoutGeometry(){return androidVisibleGeometry(window.innerHeight,window.visualViewport,androidImeGeometry)}
+function keepAndroidFieldVisible(){
+ if(!isAndroidNative())return;
+ const focused=document.activeElement;
+ if(!focused?.matches?.('input:not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable=true]'))return;
+ const scroller=focused.closest('.book-scroll')||focused.closest('dialog[open]')||document.getElementById('android-scroll-shell');
+ if(!scroller)return;
+ const field=focused.getBoundingClientRect(),rect=scroller.getBoundingClientRect();
+ if(field.bottom>rect.bottom-14||field.top<rect.top+10){
+   // Tall textareas align their top so typing can use the textarea's own scroll.
+   const delta=field.height>rect.height-24?field.top-rect.top-10:field.bottom>rect.bottom-14?field.bottom-rect.bottom+14:field.top-rect.top-10;
+   scroller.scrollTop+=delta;
+ }
+}
+function fitAndroidViewport(){
+ const geometry=androidLayoutGeometry();
+ if(!Number.isFinite(geometry.height))return;
+ const root=document.documentElement;
+ root.style.setProperty('--ttc-android-visible-height',geometry.height+'px');
+ root.style.setProperty('--ttc-android-viewport-top',geometry.top+'px');
+ root.classList.toggle('android-ime-open',geometry.keyboard);
+ if(modal.open&&modal.classList.contains('book-dialog'))fitBookDialog();
+ keepAndroidFieldVisible();
+}
+function initializeAndroidLayout(){
+ if(!isAndroidNative()||document.getElementById('android-scroll-shell'))return;
+ const root=document.documentElement,header=document.querySelector('header'),main=$('#app'),shell=document.createElement('div');
+ root.classList.add('native-android','native-app');shell.id='android-scroll-shell';header.before(shell);shell.append(header,main);
+ androidImeGeometry=window.__ttcAndroidIme||null;
+ const schedule=()=>{if(androidLayoutFrame)return;androidLayoutFrame=window.requestAnimationFrame(()=>{androidLayoutFrame=0;fitAndroidViewport()})};
+ window.addEventListener('ttc-android-ime',e=>{androidImeGeometry=e.detail;schedule()});
+ window.addEventListener('resize',schedule);window.visualViewport?.addEventListener('resize',schedule);
+ window.visualViewport?.addEventListener('scroll',schedule);
+ document.addEventListener('focusin',()=>{schedule();clearTimeout(androidFocusTimer);androidFocusTimer=setTimeout(schedule,250)});
+ document.addEventListener('focusout',()=>{clearTimeout(androidFocusTimer);androidFocusTimer=setTimeout(schedule,250)});
+ schedule();
+}
+
 function bookDialogLayout(){modal.classList.add('book-dialog');const content=document.createElement('div');content.className='book-scroll';while(modal.children.length>1)content.append(modal.children[1]);modal.append(content);if(!modal.open)modal.showModal();content.scrollTop=0;fitBookDialog()}
-function fitBookDialog(){if(!modal.open||!modal.classList.contains('book-dialog'))return;const v=window.visualViewport;if(v){const style=isIOSNative()?getComputedStyle(document.body):null,top=style?parseFloat(style.paddingTop)||0:0,bottom=style?parseFloat(style.paddingBottom)||0:0;modal.style.maxHeight=Math.max(0,v.height-top-bottom-24)+'px';modal.style.top=(v.offsetTop+top)+'px';modal.style.bottom='auto';modal.style.margin='12px auto 0'}const focused=document.activeElement;if(focused&&modal.contains(focused)&&/^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName)){const a=focused.getBoundingClientRect(),m=modal.querySelector('.book-scroll').getBoundingClientRect();if(a.bottom>m.bottom-20||a.top<m.top+10)focused.scrollIntoView({block:'center',behavior:'auto'})}}
+function fitBookDialog(){if(!modal.open||!modal.classList.contains('book-dialog'))return;if(isAndroidNative()){const g=androidLayoutGeometry();modal.style.maxHeight=Math.max(1,g.height-16)+'px';modal.style.top=(g.top+8)+'px';modal.style.bottom='auto';modal.style.margin='0 auto';keepAndroidFieldVisible();return}const v=window.visualViewport;if(v){const style=isIOSNative()?getComputedStyle(document.body):null,top=style?parseFloat(style.paddingTop)||0:0,bottom=style?parseFloat(style.paddingBottom)||0:0;modal.style.maxHeight=Math.max(0,v.height-top-bottom-24)+'px';modal.style.top=(v.offsetTop+top)+'px';modal.style.bottom='auto';modal.style.margin='12px auto 0'}const focused=document.activeElement;if(focused&&modal.contains(focused)&&/^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName)){const a=focused.getBoundingClientRect(),m=modal.querySelector('.book-scroll').getBoundingClientRect();if(a.bottom>m.bottom-20||a.top<m.top+10)focused.scrollIntoView({block:'center',behavior:'auto'})}}
 window.visualViewport?.addEventListener('resize',fitBookDialog);window.visualViewport?.addEventListener('scroll',fitBookDialog);modal.addEventListener('focusin',()=>setTimeout(fitBookDialog,100));modal.addEventListener('close',()=>{if(modal.open)return;modal.classList.remove('book-dialog');modal.style.maxHeight=modal.style.top=modal.style.bottom=modal.style.margin='';modal.dataset.bookEditor='';modal.oninput=modal.onchange=modal.oncancel=null});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopScan()});window.addEventListener('pagehide',stopScan);
 async function tuneCamera(track,mode='continuous',point){
@@ -1970,6 +2016,7 @@ function renderRequiredUpdate(){clearTimeout(requiredGateTimer);if(!requiredUpda
 async function refreshWebUpdate(){if(globalThis.Capacitor?.isNativePlatform?.())return;await loadUpdatePolicy();try{const res=await fetch('sw.js?check='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!res.ok)return;const version=(await res.text()).match(/thousandth-chapter-v([0-9.]+)/)?.[1];if(!version||compareUpdateVersions(version,nativeUpdateVersion)<=0){clearRequiredUpdate('web');return}if(!updateRequired('web',nativeUpdateVersion)){clearRequiredUpdate('web');toast('Version '+version+' is available in Manage → Account & Updates');return}queueRequiredUpdate('web','Version '+version+' is available.',async()=>{const reg=await navigator.serviceWorker?.getRegistration();if(reg)await reg.update();const url=new URL(location.href);url.searchParams.set('update',Date.now());location.replace(url.href)})}catch{}}
 const nativeUpdateVersion='1.17.2';
 const iosInstalledBuild=0;
+const iosTestFlightDistribution=false;
 const playDistribution=false;
 let playUpdateRequest=null,playUpdateInfo=null,playUpdateDismissedVersion=null,playUpdateLastCheck=0,playUpdateError=false;
 function playUpdater(){return globalThis.Capacitor?.Plugins?.TTCPlayUpdater}
@@ -2070,7 +2117,7 @@ function findIOSUpdate(force=false){
  return iosUpdateRequest;
 }
 function initializeIOSUpdates(){
- if(!isIOSNative()||iosUpdateStarted)return;iosUpdateStarted=true;
+ if(!isIOSNative()||!iosTestFlightDistribution||iosUpdateStarted)return;iosUpdateStarted=true;
  const check=()=>{if(document.visibilityState!=='hidden')findIOSUpdate().catch(()=>{})};
  check();window.addEventListener('focus',check);document.addEventListener('visibilitychange',check);
  setInterval(check,300000);
@@ -2086,9 +2133,11 @@ function updatePanel(){if(playDistribution&&isAndroidNative()){playUpdatePanel()
 
 let feedbackDraft=null,feedbackSending=false;
 function addTestFlightFeedbackTip(container, before = null) {
-  if (!container || !iosInstalledBuild || !isIOSNative() || !updatePolicy.beta) return;
+  if (!container || !iosTestFlightDistribution || !iosInstalledBuild || !isIOSNative() || !updatePolicy.beta) return;
+  if(container.querySelector?.('.testflight-feedback-tip'))return;
   const tip = document.createElement('p');
-  tip.textContent = 'To show us a problem, take a screenshot in the app. Open the screenshot preview, tap the checkmark (Done), then choose Share Beta Feedback. Add a comment and tap Submit.';
+  tip.className='testflight-feedback-tip';
+  tip.textContent = 'TestFlight screenshot feedback: Take a screenshot in the app, open its preview, tap the checkmark (Done), and choose Share Beta Feedback. Add a description and submit through Apple TestFlight. Avoid including sensitive personal information.';
   container.insertBefore(tip, before);
 }
 function feedbackPanel(){
@@ -2303,6 +2352,7 @@ function goodreadsPanel(){const d=modal;d.innerHTML='<h2>Goodreads Import</h2><p
 
 try{applyRememberedTheme()}catch(e){console.warn("Theme initialization failed",e)}
 if(isIOSNative()&&document.getElementById&&document.querySelector('header')?.before)initializeIOSLayout();
+if(isAndroidNative()&&document.getElementById&&document.querySelector('header')?.before)initializeAndroidLayout();
 // Event choices belong to the account. The operating-system grant and token stay on the device.
 const pushCategories = {
  invitation: 'New Library Invitations',
@@ -2537,6 +2587,7 @@ function pushPanel(){
 // Acknowledgment is scoped to this document/runtime, never stored on the device.
 async function acknowledgeTestingNotice() {
   const notice = document.getElementById('testingNotice');
+  if (isIOSNative()&&!iosTestFlightDistribution) { notice?.remove(); showStartupStatus(); return; }
   if (!notice) throw Error('Testing notice is missing.');
   addTestFlightFeedbackTip(notice.querySelector('.testing-notice-copy'));
   notice.addEventListener('cancel', event => event.preventDefault());

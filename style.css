@@ -311,3 +311,14 @@ body:has(#testingNotice[open]){background:#f2ecf7}body:has(#testingNotice[open])
 #restoreAlertDefaults{margin-top:12px}
 #digitalBookFields[hidden]{display:none!important}
 .dash-tile .dash-tile-label{overflow-wrap:normal}
+
+/* Android IME: use native measured visible WebView area and never subtract the same inset twice. */
+html.native-android:has(#android-scroll-shell) body{height:var(--ttc-android-visible-height,100dvh);min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.native-android #android-scroll-shell{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;background:var(--paper);scroll-padding:12px}
+.native-android #android-scroll-shell main{padding-bottom:20px}
+.native-android:has(#android-scroll-shell) #nav{position:static;flex:none}
+.native-android.android-ime-open #nav{display:none}
+.native-android dialog[open]{position:fixed;inset:auto 6px auto;top:calc(var(--ttc-android-viewport-top,0px) + 8px);margin:0 auto;max-height:calc(var(--ttc-android-visible-height,100dvh) - 16px);overscroll-behavior:contain}
+.native-android dialog.book-dialog[open]{overflow:hidden}
+.native-android .book-dialog .book-scroll{flex:1 1 auto;min-height:0;overflow:auto}
+.testflight-feedback-tip{font-size:.9em;line-height:1.4}

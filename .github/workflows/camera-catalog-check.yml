@@ -14,6 +14,8 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-save playwright@1.57.0
+      - name: Verify native release configuration
+        run: python3 -B scripts/test-native-release-config.py
       - run: npm run check
       - run: npm run build
       - run: npx playwright install --with-deps chromium webkit

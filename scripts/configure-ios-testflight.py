@@ -59,6 +59,25 @@ marker = '  capacitor_pods'
 assert marker in s, 'Unexpected Capacitor Podfile'
 s = re.sub(r"platform :ios, '[^']+'", "platform :ios, '15.0'", s)
 s = s.replace(marker, marker + "\n  pod 'CapacitorFirebaseAuthentication/Google', :path => '../../node_modules/@capacitor-firebase/authentication'", 1)
+# Xcode 27 rejects pod deployment targets below iOS 15. Preserve higher
+# dependency targets, and keep the application minimum unchanged at iOS 15.
+post_install = r'(?m)^(\s*post_install do \|installer\|[ \t]*\n)'
+floor = """  installer.pods_project.targets.each do |target|
+    target.build_configurations.each do |config|
+      value = config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
+      if value.nil? || Gem::Version.new(value) < Gem::Version.new('15.0')
+        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+      end
+    end
+  end
+"""
+# Run after Capacitor's existing post-install hook rather than replacing it.
+marker = re.search(r'(?m)^([ \t]*assertDeploymentTarget\(installer\)[ \t]*\n)', s)
+if marker:
+    s = s[:marker.end()] + floor + s[marker.end():]
+else:
+    s, count = re.subn(post_install, lambda m: m.group(1) + floor, s, count=1)
+    assert count == 1, 'Unexpected Capacitor Podfile post_install hook'
 podfile.write_text(s)
 delegate = app / 'AppDelegate.swift'
 s = delegate.read_text()

@@ -134,5 +134,6 @@ test('provider failures are distinguished from a genuine empty result and never 
   }
   assert.equal((await setup({}, {fetcher: response(200, {result: {status: 'error', message: 'Isbn not found'}})}).query({})).quote, null);
   assert.equal((await setup({}).query({})).quote, null);
+  assert.equal((await setup([]).query({})).quote, null);
   await assert.rejects(setup({}, {apiKey: () => ''}).query({}), {code: 'unavailable'});
 });

@@ -148,9 +148,9 @@ function replacementQuoteService({db, project, apiKey, HttpsError, fetcher = fet
     if (response.ok && result?.status === 'error' && /^isbn not found$/i.test(result.message || result.text || '')) {
       return {quote: null};
     }
-    if (!response.ok || result?.status !== 'success' || !isRecord(result.offers)) {
-      throw new HttpsError('unavailable', PROVIDER_UNAVAILABLE);
-    }
+    if (!response.ok || result?.status !== 'success') throw new HttpsError('unavailable', PROVIDER_UNAVAILABLE);
+    if (Array.isArray(result.offers) && result.offers.length === 0) return {quote: null};
+    if (!isRecord(result.offers)) throw new HttpsError('unavailable', PROVIDER_UNAVAILABLE);
     if (!matchesEdition(result, isbn) || !matchesEdition(result.offers, isbn)) return {quote: null};
     if ([result.currency, result.offers.currency].some(currency => currency && currency !== 'USD')) return {quote: null};
     return {quote: lowestOffer(result.offers, condition, grade, isbn, new Date(now()).toISOString())};

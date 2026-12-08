@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync('app.js','utf8'),ctx=vm.createContext({});vm.runInContext(src.slice(src.indexOf('const defaultHomeTiles='),src.indexOf('function homeTileCount(')),ctx);
+const run=x=>JSON.parse(JSON.stringify(vm.runInContext(x,ctx)));
+assert.deepEqual(run('homeTileSelection({})'),['physical','digital','read','tbr','wishlist','bookClub','signed','firstEdition','arc']);
+assert.deepEqual(run('homeTileSelection({homeTiles:[]})'),[]);
+assert.deepEqual(run('homeTileSelection({homeTiles:["read","read","bogus","physical"]})'),['read','physical']);
+assert.deepEqual(run('homeRowSelection({})'),[{source:'own',kind:'recent'}]);assert.deepEqual(run('homeRowSelection({homeRows:[]})'),[]);
+assert.deepEqual(run('symmetricHomeRows(9,3)'),[3,3,3]);assert.deepEqual(run('symmetricHomeRows(8,3)'),[3,2,3]);
+for(let n=0;n<=30;n++)for(let columns=1;columns<=3;columns++){const rows=run('symmetricHomeRows('+n+','+columns+')');assert.equal(rows.reduce((a,b)=>a+b,0),n);assert(rows.every(x=>x>=1&&x<=columns))}
+assert.equal(run('rowBooks("finished",[{id:"old",readings:[{finished:"2026-01-01"}]},{id:"new",readings:[{finished:"2026-02-01"}]},{id:"none"}])[0].id'),'new');
+assert.deepEqual(run('setProgress({contentsConfirmed:true,members:[{bookId:"a"},{bookId:"b"},{}]},[{id:"a",owned:true},{id:"b",owned:true,borrowed:true}])'),{held:1,total:3,complete:false});
+assert.equal(run('setProgress({contentsConfirmed:false,members:[{bookId:"a"}]},[{id:"a",owned:true}]).complete'),false);
+console.log('PASS: defaults, explicit empty selections, symmetric layout, reading chronology and physical-copy series counts');

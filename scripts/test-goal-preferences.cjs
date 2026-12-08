@@ -39,7 +39,7 @@ const noop = () => {};
 let saveSucceeds = true;
 const context = vm.createContext({
   books, yearNow: year, tab: 'goals', settings: {ownershipGoal: 1000, goals: {[year]: 50, [previousYear]: 20}}, $,
-  document: {querySelector: $, createElement: () => ({})}, clone: structuredClone,
+  document: {querySelector: $, querySelectorAll:()=>[], createElement: () => ({})}, cloudUser:null, clone: structuredClone,
   bar: () => '', dashIcon: () => '', cover: () => '', esc: String, genrePie: () => '', bookRow: book => book.title,
   toast: noop, applyTheme: noop, updateOfflineReview: noop, status: noop, cloudStatus: '',
   async commit({refreshView = true} = {}) {
@@ -48,12 +48,12 @@ const context = vm.createContext({
   }
 });
 selects['header small'] = {};
-for (const name of ['library', 'add', 'more', 'cloudPanel', 'profilePanel', 'invitationPanel', 'appearancePanel', 'bulkPanel',
+for (const name of ['library', 'add', 'more', 'cloudPanel', 'profilePanel', 'invitationPanel', 'appearancePanel', 'homeCustomizationPanel', 'bulkPanel',
   'importPanel', 'coverPanel', 'healthPanel', 'updatePanel', 'pushPanel', 'connectedLibrariesPanel', 'feedbackPanel', 'organizeMore']) context[name] = noop;
 function part(start, end) { return source.slice(source.indexOf(start), source.indexOf(end)); }
 function run(code) { return vm.runInContext(code, context); }
 run(part('const owned=', 'function valueCard(') + part('function render(){', 'function go(') +
-  part('function home(){', 'function bookRow(') + part('function goals(){', 'function downloadFile(') +
+  part('const defaultHomeTiles=', 'function bookRow(') + part('function libraryMatches(', 'function library(){') + part('function normalizedGenre(', 'function showGenre(') + part('function goals(){', 'function downloadFile(') +
   part('function goalPreferencesPanel(){', 'async function findMissingCover('));
 
 function openGoals(physical, reading) {

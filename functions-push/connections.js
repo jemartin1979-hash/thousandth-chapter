@@ -8,6 +8,19 @@ function publicProfile(p){
  if(!firstName||!lastName)return null;
  return {firstName,lastName,photo:validPhoto(p.photo)?p.photo:''};
 }
+
+const HOME_SCOPES={recent:'recent',finished:'readHistory',reading:'readingStatus',tbr:'tbr',wishlist:'wishlist'};
+function homeSharedProjection(book,kind){
+ const out={};for(const k of ['title','author','isbn','publisher','published','pages','genre','series','volume','language','edition','format','description','signed','firstEdition','arc']){const v=book[k];if(typeof v==='string')out[k]=v.slice(0,k==='description'?3000:1000);else if(typeof v==='boolean'||typeof v==='number'&&Number.isFinite(v))out[k]=v}
+ if(typeof book.cover==='string'&&/^https:\/\/(?:books\.google\.[a-z.]+|covers\.openlibrary\.org)\//i.test(book.cover)&&book.cover.length<=2000)out.cover=book.cover;
+ if(kind==='recent')out.added=typeof book.added==='string'?book.added.slice(0,32):'';
+ if(kind==='finished')out.sharedLastRead=(Array.isArray(book.readings)?book.readings.map(x=>typeof x?.finished==='string'?x.finished.slice(0,10):'').filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)).sort().at(-1):'')||'';
+ if(kind==='reading')out.sharedReading=book.status==='Reading';
+ if(kind==='tbr'||kind==='wishlist')out[kind]=book[kind]===true;
+ return out;
+}
+function selectHomeSharedBooks(rows,kind,limit){const data=rows.map(b=>homeSharedProjection(b,kind)).filter(b=>kind==='recent'?b.added:kind==='finished'?b.sharedLastRead:kind==='reading'?b.sharedReading:b[kind]);data.sort((a,b)=>kind==='recent'?b.added.localeCompare(a.added):kind==='finished'?b.sharedLastRead.localeCompare(a.sharedLastRead):String(a.title||'').localeCompare(String(b.title||'')));return {books:data.slice(0,limit),truncated:data.length>limit}}
+
 function profileConnections({db,HttpsError,project,now=()=>Date.now()}){
  const fail=(code,message)=>{throw new HttpsError(code,message)};
  const approved=uid=>db.doc('approvedUsers/'+uid);
@@ -41,6 +54,22 @@ function profileConnections({db,HttpsError,project,now=()=>Date.now()}){
     return item;
    }).sort((a,b)=>String(a.libraryName).localeCompare(String(b.libraryName)))};
   }
+  if(data.action==='homeRow'){
+   const scope=Object.hasOwn(HOME_SCOPES,data.kind)?HOME_SCOPES[data.kind]:null;
+   if(!scope||typeof data.id!=='string'||!/^[a-f0-9]{64}$/.test(data.id))fail('invalid-argument','Invalid shared list.');
+   return db.runTransaction(async tx=>{
+    const r=(await tx.get(root.doc(data.id))).data();
+    if(!r||r.status!=='accepted'||r.guestUid!==uid||!r.collections?.includes(scope)||(await tx.get(approved(r.ownerUid))).data()?.enabled!==true||(await tx.get(approved(uid))).data()?.enabled!==true)fail('permission-denied','This list is not shared with you.');
+    const source=db.collection('users/'+r.ownerUid+'/books');let query=source;
+    if(data.kind==='recent')query=query.orderBy('added','desc');
+    if(data.kind==='reading')query=query.where('status','==','Reading');
+    if(data.kind==='tbr'||data.kind==='wishlist')query=query.where(data.kind,'==',true);
+    const cap=data.kind==='finished'?1000:data.all===true?100:6;
+    const snap=await tx.get(query.limit(cap+1)),pref=await tx.get(db.doc('users/'+r.ownerUid+'/preferences/library'));
+    const picked=selectHomeSharedBooks(snap.docs.slice(0,cap).map(d=>d.data()),data.kind,data.all===true?100:6);
+    return {...picked,truncated:picked.truncated||snap.docs.length>cap,libraryName:String(pref.data()?.libraryName||r.libraryName||'Personal Library').slice(0,100)};
+   });
+  }
   if(!['leave','revoke','editCollections'].includes(data.action)||typeof data.id!=='string'||!/^[a-f0-9]{64}$/.test(data.id))fail('invalid-argument','Invalid connection action.');
   const ref=root.doc(data.id);
   return db.runTransaction(async tx=>{
@@ -48,8 +77,8 @@ function profileConnections({db,HttpsError,project,now=()=>Date.now()}){
    if(!r||grant.data()?.enabled!==true)fail('permission-denied','Connection unavailable.');
    if(data.action==='editCollections'){
     if(r.ownerUid!==uid||r.status!=='accepted'||!r.guestUid||(await tx.get(approved(r.guestUid))).data()?.enabled!==true)fail('permission-denied','Connection unavailable.');
-    if(!Array.isArray(data.collections)||!data.collections.length||data.collections.some(k=>!['owned','tbr','wishlist'].includes(k)))fail('invalid-argument','Select valid shared lists.');
-    const collections=['owned','tbr','wishlist'].filter(k=>data.collections.includes(k));
+    if(!Array.isArray(data.collections)||!data.collections.length||data.collections.some(k=>!['owned','tbr','wishlist','recent','readHistory','readingStatus'].includes(k)))fail('invalid-argument','Select valid shared lists.');
+    const collections=['owned','tbr','wishlist','recent','readHistory','readingStatus'].filter(k=>data.collections.includes(k));
     if(JSON.stringify(collections)!==JSON.stringify(r.collections))tx.set(ref,{...r,collections});
     return {status:'accepted',collections};
    }
@@ -63,4 +92,4 @@ function profileConnections({db,HttpsError,project,now=()=>Date.now()}){
   });
  };
 }
-module.exports={profileConnections,publicProfile,disconnectKey};
+module.exports={profileConnections,publicProfile,disconnectKey,homeSharedProjection,selectHomeSharedBooks};

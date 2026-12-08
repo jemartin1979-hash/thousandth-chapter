@@ -2,6 +2,7 @@
 const {createHash,randomUUID}=require('node:crypto');
 const digest=s=>createHash('sha256').update(s).digest('hex');
 const COLLECTIONS=['owned','tbr','wishlist'];
+const SHARING_SCOPES=['owned','tbr','wishlist','recent','readHistory','readingStatus'];
 const loanLockId=(owner,id)=>digest(JSON.stringify([owner,id]));
 const eligibleForLoan=(b,selected)=>selected.includes('owned')&&b?.owned===true&&b.borrowed!==true&&b.lendable===true&&typeof b.title==='string'&&b.title.trim()&&!/audio|ebook|e-book|kindle|digital/i.test(b.format||'');
 const FIELDS=['title','author','isbn','publisher','published','pages','genre','series','volume','language','edition','format','description','owned','tbr','wishlist','signed','firstEdition','arc','cover'];
@@ -63,7 +64,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
   if((await approval(uid).get()).data()?.enabled!==true)error('permission-denied','This account cannot use Connected Libraries.');
   const emailHash=digest(email),stamp=now();
   if(data.action==='invite'){
-   const recipient=emailAddress(data.email),collections=COLLECTIONS.filter(k=>Array.isArray(data.collections)&&data.collections.includes(k));
+   const recipient=emailAddress(data.email),collections=SHARING_SCOPES.filter(k=>Array.isArray(data.collections)&&data.collections.includes(k));
    if(!validEmail(recipient)||recipient===email||!collections.length)error('invalid-argument','Enter another email address and select at least one collection.');
    const recipientUid=recipientAccount?await recipientAccount(recipient):'';
    if(recipientAccount&&!recipientUid)error('failed-precondition','The address must belong to a verified, approved member.');

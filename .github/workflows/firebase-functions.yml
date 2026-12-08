@@ -47,6 +47,7 @@ jobs:
           node scripts/test-lending-backend.cjs
           node scripts/test-push.cjs
           node scripts/test-profile-connections.cjs
+          node scripts/test-home-shared-backend.cjs
           node scripts/test-required-release-alerts.cjs
           node scripts/test-borrowed-reminders.cjs
           node scripts/test-goal-alerts.cjs

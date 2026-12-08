@@ -47,15 +47,27 @@ async function availableRelease(fetchImpl = fetch) {
       }
     } catch { /* Other distributions may already be confirmed. Retry this one on the next check. */ }
   }));
-  return {policy, ready};
+  const versions={};
+  // iOS readiness is independent of the web release, and only signed-off, unexpired
+  // build-specific markers created after App Store Connect confirmation are used.
+  try {
+    const response=await get(repository+'/git/matching-refs/tags/testflight-ready-v');
+    if(response.ok){
+      const rows=await response.json();
+      const stamp=Date.now();
+      const releases=rows.map(row=>String(row.ref||'').match(/^refs\/tags\/testflight-ready-v(\d+\.\d+\.\d+)-b(\d+)-t(\d+)$/)).filter(Boolean).map(m=>({version:m[1],build:Number(m[2]),published:Number(m[3])*1000})).filter(x=>semver.test(x.version)&&x.build>0&&x.published<=stamp&&stamp-x.published<85*day).sort((a,b)=>older(a.version,b.version)?1:older(b.version,a.version)?-1:b.build-a.build);
+      if(releases.length){versions.ios=releases[0].version;ready.ios=true;}
+    }
+  } catch { /* Keep other distribution availability independent. */ }
+  return {policy, ready, versions};
 }
 
 function eligibleChannels(rows, release, now) {
   const {policy, ready} = release, result = new Set();
   for (const row of rows) {
-    const channel = row.distribution, lastSeen = row.seenAt?.toMillis?.();
+    const channel = row.distribution, lastSeen = row.seenAt?.toMillis?.(), available=release.versions?.[channel]||policy.latest;
     if (!distributions.includes(channel) || !ready[channel] || !Number.isFinite(lastSeen) ||
-        lastSeen < now - 90 * day || lastSeen > now || !older(row.version, policy.latest)) continue;
+        lastSeen < now - 90 * day || lastSeen > now || !older(row.version, available)) continue;
     if (policy.beta || older(row.version, policy.minimumSupported?.[channel])) result.add(channel);
   }
   return [...result];
@@ -65,17 +77,37 @@ function releaseAlerts({db, deliverAlert, fetchRelease = availableRelease, now =
   const members = db.collection('requiredUpdateSubscribersV1');
   async function preferencesEvent(event) {
     if (event.params.preferenceId !== 'notifications') return;
-    const before = wantsUpdates(event.data.before.data()), after = wantsUpdates(event.data.after.data());
-    if (before === after) return;
     const uid = event.params.uid;
     await db.runTransaction(async tx => {
-      const [prefs, grant] = await Promise.all([tx.get(db.doc('users/'+uid+'/preferences/notifications')), tx.get(db.doc('approvedUsers/'+uid))]);
-      if (grant.data()?.enabled && wantsUpdates(prefs.data())) tx.set(members.doc(uid), {checkAfter: now()});
+      const [prefs, grant, member] = await Promise.all([tx.get(db.doc('users/'+uid+'/preferences/notifications')), tx.get(db.doc('approvedUsers/'+uid)), tx.get(members.doc(uid))]);
+      if (grant.data()?.enabled && wantsUpdates(prefs.data())) { if (!member.exists) tx.set(members.doc(uid), {checkAfter: now()}); }
       else tx.delete(members.doc(uid));
     });
   }
+  // Seed existing approved accounts, including ones that still run an older client.
+  // Bounded pages; only fill absent preferences and never overwrite an explicit opt-out.
+  async function seedDefaultSubscribers(stamp) {
+    const control=db.doc('requiredUpdateMigrationV1/defaultOn');
+    const state=(await control.get()).data()||{};
+    if(state.nextSweep>stamp)return;
+    let q=db.collection('approvedUsers').orderBy('__name__').limit(100);
+    if(state.cursor)q=q.startAfter(state.cursor);
+    const page=await q.get();
+    for(let i=0;i<page.docs.length;i+=10)await Promise.all(page.docs.slice(i,i+10).map(row=>db.runTransaction(async tx=>{
+      const uid=row.id, prefRef=db.doc('users/'+uid+'/preferences/notifications'), memberRef=members.doc(uid);
+      const [grant,prefs,member]=await Promise.all([tx.get(row.ref),tx.get(prefRef),tx.get(memberRef)]);
+      if(grant.data()?.enabled!==true)return;
+      const values=prefs.data()||{},patch={};
+      for(const key of ['requiredUpdate','email_requiredUpdate'])if(typeof values[key]!=='boolean')patch[key]=true;
+      if(Object.keys(patch).length)tx.set(prefRef,patch,{merge:true});
+      if(wantsUpdates({...values,...patch})){if(!member.exists)tx.set(memberRef,{checkAfter:stamp});}
+      else if(member.exists)tx.delete(memberRef);
+    })));
+    await control.set(page.docs.length===100?{cursor:page.docs.at(-1).id,nextSweep:0}:{cursor:'',nextSweep:stamp+7*day});
+  }
   async function flush() {
     const stamp = now();
+    await seedDefaultSubscribers(stamp);
     const pending = await members.where('checkAfter','<=',stamp).orderBy('checkAfter').limit(100).get();
     if (pending.empty) return;
     const release = await fetchRelease();
@@ -85,7 +117,7 @@ function releaseAlerts({db, deliverAlert, fetchRelease = availableRelease, now =
       if (!grant.data()?.enabled || !wantsUpdates(prefs.data())) { await member.ref.delete(); return; }
       const installs = await db.collection('users/'+uid+'/alertInstallations').orderBy('seenAt','desc').limit(30).get();
       for (const distribution of eligibleChannels(installs.docs.map(s=>s.data()), release, stamp)) {
-        const version = release.policy.latest;
+        const version = release.versions?.[distribution]||release.policy.latest;
         await deliverAlert({uid, kind:'requiredUpdate', eventId:distribution+'/'+version, emailEventId:'update/'+version,
           platform:distribution.startsWith('android')?'android':distribution, distribution});
       }

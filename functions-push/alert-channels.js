@@ -22,8 +22,8 @@ const legacyPush = new Set(['invitation','accepted','revoked','disconnected','bo
 function channelChoices(preferences,kind) {
   const prefs = preferences || {};
   return {
-    push: typeof prefs[kind] === 'boolean' ? prefs[kind] : legacyPush.has(kind)||kind==='testerRequest',
-    email: typeof prefs['email_'+kind] === 'boolean' ? prefs['email_'+kind] : kind==='invitation'
+    push: typeof prefs[kind] === 'boolean' ? prefs[kind] : legacyPush.has(kind)||kind==='testerRequest'||kind==='requiredUpdate',
+    email: typeof prefs['email_'+kind] === 'boolean' ? prefs['email_'+kind] : kind==='invitation'||kind==='requiredUpdate'
   };
 }
 function alertBody(kind,count) {

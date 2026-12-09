@@ -15,6 +15,7 @@ if (booksKey) {
 
 // Bundle the SDK and barcode decoder so a previously signed-in user can cold-start offline.
 await import('./build-ios-client.mjs');
+await import('./build-insurance-client.mjs');
 await copyFile('node_modules/@zxing/browser/umd/zxing-browser.min.js','dist/zxing-browser.min.js');
 
 if(process.env.TTC_IOS_BUILD_NUMBER){

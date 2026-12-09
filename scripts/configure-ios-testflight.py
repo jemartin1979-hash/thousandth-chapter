@@ -1,9 +1,10 @@
-"""Configure the generated iOS target for Google authentication and TestFlight."""
+"""Configure the generated iOS target for all sign-in methods and TestFlight."""
 import json
 import os
 import plistlib
 import re
 from pathlib import Path
+from native_auth_config import configure_ios_facebook
 
 root = Path('ios/App')
 app = root / 'App'
@@ -20,6 +21,7 @@ info.update({
     'NSCameraUsageDescription': 'Scan ISBN barcodes and take photos of book covers and signed pages.',
     'NSPhotoLibraryUsageDescription': 'Choose book cover and signature photographs for your personal library.',
 })
+configure_ios_facebook(info)
 # Account holder confirmed the current App Store Connect answer is 'None of
 # the algorithms mentioned above'. Reassess whenever cryptography or dependencies change.
 export_exempt = os.environ.get('TTC_IOS_EXPORT_EXEMPT', 'true')
@@ -48,17 +50,29 @@ for key, val in [('MARKETING_VERSION', version), ('CURRENT_PROJECT_VERSION', bui
     assert n, f'Missing {key}'
 # Assign push entitlement to the generated App target; simulator is unsigned.
 entitlements = app / 'App.entitlements'
-entitlements.write_bytes(plistlib.dumps({'aps-environment': 'production'}))
+entitlements.write_bytes(plistlib.dumps({'aps-environment': 'production', 'com.apple.developer.applesignin': ['Default']}))
+# Filesystem exports read timestamps only within the private app container.
+privacy_path = app / 'PrivacyInfo.xcprivacy'
+privacy = plistlib.loads(privacy_path.read_bytes()) if privacy_path.exists() else {}
+api_types = privacy.setdefault('NSPrivacyAccessedAPITypes', [])
+category = 'NSPrivacyAccessedAPICategoryFileTimestamp'
+entry = next((value for value in api_types if value.get('NSPrivacyAccessedAPIType') == category), None)
+if entry is None:
+    entry = {'NSPrivacyAccessedAPIType': category, 'NSPrivacyAccessedAPITypeReasons': []}
+    api_types.append(entry)
+if 'C617.1' not in entry['NSPrivacyAccessedAPITypeReasons']:
+    entry['NSPrivacyAccessedAPITypeReasons'].append('C617.1')
+privacy_path.write_bytes(plistlib.dumps(privacy))
 s, n = re.subn(r'(\bPRODUCT_BUNDLE_IDENTIFIER = "?com\.thethousandthchapter\.app"?;)', r'\1\n\t\t\t\tCODE_SIGN_ENTITLEMENTS = App/App.entitlements;', s)
 assert n, 'Missing application target bundle identifier'
 project.write_text(s)
-# Capacitor v7 uses CocoaPods by default. The Google SDK is an opt-in subspec.
+# Capacitor v7 uses CocoaPods; each social SDK is an opt-in subspec.
 podfile = root / 'Podfile'
 s = podfile.read_text()
 marker = '  capacitor_pods'
 assert marker in s, 'Unexpected Capacitor Podfile'
 s = re.sub(r"platform :ios, '[^']+'", "platform :ios, '15.0'", s)
-s = s.replace(marker, marker + "\n  pod 'CapacitorFirebaseAuthentication/Google', :path => '../../node_modules/@capacitor-firebase/authentication'", 1)
+s = s.replace(marker, marker + "\n  pod 'CapacitorFirebaseAuthentication/Google', :path => '../../node_modules/@capacitor-firebase/authentication'\n  pod 'CapacitorFirebaseAuthentication/Facebook', :path => '../../node_modules/@capacitor-firebase/authentication'", 1)
 # Xcode 27 rejects pod deployment targets below iOS 15. Preserve higher
 # dependency targets, and keep the application minimum unchanged at iOS 15.
 post_install = r'(?m)^(\s*post_install do \|installer\|[ \t]*\n)'
@@ -83,11 +97,14 @@ delegate = app / 'AppDelegate.swift'
 s = delegate.read_text()
 if 'import FirebaseCore' not in s:
     s = s.replace('import Capacitor', 'import Capacitor\nimport FirebaseCore', 1)
+if 'import FBSDKCoreKit' not in s:
+    s = s.replace('import Capacitor', 'import Capacitor\nimport FBSDKCoreKit', 1)
 # The Firebase configuration is only available for the registered app. Never
 # fabricate a firebase project or credentials for the compile-only build.
 marker = '        return true'
 assert marker in s
-s = s.replace(marker, '''        if FirebaseApp.app() == nil, Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil {
+s = s.replace(marker, '''        ApplicationDelegate.shared.application(application, didFinishLaunchingWithOptions: launchOptions)
+        if FirebaseApp.app() == nil, Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil {
             FirebaseApp.configure()
         }
 ''' + marker, 1)
@@ -107,5 +124,9 @@ s = s.replace(marker, """    func application(_ application: UIApplication, didR
     }
 
 """ + marker, 1)
+# Preserve Capacitor's callback for Google and other native plugins.
+callback = '        return ApplicationDelegateProxy.shared.application(app, open: url, options: options)'
+assert callback in s, 'Unexpected generated URL callback'
+s = s.replace(callback, '        if ApplicationDelegate.shared.application(app, open: url, sourceApplication: options[.sourceApplication] as? String, annotation: options[.annotation]) {\n            return true\n        }\n' + callback, 1)
 delegate.write_text(s)
 print(f'iOS version {version}, build {build}; Firebase configuration present: {google.exists()}')

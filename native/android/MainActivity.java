@@ -16,6 +16,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override public void onCreate(Bundle savedInstanceState) {
         registerPlugin(TTCUpdater.class);
+        registerPlugin(TTCAccountAuth.class);
         super.onCreate(savedInstanceState);
         getWindow().setSoftInputMode((getWindow().getAttributes().softInputMode & ~WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST)
             | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);

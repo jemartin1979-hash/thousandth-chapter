@@ -34,12 +34,15 @@ security set-key-partition-list -S apple-tool:,apple: -s -k "$PASSWORD" "$KEYCHA
 security list-keychains -d user -s "$KEYCHAIN"
 security find-identity -v -p codesigning "$KEYCHAIN" | grep -F "Apple Distribution" >/dev/null || { echo "::error::Apple Distribution certificate and matching private key were not recognized"; exit 1; }
 security cms -D -i "$WORK/profile.mobileprovision" > "$WORK/profile.plist"
+python3 scripts/verify-ios-profile.py --plist "$WORK/profile.plist"
 UUID="$(/usr/libexec/PlistBuddy -c 'Print UUID' "$WORK/profile.plist")"
 PROFILE_NAME="$(/usr/libexec/PlistBuddy -c 'Print Name' "$WORK/profile.plist")"
 APP_IDENTIFIER="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$WORK/profile.plist")"
 [[ "$APP_IDENTIFIER" == "$APPLE_TEAM_ID.com.thethousandthchapter.app" ]] || { echo "::error::Provisioning profile has the wrong app identifier"; exit 1; }
 PUSH_ENV="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:aps-environment' "$WORK/profile.plist" 2>/dev/null || true)"
 [[ "$PUSH_ENV" == production ]] || { echo "::error::Regenerate the App Store profile with Push Notifications enabled and update TTC_IOS_PROFILE_BASE64."; exit 1; }
+APPLE_SIGN_IN="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.applesignin:0' "$WORK/profile.plist" 2>/dev/null || true)"
+[[ "$APPLE_SIGN_IN" == Default ]] || { echo "::error::The existing App Store profile does not include Sign in with Apple. An account holder must update the capability/profile before this release can be signed."; exit 1; }
 mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 PROFILE_PATH="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$UUID.mobileprovision"
 cp "$WORK/profile.mobileprovision" "$PROFILE_PATH"
@@ -78,6 +81,8 @@ with open(sys.argv[1], 'wb') as f:
 PY
 codesign -d --entitlements :- "$WORK/App.xcarchive/Products/Applications/App.app" > "$WORK/signed-entitlements.plist" 2>/dev/null
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :aps-environment' "$WORK/signed-entitlements.plist")" == production ]] || { echo "::error::Signed app missing production push entitlement."; exit 1; }
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.applesignin:0' "$WORK/signed-entitlements.plist")" == Default ]] || { echo "::error::Signed app missing approved Sign in with Apple entitlement."; exit 1; }
+test -s "$WORK/App.xcarchive/Products/Applications/App.app/PrivacyInfo.xcprivacy" || { echo "::error::Signed app missing required Filesystem privacy manifest."; exit 1; }
 if [[ "${TTC_IOS_SKIP_UPLOAD:-false}" == true ]]; then echo "Signed candidate verified; TestFlight upload intentionally skipped."; exit 0; fi
 xcodebuild -exportArchive -archivePath "$WORK/App.xcarchive" -exportOptionsPlist "$WORK/export.plist" -exportPath "$WORK/export"
 mkdir -p "$HOME/.appstoreconnect/private_keys"

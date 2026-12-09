@@ -23,6 +23,36 @@ if [[ "$state" != success ]]; then
   echo "::error::No successful catalog and client checks on $branch at $GITHUB_SHA within twenty minutes."
   exit 1
 fi
+# v1.21.0 changes native authentication. Both real native targets must compile
+# at the identical candidate SHA before any channel can distribute this version.
+if [[ "$version" == 1.21.0 ]]; then
+  for attempt in {1..120}; do
+    native=$(gh api "$endpoint" | jq -c --arg sha "$GITHUB_SHA" --arg branch "$branch" '
+      [.workflow_runs[] | select(.path == ".github/workflows/native-candidate-check.yml" and
+        .head_sha == $sha and .head_branch == $branch and .event == "push")] |
+      max_by(.id) // {}')
+    state=$(jq -r '.conclusion // .status // "missing"' <<< "$native")
+    case "$state" in
+      success)
+        native_run=$(jq -er '.id | select(type == "number")' <<< "$native")
+        gh api "repos/$GITHUB_REPOSITORY/actions/runs/$native_run/jobs?per_page=100" | jq -e --arg sha "$GITHUB_SHA" '
+          [.jobs[] | select(.name == "Android candidate compile" or .name == "iOS candidate compile")] |
+          length == 2 and
+          ([.[].name] | unique | length == 2) and
+          all(.[]; .head_sha == $sha and .status == "completed" and .conclusion == "success")' >/dev/null || {
+            echo "::error::Both native candidate jobs must have completed successfully at $GITHUB_SHA."
+            exit 1
+          }
+        break ;;
+      queued|in_progress|pending|requested|waiting|missing) sleep 10 ;;
+      *) echo "::error::Native compilation on $branch at $GITHUB_SHA ended with $state."; exit 1 ;;
+    esac
+  done
+  if [[ "$state" != success ]]; then
+    echo "::error::No successful native candidate compilation on $branch at $GITHUB_SHA within twenty minutes."
+    exit 1
+  fi
+fi
 # The new sharing scopes cannot be released before their actual backend deploy.
 if [[ "$version" == 1.18.0 || "$version" == 1.19.* ]]; then
   backend_sha=bd8e2d04338548adc5a89e79534fe14017008961

@@ -4,6 +4,8 @@ on:
     branches: ['play-v*', android-release-automation, work-v1.13.0]
   workflow_dispatch:
 env:
+  TTC_FACEBOOK_APP_ID: ${{ vars.TTC_FACEBOOK_APP_ID }}
+  TTC_FACEBOOK_CLIENT_TOKEN: ${{ secrets.TTC_FACEBOOK_CLIENT_TOKEN }}
   TTC_GOOGLE_BOOKS_API_KEY: ${{ vars.TTC_GOOGLE_BOOKS_API_KEY }}
 permissions:
   contents: read

@@ -1,3 +1,14 @@
+# Version 1.21.0 — Account Sign-In And Insurance Center (Release Candidate)
+
+- Enable Apple and Facebook sign-in paths on web, iOS and Android, alongside Google and email/password. Link and disconnect methods while preserving the existing account and library; conflicting credentials are rejected rather than merged by email. Apple identity association asks for consent, and disconnecting verifies a method that remains.
+- Use native provider credentials, Apple/Facebook nonce validation and a scoped Android Apple account bridge. Keep email verification, tester approval, private-library access and persistent-session safeguards. Provider configuration, the Android bridge deployment and real sign-in verification remain release prerequisites.
+- Complete Manage > Insurance Center with owned physical inventory, missing-value search, collectible/evidence filters and paginated review. Borrowed and digital books do not contribute to insurance totals.
+- Keep dated valuation history and private purchase receipts, appraisals and signed/collectible supporting records. Preserve covers, signature photographs, existing values and the safe book-record size limit; supporting documents stay out of connected-library projections.
+- Generate printable PDF inventories and spreadsheet CSV reports on-device, including valuation sources, history and supporting-record metadata. iOS and Android use the native Save/Share sheet; web downloads the report. No library data is sent to a PDF service.
+- Retain the guarded exact-ISBN replacement lookup, including matching condition and quoted shipping. Live lookup requires the separately deployed pricing service and configured provider key; it is not claimed ready from code alone.
+- Center Home Add and Customize controls. Preserve the approved About page, Manage heading/menu, green enabled confirmation actions, darker Lavender ratings, lending-history layout, sticky controls and connected-library cache.
+- Require both browser validation and unsigned Android/iOS native compilation on the exact candidate SHA before distribution. Preserve signing credentials, the approved iOS SDK floor, version-code rules and minimum supported versions. Android 1.21.0 uses version code 121001; iOS build numbers continue from the existing workflow counter.
+
 # Version 1.20.5 — Confirmation button color correction (development candidate)
 
 - Added Manage > About for every tester, below Feedback & Support and above the owner-only Admin Panel. Includes the origin story, the meaning of the name, the app icon and tagline, installed version, and official website link. Content follows the active theme and existing pinned header layout.

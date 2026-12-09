@@ -1,0 +1,138 @@
+name: Verify native release candidate
+on:
+  push:
+    branches: [candidate-v1.21.0]
+permissions:
+  contents: read
+env:
+  TTC_GOOGLE_BOOKS_API_KEY: ${{ vars.TTC_GOOGLE_BOOKS_API_KEY }}
+jobs:
+  android:
+    name: Android candidate compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify candidate identity and native release gates
+        run: |
+          test "$GITHUB_REF_NAME" = "candidate-v$(node -p "require('./package.json').version")"
+          python3 -B scripts/test-native-release-config.py
+          python3 -B scripts/test-native-candidate-gate.py
+      - name: Prepare the existing Play application without signing
+        env:
+          PLAY_FIREBASE_JSON: ${{ secrets.TTC_ANDROID_GOOGLE_SERVICES_JSON }}
+          TTC_FACEBOOK_APP_ID: ${{ vars.TTC_FACEBOOK_APP_ID }}
+          TTC_FACEBOOK_CLIENT_TOKEN: ${{ secrets.TTC_FACEBOOK_CLIENT_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$PLAY_FIREBASE_JSON" || { echo "::error::Android Firebase JSON secret missing"; exit 1; }
+          umask 077
+          config="$RUNNER_TEMP/google-services-candidate.json"
+          printf '%s' "$PLAY_FIREBASE_JSON" > "$config"
+          unset PLAY_FIREBASE_JSON
+          python3 -m pip install --break-system-packages Pillow
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if ! test -f "$sdk/platforms/android-36/android.jar"; then
+            manager="$(find "$sdk/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -1)"
+            if test -n "$manager"; then "$manager" "platforms;android-36"; else echo "Gradle will resolve the required Android SDK platform."; fi
+          fi
+          python3 scripts/configure-play-android.py prepare "$config"
+          if test -f package-lock.json; then npm ci; else npm install; fi
+          npm run check
+          python3 -B scripts/test-native-auth-config.py
+          npm run build
+          npx cap add android
+          python3 scripts/configure-play-android.py android "$config"
+      - name: Compile unsigned Android release bundle
+        run: |
+          set -euo pipefail
+          cd android
+          # Retry one clearly transient dependency failure; preserve all build checks.
+          for attempt in 1 2; do
+            if bash gradlew :app:bundleRelease --no-daemon 2>&1 | tee "$RUNNER_TEMP/android-candidate-build.log"; then
+              break
+            fi
+            if [ "$attempt" -eq 2 ] || ! grep -Eiq 'status code 429|Too Many Requests|Read timed out|Connection reset|Temporary failure in name resolution' "$RUNNER_TEMP/android-candidate-build.log"; then
+              exit 1
+            fi
+            echo "Transient dependency download failure; retrying once."
+            sleep 30
+          done
+      - name: Verify the packaged candidate web assets
+        run: python3 -B scripts/verify-play-bundle.py android/app/build/outputs/bundle/release/app-release.aab
+      - name: Clean private build inputs
+        if: always()
+        run: rm -f "$RUNNER_TEMP/google-services-candidate.json" android/app/google-services.json
+
+  ios:
+    name: iOS candidate compile
+    runs-on: xcode-27
+    timeout-minutes: 65
+    env:
+      TTC_IOS_BUILD_NUMBER: ${{ github.run_number }}
+      TTC_IOS_TESTFLIGHT: 'true'
+      TTC_MIN_IOS_SDK: '27.0'
+      TTC_XCODE_PATH: /Applications/Xcode_27.1.app/Contents/Developer
+      TTC_IOS_EXPORT_EXEMPT: ${{ vars.TTC_IOS_EXPORT_EXEMPT || 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify candidate identity and native project configuration
+        run: |
+          test "$GITHUB_REF_NAME" = "candidate-v$(node -p "require('./package.json').version")"
+          python3 -B scripts/test-native-release-config.py
+      - name: Verify existing profile authorizes Apple sign-in
+        env:
+          PROFILE: ${{ secrets.TTC_IOS_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.TTC_APPLE_TEAM_ID }}
+        run: python3 scripts/verify-ios-profile.py
+      - name: Select approved Xcode and enforce minimum iOS SDK
+        run: |
+          set -euo pipefail
+          test -d "$TTC_XCODE_PATH" || { echo "::error::Required stable Xcode toolchain unavailable"; exit 1; }
+          sudo xcode-select -s "$TTC_XCODE_PATH"
+          python3 scripts/check-ios-sdk.py
+      - name: Validate and stage the iOS client
+        run: |
+          if test -f package-lock.json; then npm ci; else npm install; fi
+          npm run check
+          node scripts/test-ios-startup.cjs
+          python3 -B scripts/test-native-auth-config.py
+          npm run build
+          python3 scripts/prepare-ios.py
+          npx cap add ios
+      - name: Configure the existing Apple application without signing
+        env:
+          FIREBASE_PLIST: ${{ secrets.TTC_IOS_GOOGLE_SERVICE_INFO_PLIST }}
+          TTC_FACEBOOK_APP_ID: ${{ vars.TTC_FACEBOOK_APP_ID }}
+          TTC_FACEBOOK_CLIENT_TOKEN: ${{ secrets.TTC_FACEBOOK_CLIENT_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$FIREBASE_PLIST" || { echo "::error::iOS Firebase plist secret missing"; exit 1; }
+          umask 077
+          printf '%s' "$FIREBASE_PLIST" > ios/App/App/GoogleService-Info.plist
+          unset FIREBASE_PLIST
+          ruby scripts/add-ios-firebase-resource.rb
+          python3 scripts/configure-ios-testflight.py
+          ruby scripts/add-ios-firebase-resource.rb
+      - name: Resolve the release authentication dependencies
+        run: |
+          rm -f ios/App/Podfile.lock
+          npx cap sync ios
+      - name: Compile unsigned iOS device release
+        run: |
+          set -euo pipefail
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/ttc-native-candidate" CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/ios-candidate-build.log"
+          python3 scripts/check-ios-sdk.py "$RUNNER_TEMP/ttc-native-candidate/Build/Products/Release-iphoneos/App.app/Info.plist"
+      - name: Clean private build inputs
+        if: always()
+        run: rm -f ios/App/App/GoogleService-Info.plist

@@ -1,0 +1,18 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const src=fs.readFileSync('app.js','utf8'),css=fs.readFileSync('style.css','utf8');
+const section=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+a.length);assert.ok(i>=0&&j>i);return src.slice(i,j)};
+const library=section('function library(){','let rapid='),editor=section('function editBook(id','function genrePie('),set=section('function editSeriesSet(','function showDuplicateReview(');
+for(const id of ['openLending','openBookshelf','discoverWishlist'])assert.match(library,new RegExp('id="'+id+'"'));
+assert.doesNotMatch(library,/Refresh Shared Books|Review Duplicates/);
+assert.match(library,/Filters Returned /);assert.match(css,/grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+assert.match(section('function bookRow(','function showList('),/book-chevron/);
+assert.match(set,/data-scan-set/);assert.match(set,/data-scan-member/);
+assert.match(set,/scanIntoIsbn\(form.elements.isbn\)/);
+assert.match(section('async function startScan(','const fields='),/target.finish\(isbn\)/);
+assert.match(editor,/Enter Reading Session/);assert.doesNotMatch(editor,/Record Reading Session|New Reading Session|type="range" id="cover/);
+assert.match(editor,/Crop Existing Photo/);assert.match(editor,/Remove Cover Photo/);assert.doesNotMatch(editor,/Personal Cover Photo/);
+assert.match(editor,/Are you sure you want to permanently delete this book\?/);
+assert.ok(editor.indexOf('id="deleteBook"')<editor.indexOf('id="bookform"'));
+assert.ok(editor.indexOf('Reading History')<editor.indexOf('Optional Valuation'));
+const state={books:[{id:'b',title:'Book',rating:3,readings:[]}],readings:[],existing:true,id:'b',readingBusy:false,cloudBusy:false,form:{isConnected:true},modal:{open:true},statusBox:{},clone:x=>JSON.parse(JSON.stringify(x)),equalCanonical:(a,b)=>JSON.stringify(a)===JSON.stringify(b),$(){return state.button},button:{disabled:false},history(){state.historyCalls++},historyCalls:0,loadReading(){},syncCollections(){},readingRecordedPopup(){state.success++},success:0,readingIndex:-1,alert(msg){state.error=msg},commit:async()=>true};
+(async()=>{const c=vm.createContext(state);vm.runInContext(section('async function persistReading(','history();$(\'#addReading\')'),c);const session={id:'s1',started:'2026-12-01',finished:'2026-12-08',note:''};await c.persistReading([session],session);assert.equal(c.books[0].readings.length,1);assert.equal(c.books[0].rating,3);assert.equal(c.success,1);assert.equal(c.books[0].status,'Finished');const old=c.books;c.commit=async()=>false;await c.persistReading([],null);assert.equal(c.books,old);assert.equal(c.success,1);console.log('PASS: v1.20.0 UI, scanner routing and reading transaction success/failure fixture (not physical-device validation)')})().catch(e=>{console.error(e);process.exitCode=1});

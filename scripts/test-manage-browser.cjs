@@ -13,7 +13,7 @@ async function checkViewport(browser, platform) {
   try {
     const native = platform !== 'web';
     const ios = platform === 'ios';
-    const main = '<header><h1>The Thousandth Chapter</h1></header><main id="app"><h2>Library Tools</h2>' +
+    const main = '<header><h1>The Thousandth Chapter</h1></header><main id="app"><h2>Manage</h2>' +
       sections.map((name, i) => '<section class="card"><h3>'+name+'</h3>' +
         '<p>Sample content</p>'.repeat(name === 'Feedback & Support' ? 1 : 100) + '</section>').join('') + '</main>';
     const shell = ios ? main.replace('<main id="app">','<div id="ios-scroll-shell"><main id="app">')+'</div>' : main;
@@ -30,6 +30,7 @@ async function checkViewport(browser, platform) {
     const list=rail.locator('.manage-menu-list');
     assert.equal(await list.isVisible(),false);
     assert.equal(await list.locator('button').first().textContent(),'Account & Updates');
+    assert.equal(await rail.locator('h2').textContent(),'Manage > Collection Health');
     // Clicking the title, card body, or bottom navigation dismisses the menu, without changing section.
     for(const target of [rail.locator('h2'),page.locator('.card:visible h3').first(),page.locator('#nav button')]){
       await menu.click();assert.equal(await list.isVisible(),true);assert.equal(await menu.getAttribute('aria-expanded'),'true');
@@ -60,7 +61,10 @@ async function checkViewport(browser, platform) {
       assert.equal(geometry.position,'absolute');assert.equal(geometry.gap,'0px');assert.equal(geometry.border,'1px');
       assert.ok(geometry.details.every(i=>i.align==='center'&&i.border==='0px'&&i.radius==='0px'&&i.font===13&&i.height>=32&&Math.abs(i.width-geometry.details[0].width)<=1));
       assert.ok(geometry.width<=Math.max(...geometry.details.map(i=>i.textWidth))+36,platform+' longest-label width');
+      const selectedLabel=await list.locator('[data-more="'+key+'"]').textContent();
       await list.locator('[data-more="'+key+'"]').click();assert.equal(await list.isVisible(),false);assert.deepEqual(await page.locator('.card:visible h3').allTextContents(),group);
+      assert.equal(await rail.locator('h2').textContent(),'Manage > '+selectedLabel);
+      const titleBox=await rail.locator('h2').boundingBox(),toggleBox=await menu.boundingBox();assert.ok(titleBox.x+titleBox.width<=toggleBox.x,platform+' heading must not overlap menu');
       await page.evaluate(ios=>{(ios?document.querySelector('#ios-scroll-shell'):document.scrollingElement).scrollTop=900},ios);
       await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
       const box=await rail.boundingBox(),header=await page.locator('body > header').boundingBox();assert.ok(box.y>=header.y+header.height-2&&box.y+box.height<=550,platform+' sticky menu beneath fixed app header');

@@ -1,5 +1,7 @@
 # Version 1.20.5 — Confirmation button color correction (development candidate)
 
+- Rename Library Tools to Manage and show the active submenu in the pinned page heading, e.g. Manage > Account & Updates. The heading updates on section selection and wraps on narrow screens without overlapping the dropdown.
+
 - Enabled Save, Apply and OK buttons (including longer labels) use literal green #217a3d with white contrasting text, independent of the theme. Disabled buttons retain the muted theme palette and turn green only when enabled.
 - Preserve existing sticky action controls, placement, spacing and handlers. Other actions and destructive colors remain unchanged.
 - Browser validation checks all built-in themes and a custom theme, enabled/disabled transitions and inherited disabled fieldsets.

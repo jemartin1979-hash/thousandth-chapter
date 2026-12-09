@@ -13,13 +13,13 @@ vm.createContext(context);vm.runInContext(play.replace('const playDistribution=f
 (async()=>{
  // Startup request before entering the account screen, ending with no update.
  let a=vm.runInContext('findPlayUpdate()',context),b=vm.runInContext('findPlayUpdate()',context);assert.equal(a,b);await Promise.resolve();assert.equal(calls,1);resolve({known:true,available:false});await a;assert.match(status.textContent,/latest/);
- vm.runInContext('organizeMore()',context);const rail=app.children[0];assert.equal(rail.className,'more-rail');const [head,nav]=rail.children;const [title,menu]=head.children;assert.equal(title,heading);assert.equal(nav.hidden,true);assert.equal(nav.buttons[0].dataset.more,'account');menu.onclick();assert.equal(nav.hidden,false);nav.buttons.find(x=>x.dataset.more==='account').onclick();assert.equal(account.hidden,false);assert.equal(health.hidden,true);assert.equal(nav.hidden,true);assert.equal(app.children[0],rail);
+ vm.runInContext('organizeMore()',context);const rail=app.children[0];assert.equal(rail.className,'more-rail');const [head,nav]=rail.children;const [title,menu]=head.children;assert.equal(title,heading);assert.equal(title.textContent,'Manage > Collection Health');assert.equal(nav.hidden,true);assert.equal(nav.buttons[0].dataset.more,'account');menu.onclick();assert.equal(nav.hidden,false);nav.buttons.find(x=>x.dataset.more==='account').onclick();assert.equal(account.hidden,false);assert.equal(health.hidden,true);assert.equal(title.textContent,'Manage > Account & Updates');assert.equal(nav.hidden,true);assert.equal(app.children[0],rail);
  a=vm.runInContext('findPlayUpdate()',context);await Promise.resolve();assert.match(status.textContent,/Checking/);assert.equal(open.hidden,true);resolve({known:true,available:true,versionCode:109111});await a;assert.match(status.textContent,/update is available/);assert.equal(notice.hidden,false);assert.equal(open.hidden,false);
  later.onclick();assert.equal(notice.hidden,true);assert.match(status.textContent,/update is available/);assert.equal(open.hidden,false);
  a=vm.runInContext('findPlayUpdate()',context);assert.equal(open.hidden,true);await Promise.resolve();reject(Error('offline'));await assert.rejects(a);assert.equal(open.hidden,true);
  a=vm.runInContext('findPlayUpdate()',context);await Promise.resolve();resolve({known:false,available:false});await a;assert.equal(open.hidden,true);
  assert.match(s,/data-open-play hidden>Open Google Play/);
- nav.buttons.find(x=>x.dataset.more==='feedback').onclick();assert.equal(feedback.hidden,false);assert.equal(account.hidden,true);
+ nav.buttons.find(x=>x.dataset.more==='feedback').onclick();assert.equal(feedback.hidden,false);assert.equal(account.hidden,true);assert.equal(title.textContent,'Manage > Feedback & Support');
  console.log('PASS: shared update state + coalescing + banner dismissal + More heading/card order + Menu selection + tab visibility');
 })().catch(e=>{console.error(e);process.exit(1)});
 

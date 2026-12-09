@@ -430,7 +430,7 @@ dialog input:not([type=checkbox]):not([type=radio]),dialog select,dialog textare
 .library-tool-row{grid-auto-rows:1fr}
 .arc-pill{color:var(--headerInk,#fff);color:var(--ttc-button-foreground,var(--headerInk,#fff))}
 .manage-menu-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.manage-menu-heading h2{margin:0;min-width:0}
+.manage-menu-heading h2{margin:0;min-width:0;flex:1;line-height:1.2;font-size:clamp(16px,4.5vw,24px);overflow-wrap:anywhere}
 .more-rail .manage-menu-heading>button{flex:none;margin:0!important}
 /* Manage menu: a single right-aligned dropdown, not separate full-page buttons. */
 #moreTabList.manage-menu-list:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:0;position:absolute;top:calc(100% + 3px);right:0;left:auto;z-index:4;width:max-content;max-width:100%;max-height:60dvh;overflow-y:auto;overflow-x:hidden;margin:0;padding:4px 0;background:var(--green);color:var(--ttc-button-foreground,var(--headerInk));border:1px solid var(--ttc-card-foreground,var(--ink));border-radius:8px;box-shadow:0 5px 14px color-mix(in srgb,var(--ink) 20%,transparent)}

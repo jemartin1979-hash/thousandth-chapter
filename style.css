@@ -377,8 +377,8 @@ button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corn
 .profile-popup-footer{padding:8px}
 .profile-edit-footer .row,.profile-popup-footer{flex-wrap:wrap;justify-content:center}
 .profile-edit-footer button,.profile-popup-footer button{flex:0 1 auto}
-.dash-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.dash-actions button{width:auto}
+.dash-actions{display:flex;flex-wrap:wrap;align-items:stretch;justify-content:center;gap:8px}
+.dash-actions button{width:auto;max-width:100%;min-width:0;text-align:center;white-space:normal}
 .profile-appearance-editor button.profile-home-option{min-height:44px;border:1px solid var(--ttc-card-foreground,var(--ink));border-radius:6px;padding:8px 10px}
 .profile-photo-picker{padding:3px 12px;min-height:26px;border:1px solid var(--ttc-card-foreground,var(--ink));border-radius:6px;margin:8px 0}
 .editor-action-bar{position:sticky;bottom:0;z-index:4;background:var(--paper);border-top:1px solid var(--line);padding:8px;gap:8px;margin:12px 0 0;justify-content:flex-start;flex-wrap:wrap}

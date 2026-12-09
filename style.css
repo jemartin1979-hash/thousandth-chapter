@@ -475,7 +475,12 @@ dialog.publication-date-popup[open]{box-sizing:border-box;padding:8px!important;
 
 
 /* Theme-aware book status labels and Midnight goal progress contrast. */
-.pill:not(.signed-pill){background:var(--ttc-pill-background,var(--paper));color:var(--ttc-pill-foreground,var(--ink))}
+.pill:not(.signed-pill){background:var(--ttc-pill-background,var(--green));color:var(--ttc-pill-foreground,var(--headerInk,#fff))}
+/* Consistent filled, contrasting collection tags wherever book badges appear. */
+.collection-pill-group{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;margin:4px 0 0}
+.pill{display:inline-flex;align-items:center;justify-content:center;flex:none;max-width:100%;padding:4px 9px;border-radius:999px;font-size:12px;line-height:1.2;font-weight:600;letter-spacing:normal;margin:0 3px 3px 0;white-space:normal;overflow-wrap:anywhere}
+.collection-pill-group>.pill{margin:0}
+.detail-hero .collection-pill-group,.connected-book .collection-pill-group{margin:6px 0 0}
 .pill.arc-pill{color:var(--ttc-pill-foreground,var(--ink))}
 .bar.goal-progress{background:var(--ttc-goal-track,var(--line))}
 .bar.goal-progress i{background:var(--ttc-goal-fill,var(--gold))}

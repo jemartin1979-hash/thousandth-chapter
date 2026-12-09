@@ -1,3 +1,9 @@
+# Version 1.20.4 — Consistent collection badges (development candidate)
+
+- Restored filled, theme-specific oval collection labels with contrasting text on the library list, Book Details and shared book cards.
+- Personal book cards and details now use one shared badge renderer, including Currently Reading, format, and special signed/ARC styling.
+- Retained the cream Midnight labels and gold signed-copy treatment; added browser checks for shape, contrast and matching labels.
+
 # Version 1.20.3 — Manage menu correction (beta candidate)
 
 - Manage menu opens as one compact themed dropdown, anchored beneath the right-aligned Menu button. Its width is determined by the longest menu label, not the page.

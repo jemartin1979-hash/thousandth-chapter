@@ -10,3 +10,9 @@ assert.match(css,/\.pill:not\(\.signed-pill\)\{background:var\(--ttc-pill-backgr
 assert.match(css,/\.classic-dashboard \.bar\.goal-progress i\{background:var\(--ttc-goal-fill/);
 assert.match(src,/bar\(r.length,g,'goal'\)/);assert.match(src,/bar\(n,target,'goal'\)/);
 console.log('PASS: themed pill contrast, distinct Midnight goal progress, scoped goal bars');
+
+assert.match(src,/const pillBackground=selected==='Midnight'\?'#e9e5d9':ratingThemeColor\(colors\[2\],colors\[0\]\)/);
+assert.match(src,/readableThemeForeground\(pillBackground,colors\[5\]\)/);
+assert.match(css,/\.pill\{display:inline-flex;[^}]*border-radius:999px/);
+assert.match(src,/function bookCollectionPills\(b\)/);
+console.log('PASS: filled theme-specific rounded collection badges');

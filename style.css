@@ -530,3 +530,16 @@ html:not(.native-ios):not(:has(#android-scroll-shell)) .more-rail{top:var(--ttc-
 .native-ios .more-rail,.native-android:has(#android-scroll-shell) .more-rail{top:0}
 .native-ios body > .play-update-notice,.native-android:has(#android-scroll-shell) body > .play-update-notice{flex:none}
 /* The initial testing notice and focused modal editors retain their existing behavior. */
+
+
+/* Confirmation actions have a literal green, independent of all theme palettes.
+   Keep existing geometry, click behavior, and theme-muted disabled styling. */
+:root{--ttc-confirm-green:#217a3d;--ttc-confirm-ink:#fff;--ttc-confirm-border:#165a2c}
+#app button[data-confirm-action]:enabled,dialog button[data-confirm-action]:enabled,#pushCategories button[data-confirm-action]:enabled,button[data-confirm-action][data-confirm-action][data-confirm-action]:enabled{
+ --ttc-action-fill:var(--ttc-confirm-green);--ttc-action-text:var(--ttc-confirm-ink);--ttc-action-border:var(--ttc-confirm-border);
+ background:var(--ttc-confirm-green)!important;color:var(--ttc-confirm-ink)!important;border-color:var(--ttc-confirm-border)!important
+}
+#app button[data-confirm-action]:disabled,dialog button[data-confirm-action]:disabled,#pushCategories button[data-confirm-action]:disabled,button[data-confirm-action][data-confirm-action][data-confirm-action]:disabled{
+ --ttc-action-fill:color-mix(in srgb,var(--ink) 13%,var(--card));--ttc-action-text:var(--ttc-card-foreground,var(--ink));--ttc-action-border:var(--ink);
+ background:var(--ttc-action-fill)!important;color:var(--ttc-action-text)!important
+}

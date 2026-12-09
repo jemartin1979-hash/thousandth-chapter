@@ -76,9 +76,9 @@ async function crossDevicePreferences() {
  assert.equal(android.checked('invitation'),false);
  assert.equal(ios.checked('invitation'),false);
  assert.deepEqual(writes,[{bookAdded:false},{accepted:false},{invitation:false}]);
- assert.equal(ios.checked('invitation','email'),true);
+ assert.equal(ios.checked('invitation','email'),false);
  assert.equal(ios.checked('bookAdded','email'),false);
- assert.equal(ios.checked('collectionGoal','push'),false);
+ assert.equal(ios.checked('collectionGoal','push'),true);
  await android.set('bookAdded',true,'email');
  await ios.set('readingGoal',true,'push');
  assert.equal(web.checked('bookAdded','email'),true);

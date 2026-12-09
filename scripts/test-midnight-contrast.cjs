@@ -16,3 +16,6 @@ assert.match(src,/readableThemeForeground\(pillBackground,colors\[5\]\)/);
 assert.match(css,/\.pill\{display:inline-flex;[^}]*border-radius:999px/);
 assert.match(src,/function bookCollectionPills\(b\)/);
 console.log('PASS: filled theme-specific rounded collection badges');
+
+assert.match(css,/\.pill\.collectible-pill\{background:#e9d19b!important;color:#493311!important/);
+assert.match(src,/\['First Edition',b.firstEdition,'first'\]/);

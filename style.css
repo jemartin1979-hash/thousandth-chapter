@@ -492,3 +492,14 @@ dialog.publication-date-popup[open]{box-sizing:border-box;padding:8px!important;
 .book-collections-options .check{margin:0;min-height:40px;cursor:pointer}
 .book-collections-options .check input{width:auto;flex-shrink:0;accent-color:var(--green)}
 .book-core-fields{min-width:0}
+
+
+/* Personal rating: open books retain numeric quarter precision and use the active theme. */
+.star-strip,.star-edit button{color:var(--ttc-rating-accent,var(--gold))}
+.star-shape{aspect-ratio:48/44}
+.star-edit .star-shape{max-width:64px}
+.star-edit button:focus-visible{outline:2px solid var(--ttc-rating-accent,var(--gold));outline-offset:2px;border-radius:6px}
+.personal-rating-footer{display:grid;justify-items:center;gap:6px;margin:6px 0 12px}
+.personal-rating-number{text-align:center;margin:4px 0 12px;font-weight:600}
+.book-core-fields>h3{margin:16px 0 4px}
+.core-book-help{margin:0 0 6px}

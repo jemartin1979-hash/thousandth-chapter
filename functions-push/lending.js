@@ -52,13 +52,19 @@ function lendingService({db,HttpsError,project,now=Date.now,documentId=()=> '__n
     return {open:!terminal.has(r.status)&&!(r.status==='requested'&&r.expiresAt<=stamp),status:r.status};
    });
   }
+  if(d.action==='loanClearHistory'){
+   const directions=d.direction==='both'?['borrowing','lending']:['borrowing','lending'].includes(d.direction)?[d.direction]:[];
+   if(!directions.length)fail('invalid-argument','Invalid history scope.');
+   const history=db.doc('libraryLoanHistoryV1/'+uid);
+   await db.runTransaction(async tx=>{const [grant,previous]=await Promise.all([tx.get(approval(uid)),tx.get(history)]);if(grant.data()?.enabled!==true)fail('permission-denied','Account unavailable.');const row=previous.data()||{};for(const direction of directions)row[direction]=Math.max(row[direction]||0,stamp);tx.set(history,row)});return {status:'cleared'};
+  }
   if(d.action==='loanList'){
    const field=d.direction==='lending'?'ownerUid':d.direction==='borrowing'?'borrowerUid':null;
    if(!field||(d.after&&!hex(d.after)))fail('invalid-argument','Invalid loan list.');
    let query=loans.where(field,'==',uid).orderBy(documentId());
    if(d.after)query=query.startAfter(d.after);
-   const page=await query.limit(51).get(),rows=page.docs.slice(0,50);
-   return {loans:rows.map(x=>projectLoan(x.id,x.data(),uid,stamp)),next:page.docs.length>50?rows.at(-1).id:''};
+   const [page,history]=await Promise.all([query.limit(51).get(),db.doc('libraryLoanHistoryV1/'+uid).get()]),rows=page.docs.slice(0,50),cutoff=history.data()?.[d.direction]||0;
+   return {loans:rows.map(x=>projectLoan(x.id,x.data(),uid,stamp)).filter(r=>!terminal.has(r.status)||Math.max(r.updatedAt||0,r.status==='expired'?(rows.find(x=>x.id===r.id)?.data()?.expiresAt||0):0)>cutoff),next:page.docs.length>50?rows.at(-1).id:''};
   }
   if(d.action==='loanRequest'){
    if(!hex(d.connectionId)||!safeId(d.bookId)||typeof d.requestId!=='string'||!/^[a-zA-Z0-9-]{12,80}$/.test(d.requestId))fail('invalid-argument','Invalid borrow request.');

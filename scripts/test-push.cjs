@@ -79,7 +79,7 @@ map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:tru
  afterEnabled=sent.length;
  // Preferences and deterministic event IDs apply independently to push and email.
  const uid='b',kind='readingGoal';
- await deliverAlert({uid,kind,eventId:'goal-off'});assert.equal(sent.length,afterEnabled);
+ map.set(prefs,{readingGoal:false});await deliverAlert({uid,kind,eventId:'goal-off'});assert.equal(sent.length,afterEnabled);
  map.set(prefs,{email_readingGoal:true,readingGoal:false});
  await deliverAlert({uid,kind,eventId:'goal-email'});await deliverAlert({uid,kind,eventId:'goal-email'});
  assert.equal(queued().length,2);assert.equal(sent.length,afterEnabled);

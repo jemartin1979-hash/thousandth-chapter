@@ -37,7 +37,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
    if(!row||row.ownerUid!==uid||row.status!=='pending'||row.expiresAt<=stamp||!await isApproved(tx,uid))error('permission-denied','Invitation unavailable.');
    if(row.recipientUid){
     const choices=(await tx.get(db.doc('users/'+row.recipientUid+'/preferences/notifications'))).data();
-    if(choices?.email_invitation===false){
+    if(choices?.email_invitation!==true){
      tx.update(ref,{delivery:{status:'skipped',attempt,requestedAt:stamp}});
      return {skipped:true};
     }

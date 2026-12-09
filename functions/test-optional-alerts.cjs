@@ -61,6 +61,7 @@ async function test(){
  const api=connectionHandler({db,HttpsError,project:()=> 'thousandth-chapter-dev',notify:async()=>{invited++;return 'sent'}});
  const result=await api({auth:{uid:'sender',token:{email_verified:true,email:'sender@example.test'}},data:{action:'resend',id}});
  assert.equal(result.emailStatus,'skipped');assert.equal(invited,0);
+ rows.delete(choice);const defaultResult=await api({auth:{uid:'sender',token:{email_verified:true,email:'sender@example.test'}},data:{action:'resend',id}});assert.equal(defaultResult.emailStatus,'skipped');assert.equal(invited,0);
  console.log('PASS: optional mail resolves verified recipients, honors per-event opt-outs, retries idempotently, uses fixed content and respects invitation email settings.');
 }
 test().catch(error=>{console.error(error);process.exitCode=1});

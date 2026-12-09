@@ -18,12 +18,11 @@ const templates = {
   loanDue: 'A connected-library loan is due today.',
   loanOverdue: 'A connected-library loan is overdue.'
 };
-const legacyPush = new Set(['invitation','accepted','revoked','disconnected','bookAdded']);
 function channelChoices(preferences,kind) {
   const prefs = preferences || {};
   return {
-    push: typeof prefs[kind] === 'boolean' ? prefs[kind] : legacyPush.has(kind)||kind==='testerRequest'||kind==='requiredUpdate',
-    email: typeof prefs['email_'+kind] === 'boolean' ? prefs['email_'+kind] : kind==='invitation'||kind==='requiredUpdate'
+    push: typeof prefs[kind] === 'boolean' ? prefs[kind] : Object.hasOwn(templates,kind),
+    email: typeof prefs['email_'+kind] === 'boolean' ? prefs['email_'+kind] : kind==='requiredUpdate'
   };
 }
 function alertBody(kind,count) {

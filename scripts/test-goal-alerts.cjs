@@ -56,11 +56,11 @@ function change(path,data) {
 async function book(id,record) {return service.bookEvent(change('users/u/books/'+id,record));}
 async function advance() {time+=5*60*1000;await service.flush();}
 (async()=>{
-  write('approvedUsers/u',{enabled:true});
+  write('approvedUsers/u',{enabled:true});write(prefs,{readingGoal:false,collectionGoal:false});
   change(library,{ownershipGoal:3,goals:{2026:2},physicalGoalEnabled:false,readingChallengeEnabled:false});
   await book('one',{owned:true,format:'Paperback',readings:date('2026')});
   await book('borrowed',{owned:true,borrowed:true});await book('digital',{owned:true,format:'Kindle'});
-  const enable=change(prefs,{readingGoal:true,email_collectionGoal:true});
+  const enable=change(prefs,{readingGoal:true,collectionGoal:false,email_collectionGoal:true});
   await book('two',{owned:true,readings:date('2026')});
   await book('three',{owned:true});
   // The preferences event arrives after the two book events. Baseline reads use the opt-in snapshot.
@@ -84,11 +84,11 @@ async function advance() {time+=5*60*1000;await service.flush();}
   assert.equal(deliveries.size,2);
   await service.preferencesEvent(change(library,{ownershipGoal:1000,goals:{2026:3}}));
   await book('audio',{owned:true,format:'Audiobook',readings:date('2026')});
-  const disable=change(prefs,{email_collectionGoal:true});
+  const disable=change(prefs,{readingGoal:false,collectionGoal:false,email_collectionGoal:true});
   await service.preferencesEvent(disable);
   await service.preferencesEvent(enable); // Delayed replay must not undo an opt-out.
   await advance();assert.equal(deliveries.size,2);
-  await service.preferencesEvent(change(prefs,{readingGoal:true,email_collectionGoal:true}));
+  await service.preferencesEvent(change(prefs,{readingGoal:true,collectionGoal:false,email_collectionGoal:true}));
   await advance();assert.equal(deliveries.size,2,'re-enabling does not announce the existing 3 readings');
   await service.preferencesEvent(change(library,{ownershipGoal:1000,goals:{2026:4,2027:1}}));
   await book('another-read',{readings:date('2026')});

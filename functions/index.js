@@ -231,7 +231,7 @@ async function sendOptionalAlert(id,incoming){
    if(error.code==='auth/user-not-found')return null;
    throw error;
   })]);
- if(grant.data()?.enabled!==true||prefs.data()?.['email_'+kind]!==true||!user||user.disabled||!user.email||!user.emailVerified)return finish('skipped');
+ if(grant.data()?.enabled!==true||(prefs.data()?.['email_'+kind]!==true&&(kind!=='requiredUpdate'||prefs.data()?.['email_'+kind]===false))||!user||user.disabled||!user.email||!user.emailVerified)return finish('skipped');
  const count=current.count;
  const body=kind==='bookAdded'&&Number.isSafeInteger(count)&&count>0?
   (count===1?'One book was added to a list shared with you.':count+' books were added to lists shared with you.'):accountAlertText[kind];
@@ -323,7 +323,7 @@ exports.libraryConnections=onCall({region:'us-central1',secrets:[apiKey],maxInst
   // Recheck recipient identity even for older pending invitations.
   const current=await recipientAccount(email);
   if(!current||(recipientUid&&current!==recipientUid)||(await db.doc('approvedUsers/'+current).get()).data()?.enabled!==true)return 'failed';
-  if((await db.doc('users/'+current+'/preferences/notifications').get()).data()?.email_invitation===false)return 'skipped';
+  if((await db.doc('users/'+current+'/preferences/notifications').get()).data()?.email_invitation!==true)return 'skipped';
   const link='https://thousandth-chapter-dev.web.app/?section=sharing';
   const text='A member of The Thousandth Chapter ('+ownerEmail+') has invited you to connect with their library. Sign in with the account that received this email, open More → Sharing, and accept or decline the invitation. No library can be viewed from this email alone. The invitation expires after seven days. '+link+'\nIf you were not expecting this, you can ignore it.';
   try{const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-connection-'+attempt},body:JSON.stringify({from:'The Thousandth Chapter <notifications@thethousandthchapter.com>',to:[email],subject:'You have a library connection invitation — The Thousandth Chapter',text}),signal:AbortSignal.timeout(12000)});if(res.ok&&typeof (await res.json()).id==='string')return 'sent';return res.status>=500?'sending':'failed'}catch{return 'sending'}

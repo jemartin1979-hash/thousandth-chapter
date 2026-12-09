@@ -42,9 +42,13 @@ async function checkViewport(browser, platform) {
     for(const group of groups){
       const name=group[0];
       const key=({'Collection Health':'health','Collection Statistics':'statistics','My Profile':'profile','Connected Libraries':'sharing','Back Up Your Library':'backup','Cloud Account':'account','Feedback & Support':'feedback','Admin Panel':'beta'})[name];
-      const closedRail=await rail.boundingBox(),closedCard=await page.locator('.card:visible').first().boundingBox();
-      await menu.click();
-      const openRail=await rail.boundingBox(),menuBox=await menu.boundingBox(),panel=await list.boundingBox(),openCard=await page.locator('.card:visible').first().boundingBox();
+      // Use the real toggle handler without Playwright auto-scrolling the sticky button.
+      // Check layout coordinates at a stable scroll offset, independently of pointer navigation tests above.
+      await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+      const layout=()=>page.evaluate(ios=>{const scroller=ios?document.querySelector('#ios-scroll-shell'):document.scrollingElement;const card=document.querySelector('#app .card:not([hidden])');return {scroll:scroller.scrollTop,contentHeight:scroller.scrollHeight,cardY:card.getBoundingClientRect().y+scroller.scrollTop}},ios);
+      const closedRail=await rail.boundingBox(),closedLayout=await layout();
+      await menu.evaluate(el=>el.click());
+      const openRail=await rail.boundingBox(),menuBox=await menu.boundingBox(),panel=await list.boundingBox(),openLayout=await layout();
       const geometry=await list.evaluate(el=>{
         const items=[...el.querySelectorAll('button')],style=getComputedStyle(el),rect=el.getBoundingClientRect();
         const details=items.map(item=>{const s=getComputedStyle(item),r=item.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(item);return {align:s.textAlign,border:s.borderTopWidth,radius:s.borderTopLeftRadius,font:parseFloat(s.fontSize),width:r.width,textWidth:range.getBoundingClientRect().width,height:r.height}});
@@ -52,7 +56,7 @@ async function checkViewport(browser, platform) {
       });
       assert.ok(panel&&Math.abs(panel.x+panel.width-(menuBox.x+menuBox.width))<=2,platform+' right-aligned panel');
       assert.ok(panel.width<openRail.width-35,platform+' compact content-width menu');
-      assert.ok(Math.abs(openRail.height-closedRail.height)<=1&&Math.abs(openCard.y-closedCard.y)<=1,platform+' overlay must not move content');
+      assert.ok(Math.abs(openRail.height-closedRail.height)<=1&&Math.abs(openLayout.cardY-closedLayout.cardY)<=1&&Math.abs(openLayout.contentHeight-closedLayout.contentHeight)<=1,platform+' overlay must not move content '+JSON.stringify({closedLayout,openLayout}));
       assert.equal(geometry.position,'absolute');assert.equal(geometry.gap,'0px');assert.equal(geometry.border,'1px');
       assert.ok(geometry.details.every(i=>i.align==='center'&&i.border==='0px'&&i.radius==='0px'&&i.font===13&&i.height>=32&&Math.abs(i.width-geometry.details[0].width)<=1));
       assert.ok(geometry.width<=Math.max(...geometry.details.map(i=>i.textWidth))+36,platform+' longest-label width');

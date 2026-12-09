@@ -49,7 +49,7 @@ const context = vm.createContext({
 });
 selects['header small'] = {};
 for (const name of ['library', 'add', 'more', 'cloudPanel', 'profileAppearancePanel', 'profilePanel', 'invitationPanel', 'appearancePanel', 'homeCustomizationPanel', 'bulkPanel',
-  'importPanel', 'coverPanel', 'healthPanel', 'updatePanel', 'pushPanel', 'connectedLibrariesPanel', 'feedbackPanel', 'organizeMore']) context[name] = noop;
+  'importPanel', 'coverPanel', 'healthPanel', 'updatePanel', 'pushPanel', 'connectedLibrariesPanel', 'feedbackPanel', 'aboutPanel', 'organizeMore']) context[name] = noop;
 function part(start, end) { return source.slice(source.indexOf(start), source.indexOf(end)); }
 function run(code) { return vm.runInContext(code, context); }
 run(part('const owned=', 'function valueCard(') + part('function render(){', 'function go(') +

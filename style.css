@@ -416,9 +416,11 @@ button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corn
 .book-action-message,.reading-success{padding:14px;text-align:center}.book-action-message .row{justify-content:center}.reading-success-dialog{border:1px solid #268344;background:#e9f5ec;color:#14532d}.reading-success-dialog .photo-dialog-heading{background:#e9f5ec;color:#14532d}.reading-success button{background:#217a3d;color:white}
 
 /* v1.20.1: native date sizing, equal tool tiles, compact menu and theme-consistent actions */
-html,body{max-width:100%;overflow-x:hidden;overscroll-behavior-x:none}
+html,body{max-width:100%;overflow-x:clip;overscroll-behavior-x:none}
 #app,#ios-scroll-shell,#android-scroll-shell,dialog,.book-dialog{min-inline-size:0;max-inline-size:100%;overscroll-behavior-x:none}
-#app,dialog,.book-dialog,#ios-scroll-shell,#android-scroll-shell{overflow-x:hidden}
+/* Clip horizontal overflow without making the Manage header's parent a scroll container. */
+#app{overflow-x:clip;overflow-y:visible}
+dialog,.book-dialog,#ios-scroll-shell,#android-scroll-shell{overflow-x:hidden}
 #app .card,dialog form,dialog .card,.reading-date-row>div{min-width:0;max-width:100%;overflow-wrap:anywhere}
 dialog input:not([type=checkbox]):not([type=radio]),dialog select,dialog textarea{box-sizing:border-box;min-inline-size:0;max-inline-size:100%}
 .reading-date-row>div{width:100%;min-inline-size:0;overflow:hidden}

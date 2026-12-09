@@ -19,12 +19,14 @@ const themes=vm.runInNewContext(s.match(/^const themes=.*$/m)[0]+'\nthemes');
 const lum=hex=>hex.slice(1).match(/../g).map(x=>parseInt(x,16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4).reduce((sum,x,i)=>sum+x*[.2126,.7152,.0722][i],0);
 const contrast=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
 for(const [name,colors] of Object.entries(themes))for(const surface of [colors[2],colors[4]]){
- const color=ctx.ratingThemeColor(surface,colors[1]),page=ctx.ratingThemeColor(color,surface);
+ const preferred=name==='Lavender'?colors[0]:colors[1],color=ctx.ratingThemeColor(surface,preferred),page=ctx.ratingThemeColor(color,surface);
  assert.ok(contrast(surface,color)>=3,name+' icon contrast');assert.ok(contrast(color,page)>=3,name+' page line contrast');
  assert.ok(!['#000000','#ffffff'].includes(color),name+' retains a chromatic theme color');
- if(contrast(surface,colors[1])>=3)assert.equal(color,colors[1]);
+ if(contrast(surface,preferred)>=3)assert.equal(color,preferred);
 }
 assert.equal(ctx.ratingThemeColor('#303149','#c49a55'),'#c49a55');
 assert.match(s,/--ttc-rating-editor-accent/);
 assert.match(ctx.starShape(0.75),/--rating-page-ink/);
 console.log('PASS: all built-in rating palettes retain theme color and graphical contrast');
+
+assert.match(s,/ratingAccent=selected==='Lavender'\?colors\[0\]:colors\[1\]/);assert.equal(ctx.ratingThemeColor('#fffaff','#69528e'),'#69528e');

@@ -1,5 +1,8 @@
 # Version 1.20.5 — Confirmation button color correction (development candidate)
 
+- Lavender open-book ratings use the deeper purple (#69528e) instead of the light accent. Other themes are unchanged.
+- Borrowing & Lending Refresh and Clear History appear side by side, equally sized, centered and evenly spaced; More History remains a separate pagination action. Clear History retains its destructive styling and confirmation.
+
 - Rename Library Tools to Manage and show the active submenu in the pinned page heading, e.g. Manage > Account & Updates. The heading updates on section selection and wraps on narrow screens without overlapping the dropdown.
 
 - Enabled Save, Apply and OK buttons (including longer labels) use literal green #217a3d with white contrasting text, independent of the theme. Disabled buttons retain the muted theme palette and turn green only when enabled.

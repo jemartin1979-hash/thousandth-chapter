@@ -543,3 +543,8 @@ html:not(.native-ios):not(:has(#android-scroll-shell)) .more-rail{top:var(--ttc-
  --ttc-action-fill:color-mix(in srgb,var(--ink) 13%,var(--card));--ttc-action-text:var(--ttc-card-foreground,var(--ink));--ttc-action-border:var(--ink);
  background:var(--ttc-action-fill)!important;color:var(--ttc-action-text)!important
 }
+
+/* Keep the loan history actions together; pagination is a separate optional action. */
+.loan-history-more{justify-content:center}.loan-history-more:has(>button[hidden]){display:none}
+.loan-page .loan-history-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:stretch;width:100%;max-width:350px;margin:12px auto 4px;min-width:0}
+.loan-page .loan-history-actions>button{display:flex;align-items:center;justify-content:center;min-width:0;width:100%;min-height:36px!important;height:auto!important;margin:0!important;padding:6px 7px!important;white-space:normal;text-align:center;line-height:1.2!important}

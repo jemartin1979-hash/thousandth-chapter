@@ -37,6 +37,8 @@ async function test(browser,platform){
   await btn('Report Book Returned').click();
   await page.getByText('Return reported · awaiting confirmation',{exact:true}).waitFor();
   assert.equal(await btn('Report Book Returned').count(),0);
+  const actions=await page.locator('.loan-history-actions').evaluate(el=>{const rect=x=>{const r=x.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right}};return {row:rect(el),a:rect(el.querySelector('[data-loan-refresh]')),b:rect(el.querySelector('[data-loan-clear]'))}});
+  assert.ok(Math.abs(actions.a.y-actions.b.y)<=1&&Math.abs(actions.a.w-actions.b.w)<=1&&Math.abs(actions.a.h-actions.b.h)<=1&&actions.b.x-actions.a.right>=9&&Math.abs((actions.a.x+actions.b.right)/2-(actions.row.x+actions.row.w/2))<=1,JSON.stringify(actions));
   const overflow=await page.locator('.loan-page').evaluate(el=>el.scrollWidth-el.clientWidth);
   assert.ok(overflow<=2,'Loan dialog must not overflow horizontally');
   await btn('Close').click();

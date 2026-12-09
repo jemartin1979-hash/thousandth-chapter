@@ -30,7 +30,9 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
    if(['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(e.code)){
     await db.runTransaction(async tx=>{const old=(await tx.get(device)).data();if(old?.uid===row.uid&&old.updatedAt===row.updatedAt)tx.delete(device)});
    }
-   if(allowRetry&&['messaging/server-unavailable','messaging/message-rate-exceeded','messaging/quota-exceeded'].includes(e.code))throw e;
+   const knownCode=typeof e.code==='string'&&/^messaging\/[a-z-]{1,60}$/.test(e.code)?e.code:'unknown';
+   console.warn('Native push provider rejected request',{kind,platform:row.platform==='ios'?'ios':row.platform==='android'?'android':'unknown',code:knownCode});
+   if(allowRetry&&['messaging/server-unavailable','messaging/message-rate-exceeded','messaging/quota-exceeded','messaging/internal-error'].includes(e.code))throw e;
    return false;
   }
  }
@@ -103,8 +105,10 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
   if(project()!=='thousandth-chapter-dev')return;
   const {uid,bookId}=event.params||{},before=event.data?.before.data(),after=event.data?.after.data();
   const stamp=event.data?.after.updateTime?.toMillis();
-  if(!uid||!bookId||!after||!Number.isFinite(stamp)||typeof event.id!=='string')return;
-  const added=['owned','tbr','wishlist'].filter(k=>after[k]===true&&before?.[k]!==true);
+  // Only a document creation is a book addition. Updating any existing record,
+  // including its shared list memberships, must not generate a new-book alert.
+  if(!uid||!bookId||before!==undefined||event.data?.before.exists===true||!after||!Number.isFinite(stamp)||typeof event.id!=='string')return;
+  const added=['owned','tbr','wishlist'].filter(k=>after[k]===true);
   if(!added.length||!await approved(uid))return;
   const connections=await db.collection('libraryConnectionsV1').where('ownerUid','==',uid).limit(51).get();
   const book=db.doc('users/'+uid+'/books/'+bookId);
@@ -114,18 +118,23 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
    const guest=snapshot.data()?.guestUid;
    if(!guest||guest===uid||snapshot.data()?.status!=='accepted'||!await approved(guest))continue;
    const log=db.doc('pushEventDeliveriesV1/'+hash('book:'+event.id+':'+guest));
+   const identity=db.doc('pushEventDeliveriesV1/'+hash(JSON.stringify(['book-created',uid,bookId,guest])));
    const immediate=await db.runTransaction(async tx=>{
     const bucket=Math.floor(now()/DIGEST_WINDOW);
     const digest=db.doc('sharedBookDigestsV1/'+hash(JSON.stringify([snapshot.id,guest,snapshot.data().acceptedAt,bucket])));
     const bookReceipt=digest.collection('books').doc(hash(bookId));
-    const [saved,current,currentBook,ownerGrant,guestGrant,preferences,group,item]=await Promise.all([
-     tx.get(log),tx.get(snapshot.ref),tx.get(book),tx.get(db.doc('approvedUsers/'+uid)),
+    const [saved,original,current,currentBook,ownerGrant,guestGrant,preferences,group,item]=await Promise.all([
+     tx.get(log),tx.get(identity),tx.get(snapshot.ref),tx.get(book),tx.get(db.doc('approvedUsers/'+uid)),
      tx.get(db.doc('approvedUsers/'+guest)),tx.get(preferenceRef(guest)),tx.get(digest),tx.get(bookReceipt)
     ]);
     const connection=current.data(),record=currentBook.data();
     if(ownerGrant.data()?.enabled!==true||guestGrant.data()?.enabled!==true||connection?.status!=='accepted'||connection.ownerUid!==uid||connection.guestUid!==guest||!Number.isFinite(connection.acceptedAt)||connection.acceptedAt>stamp||!Array.isArray(connection.collections)||!added.some(k=>connection.collections.includes(k)&&record?.[k]===true))return;
-    if(saved.exists)return saved.data()?.immediatePush===true;
+    // Preserve the first creation event for this stable copy and recipient. A replay
+    // can retry its original delivery, but a delete/recreate cannot send it again.
+    if(original.exists&&original.data()?.eventId!==event.id)return false;
+    if(saved.exists){if(!original.exists)tx.set(identity,{eventId:event.id,createdAt:now()});return saved.data()?.immediatePush===true}
     const channels=channelChoices(preferences.data(),'bookAdded');
+    tx.set(identity,{eventId:event.id,createdAt:now()});
     tx.set(log,{kind:'bookAdded',createdAt:now(),immediatePush:channels.push});
     if(item.exists||!channels.email||group.data()?.closed)return channels.push;
     const counts=group.data()?.counts||{push:0,email:0};

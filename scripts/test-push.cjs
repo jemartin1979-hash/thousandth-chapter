@@ -44,7 +44,7 @@ map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:tru
 
  // Book-added events are scoped to the allowed lists, with one alert per recipient.
  const sharing={...accepted,collections:['tbr','wishlist']};map.set('libraryConnectionsV1/connection',sharing);
- const bookChange=async(id,before,after,stamp=now+10,bookId='book1')=>{
+ const bookChange=async(id,before,after,stamp=now+10,bookId=id)=>{
   const bookPath='users/a/books/'+bookId;
   if(after)map.set(bookPath,after);else map.delete(bookPath);
   await bookEvent({id,params:{uid:'a',bookId},data:{before:{data:()=>before},after:{data:()=>after,updateTime:{toMillis:()=>stamp}}}});
@@ -54,15 +54,22 @@ map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:tru
  map.set('users/a/preferences/notifications',{bookAdded:false});
  map.set(prefs,{email_bookAdded:true});
  await bookChange('private',undefined,{owned:true});
- await bookChange('shared',{owned:true},{owned:true,tbr:true,wishlist:true});
- await bookChange('shared',{owned:true},{owned:true,tbr:true,wishlist:true});
+ await bookChange('shared',undefined,{owned:true,tbr:true,wishlist:true});
+ await bookChange('shared',undefined,{owned:true,tbr:true,wishlist:true});
+ await bookChange('edit-shared-flags',{owned:true,tbr:true,wishlist:true},{owned:true,tbr:false,wishlist:true},now+10,'shared');
+ await bookChange('edit-shared-flags-again',{owned:true,tbr:false,wishlist:true},{owned:true,tbr:true,wishlist:true},now+10,'shared');
+ await bookChange('edit-to-shared',{owned:true},{owned:true,tbr:true},now+10,'private');
+ await bookChange('edit-metadata',{owned:true,tbr:true,wishlist:true},{owned:true,tbr:true,wishlist:true,title:'New title',rating:5,notes:'Edited'},now+10,'shared');
+ await bookChange('delete-shared',{owned:true,tbr:true,wishlist:true},undefined,now+10,'shared');
+ await bookChange('recreate-shared',undefined,{owned:true,tbr:true,wishlist:true},now+10,'shared');
  await bookChange('second',undefined,{wishlist:true},now+10,'book2');
  await bookChange('edit',{tbr:true},{tbr:true,title:'Changed'});
  await bookChange('old-event',undefined,{tbr:true},now);
  assert.equal(sent.length,6,'Each shared book addition dispatches immediately, even before digest');
  await flush();await flushDigests();
  assert.equal(sent.length,6);assert.equal(sent.at(-1).token,b);assert.match(sent.at(-1).notification.body,/^One book/);
- assert.equal(queued().length,1);assert.equal(queued()[0].count,2);
+ assert.equal(queued().length,1);assert.equal(queued()[0].count,2,'Only actual new book records enter the email digest');
+ assert([...map].some(([path,row])=>path.startsWith('alertPushReceiptsV2/')&&row.outcome==='provider-accepted'));
  map.set(prefs,{bookAdded:false,invitation:false});
  await bookChange('muted',undefined,{tbr:true});
  map.set(prefs,{bookAdded:true,invitation:false});

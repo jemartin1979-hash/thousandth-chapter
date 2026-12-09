@@ -56,21 +56,26 @@ function alertDispatcher({db,sendPush,now}) {
     const deliverPush=async()=>{
       if(!enabled.push)return;
       const devices=await db.collection('pushDevicesV1').where('uid','==',uid).limit(30).get();
-      await Promise.all(devices.docs.map(async device=>{
+      const eligible=devices.docs.filter(device=>{const row=device.data();return (!platform||row.platform===platform)&&(!distribution||row.distribution===distribution)&&row.expiresAt>now()});
+      if(!eligible.length){console.info('No eligible registered push device',{kind,platform:platform||'any'});return}
+      await Promise.all(eligible.map(async device=>{
         const row=device.data();
-        if((platform&&row.platform!==platform)||(distribution&&row.distribution!==distribution)||row.expiresAt<=now())return;
         const receipt=db.doc('alertPushReceiptsV2/'+hash(key+':'+device.id));
         const reserved=await db.runTransaction(async tx=>{
           if((await tx.get(receipt)).exists)return false;
-          tx.set(receipt,{createdAt:now()});return true;
+          tx.set(receipt,{createdAt:now(),outcome:'reserved'});return true;
         });
         if(!reserved)return;
-        try{await sendPush(row,kind,alertBody(kind,counts?.push),true)}
+        let accepted;
+        try{accepted=await sendPush(row,kind,alertBody(kind,counts?.push),true)}
         catch(error){
           // The provider rejected this attempt, or a preflight read failed before sending.
           await db.runTransaction(async tx=>{tx.delete(receipt)});
           throw error;
         }
+        // Provider acceptance is not proof of device receipt. If recording the outcome
+        // fails after sending, retain the reservation rather than risking duplicate push.
+        try{await db.runTransaction(async tx=>{const prior=(await tx.get(receipt)).data();if(prior)tx.set(receipt,{...prior,outcome:accepted===true?'provider-accepted':'not-accepted',completedAt:now()})})}catch{console.warn('Could not record push outcome',{kind})}
       }));
     };
     const deliverEmail=async()=>{

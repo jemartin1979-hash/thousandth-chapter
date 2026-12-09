@@ -5,6 +5,8 @@ on:
     paths:
       - functions/**
       - functions-push/**
+      - functions-account/**
+      - functions-pricing/**
       - scripts/test-beta.cjs
       - scripts/test-lending-backend.cjs
       - scripts/test-invitation-source.py
@@ -12,7 +14,13 @@ on:
       - scripts/test-select-backend-changes.py
       - scripts/update-invitation-source.py
       - scripts/check-beta-rules.py
+      - scripts/deploy-isolated-function.sh
+      - scripts/test-deploy-isolated-function.py
+      - scripts/test-native-account-session.cjs
+      - scripts/test-replacement-quote.cjs
       - firebase.push.json
+      - firebase.account.json
+      - firebase.pricing.json
       - scripts/test-push.cjs
       - scripts/test-required-release-alerts.cjs
       - scripts/test-borrowed-reminders.cjs
@@ -38,6 +46,8 @@ jobs:
           node-version: '22'
       - run: npm install --prefix functions
       - run: npm install --prefix functions-push
+      - run: npm ci --prefix functions-account
+      - run: npm ci --prefix functions-pricing
       - name: Test mail, enrollment, notification delivery and alert scheduling
         run: |
           node --check functions/index.js
@@ -55,6 +65,14 @@ jobs:
           node --test functions-push/test-github-alert-timer.cjs
       - run: python3 -B scripts/test-invitation-source.py
       - run: python3 -B scripts/test-select-backend-changes.py
+      - run: python3 -B scripts/test-deploy-isolated-function.py
+      - name: Test isolated account sessions and replacement quotes
+        run: |
+          node --check functions-account/index.js
+          node scripts/test-native-account-session.cjs
+          node -e "require('./functions-account')"
+          npm --prefix functions-pricing test
+          node -e "require('./functions-pricing')"
   deploy:
     if: github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
     needs: verify
@@ -187,3 +205,9 @@ jobs:
           state=$(gcloud functions describe "$name" --gen2 --region us-central1 \
             --project thousandth-chapter-dev --format='value(state)')
           test "$state" = ACTIVE
+      - name: Deploy isolated account session callable
+        if: steps.changes.outputs.functions-account == 'true'
+        run: bash scripts/deploy-isolated-function.sh account-auth
+      - name: Deploy isolated replacement quote callable
+        if: steps.changes.outputs.functions-pricing == 'true'
+        run: bash scripts/deploy-isolated-function.sh pricing

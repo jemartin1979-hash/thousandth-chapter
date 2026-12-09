@@ -1,4 +1,4 @@
-name: Firebase account session deployment
+name: Firebase account session checks
 on:
   push:
     branches: [backend-release]
@@ -9,9 +9,6 @@ on:
       - .github/workflows/firebase-account.yml
 permissions:
   contents: read
-concurrency:
-  group: ttc-dev-account-auth-deploy
-  cancel-in-progress: false
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -27,33 +24,3 @@ jobs:
           node --check functions-account/index.js
           node scripts/test-native-account-session.cjs
           node -e "require('./functions-account')"
-  deploy:
-    needs: verify
-    if: github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: npm ci --prefix functions-account
-      - name: Verify existing workload identity configuration
-        env:
-          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
-        run: test "$WIF_PROVIDER" = "projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github"
-      - uses: google-github-actions/auth@v3
-        with:
-          project_id: thousandth-chapter-dev
-          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
-          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
-      - uses: google-github-actions/setup-gcloud@v3
-      - name: Deploy the isolated account session callable
-        run: |
-          npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.account.json --only functions:account-auth:nativeAccountSession
-          state=$(gcloud functions describe nativeAccountSession --gen2 --region us-central1 --project thousandth-chapter-dev --format='value(state)')
-          test "$state" = ACTIVE
-          echo "Account session callable deployed. Runtime signing and provider sign-in still require live verification."

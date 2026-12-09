@@ -94,6 +94,8 @@ jobs:
             echo "Transient dependency download error; retrying Gradle."
             sleep $((30 * attempt))
           done
+      - name: Verify packaged web assets match the release candidate
+        run: python3 -B scripts/verify-play-bundle.py android/app/build/outputs/bundle/release/app-release.aab
       - name: Sign and verify with existing upload key
         env:
           KEY_BASE64: ${{ secrets.TTC_ANDROID_UPLOAD_KEY_BASE64 }}

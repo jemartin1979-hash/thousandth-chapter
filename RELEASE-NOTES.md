@@ -3,6 +3,8 @@
 - Manage menu opens as one compact themed dropdown, anchored beneath the right-aligned Menu button. Its width is determined by the longest menu label, not the page.
 - Centered compact text and contiguous menu rows within a single panel; no separate outlined buttons. Active selection is highlighted.
 - Menu overlays the underlying content without shifting it. The existing sticky header, permissions, section navigation and unsaved-change protections remain unchanged.
+- Corrected open-book rating colors to retain the active theme accent, with minimal hue-preserving contrast adjustment and matching page lines.
+- Added Android bundle asset parity validation before signing and uploading.
 - Added Chromium/WebKit browser assertions for right alignment, content-sized width, centered rows, unified panel and unchanged content position. Store delivery requires passing candidate checks.
 
 # Version 1.20.2 — Book editor and collection health refinements (beta candidate)

@@ -61,7 +61,7 @@ map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:tru
  await bookChange('old-event',undefined,{tbr:true},now);
  assert.equal(sent.length,6,'Each shared book addition dispatches immediately, even before digest');
  await flush();await flushDigests();
- assert.equal(sent.length,6);assert.equal(sent.at(-1).token,b);assert.match(sent.at(-1).notification.body,/^A book/);
+ assert.equal(sent.length,6);assert.equal(sent.at(-1).token,b);assert.match(sent.at(-1).notification.body,/^One book/);
  assert.equal(queued().length,1);assert.equal(queued()[0].count,2);
  map.set(prefs,{bookAdded:false,invitation:false});
  await bookChange('muted',undefined,{tbr:true});

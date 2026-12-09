@@ -135,7 +135,7 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
      dueAt:(bucket+1)*DIGEST_WINDOW});
     return channels.push;
    });
-   if(immediate)await deliverAlert({uid:guest,kind:'bookAdded',eventId:'book-immediate:'+event.id,allowEmail:false});
+   if(immediate)await deliverAlert({uid:guest,kind:'bookAdded',eventId:'book-immediate:'+event.id,allowEmail:false,counts:{push:1,email:0}});
   }
  }
  async function flushDigests(){

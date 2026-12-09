@@ -469,3 +469,12 @@ dialog.publication-date-popup[open]{box-sizing:border-box;padding:8px!important;
 .publication-date-actions button{width:100%;margin:0!important}
 .publication-date-secondary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .publication-date-popup [hidden]{display:none!important}
+
+
+/* Theme-aware book status labels and Midnight goal progress contrast. */
+.pill:not(.signed-pill){background:var(--ttc-pill-background,var(--paper));color:var(--ttc-pill-foreground,var(--ink))}
+.pill.arc-pill{color:var(--ttc-pill-foreground,var(--ink))}
+.bar.goal-progress{background:var(--ttc-goal-track,var(--line))}
+.bar.goal-progress i{background:var(--ttc-goal-fill,var(--gold))}
+.classic-dashboard .bar.goal-progress{background:var(--ttc-goal-track,color-mix(in srgb,var(--gold) 32%,var(--card)))}
+.classic-dashboard .bar.goal-progress i{background:var(--ttc-goal-fill,var(--green))}

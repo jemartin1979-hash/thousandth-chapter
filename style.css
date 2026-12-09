@@ -442,3 +442,5 @@ button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corn
 .book-scroll{min-width:0;max-width:100%;overflow-x:hidden;overscroll-behavior-x:none}
 .arc-pill{color:#f2e8d6}
 .book-detail-list dd{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+
+.acquired-date-row{display:flex;align-items:center;gap:8px;min-width:0;width:100%}.acquired-date-row>input{flex:1 1 0;min-width:0;max-width:100%;margin:0}.acquired-date-row>button{flex:0 0 auto;margin:0}

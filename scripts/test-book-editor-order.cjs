@@ -10,7 +10,7 @@ assert.equal((editor.match(/name="status"/g)||[]).length,1);
 assert.match(editor,/<details class="book-collections-dropdown"/);
 assert.match(editor,/type="checkbox" name="\$\{k\}"/);
 assert.match(s,/bookCollectionsSelected'\)\.textContent=selected.length/);
-assert.match(s,/wishlist\.addEventListener\('change',syncCollections\)/);
+assert.match(s,/wishlist\.addEventListener\('change',\(\)=>/);
 assert.match(s,/bookClub\.addEventListener\('change',syncCollections\)/);
 assert.match(s,/if\(read.checked\)tbr.checked=false/);
 assert.match(s,/if\(ownedBox.checked\)borrowed.checked=false/);

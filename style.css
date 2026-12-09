@@ -437,3 +437,8 @@ dialog input:not([type=checkbox]):not([type=radio]),dialog select,dialog textare
 .notification-apply-row{justify-content:center}
 button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corner,.genre-options button,.genre-tag,.audit-row,.genre-stat,.book,.dash-book,.dash-tile,.dash-goal-button,.profile-home-option):is(.secondary,.link):not(:disabled){--ttc-action-fill:var(--green);--ttc-action-text:var(--ttc-button-foreground,var(--headerInk,#fff))}
 #requiredUpdateGate button[data-required-now]:not(:disabled){--ttc-action-fill:var(--green);--ttc-action-text:var(--ttc-button-foreground,var(--headerInk,#fff))}
+
+/* Preserve vertical dialog scrolling while constraining horizontal page movement. */
+.book-scroll{min-width:0;max-width:100%;overflow-x:hidden;overscroll-behavior-x:none}
+.arc-pill{color:#f2e8d6}
+.book-detail-list dd{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}

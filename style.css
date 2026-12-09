@@ -478,3 +478,17 @@ dialog.publication-date-popup[open]{box-sizing:border-box;padding:8px!important;
 .bar.goal-progress i{background:var(--ttc-goal-fill,var(--gold))}
 .classic-dashboard .bar.goal-progress{background:var(--ttc-goal-track,color-mix(in srgb,var(--gold) 32%,var(--card)))}
 .classic-dashboard .bar.goal-progress i{background:var(--ttc-goal-fill,var(--green))}
+
+
+/* Add/Edit Book: compact multi-select collections and core fields first. */
+.book-collections-dropdown{width:100%;min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.book-collections-dropdown>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;list-style:none;cursor:pointer;padding:11px;min-height:44px;font-size:16px}
+.book-collections-dropdown>summary::-webkit-details-marker{display:none}
+.book-collections-dropdown>summary::after{content:"";flex:0 0 9px;width:9px;height:9px;border-right:2px solid var(--ink);border-bottom:2px solid var(--ink);transform:rotate(45deg);margin:0 3px 5px}
+.book-collections-dropdown[open]>summary::after{transform:rotate(225deg);margin-top:5px;margin-bottom:0}
+.book-collections-dropdown>summary:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:8px}
+#bookCollectionsSelected{min-width:0;overflow-wrap:anywhere}
+.book-collections-options{padding:4px 12px 10px;border-top:1px solid var(--line)}
+.book-collections-options .check{margin:0;min-height:40px;cursor:pointer}
+.book-collections-options .check input{width:auto;flex-shrink:0;accent-color:var(--green)}
+.book-core-fields{min-width:0}

@@ -400,3 +400,17 @@ button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corn
 .cover-photo-actions,.home-option,.linked-method-row,.profile-submit-actions,.search-pagination,.push-device-actions,.update-version-row{gap:8px}
 .profile-appearance-editor button.profile-home-option{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .profile-appearance-editor button.profile-home-option:active{filter:brightness(.94)}
+
+/* v1.20.0 approved Library and editor layout */
+.library-tool-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 14px;align-items:stretch}
+.library-tool-row>button.library-tool-tile{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:5px;min-width:0;min-height:84px;margin:0;padding:6px 3px;font-size:13px;line-height:1.25;white-space:normal}
+.library-tool-tile svg{flex:none}.library-tool-tile span{overflow-wrap:normal}
+#libraryToolbar{grid-template-columns:repeat(2,minmax(0,1fr))}#libraryToolbar select{min-width:0;width:100%}#libraryToolbar #status{grid-column:1/-1}#clearLibraryFilters{grid-column:1/-1;justify-self:center}
+.library-result-count{text-align:center;font-size:15px;font-weight:500;margin:10px 0 12px;color:var(--ink)}
+.book>span:not(.book-chevron){flex:1;min-width:0;overflow-wrap:anywhere}.book .book-chevron{flex:0 0 auto;color:var(--ink);opacity:.65;font-size:24px;line-height:1;margin-left:auto}
+.cover-url-actions,.reading-session-action{display:flex;align-items:center;justify-content:space-evenly;gap:8px;margin:6px 0 10px;flex-wrap:wrap}
+.reading-session-action{justify-content:center}
+.reading-date-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end}.reading-date-row>div{min-width:0}.reading-date-row label{text-align:center}.reading-date-row input{min-width:0;width:100%}
+.lending-helper{margin:0 0 8px 28px;font-size:12px;font-style:italic}.set-isbn-helper{text-align:center;font-size:12px;font-style:italic;margin:2px 0 10px}
+.isbn-scan-row{display:flex;align-items:center;gap:8px}.isbn-scan-row input{flex:1;min-width:0}.isbn-scan-row button{flex:none;margin:0}
+.book-action-message,.reading-success{padding:14px;text-align:center}.book-action-message .row{justify-content:center}.reading-success-dialog{border:1px solid #268344;background:#e9f5ec;color:#14532d}.reading-success-dialog .photo-dialog-heading{background:#e9f5ec;color:#14532d}.reading-success button{background:#217a3d;color:white}

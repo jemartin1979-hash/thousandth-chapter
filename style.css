@@ -439,7 +439,11 @@ dialog input:not([type=checkbox]):not([type=radio]),dialog select,dialog textare
 #moreTabList.manage-menu-list>button:focus-visible{outline:2px solid var(--ttc-button-foreground,var(--headerInk))!important;outline-offset:-3px!important}
 #moreTabList.manage-menu-list>button:not(:disabled):hover{background:color-mix(in srgb,var(--ttc-button-foreground,var(--headerInk)) 12%,var(--green))!important}
 .alert-group-heading th{background:var(--paper);text-align:left}
-.notification-apply-row{justify-content:center}
+/* Notification actions: two equal columns, equal heights, no wrapping of the row. */
+#pushCategories .notification-apply-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;justify-content:center;gap:10px;width:100%;max-width:350px;margin:14px auto 4px;min-width:0}
+#pushCategories .notification-apply-row>button{display:flex;align-items:center;justify-content:center;min-width:0;width:100%;min-height:38px!important;height:auto!important;box-sizing:border-box;margin:0!important;padding:6px 7px!important;text-align:center;white-space:normal;overflow-wrap:normal;line-height:1.2!important}
+#pushCategories .notification-apply-row>button:not(:disabled),button.primary:not(:disabled){--ttc-action-fill:var(--green);--ttc-action-text:var(--ttc-button-foreground,var(--headerInk,#fff));background:var(--green)!important;color:var(--ttc-button-foreground,var(--headerInk,#fff))!important}
+#pushCategories .notification-apply-row>button:disabled{--ttc-action-fill:color-mix(in srgb,var(--ink) 13%,var(--card));--ttc-action-text:var(--ttc-card-foreground,var(--ink))}
 button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corner,.genre-options button,.genre-tag,.audit-row,.genre-stat,.book,.dash-book,.dash-tile,.dash-goal-button,.profile-home-option):is(.secondary,.link):not(:disabled){--ttc-action-fill:var(--green);--ttc-action-text:var(--ttc-button-foreground,var(--headerInk,#fff))}
 #requiredUpdateGate button[data-required-now]:not(:disabled){--ttc-action-fill:var(--green);--ttc-action-text:var(--ttc-button-foreground,var(--headerInk,#fff))}
 

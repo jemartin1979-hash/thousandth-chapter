@@ -3,6 +3,8 @@
 - Restored filled, theme-specific oval collection labels with contrasting text on the library list, Book Details and shared book cards.
 - Personal book cards and details now use one shared badge renderer, including Currently Reading, format, and special signed/ARC styling.
 - Retained the cream Midnight labels and gold signed-copy treatment; added browser checks for shape, contrast and matching labels.
+- Corrected Notifications Restore Default Settings and Apply: equal-width, equal-height buttons on one centered row, including narrow mobile layouts.
+- Enabled primary confirmation actions use the active theme's primary (green-token) fill and contrasting text; disabled actions remain visibly disabled. Save & Finish uses primary styling.
 
 # Version 1.20.3 — Manage menu correction (beta candidate)
 

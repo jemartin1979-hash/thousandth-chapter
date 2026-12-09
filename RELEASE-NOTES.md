@@ -1,5 +1,7 @@
 # Version 1.20.4 — Consistent collection badges (development candidate)
 
+- Manage dropdown closes when tapping or clicking outside the menu or pressing Escape, without changing the active section.
+
 - Restored filled, theme-specific oval collection labels with contrasting text on the library list, Book Details and shared book cards.
 - Personal book cards and details now use one shared badge renderer, including Currently Reading, format, and special signed/ARC styling.
 - Retained cream Midnight labels and standardized gold badges for Signed Copy, First Edition and ARC, including shared libraries. Browser checks cover shape, contrast, matching labels and collectible colors.

@@ -30,6 +30,15 @@ async function checkViewport(browser, platform) {
     const list=rail.locator('.manage-menu-list');
     assert.equal(await list.isVisible(),false);
     assert.equal(await list.locator('button').first().textContent(),'Account & Updates');
+    // Clicking the title, card body, or bottom navigation dismisses the menu, without changing section.
+    for(const target of [rail.locator('h2'),page.locator('.card:visible h3').first(),page.locator('#nav button')]){
+      await menu.click();assert.equal(await list.isVisible(),true);assert.equal(await menu.getAttribute('aria-expanded'),'true');
+      await target.click({position:{x:5,y:5}});assert.equal(await list.isVisible(),false);assert.equal(await menu.getAttribute('aria-expanded'),'false');
+      assert.deepEqual(await page.locator('.card:visible h3').allTextContents(),['Collection Health']);
+    }
+    await menu.click();await list.evaluate(el=>el.dispatchEvent(new MouseEvent('click',{bubbles:true})));assert.equal(await list.isVisible(),true);
+    await menu.click();assert.equal(await list.isVisible(),false);
+    await menu.click();await menu.press('Escape');assert.equal(await list.isVisible(),false);
     for(const group of groups){
       const name=group[0];
       const key=({'Collection Health':'health','Collection Statistics':'statistics','My Profile':'profile','Connected Libraries':'sharing','Back Up Your Library':'backup','Cloud Account':'account','Feedback & Support':'feedback','Admin Panel':'beta'})[name];

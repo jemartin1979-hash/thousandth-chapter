@@ -51,16 +51,22 @@ function layoutHomeTiles(grid){if(!grid?.isConnected)return;const w=grid.clientW
 function openHomeRow(row){if(row.source!=='own')return openSharedHomeRow(row);librarySource='own';listMode=['recent','finished','reading'].includes(row.kind)?'all':row.kind;libraryFilters={mode:listMode,...(row.kind==='recent'?{sort:'recent'}:row.kind==='finished'?{sort:'finished'}:row.kind==='reading'?{status:'Reading'}:{})};go('library')}
 function homeShelfMarkup(){return homeRowSelection(settings).map((row,i)=>'<section class="dash-panel dash-recent" data-home-row="'+i+'"><div class="row spread"><h2>'+esc(row.source==='own'?homeRowLabels[row.kind]:'Connected Library · '+homeRowLabels[row.kind])+'</h2><button class="link" data-row-view="'+i+'">View all ›</button></div><div class="dash-shelf"><p class="muted">'+(row.source==='own'?'No books in this list yet.':'Checking shared access…')+'</p></div></section>').join('')}
 function sharedRowScope(kind){return ({recent:'recent',finished:'readHistory',reading:'readingStatus',tbr:'tbr',wishlist:'wishlist'})[kind]}
-async function openSharedHomeRow(row){const owner=cloudUser?.uid;if(!owner)return;if(modal.open)closeModal();modal.innerHTML='<div class="row spread"><h2>Shared Books</h2><button class="secondary" onclick="closeModal()">Close</button></div><p class="muted" role="status">Checking access…</p><div data-shared-row></div>';modal.showModal();const out=modal.querySelector('[data-shared-row]'),status=modal.querySelector('[role=status]');try{const data=await connectionCall({action:'homeRow',id:row.source,kind:row.kind,all:true},owner);if(!out.isConnected||!modal.open||cloudUser?.uid!==owner)return;modal.querySelector('h2').textContent=data.libraryName+' · '+homeRowLabels[row.kind];out.innerHTML=data.books.map(b=>connectedBookRow({...b,sourceName:data.libraryName,sourceId:row.source})).join('')||'<p>No books in this shared list.</p>';status.textContent=data.truncated?'View Only · Results limited by the shared-list query.':'View Only'}catch{if(out.isConnected)status.textContent='This list is no longer shared or is unavailable.'}}
+async function openSharedHomeRow(row){
+ const owner=cloudUser?.uid;if(!owner)return;if(modal.open)closeModal();
+ modal.innerHTML='<div class="row spread"><h2>Shared Books</h2><button class="secondary" onclick="closeModal()">Close</button></div><p class="muted" role="status">Checking access…</p><div data-shared-row></div>';modal.showModal();
+ const out=modal.querySelector('[data-shared-row]'),status=modal.querySelector('[role=status]'),cache=startConnectedCache();
+ function draw(){if(!out.isConnected||!modal.open||cloudUser?.uid!==owner)return false;const data=cache?.getHome(row);if(!data){out.replaceChildren();status.textContent='This list is not currently available.';return true}
+  modal.querySelector('h2').textContent=data.libraryName+' · '+homeRowLabels[row.kind];out.innerHTML=rowBooks(row.kind,data.books).map(b=>connectedBookRow({...b,sourceName:data.libraryName,sourceId:row.source})).join('')||'<p>No books in this shared list.</p>';status.textContent=data.truncated?'View Only · Results limited by the shared-list query.':'View Only';return true}
+ draw();if(cache){watchConnectedCache(draw);cache.refresh()}
+}
 function populateHomeShelves(){
  const owner=cloudUser?.uid,sections=[...document.querySelectorAll('[data-home-row]')],config=homeRowSelection(settings);const alive=el=>el.isConnected&&cloudUser?.uid===owner;
  function show(el,row,rows,name=''){if(!alive(el))return;el.querySelector('h2').textContent=(name?name+' · ':'')+homeRowLabels[row.kind];const shelf=el.querySelector('.dash-shelf');shelf.innerHTML=rowBooks(row.kind,rows).slice(0,6).map(b=>'<button class="dash-book" data-home-book="'+esc(b.id||'')+'">'+cover(b,true)+'<span>'+esc(b.title)+'</span></button>').join('')||'<p class="muted">No books in this list yet.</p>';shelf.querySelectorAll('button').forEach(btn=>btn.onclick=()=>row.source==='own'?editBook(btn.dataset.homeBook):openHomeRow(row));el.querySelector('[data-row-view]').onclick=()=>openHomeRow(row)}
  for(let i=0;i<sections.length;i++){const row=config[i],el=sections[i];if(row.source==='own')show(el,row,books);else el.querySelector('[data-row-view]').disabled=true}
  const shared=sections.map((el,i)=>({el,row:config[i]})).filter(x=>x.row.source!=='own');if(!shared.length)return;
- const clear=(el,message)=>{if(!alive(el))return;el.querySelector('.dash-shelf').textContent=message;el.querySelector('[data-row-view]').disabled=true};
- if(!owner||navigator.onLine===false){shared.forEach(x=>clear(x.el,'Connected library unavailable while offline.'));return}
- const refresh=async()=>{shared.forEach(x=>clear(x.el,'Checking shared access…'));if(navigator.onLine===false)return;if(navigator.onLine===false)return;try{const data=await connectionCall({action:'list'},owner);for(const {el,row} of shared){if(!alive(el))continue;const c=data.connections.find(c=>c.id===row.source&&c.direction==='incoming'&&c.status==='accepted');if(!c?.collections.includes(sharedRowScope(row.kind))){clear(el,'This list is not currently shared with you.');continue}try{const result=await connectionCall({action:'homeRow',id:c.id,kind:row.kind},owner);if(!alive(el))continue;show(el,row,result.books,result.libraryName);el.querySelector('[data-row-view]').disabled=false}catch{clear(el,'Shared books unavailable. Open Home again to retry.')}}}catch{shared.forEach(x=>clear(x.el,'Connected libraries unavailable.'))}};
- refresh();const timer=setInterval(()=>{if(!sections.some(alive)){clearInterval(timer);return}if(document.visibilityState!=='hidden')refresh()},120000);window.addEventListener('offline',()=>shared.forEach(x=>clear(x.el,'Connected library unavailable while offline.')),{once:true});
+ const cache=owner?startConnectedCache():null;
+ const draw=()=>{if(!sections.some(alive))return false;for(const {el,row} of shared){if(!alive(el))continue;const data=cache?.getHome(row);if(data){show(el,row,data.books,data.libraryName);el.querySelector('[data-row-view]').disabled=false}else{el.querySelector('.dash-shelf').textContent='Shared list unavailable or loading…';el.querySelector('[data-row-view]').disabled=true}}return true};
+ draw();if(cache){watchConnectedCache(draw);cache.refresh()}
 }
 function homeCustomizationPanel(){
  const owner=cloudUser?.uid,d=document.createElement('div');d.className='card';d.innerHTML='<h3>Customize Home</h3><p>Choose the tiles and horizontal book rows that appear on Home. Your choices sync across devices.</p><h4>Home tiles</h4><div data-tile-settings></div><button type="button" class="secondary" data-reset-tiles>Restore Default Tiles</button><h4>Home book rows</h4><div data-row-settings></div><button type="button" class="secondary" data-reset-rows>Restore Default Rows</button><p><button type="button" data-save-home data-confirm-action>Save Home Layout</button></p>';$('#app').append(d);
@@ -269,6 +275,115 @@ function openLending(initial='borrowing'){
 function connectedBookRow(b){
  return '<details class="card connected-book"><summary><div class="row">'+cover(b)+'<div><strong>'+esc(b.title||'Untitled')+'</strong><small class="connected-owner">'+esc(b.author||'Unknown author')+' · '+esc(b.sourceName)+'</small><small class="view-only">View Only</small><div class="collection-pill-group">'+shareChoices.filter(([k])=>b[k]).map(([,label])=>collectionPill(label)).join('')+collectionPill(b.format||'Physical')+(b.signed?collectionPill('✒ Signed Copy','signed'):'')+(b.firstEdition?collectionPill('First Edition','first'):'')+(b.arc?collectionPill('ARC','arc'):'')+'</div></div></div></summary><div>'+[['edition','Edition'],['genre','Genre'],['isbn','ISBN'],['publisher','Publisher'],['published','Published'],['pages','Pages'],['series','Series']].filter(([k])=>b[k]).map(([k,label])=>'<p>'+label+': '+esc(b[k])+'</p>').join('')+'<p>'+esc(b.description||'')+'</p></div></details>';
 }
+// Account-scoped, permission-checked connected library cache. Only server-projected records are stored.
+const SHARED_CHECK_MS=60000,SHARED_FULL_MS=10*60000,SHARED_GRANT_MS=90000;
+function createConnectedCache({call,read,write,active,online,homeRows,now=()=>Date.now(),notify=()=>{}}){
+ const records=new Map(),valid=new Map(),home=new Map(),failures=new Set();
+ let connections=[],ready=false,error=false,pending=null,loaded=false,lastCheck=-Infinity,lastHome='',epoch=0;
+ const scopes=c=>JSON.stringify([...new Set(c.collections||[])].sort());
+ const inventory=c=>(c.collections||[]).some(k=>['owned','tbr','wishlist'].includes(k));
+ const same=(a,b)=>equalCanonical(a,b);
+ const alive=()=>active()&&online();
+ const permitted=(c)=>alive()&&valid.get(c.id)>now();
+ const rows=c=>permitted(c)?(records.get(c.id)?.rows||[]):null;
+ const getHome=row=>{
+  if(!alive())return null;
+  const c=connections.find(x=>x.id===row.source&&x.collections.includes(sharedRowScope(row.kind)));if(!c)return null;
+  const entry=records.get(c.id),data=rows(c);
+  if(['tbr','wishlist'].includes(row.kind)&&data&&!entry.partial)return {books:data.filter(b=>b[row.kind]),libraryName:entry.name,truncated:false};
+  const item=home.get(row.source+':'+row.kind);
+  return item&&item.expires>now()&&item.scope===scopes(c)?item.data:null;
+ };
+ function snapshot(){const allowed=alive()?connections:[];return {connections:allowed,ready:ready&&alive(),error:error||!online(),pending:!!pending,entries:allowed.map(c=>({id:c.id,rows:rows(c),partial:permitted(c)&&!!records.get(c.id)?.partial,failed:failures.has(c.id)}))}}
+ function invalidate(){epoch++;valid.clear();home.clear();connections=[];ready=false;lastCheck=-Infinity;notify()}
+ function refresh(force=false){
+  if(!alive())return Promise.resolve();
+  if(pending)return pending;
+  const configured=homeRows().filter(r=>r.source!=='own'),homeKey=JSON.stringify(configured);
+  if(!force&&now()-lastCheck<SHARED_CHECK_MS&&homeKey===lastHome)return Promise.resolve();
+  lastCheck=now();lastHome=homeKey;const run=epoch,live=()=>alive()&&epoch===run;
+  pending=(async()=>{
+   if(!loaded){loaded=true;try{const saved=await read();if(!live())return;for(const [id,entry] of Array.isArray(saved)?saved:[])if(typeof id==='string'&&entry&&Array.isArray(entry.rows)&&typeof entry.scope==='string'&&Number.isFinite(entry.fullAt))records.set(id,entry)}catch{}}
+   if(!live())return;
+   try{
+    const result=await call({action:'list'});if(!live())return;
+    if(!Array.isArray(result.connections))throw Error('Invalid connection response');
+    connections=result.connections.filter(c=>c.direction==='incoming'&&c.status==='accepted'&&Array.isArray(c.collections));
+    ready=true;error=false;failures.clear();
+    const byId=new Map(connections.map(c=>[c.id,c]));
+    for(const [id,e] of records)if(!byId.has(id)||scopes(byId.get(id))!==e.scope){records.delete(id);valid.delete(id)}
+    for(const id of valid.keys())if(!byId.has(id))valid.delete(id);
+    for(const [key,h] of home){const c=byId.get(h.id);if(!c||scopes(c)!==h.scope)home.delete(key)}
+    notify();
+    // Sequential prefetch bounds network load, and each first page revalidates the grant.
+    for(const c of connections){
+     if(!live())return;
+     if(!inventory(c)){records.delete(c.id);valid.delete(c.id);continue}
+     try{
+      const first=await call({action:'view',id:c.id,cursor:null});if(!live())return;
+      const expected=c.collections.filter(k=>['owned','tbr','wishlist'].includes(k)).sort();
+      const verify=p=>Array.isArray(p.books)&&Array.isArray(p.collections)&&same([...p.collections].sort(),expected);
+      if(!verify(first))throw Object.assign(Error('Sharing permissions changed'),{code:'permission-denied'});
+      const old=records.get(c.id),signature={books:first.books,nextCursor:first.nextCursor||null,name:first.libraryName};
+      const unchanged=old&&old.scope===scopes(c)&&same(old.first,signature);
+      // Reuse a complete local snapshot when the live grant and first page still match.
+      if(unchanged){valid.set(c.id,now()+SHARED_GRANT_MS);notify()}
+      if(!force&&unchanged&&now()-old.fullAt<SHARED_FULL_MS)continue;
+      if(!unchanged){valid.delete(c.id);notify()}
+      const data=first.books.slice();let cursor=first.nextCursor,partial=false,seen=new Set();
+      while(cursor){if(data.length>=10000){partial=true;break}if(seen.has(cursor))throw Error('Invalid shared cursor');seen.add(cursor);
+       const page=await call({action:'view',id:c.id,cursor});if(!live())return;
+       if(!verify(page))throw Object.assign(Error('Sharing permissions changed'),{code:'permission-denied'});
+       data.push(...page.books);cursor=page.nextCursor;
+      }
+      records.set(c.id,{scope:scopes(c),first:signature,fullAt:now(),name:first.libraryName||c.libraryName,partial,rows:data.slice(0,10000).map(b=>({...b,sourceId:c.id,sourceName:first.libraryName||c.libraryName}))});
+      valid.set(c.id,now()+SHARED_GRANT_MS);notify();
+     }catch(e){if(!live())return;valid.delete(c.id);failures.add(c.id);if(String(e?.code||'').endsWith('permission-denied'))records.delete(c.id);notify()}
+    }
+    for(const row of configured){
+     if(!live())return;const c=byId.get(row.source),key=row.source+':'+row.kind;
+     if(!c||!c.collections.includes(sharedRowScope(row.kind))){home.delete(key);continue}
+     if(['tbr','wishlist'].includes(row.kind)&&rows(c)&&!records.get(c.id)?.partial)continue;
+     try{const data=await call({action:'homeRow',id:c.id,kind:row.kind,all:true});if(!live())return;if(!Array.isArray(data.books))throw Error('Invalid shared list');home.set(key,{id:c.id,scope:scopes(c),expires:now()+SHARED_GRANT_MS,data});notify()}
+     catch{if(!live())return;home.delete(key);notify()}
+    }
+    if(live())try{await write([...records])}catch{} // memory cache still works if device storage is unavailable.
+   }catch{if(live()){valid.clear();home.clear();connections=[];ready=false;error=true;notify()}}
+  })().finally(()=>{pending=null;if(active())notify()});
+  return pending;
+ }
+ return {refresh,snapshot,getHome,invalidate};
+}
+let connectedCache=null,connectedCacheOwner='',connectedCacheTimer=null;
+const connectedCacheListeners=new Set();
+function emitConnectedCache(){for(const fn of connectedCacheListeners)try{if(fn()===false)connectedCacheListeners.delete(fn)}catch(e){console.warn('Shared library display unavailable',e)}}
+function watchConnectedCache(fn){connectedCacheListeners.add(fn);fn()}
+function connectedCacheDisk(owner,mode,value){
+ return new Promise((resolve,reject)=>{
+  if(!db){resolve(null);return}
+  const tx=db.transaction('state',mode==='read'?'readonly':'readwrite'),os=tx.objectStore('state'),key='shared-library-cache-v1:'+owner;
+  const req=mode==='read'?os.get(key):mode==='delete'?os.delete(key):os.put(value,key);
+  tx.oncomplete=()=>resolve(req.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Shared cache storage unavailable'));
+ });
+}
+function stopConnectedCache(purge=false){
+ const old=connectedCacheOwner;connectedCache?.invalidate();connectedCache=null;connectedCacheOwner='';clearInterval(connectedCacheTimer);connectedCacheTimer=null;
+ window.removeEventListener('focus',resumeConnectedCache);window.removeEventListener('online',resumeConnectedCache);window.removeEventListener('offline',offlineConnectedCache);document.removeEventListener('visibilitychange',resumeConnectedCache);
+ if(purge&&old)connectedCacheDisk(old,'delete').catch(()=>{});emitConnectedCache();
+}
+function offlineConnectedCache(){connectedCache?.invalidate();emitConnectedCache()}
+function resumeConnectedCache(){if(document.visibilityState!=='hidden')startConnectedCache()?.refresh()}
+function startConnectedCache(){
+ const owner=cloudUser?.uid;if(!owner||!cloudReady||auth?.currentUser?.uid!==owner)return null;
+ if(connectedCache&&connectedCacheOwner===owner)return connectedCache;
+ if(connectedCache)stopConnectedCache(true);
+ connectedCacheOwner=owner;
+ connectedCache=createConnectedCache({call:data=>connectionCall(data,owner),read:()=>connectedCacheDisk(owner,'read'),write:value=>connectedCacheDisk(owner,'write',value),active:()=>cloudReady&&cloudUser?.uid===owner&&auth?.currentUser?.uid===owner&&connectedCacheOwner===owner,online:()=>navigator.onLine!==false,homeRows:()=>homeRowSelection(settings),notify:emitConnectedCache});
+ const cache=connectedCache;cache.refresh();
+ connectedCacheTimer=setInterval(resumeConnectedCache,SHARED_CHECK_MS);window.addEventListener('focus',resumeConnectedCache);window.addEventListener('online',resumeConnectedCache);window.addEventListener('offline',offlineConnectedCache);document.addEventListener('visibilitychange',resumeConnectedCache);
+ return cache;
+}
+
 function libraryMatches(b,f){
  const mode=f.mode||'all',own=!b.sourceId;
  const matches=mode==='lendable'?own&&lendableCopy(b):mode==='wishlistMatches'?wishlistMatchesShared(b):mode==='digital'?b.owned&&!b.borrowed&&media(b)!=='physical':mode==='read'?own&&b.status==='Finished':mode==='borrowed'||mode==='bookClub'?own&&b[mode]===true:mode==='owned'?b.owned&&!b.borrowed:mode==='all'||mode==='favorites'&&own&&b.rating===5||mode==='arc'&&b.owned&&!b.borrowed&&b.arc===true||(['physical','ebook','audio'].includes(mode)?b.owned&&!b.borrowed&&media(b)===mode:['signed','firstEdition'].includes(mode)?b.owned&&!b.borrowed&&media(b)==='physical'&&b[mode]===true:b[mode]===true);
@@ -297,49 +412,33 @@ function library(){
   toolbar.querySelector('#clearLibraryFilters').onclick=()=>{libraryFilters={};if(privateOnly)listMode='all';renderFilters()};update();
  }
  function setTitle(){const selected=connections.find(c=>c.id===librarySource);document.querySelector('header small').textContent=librarySource==='all'?'All Accessible Libraries':selected?.libraryName||settings.libraryName||'My Personal Library'}
- async function loadBooks(){
-  const run=++generation,source=librarySource;setTitle();rows=source==='own'||source==='all'?[...books]:[];results.replaceChildren();toolbar.replaceChildren();
-  if(source==='own'){status.textContent='Your own collection';renderFilters();return}
-  const selected=source==='all'?connections:connections.filter(c=>c.id===source);
-  status.textContent='Loading connected libraries…';
-  const failures=[];let partial=false;
-  for(const c of selected){
-   const loaded=[];let cursor=null;
-   try{do{const page=await connectionCall({action:'view',id:c.id,cursor},owner);if(!alive()||run!==generation)return;loaded.push(...page.books.map(b=>({...b,sourceId:c.id,sourceName:page.libraryName})));cursor=page.nextCursor;status.textContent='Loading connected libraries… '+(rows.length+loaded.length)+' books';if(loaded.length>=10000&&cursor){partial=true;break}}while(cursor);rows.push(...loaded)}catch(e){failures.push(c.libraryName)}
+ const cache=startConnectedCache();
+ function loadBooks(reset=false){
+  if(!alive())return;
+  const state=cache?.snapshot()||{connections:[],entries:[],ready:false,error:true};
+  const next=state.connections.filter(c=>c.collections.some(k=>['owned','tbr','wishlist'].includes(k)));
+  const changed=!equalCanonical(connections,next);connections=next;
+  $('#discoverWishlist').disabled=!connections.some(c=>c.collections.includes('owned'));
+  const allowed=['own',...(connections.length?['all']:[]),...connections.map(c=>c.id)];
+  if(state.ready&&!allowed.includes(librarySource)){librarySource='own';libraryFilters={};reset=true}
+  if(changed||reset||picker.options.length===1&&connections.length){picker.innerHTML='<optgroup label="My Library">'+options([['own',settings.libraryName||'My Personal Library']])+'</optgroup>'+(connections.length?'<optgroup label="Connected Libraries">'+options(connections.map(c=>[c.id,c.libraryName]))+'</optgroup>'+options([['all','All Accessible Libraries']]):'');picker.value=librarySource}
+  setTitle();
+  const source=librarySource,selected=source==='own'?[]:source==='all'?connections:connections.filter(c=>c.id===source),entries=state.entries.filter(e=>selected.some(c=>c.id===e.id));
+  const fresh=(source==='own'||source==='all'?[...books]:[]).concat(entries.flatMap(e=>e.rows||[]));
+  const waiting=source!=='own'&&(!state.ready||entries.some(e=>e.rows===null&&!e.failed));
+  const failed=state.error||entries.some(e=>e.failed),partial=entries.some(e=>e.partial);
+  const openKeys=new Set([...results.querySelectorAll('details[open]')].map(d=>d.querySelector('summary')?.textContent));
+  if(reset||!equalCanonical(rows,fresh)||!toolbar.children.length){
+   rows=fresh;renderFilters();results.querySelectorAll('details').forEach(d=>{if(openKeys.has(d.querySelector('summary')?.textContent))d.open=true})
   }
-  if(!alive()||run!==generation)return;
-  status.textContent=(source==='all'?'Your books and connected libraries · Shared books are View Only':'View Only · '+shareChoices.filter(([k])=>selected[0]?.collections.includes(k)).map(([,l])=>l).join(', '))+(failures.length?' · Could not load: '+failures.join(', ')+'. Automatic retry pending.':'')+(partial?' · Results limited to 10,000 books per library.':'');$('#retrySharedBooks').hidden=!failures.length;renderFilters();
+  status.textContent=(source==='own'?'Your own collection':source==='all'?'Your books and connected libraries · Shared books are View Only':'View Only · '+shareChoices.filter(([k])=>selected[0]?.collections.includes(k)).map(([,l])=>l).join(', '))+(waiting?' · Loading shared books…':'')+(failed?' · Shared access or books unavailable. Automatic retry pending.':'')+(partial?' · Results limited to 10,000 books per library.':'');
+  $('#retrySharedBooks').hidden=!failed;
  }
- $('#discoverWishlist').onclick=()=>{if(!connections.length)return;librarySource='all';picker.value='all';libraryFilters={mode:'wishlistMatches'};loadBooks()};$('#retrySharedBooks').onclick=()=>refreshShared(true);picker.onchange=()=>{librarySource=picker.value;libraryFilters={};loadBooks()};if(librarySource==='own')loadBooks();else status.textContent='Checking library access…';
- let sharedRefreshing=false;
- async function refreshShared(force=false){
-  if(!alive()||sharedRefreshing||!force&&(document.visibilityState==='hidden'||navigator.onLine===false||modal.open||toolbar.contains(document.activeElement)))return;
-  sharedRefreshing=true;
-  try{
-   const data=await connectionCall({action:'list'},owner);if(!alive())return;
-   const next=data.connections.filter(c=>c.direction==='incoming'&&c.status==='accepted');
-   const changed=!equalCanonical(connections,next);connections=next;
-   $('#discoverWishlist').disabled=!connections.some(c=>c.collections.includes('owned'));
-   const allowed=['own',...(connections.length?['all']:[]),...connections.map(c=>c.id)];
-   if(!allowed.includes(librarySource)){librarySource='own';libraryFilters={};await loadBooks()}
-   if(changed||force){picker.innerHTML='<optgroup label="My Library">'+options([['own',settings.libraryName||'My Personal Library']])+'</optgroup>'+(connections.length?'<optgroup label="Connected Libraries">'+options(connections.map(c=>[c.id,c.libraryName]))+'</optgroup>'+options([['all','All Accessible Libraries']]):'');picker.value=librarySource}
-   if(librarySource!=='own'){
-    const source=librarySource,run=++generation,selected=source==='all'?connections:connections.filter(c=>c.id===source),fresh=source==='all'?[...books]:[];
-    let failed=false,partial=false;
-    for(const c of selected){let cursor=null,count=0;const loaded=[];try{do{const page=await connectionCall({action:'view',id:c.id,cursor},owner);if(!alive()||run!==generation||source!==librarySource)return;loaded.push(...page.books.map(b=>({...b,sourceId:c.id,sourceName:page.libraryName})));count+=page.books.length;cursor=page.nextCursor;if(count>=10000&&cursor){partial=true;break}}while(cursor);fresh.push(...loaded)}catch{failed=true}}
-    if(!alive()||run!==generation||source!==librarySource)return;
-    const openKeys=new Set([...results.querySelectorAll('details[open]')].map(d=>d.querySelector('summary')?.textContent));
-    if(!equalCanonical(rows,fresh)||!toolbar.children.length){rows=fresh;renderFilters();results.querySelectorAll('details').forEach(d=>{if(openKeys.has(d.querySelector('summary')?.textContent))d.open=true})}
-    setTitle();status.textContent=(source==='all'?'Your books and connected libraries · Shared books are View Only':'View Only · '+shareChoices.filter(([k])=>selected[0]?.collections.includes(k)).map(([,l])=>l).join(', '))+(failed?' · Some shared books unavailable. Automatic retry pending.':'')+(partial?' · Results limited to 10,000 books per library.':'');
-    $('#retrySharedBooks').hidden=!failed;
-   }else $('#retrySharedBooks').hidden=true;
-  }catch{if(alive()){connections=[];$('#discoverWishlist').disabled=true;librarySource='own';picker.innerHTML=options([['own',settings.libraryName||'My Personal Library']]);picker.value='own';await loadBooks();status.textContent='Connected libraries unavailable. Automatic retry pending.';$('#retrySharedBooks').hidden=false}}
-  finally{sharedRefreshing=false}
- }
- refreshShared(true);
- const timer=setInterval(()=>{if(!alive()){clearInterval(timer);window.removeEventListener('focus',resume);document.removeEventListener('visibilitychange',resume);return}refreshShared()},30000);
- const resume=()=>{if(alive())refreshShared()};window.addEventListener('focus',resume);document.addEventListener('visibilitychange',resume);
-
+ $('#discoverWishlist').onclick=()=>{if(!connections.length)return;librarySource='all';picker.value='all';libraryFilters={mode:'wishlistMatches'};loadBooks(true)};
+ $('#retrySharedBooks').onclick=()=>cache?.refresh(true);
+ picker.onchange=()=>{librarySource=picker.value;libraryFilters={};loadBooks(true)};
+ loadBooks(true);
+ if(cache){watchConnectedCache(()=>{if(!alive())return false;loadBooks();return true});cache.refresh()}
 }
 
 let rapid={added:0,duplicates:0,review:0},rapidActive=false,lookupSequence=0;
@@ -1862,6 +1961,7 @@ function adopt(data){books=clone(mergePending(data.books,pendingAdds));settings=
 async function refreshCloud(force=false){
  if(yearNow!==new Date().getFullYear()&&cloudReady&&tab==='home'&&!modal.open)render();
  if(!cloudReady||cloudBusy||!cloudUser)return;
+ startConnectedCache()?.refresh();
  if(navigator.onLine===false){offlineCached=true;status(syncLabel());return}
  // Retry even if the user is on Add/Manage or has a dialog open. Do not
  // rerender a form or replace its in-progress inputs.
@@ -2023,7 +2123,7 @@ function profilePanel(){if(cloudUser)$('#app').append(buildProfileForm(cloudUser
 async function completeLibraryStartup(user){
  await cacheSnapshot(user.uid,{books:books.filter(b=>!pendingAdds.some(x=>x.id===b.id)),settings,hasSettings:true});
  if(cloudUser?.uid!==user.uid)return;
- cloudReady=true;tab=new URLSearchParams(location.search).get('section')==='sharing'?'more':'home';if(tab==='more')moreTab='sharing';status(syncLabel());render();initializeNativePush();clearInterval(refreshTimer);refreshTimer=setInterval(()=>refreshCloud(),15000);syncPendingBooks();if(legacy?.books?.length)toast('Existing local books available to import under Manage.');
+ cloudReady=true;startConnectedCache();tab=new URLSearchParams(location.search).get('section')==='sharing'?'more':'home';if(tab==='more')moreTab='sharing';status(syncLabel());render();initializeNativePush();clearInterval(refreshTimer);refreshTimer=setInterval(()=>refreshCloud(),15000);syncPendingBooks();if(legacy?.books?.length)toast('Existing local books available to import under Manage.');
 }
 function invitationPanel(){
  const user=cloudUser;
@@ -2179,7 +2279,7 @@ function showStartupStatus() {
   if ($('#app').querySelector('#testingNotice')) return;
   $('#app').innerHTML = '<p class="startup-status" role="status">Opening your library…</p>';
 }
-async function startCloud(){try{checkAndroidAtStartup();initializeIOSUpdates()}catch(e){console.warn("Optional update initialization failed",e)};if(!globalThis.Capacitor?.isNativePlatform?.()){refreshWebUpdate();window.addEventListener('focus',refreshWebUpdate)}try{db=await iosStartupDeadline(openDB(),'Opening local library');legacy=await iosStartupDeadline(read(),'Reading local library');if(!globalThis.Capacitor?.isNativePlatform?.()&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});const [a,b,c]=await iosStartupDeadline(Promise.all([firebaseModule('app'),firebaseModule('auth'),firebaseModule('firestore')]),'Loading Firebase modules');sdk={...a,...b,...c};const config=globalThis.TTC_TEST_CONFIG;if(!config?.projectId||config.projectId==='thousandth-chapter')throw Error('Version 1.7 requires a separate test Firebase project. Production library is protected.');const firebaseApp=a.initializeApp(config);auth=isIOSNative()?b.initializeAuth(firebaseApp,{persistence:[b.browserLocalPersistence,b.indexedDBLocalPersistence]}):b.getAuth(firebaseApp);store=c.getFirestore(firebaseApp);const actionParams=new URLSearchParams(location.search);if(actionParams.has('mode')&&actionParams.has('oobCode')){await authActionScreen(actionParams);return}if(actionParams.has('share')){history.replaceState(null,'',location.pathname);}if(isIOSNative()){await iosStartupDeadline(auth.authStateReady(),'Checking your sign-in session')}else await b.setPersistence(auth,b.browserLocalPersistence);b.onAuthStateChanged(auth,async user=>{clearInterval(refreshTimer);cloudReady=false;cloudBusy=false;pendingAdds=[];offlineCached=false;offlineConflicts.clear();stopPushPreferences();pushMessage='';cloudUser=user;rapidActive=false;rapid={added:0,duplicates:0,review:0};if(user?.uid){try{const prior=JSON.parse(localStorage.getItem('ttc-rapid-progress:'+user.uid)||'null');if(prior&&['added','duplicates','review'].every(k=>Number.isSafeInteger(prior[k])&&prior[k]>=0)){rapid=prior;rapidActive=true}}catch{}}librarySource='own';libraryFilters={};listMode='owned';books=[];settings=defaults();cloudBase={books:[],settings:defaults()};if(modal.open)closeModal();if(enrollmentPending)return;if(!user){loginScreen(actionParams.has('share')?'Public library links are retired. Sign in to view libraries shared directly with your account.':'');return}$('#nav').innerHTML='';showStartupStatus();let savedState=null;try{if(!user.emailVerified&&user.email){verificationScreen(user);return}savedState=await offlineRecord(user.uid).catch(()=>null);if(cloudUser?.uid!==user.uid)return;pendingAdds=savedState?.pending||[];if(navigator.onLine===false)throw Object.assign(Error('Offline'),{code:'unavailable'});const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',user.uid)));const enrollment=access.exists()?(access.data().enabled===true?'accepted':'suspended'):await enrollAccount(user);if(enrollment==='pending'){pendingApprovalScreen(user);return}if(enrollment!=='accepted'){const message={closed:'Registration is closed. Contact the administrator.',suspended:'This account is suspended. Contact the administrator.',verify:'Verify your email before continuing.',pending:'Your access request is awaiting administrator approval. Sign in again after approval.',declined:'Your access request was declined. Contact the administrator.',unavailable:'Registration is temporarily unavailable. Contact the administrator.',unlisted:'This email is not on the approved tester list. Sign in with the email you used for testing, or contact the organizer.'}[enrollment]||'Access unavailable.';await sdk.signOut(auth);loginScreen(message);return}const data=await offlineDeadline(pullCloud());if(cloudUser?.uid!==user.uid)return;const fresh=!data.hasSettings&&data.books.length===0&&(!access.exists()||access.data().joinedAt!=null);if(fresh||data.settings.onboardingComplete===false){const ref=cloudRefs().settings;await sdk.runTransaction(store,async tx=>{const current=await tx.get(ref);if(!current.exists())tx.set(ref,{libraryName:'My Personal Library',ownershipGoal:1000,goals:{},onboardingComplete:false})});if(cloudUser?.uid!==user.uid)return;const latest=await pullCloud();adopt(latest);if(!profileComplete(settings.userProfile)){profileSetupScreen(user);return}if(latest.settings.onboardingComplete===false){onboardingScreen(user);return}}else adopt(data);if(!profileComplete(settings.userProfile)){profileSetupScreen(user);return}await completeLibraryStartup(user)}catch(e){if(cloudUser?.uid!==user.uid)return;if(networkFailure(e)&&savedState?.snapshot&&savedState.snapshot.settings?.onboardingComplete!==false){pendingAdds=savedState.pending;offlineCached=true;adopt(savedState.snapshot);cloudReady=true;tab='home';status(syncLabel());render();refreshTimer=setInterval(()=>refreshCloud(),15000);return}$('#app').textContent='Unable to load cloud library: '+e.message;const btn=document.createElement('button');btn.textContent='Retry';btn.onclick=()=>location.reload();$('#app').append(btn)}});window.addEventListener('focus',()=>refreshCloud());window.addEventListener('online',()=>refreshCloud(true));window.addEventListener('offline',()=>{if(cloudReady){offlineCached=true;status(syncLabel())}});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshCloud()});}catch(e){$('#app').textContent='Unable to connect: '+e.message;const btn=document.createElement('button');btn.textContent='Retry';btn.onclick=()=>location.reload();$('#app').append(btn)}}
+async function startCloud(){try{checkAndroidAtStartup();initializeIOSUpdates()}catch(e){console.warn("Optional update initialization failed",e)};if(!globalThis.Capacitor?.isNativePlatform?.()){refreshWebUpdate();window.addEventListener('focus',refreshWebUpdate)}try{db=await iosStartupDeadline(openDB(),'Opening local library');legacy=await iosStartupDeadline(read(),'Reading local library');if(!globalThis.Capacitor?.isNativePlatform?.()&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});const [a,b,c]=await iosStartupDeadline(Promise.all([firebaseModule('app'),firebaseModule('auth'),firebaseModule('firestore')]),'Loading Firebase modules');sdk={...a,...b,...c};const config=globalThis.TTC_TEST_CONFIG;if(!config?.projectId||config.projectId==='thousandth-chapter')throw Error('Version 1.7 requires a separate test Firebase project. Production library is protected.');const firebaseApp=a.initializeApp(config);auth=isIOSNative()?b.initializeAuth(firebaseApp,{persistence:[b.browserLocalPersistence,b.indexedDBLocalPersistence]}):b.getAuth(firebaseApp);store=c.getFirestore(firebaseApp);const actionParams=new URLSearchParams(location.search);if(actionParams.has('mode')&&actionParams.has('oobCode')){await authActionScreen(actionParams);return}if(actionParams.has('share')){history.replaceState(null,'',location.pathname);}if(isIOSNative()){await iosStartupDeadline(auth.authStateReady(),'Checking your sign-in session')}else await b.setPersistence(auth,b.browserLocalPersistence);b.onAuthStateChanged(auth,async user=>{clearInterval(refreshTimer);cloudReady=false;cloudBusy=false;pendingAdds=[];offlineCached=false;offlineConflicts.clear();stopPushPreferences();pushMessage='';if(connectedCache)stopConnectedCache(!user||user.uid!==cloudUser?.uid);cloudUser=user;rapidActive=false;rapid={added:0,duplicates:0,review:0};if(user?.uid){try{const prior=JSON.parse(localStorage.getItem('ttc-rapid-progress:'+user.uid)||'null');if(prior&&['added','duplicates','review'].every(k=>Number.isSafeInteger(prior[k])&&prior[k]>=0)){rapid=prior;rapidActive=true}}catch{}}librarySource='own';libraryFilters={};listMode='owned';books=[];settings=defaults();cloudBase={books:[],settings:defaults()};if(modal.open)closeModal();if(enrollmentPending)return;if(!user){loginScreen(actionParams.has('share')?'Public library links are retired. Sign in to view libraries shared directly with your account.':'');return}$('#nav').innerHTML='';showStartupStatus();let savedState=null;try{if(!user.emailVerified&&user.email){verificationScreen(user);return}savedState=await offlineRecord(user.uid).catch(()=>null);if(cloudUser?.uid!==user.uid)return;pendingAdds=savedState?.pending||[];if(navigator.onLine===false)throw Object.assign(Error('Offline'),{code:'unavailable'});const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',user.uid)));const enrollment=access.exists()?(access.data().enabled===true?'accepted':'suspended'):await enrollAccount(user);if(enrollment==='pending'){pendingApprovalScreen(user);return}if(enrollment!=='accepted'){const message={closed:'Registration is closed. Contact the administrator.',suspended:'This account is suspended. Contact the administrator.',verify:'Verify your email before continuing.',pending:'Your access request is awaiting administrator approval. Sign in again after approval.',declined:'Your access request was declined. Contact the administrator.',unavailable:'Registration is temporarily unavailable. Contact the administrator.',unlisted:'This email is not on the approved tester list. Sign in with the email you used for testing, or contact the organizer.'}[enrollment]||'Access unavailable.';await sdk.signOut(auth);loginScreen(message);return}const data=await offlineDeadline(pullCloud());if(cloudUser?.uid!==user.uid)return;const fresh=!data.hasSettings&&data.books.length===0&&(!access.exists()||access.data().joinedAt!=null);if(fresh||data.settings.onboardingComplete===false){const ref=cloudRefs().settings;await sdk.runTransaction(store,async tx=>{const current=await tx.get(ref);if(!current.exists())tx.set(ref,{libraryName:'My Personal Library',ownershipGoal:1000,goals:{},onboardingComplete:false})});if(cloudUser?.uid!==user.uid)return;const latest=await pullCloud();adopt(latest);if(!profileComplete(settings.userProfile)){profileSetupScreen(user);return}if(latest.settings.onboardingComplete===false){onboardingScreen(user);return}}else adopt(data);if(!profileComplete(settings.userProfile)){profileSetupScreen(user);return}await completeLibraryStartup(user)}catch(e){if(cloudUser?.uid!==user.uid)return;if(networkFailure(e)&&savedState?.snapshot&&savedState.snapshot.settings?.onboardingComplete!==false){pendingAdds=savedState.pending;offlineCached=true;adopt(savedState.snapshot);cloudReady=true;startConnectedCache();tab='home';status(syncLabel());render();refreshTimer=setInterval(()=>refreshCloud(),15000);return}$('#app').textContent='Unable to load cloud library: '+e.message;const btn=document.createElement('button');btn.textContent='Retry';btn.onclick=()=>location.reload();$('#app').append(btn)}});window.addEventListener('focus',()=>refreshCloud());window.addEventListener('online',()=>refreshCloud(true));window.addEventListener('offline',()=>{if(cloudReady){offlineCached=true;status(syncLabel())}});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshCloud()});}catch(e){$('#app').textContent='Unable to connect: '+e.message;const btn=document.createElement('button');btn.textContent='Retry';btn.onclick=()=>location.reload();$('#app').append(btn)}}
 
 
 const themes={Classic:['#183b28','#b58b43','#f3ead6','#183526','#f8efd9','#fff0d0'],Bohemian:['#783d67','#d88436','#fff0df','#49283c','#fffaf2','#ffffff'],Garden:['#416b59','#b36b88','#f4f7eb','#263e34','#fffdf7','#ffffff'],Romantasy:['#342544','#9b65bc','#f1e6f7','#352544','#fffaff','#ffffff'],Cottage:['#8c4d45','#c58c45','#fff0df','#472b28','#fffaf3','#ffffff'],Rainbow:['#344663','#ce667e','#f5f4ff','#253448','#ffffff','#ffffff'],Lavender:['#69528e','#b17caa','#f7efff','#36274c','#fffaff','#ffffff'],Ocean:['#17647a','#288f92','#e6f7f7','#163e50','#ffffff','#ffffff'],Berry:['#772f58','#c15b83','#fff0f4','#4c253d','#fffaff','#ffffff'],Midnight:['#25243b','#c49a55','#222335','#f4eadb','#303149','#ffffff']};
@@ -2395,7 +2495,7 @@ function connectedLibrariesPanel(){
  function button(label,action,style='secondary'){const b=document.createElement('button');b.type='button';b.className=style;b.textContent=label;b.onclick=action;return b}
  async function change(id,action,question){
   if(busy||(question&&!confirm(question)))return;busy=true;info.textContent='Updating connection…';
-  try{await call({id,action});busy=false;await load();if(d.isConnected)toast('Connection updated')}
+  try{await call({id,action});connectedCache?.invalidate();startConnectedCache()?.refresh();busy=false;await load();if(d.isConnected)toast('Connection updated')}
   catch(e){info.textContent=e.message||'Connection could not be updated.'}finally{busy=false}
  }
  async function load(){

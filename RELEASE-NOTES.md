@@ -1,5 +1,7 @@
 # Version 1.20.5 — Confirmation button color correction (development candidate)
 
+- Prefetch connected libraries after sign-in, regardless of selected page. Reuse authorized projected book snapshots in memory and IndexedDB across screen switches and app restarts; check access periodically, fail closed offline or on grant errors, and clear prior-account data on sign-out. Configured shared Home rows use the same cache where possible. The existing backend still requires paged reads for full refreshes; validate the first page every minute and refresh full snapshots at least every ten minutes while active or on explicit retry.
+
 - Lavender open-book ratings use the deeper purple (#69528e) instead of the light accent. Other themes are unchanged.
 - Borrowing & Lending Refresh and Clear History appear side by side, equally sized, centered and evenly spaced; More History remains a separate pagination action. Clear History retains its destructive styling and confirmation.
 

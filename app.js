@@ -836,11 +836,19 @@ let scanIdle=null,scanGeneration=0;
 function pauseScan(){const track=stream?.getVideoTracks?.()[0];if(track?.getSettings?.().torch)track.applyConstraints({advanced:[{torch:false}]}).catch(()=>{});scanGeneration++;if(scanStop){scanStop();scanStop=null}clearTimeout(scanIdle);if(stream)scanIdle=setTimeout(stopScan,180000)}
 function stopScan(){pauseScan();clearTimeout(scanIdle);if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}}
 const modal=$('#modal');modal.addEventListener('cancel',()=>stopScan());function closeModal(keepCamera=false){delete modal.dataset.bookDetails;modal.oninput=modal.onchange=modal.oncancel=null;modal.dataset.bookEditor='';modal.classList.remove('book-dialog');modal.style.maxHeight=modal.style.top=modal.style.bottom=modal.style.margin='';if(keepCamera)pauseScan();else stopScan();modal.close()}
+function initializePinnedHeader(){
+ const header=document.querySelector('body > header');
+ if(!header?.getBoundingClientRect)return;
+ const measure=()=>document.documentElement.style.setProperty('--ttc-main-header-height',Math.ceil(header.getBoundingClientRect().height)+'px');
+ measure();
+ if(typeof ResizeObserver==='function')new ResizeObserver(measure).observe(header);
+ window.addEventListener('resize',measure);
+}
 function initializeIOSLayout(){
  if(!isIOSNative()||document.getElementById('ios-scroll-shell'))return;
  document.documentElement.classList.add('native-ios','native-app');
  const header=document.querySelector('header'),main=$('#app'),shell=document.createElement('div');
- shell.id='ios-scroll-shell';header.before(shell);shell.append(header,main);
+ shell.id='ios-scroll-shell';header.after(shell);shell.append(main);
 }
 
 let androidImeGeometry=null,androidLayoutFrame=0,androidFocusTimer=0;
@@ -877,7 +885,7 @@ function fitAndroidViewport(){
 function initializeAndroidLayout(){
  if(!isAndroidNative()||document.getElementById('android-scroll-shell'))return;
  const root=document.documentElement,header=document.querySelector('header'),main=$('#app'),shell=document.createElement('div');
- root.classList.add('native-android','native-app');shell.id='android-scroll-shell';header.before(shell);shell.append(header,main);
+ root.classList.add('native-android','native-app');shell.id='android-scroll-shell';header.after(shell);shell.append(main);
  androidImeGeometry=window.__ttcAndroidIme||null;
  const schedule=()=>{if(androidLayoutFrame)return;androidLayoutFrame=window.requestAnimationFrame(()=>{androidLayoutFrame=0;fitAndroidViewport()})};
  window.addEventListener('ttc-android-ime',e=>{androidImeGeometry=e.detail;schedule()});
@@ -2831,6 +2839,7 @@ function goodreadsPanel(){const d=modal;d.innerHTML='<h2>Goodreads Import</h2><p
 try{applyRememberedTheme()}catch(e){console.warn("Theme initialization failed",e)}
 if(isIOSNative()&&document.getElementById&&document.querySelector('header')?.before)initializeIOSLayout();
 if(isAndroidNative()&&document.getElementById&&document.querySelector('header')?.before)initializeAndroidLayout();
+initializePinnedHeader();
 // Event choices belong to the account. The operating-system grant and token stay on the device.
 const pushCategories = {
  invitation: 'New Library Invitations',

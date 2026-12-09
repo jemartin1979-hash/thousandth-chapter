@@ -1,5 +1,7 @@
 # Version 1.20.4 — Consistent collection badges (development candidate)
 
+- Keep the branded main header visible while regular page content scrolls on Android, iOS and web; pin the Manage heading immediately beneath it. Full-screen modal editors and the startup notice retain their dedicated layouts.
+
 - Manage dropdown closes when tapping or clicking outside the menu or pressing Escape, without changing the active section.
 
 - Restored filled, theme-specific oval collection labels with contrasting text on the library list, Book Details and shared book cards.

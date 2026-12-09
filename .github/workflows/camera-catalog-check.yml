@@ -33,6 +33,8 @@ jobs:
         run: node scripts/test-android-keyboard-browser.cjs
       - name: Verify the first-launch notice and required update flow
         run: node scripts/test-testing-notice.cjs
+      - name: Verify permanently visible app header on all platforms
+        run: node scripts/test-pinned-header-browser.cjs
       - name: Verify pinned Manage controls and available sign-in methods
         run: node scripts/test-manage-browser.cjs
       - name: Verify consistent collection pills on library and detail pages

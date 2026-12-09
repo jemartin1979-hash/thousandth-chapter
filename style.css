@@ -520,3 +520,13 @@ dialog.publication-date-popup[open]{box-sizing:border-box;padding:8px!important;
 
 /* Special edition labels are intentionally gold in every theme. */
 .pill.collectible-pill{background:#e9d19b!important;color:#493311!important;border:0!important}
+
+
+/* The branded app header remains visible; only page content scrolls. */
+body > header{position:sticky;top:0;z-index:6;flex-shrink:0}
+html:not(.native-ios):not(:has(#android-scroll-shell)){scroll-padding-top:calc(var(--ttc-main-header-height,0px) + 8px)}
+html:not(.native-ios):not(:has(#android-scroll-shell)) .more-rail{top:var(--ttc-main-header-height,0px)}
+.native-ios body > header,.native-android:has(#android-scroll-shell) body > header{position:relative;top:auto;flex:0 0 auto}
+.native-ios .more-rail,.native-android:has(#android-scroll-shell) .more-rail{top:0}
+.native-ios body > .play-update-notice,.native-android:has(#android-scroll-shell) body > .play-update-notice{flex:none}
+/* The initial testing notice and focused modal editors retain their existing behavior. */

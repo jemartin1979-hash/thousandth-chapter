@@ -3,7 +3,7 @@ const s=fs.readFileSync('app.js','utf8'),css=fs.readFileSync('style.css','utf8')
 const start=s.indexOf('function editBook(id,prefill={}'),end=s.indexOf('\nfunction syncCollections()',start);
 const editor=s.slice(start,end);
 const at=x=>{const i=editor.indexOf(x);assert.ok(i>=0,x);return i};
-const order=['id="coverPreview"','id="setCoverPhoto"','id="bookCollections"','class="book-core-fields"',"fields.filter(([k])=>['title','author','genre'].includes(k))",'name="format"','name="status"','<label>Personal Rating</label>','name="notes"','id="borrowedWrap"',"fields.filter(([k])=>!['title','author','genre'].includes(k))",'id="digitalBookFields"'];
+const order=['id="coverPreview"','id="setCoverPhoto"','id="bookCollections"','class="book-core-fields"',"fields.filter(([k])=>['title','author','isbn','genre'].includes(k))",'name="format"','name="status"','<label>Personal Rating</label>','name="notes"','id="borrowedWrap"',"fields.filter(([k])=>!['title','author','isbn','genre'].includes(k))",'id="digitalBookFields"'];
 order.slice(1).forEach((x,i)=>assert.ok(at(order[i])<at(x),order[i]+' before '+x));
 assert.equal((editor.match(/name="format"/g)||[]).length,1);
 assert.equal((editor.match(/name="status"/g)||[]).length,1);
@@ -17,5 +17,7 @@ assert.match(s,/if\(ownedBox.checked\)borrowed.checked=false/);
 assert.match(s,/if\(borrowed.checked\)ownedBox.checked=false/);
 assert.match(css,/\.book-collections-dropdown\{width:100%/);
 const health=s.slice(s.indexOf('function healthPanel()'),s.indexOf('// Policy is fetched'));
-assert.equal((health.match(/always,false/g)||[]).length,5);
-console.log('PASS: editor order, single set of inputs, multi-select collections and unchanged core scoring fields');
+assert.equal((health.match(/always,false/g)||[]).length,6);
+assert.match(health,/T\('isbn','Valid ISBN',always,false,b=>validISBN\(cleanISBN\(b.isbn/);
+const fieldsLine=s.match(/^const fields=\[[^\n]+/m)[0];assert.ok(fieldsLine.indexOf("['author',")<fieldsLine.indexOf("['isbn',")&&fieldsLine.indexOf("['isbn',")<fieldsLine.indexOf("['genre',"));
+console.log('PASS: editor order, single set of inputs, multi-select collections and six core scoring fields including valid ISBN');

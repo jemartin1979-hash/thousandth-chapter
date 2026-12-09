@@ -33,7 +33,21 @@ async function checkViewport(browser, platform) {
     for(const group of groups){
       const name=group[0];
       const key=({'Collection Health':'health','Collection Statistics':'statistics','My Profile':'profile','Connected Libraries':'sharing','Back Up Your Library':'backup','Cloud Account':'account','Feedback & Support':'feedback','Admin Panel':'beta'})[name];
-      await menu.click();await list.locator('[data-more="'+key+'"]').click();assert.equal(await list.isVisible(),false);assert.deepEqual(await page.locator('.card:visible h3').allTextContents(),group);
+      const closedRail=await rail.boundingBox(),closedCard=await page.locator('.card:visible').first().boundingBox();
+      await menu.click();
+      const openRail=await rail.boundingBox(),menuBox=await menu.boundingBox(),panel=await list.boundingBox(),openCard=await page.locator('.card:visible').first().boundingBox();
+      const geometry=await list.evaluate(el=>{
+        const items=[...el.querySelectorAll('button')],style=getComputedStyle(el),rect=el.getBoundingClientRect();
+        const details=items.map(item=>{const s=getComputedStyle(item),r=item.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(item);return {align:s.textAlign,border:s.borderTopWidth,radius:s.borderTopLeftRadius,font:parseFloat(s.fontSize),width:r.width,textWidth:range.getBoundingClientRect().width,height:r.height}});
+        return {position:style.position,gap:style.rowGap,border:style.borderTopWidth,details,width:rect.width};
+      });
+      assert.ok(panel&&Math.abs(panel.x+panel.width-(menuBox.x+menuBox.width))<=2,platform+' right-aligned panel');
+      assert.ok(panel.width<openRail.width-35,platform+' compact content-width menu');
+      assert.ok(Math.abs(openRail.height-closedRail.height)<=1&&Math.abs(openCard.y-closedCard.y)<=1,platform+' overlay must not move content');
+      assert.equal(geometry.position,'absolute');assert.equal(geometry.gap,'0px');assert.equal(geometry.border,'1px');
+      assert.ok(geometry.details.every(i=>i.align==='center'&&i.border==='0px'&&i.radius==='0px'&&i.font===13&&i.height>=32&&Math.abs(i.width-geometry.details[0].width)<=1));
+      assert.ok(geometry.width<=Math.max(...geometry.details.map(i=>i.textWidth))+36,platform+' longest-label width');
+      await list.locator('[data-more="'+key+'"]').click();assert.equal(await list.isVisible(),false);assert.deepEqual(await page.locator('.card:visible h3').allTextContents(),group);
       await page.evaluate(ios=>{(ios?document.querySelector('#ios-scroll-shell'):document.scrollingElement).scrollTop=900},ios);
       await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
       const box=await rail.boundingBox();assert.ok(box.y>=topInset-1&&box.y+box.height<=550,platform+' sticky menu');
@@ -57,7 +71,7 @@ async function checkViewport(browser, platform) {
     assert.ok(await row('Email').getByRole('button',{name:'Disconnect'}).isDisabled());
     assert.ok(await row('Google').getByRole('button',{name:'Connect'}).isEnabled());
     assert.ok(await login.getByRole('button',{name:'Continue with Google'}).isEnabled());
-    console.log('PASS '+browser.browserType().name()+' '+platform+': pinned Manage controls, scrollable tabs and provider availability');
+    console.log('PASS '+browser.browserType().name()+' '+platform+': pinned Manage controls, compact right-aligned single-panel dropdown and provider availability');
   } finally { await page.close(); }
 }
 

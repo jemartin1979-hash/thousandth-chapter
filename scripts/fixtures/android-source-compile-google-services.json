@@ -1,0 +1,62 @@
+{
+  "_fixture": "PUBLIC SYNTHETIC CONFIGURATION FOR UNSIGNED SOURCE COMPILATION ONLY. No service credentials or registered OAuth clients are present.",
+  "project_info": {
+    "project_number": "123456789000",
+    "project_id": "thousandth-chapter-dev",
+    "storage_bucket": "android-source-compile.invalid"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:123456789000:android:0000000000000000000000",
+        "android_client_info": {
+          "package_name": "com.thethousandthchapter.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_type": 3,
+          "client_id": "123456789000-fixtureweb.apps.googleusercontent.com"
+        },
+        {
+          "client_type": 1,
+          "client_id": "123456789000-fixtureandroid1.apps.googleusercontent.com",
+          "android_info": {
+            "package_name": "com.thethousandthchapter.app",
+            "certificate_hash": "52e268026e90775413f2ab0cf6fb22c61f5278b7"
+          }
+        },
+        {
+          "client_type": 1,
+          "client_id": "123456789000-fixtureandroid2.apps.googleusercontent.com",
+          "android_info": {
+            "package_name": "com.thethousandthchapter.app",
+            "certificate_hash": "d19dbfcfb7e69b812c8d5b04fc135af5ca498657"
+          }
+        },
+        {
+          "client_type": 1,
+          "client_id": "123456789000-fixtureandroid3.apps.googleusercontent.com",
+          "android_info": {
+            "package_name": "com.thethousandthchapter.app",
+            "certificate_hash": "b125c32b42e22bf273ff64f2aeb0090ebf87214f"
+          }
+        },
+        {
+          "client_type": 1,
+          "client_id": "123456789000-fixtureandroid4.apps.googleusercontent.com",
+          "android_info": {
+            "package_name": "com.thethousandthchapter.app",
+            "certificate_hash": "ddf1b3e9a525001c195db091eaac9536ac87eb0c"
+          }
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "PUBLIC_SOURCE_COMPILE_FIXTURE_NOT_A_SERVICE_KEY"
+        }
+      ]
+    }
+  ],
+  "configuration_version": "1"
+}

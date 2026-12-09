@@ -3,6 +3,7 @@ import os
 import re
 from pathlib import Path
 from xml.etree import ElementTree as ET
+from android_manifest_privacy import configure_manifest_privacy
 
 
 def facebook_config(environ=None):
@@ -50,7 +51,7 @@ def configure_android_facebook(root=Path('android'), environ=None):
             </intent-filter>
         </activity>
     </application>''')
-    manifest.write_text(source)
+    manifest.write_text(configure_manifest_privacy(source))
 
 
 def configure_ios_facebook(info, environ=None):

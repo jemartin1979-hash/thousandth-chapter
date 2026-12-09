@@ -6,7 +6,7 @@
 
 1. Obtain a pricing API key from BooksRun with access to the v3 buy endpoint. Confirm the account's permitted usage and request limits before activation.
 2. From the project root, run `npx --yes firebase-tools@14 functions:secrets:set BOOKSRUN_API_KEY --project thousandth-chapter-dev`. Enter the key at the interactive prompt. Only the pricing function binds this secret.
-3. The **Replacement value pricing** workflow tests changes to pricing on pull requests targeting `backend-release`. After a pricing change reaches that branch, the workflow deploys the single callable when the existing `TTC_FUNCTIONS_DEPLOY_ENABLED` and `TTC_FUNCTIONS_WIF_PROVIDER` repository variables are configured. The deployer and runtime identity need the permissions for this secret required by Firebase Functions. From an authorized checkout, the identical deployment target is:
+3. The **Replacement value pricing checks** workflow tests pricing changes. After a pricing change reaches `backend-release`, the established **Firebase Functions beta deployment** workflow tests and deploys the single callable when the existing `TTC_FUNCTIONS_DEPLOY_ENABLED` and `TTC_FUNCTIONS_WIF_PROVIDER` repository variables are configured. Its source selector preserves the independent account, mail and push deployment baselines. The deployer and runtime identity need the existing permissions for this secret required by Firebase Functions; this workflow does not grant them. From an authorized checkout, the identical deployment target is:
 
    ```sh
    npm ci --prefix functions-pricing

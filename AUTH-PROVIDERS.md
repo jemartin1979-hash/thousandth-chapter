@@ -8,6 +8,7 @@ The client implements Email/Password, Google, Apple and Facebook sign-in and lin
 - A credential belonging to another account is rejected. Private relay addresses from Apple remain distinct; the user explicitly consents before associating an Apple identity with other account information.
 - Disconnect requires fresh verification with a method that will remain. The app rejects stale provider state or a changed account and preserves the last usable method.
 - Native iOS Apple and Facebook Limited Login use the identity token plus the native SDK's raw nonce. Facebook Limited Login does not request App Tracking Transparency. Automatic Facebook app events and advertiser ID collection are disabled in both native targets.
+- Android manifest merging removes the Facebook SDK's advertising ID/AdServices permissions, configuration and optional library. The actual package-stage Release manifest is checked before Play bundle promotion; existing camera, network and notification permissions remain intact.
 - Capacitor bridge payload logging is disabled in every build so credential-bearing bridge requests are not written to device diagnostic logs.
 - Native sign-in continues to feed the existing JavaScript Firebase session; approval, email verification, Firestore rules, UID-scoped storage and shared-library projections remain in force.
 
@@ -34,6 +35,10 @@ Firebase project: `thousandth-chapter-dev`. Native store identifier: `com.thetho
 `scripts/test-auth-121.cjs` exercises routing, nonce requirements, limited Facebook login, account changes, conflicting credentials and safe unlink behavior. `scripts/test-native-account-session.cjs` verifies UID binding, approval, verified email, fresh and non-revoked sessions, allowed intents and rate limits. `scripts/test-native-auth-config.py` generates native metadata from isolated fixture values and checks privacy, callbacks and entitlements. `scripts/test-manage-browser.cjs` retains the existing layout checks and verifies enabled providers plus last-method protection.
 
 `scripts/verify-ios-profile.py` reads only the current provisioning metadata and reports whether the expected app/team, production push and Apple sign-in capability are authorized. It never prints profile bytes or changes the profile.
+
+`scripts/verify-android-manifest.py` checks the actual AGP package-stage Release manifest for advertising declarations and disabled Facebook collection. The Play bundle verifier runs the same check; missing or ambiguous merge output fails closed.
+
+The separate `android-source-compile.yml` workflow uses public synthetic Firebase/Meta inputs to compile the real Android bridges and merge their manifest without signing, packaging or uploading an application. Its fixture retains the public package/project identifiers and certificate fingerprints required by the normal generator, with deliberately invalid API/OAuth values. This check verifies source compatibility only. It cannot satisfy `verify-client-candidate.sh`; release promotion still requires the actual-configuration Android and iOS candidate jobs at the same SHA. Never copy these fixture values into repository provider configuration.
 
 Provider implementation references:
 

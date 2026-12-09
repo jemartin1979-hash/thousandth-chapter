@@ -82,3 +82,18 @@ check('A successful job for another SHA cannot authorize promotion', False,
       lambda d: d['jobs'][0].update(head_sha='b' * 40))
 check('Duplicate Android jobs cannot substitute for the iOS build', False,
       lambda d: d['jobs'][1].update(name='Android candidate compile'))
+check('A synthetic-configuration source workflow cannot replace the actual native candidate', False,
+      lambda d: d['workflow_runs'][1].update(path='.github/workflows/android-source-compile.yml'))
+check('A synthetic source-compilation job cannot substitute for Android candidate verification', False,
+      lambda d: d['jobs'][0].update(name='Android source compile (synthetic config only)'))
+
+
+def synthetic_success_after_real_failure(data):
+    data['workflow_runs'][1]['conclusion'] = 'failure'
+    data['workflow_runs'].append({
+        **NATIVE, 'id': 999, 'path': '.github/workflows/android-source-compile.yml',
+    })
+
+
+check('A newer successful synthetic source run cannot override a failed actual native candidate', False,
+      synthetic_success_after_real_failure)

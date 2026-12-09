@@ -8,8 +8,8 @@ function checkedPlatforms(input, fail) {
 }
 function instructions(platforms) {
   const items = [];
-  if (platforms.includes('android')) items.push('Android: The organizer must add your Google Play email to the internal test. Then open https://play.google.com/apps/testing/com.thethousandthchapter.app with that Google account and join the test.');
-  if (platforms.includes('ios')) items.push('iPhone or iPad: The organizer will invite your Apple account using TestFlight. Install TestFlight and accept Apple’s invitation to install the app.');
+  if (platforms.includes('android')) items.push('Android: The organizer must add your Google Play email to the internal test. Then open https://play.google.com/apps/testing/com.thethousandthchapter.app with that Google account, join the test and follow the installation link. No developer account is required. Full step-by-step guide: https://thethousandthchapter.com/testing/android');
+  if (platforms.includes('ios')) items.push('iPhone or iPad: Install Apple’s free TestFlight app (https://apps.apple.com/us/app/testflight/id899247664). No paid Apple Developer membership is required. External testers do not need App Store Connect access. Open the separate Apple TestFlight invitation on your device, accept it and tap Install. If asked to join App Store Connect instead, contact support. Full step-by-step guide: https://thethousandthchapter.com/testing/ios');
   if (platforms.includes('web')) items.push('Web: Open https://thousandth-chapter-dev.web.app in your browser.');
   return items.join('\n\n');
 }

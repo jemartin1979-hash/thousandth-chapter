@@ -446,3 +446,26 @@ button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corn
 .book-detail-list dd{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
 
 .acquired-date-row{display:flex;align-items:center;gap:8px;min-width:0;width:100%}.acquired-date-row>input{flex:1 1 0;min-width:0;max-width:100%;margin:0}.acquired-date-row>button{flex:0 0 auto;margin:0}
+
+
+/* Anchored publication date picker: the field uses the shared input theme and the panel uses the shared action theme. */
+.publication-date-field{position:relative;width:100%;min-width:0}
+.publication-date-field .publication-date-trigger{display:block;width:100%;min-width:0;appearance:none;-webkit-appearance:none;text-align:left;padding-inline-end:42px;text-overflow:ellipsis;cursor:pointer}
+.publication-date-icon{position:absolute;right:12px;top:50%;transform:translateY(-50%);display:flex;align-items:center;color:var(--ink);pointer-events:none}
+dialog.publication-date-popup[open]{box-sizing:border-box;padding:8px!important;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:15px;overflow:auto;overscroll-behavior:contain}
+.publication-date-popup::backdrop{background:transparent}
+.publication-date-panel{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:12px}
+.publication-date-heading{padding-bottom:10px;border-bottom:1px solid var(--line);flex-wrap:nowrap}
+.publication-date-heading h3{margin:0;min-width:0;font:600 1rem system-ui,sans-serif}
+.publication-date-options{display:grid;gap:7px}
+.publication-date-options label.check{margin:0;font-weight:400;display:flex;align-items:center;gap:8px;cursor:pointer}
+.publication-date-options input[type=radio]{width:auto;margin:0;accent-color:var(--green)}
+.publication-date-parts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.publication-date-parts>div{min-width:0}
+.publication-date-parts:has([data-date-month][hidden]){grid-template-columns:1fr}
+.publication-date-popup label:not(.check){margin:0 0 4px}
+.publication-date-popup input[type=date]{width:100%;min-width:0}
+.publication-date-actions{display:grid;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+.publication-date-actions button{width:100%;margin:0!important}
+.publication-date-secondary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.publication-date-popup [hidden]{display:none!important}

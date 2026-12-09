@@ -114,7 +114,7 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
    const guest=snapshot.data()?.guestUid;
    if(!guest||guest===uid||snapshot.data()?.status!=='accepted'||!await approved(guest))continue;
    const log=db.doc('pushEventDeliveriesV1/'+hash('book:'+event.id+':'+guest));
-   await db.runTransaction(async tx=>{
+   const immediate=await db.runTransaction(async tx=>{
     const bucket=Math.floor(now()/DIGEST_WINDOW);
     const digest=db.doc('sharedBookDigestsV1/'+hash(JSON.stringify([snapshot.id,guest,snapshot.data().acceptedAt,bucket])));
     const bookReceipt=digest.collection('books').doc(hash(bookId));
@@ -123,16 +123,19 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
      tx.get(db.doc('approvedUsers/'+guest)),tx.get(preferenceRef(guest)),tx.get(digest),tx.get(bookReceipt)
     ]);
     const connection=current.data(),record=currentBook.data();
-    if(saved.exists||ownerGrant.data()?.enabled!==true||guestGrant.data()?.enabled!==true||connection?.status!=='accepted'||connection.ownerUid!==uid||connection.guestUid!==guest||!Number.isFinite(connection.acceptedAt)||connection.acceptedAt>stamp||!Array.isArray(connection.collections)||!added.some(k=>connection.collections.includes(k)&&record?.[k]===true))return;
-    tx.set(log,{kind:'bookAdded',createdAt:now()});
+    if(ownerGrant.data()?.enabled!==true||guestGrant.data()?.enabled!==true||connection?.status!=='accepted'||connection.ownerUid!==uid||connection.guestUid!==guest||!Number.isFinite(connection.acceptedAt)||connection.acceptedAt>stamp||!Array.isArray(connection.collections)||!added.some(k=>connection.collections.includes(k)&&record?.[k]===true))return;
+    if(saved.exists)return saved.data()?.immediatePush===true;
     const channels=channelChoices(preferences.data(),'bookAdded');
-    if(item.exists||(!channels.push&&!channels.email)||group.data()?.closed)return;
+    tx.set(log,{kind:'bookAdded',createdAt:now(),immediatePush:channels.push});
+    if(item.exists||!channels.email||group.data()?.closed)return channels.push;
     const counts=group.data()?.counts||{push:0,email:0};
     tx.set(bookReceipt,{createdAt:now()});
     tx.set(digest,{uid:guest,ownerUid:uid,connectionId:snapshot.id,acceptedAt:connection.acceptedAt,
-     collections:[...new Set([...(group.data()?.collections||[]),...added.filter(list=>connection.collections.includes(list)&&record[list]===true)])],counts:{push:counts.push+Number(channels.push),email:counts.email+Number(channels.email)},
+     collections:[...new Set([...(group.data()?.collections||[]),...added.filter(list=>connection.collections.includes(list)&&record[list]===true)])],counts:{push:counts.push,email:counts.email+1},
      dueAt:(bucket+1)*DIGEST_WINDOW});
+    return channels.push;
    });
+   if(immediate)await deliverAlert({uid:guest,kind:'bookAdded',eventId:'book-immediate:'+event.id,allowEmail:false});
   }
  }
  async function flushDigests(){

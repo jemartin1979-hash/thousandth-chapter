@@ -15,6 +15,14 @@ const {releaseAlerts} = require('./release-alerts');
 const {milestoneService} = require('./milestones');
 const {discoveryAlerts}=require('./discovery');
 const {OWNER_UID}=require('./beta-owner');
+exports.notifyLoanWork=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:120,retry:true,document:'libraryLoanWorkV1/{id}'},event=>lending().immediateEvent(event,service().deliverAlert));
+exports.notifyNewTesterRequest=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:60,retry:true,document:'accessRequests/{id}'},async event=>{
+ if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev'||event.data?.after.data()?.ownerAlertPending!==true||event.data.before.data()?.ownerAlertPending===true)return;
+ const ref=event.data.after.ref,current=(await ref.get()).data();
+ if(current?.status!=='pending'||current.ownerAlertPending!==true)return;
+ await service().deliverAlert({uid:OWNER_UID,kind:'testerRequest',eventId:'tester-request:'+event.params.id,allowEmail:false});
+ await getFirestore().runTransaction(async tx=>{const latest=(await tx.get(ref)).data();if(latest?.status==='pending'&&latest.ownerAlertPending===true)tx.set(ref,{ownerAlertPending:false},{merge:true})});
+});
 async function flushTesterRequests(db,deliverAlert){
  const list=await db.collection('accessRequests').where('ownerAlertPending','==',true).limit(50).get();
  for(const item of list.docs){const current=(await item.ref.get()).data();if(current?.status==='pending'&&current.ownerAlertPending===true)await deliverAlert({uid:OWNER_UID,kind:'testerRequest',eventId:'tester-request:'+item.id,allowEmail:false});await item.ref.set({ownerAlertPending:false},{merge:true})}

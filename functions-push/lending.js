@@ -30,8 +30,8 @@ function lendingService({db,HttpsError,project,now=Date.now,documentId=()=> '__n
  const fail=(code,message)=>{throw new HttpsError(code,message)};
  const loans=db.collection('libraryLoansV1'),locks=db.collection('libraryLoanLocksV1'),jobs=db.collection('libraryLoanWorkV1');
  const approval=uid=>db.doc('approvedUsers/'+uid),connection=id=>db.doc('libraryConnectionsV1/'+id),book=(uid,id)=>db.doc('users/'+uid+'/books/'+id);
- const job=(tx,id,r,kind,recipient,dueAt,expected)=>tx.set(jobs.doc(hash([id,kind,recipient,expected])),{loanId:id,kind,recipient,dueAt,expected});
- const alert=(tx,id,r,kind,recipient,stamp)=>job(tx,id,r,kind,recipient,stamp,r.revision);
+ const job=(tx,id,r,kind,recipient,dueAt,expected,immediate=false)=>tx.set(jobs.doc(hash([id,kind,recipient,expected])),{loanId:id,kind,recipient,dueAt,expected,...(immediate?{immediate:true}: {})});
+ const alert=(tx,id,r,kind,recipient,stamp)=>job(tx,id,r,kind,recipient,stamp,r.revision,true);
  const dueJobs=(tx,id,r)=>{if(!r.dueDate)return;for(const uid of [r.borrowerUid,r.ownerUid]){
    job(tx,id,r,'loanDue',uid,r.dueAt,r.dueDate+'|'+r.dueZone+'|'+r.dueRevision);
    job(tx,id,r,'loanOverdue',uid,r.overdueAt,r.dueDate+'|'+r.dueZone+'|'+r.dueRevision);
@@ -132,29 +132,39 @@ function lendingService({db,HttpsError,project,now=Date.now,documentId=()=> '__n
    return {status:next.status};
   });
  }
- async function flush(deliverAlert){
+ async function dispatchJob(item,deliverAlert){
   if(project()!=='thousandth-chapter-dev')return;
-  const stamp=now(),page=await jobs.where('dueAt','<=',stamp).orderBy('dueAt').limit(100).get();
-  let error;
-  for(const item of page.docs){try{
-    const j=item.data(),ref=loans.doc(j.loanId);
+  const stamp=now(),j=item.data();if(!j||j.dueAt>stamp)return;
+  const ref=loans.doc(j.loanId);
     if(j.kind==='expireRequest'){
      await db.runTransaction(async tx=>{
       const [fresh,snap]=await Promise.all([tx.get(item.ref),tx.get(ref)]),r=snap.data();
       if(!fresh.exists)return;
       if(r?.status==='requested'&&r.expiresAt<=stamp){const lock=await tx.get(locks.doc(lockId(r.ownerUid,r.bookId)));tx.set(ref,{...r,status:'expired',updatedAt:stamp,revision:r.revision+1});release(tx,lock,j.loanId)}
       tx.delete(item.ref);
-     });continue;
+     });return;
     }
     const r=(await ref.get()).data();
     const participant=r&&[r.ownerUid,r.borrowerUid].includes(j.recipient);
     const isReminder=['loanDue','loanOverdue'].includes(j.kind);
-    const valid=participant&&(isReminder?r.status==='active'&&r.dueDate&&j.expected===r.dueDate+'|'+r.dueZone+'|'+r.dueRevision: j.kind==='loanRequest'?r.status==='requested'&&r.expiresAt>stamp&&j.recipient===r.ownerUid:r.revision===j.expected);
+    const lifecycle=['loanRequest','loanChanged'].includes(j.kind);
+    // New jobs record an authorized immutable transition, not a snapshot of the latest status.
+    // Do not replay old lifecycle work after a day; reminders still require the current due revision.
+    const valid=participant&&(isReminder?r.status==='active'&&r.dueDate&&j.expected===r.dueDate+'|'+r.dueZone+'|'+r.dueRevision:lifecycle&& (j.immediate===true?stamp-j.dueAt<86400000&&Number.isInteger(j.expected)&&j.expected<=r.revision&&(j.kind!=='loanRequest'||j.recipient===r.ownerUid):j.kind==='loanRequest'?r.status==='requested'&&r.expiresAt>stamp&&j.recipient===r.ownerUid:r.revision===j.expected));
     if(valid)await deliverAlert({uid:j.recipient,kind:j.kind,eventId:item.id});
     await item.ref.delete();
-   }catch(e){error||=e}}
+ }
+ async function immediateEvent(event,deliverAlert){
+  if(project()!=='thousandth-chapter-dev')return;
+  const item=event.data?.after;if(!item?.data()?.immediate||event.data.before?.exists)return;
+  const current=await item.ref.get();if(current.exists)await dispatchJob(current,deliverAlert);
+ }
+ async function flush(deliverAlert){
+  if(project()!=='thousandth-chapter-dev')return;
+  const page=await jobs.where('dueAt','<=',now()).orderBy('dueAt').limit(100).get();let error;
+  for(const item of page.docs){try{await dispatchJob(item,deliverAlert)}catch(e){error||=e}}
   if(error)throw error;
  }
- return {callable,flush};
+ return {callable,flush,immediateEvent};
 }
 module.exports={lendingService,canLend,isPhysicalOwned,lockId,projectLoan,dueInfo};

@@ -1,0 +1,43 @@
+name: Read pricing runtime identities
+on:
+  push:
+    branches: [backend-release]
+    paths:
+      - .github/workflows/pricing-runtime-metadata.yml
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  metadata:
+    if: github.ref == 'refs/heads/backend-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify existing workload identity configuration
+        env:
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: test "$WIF_PROVIDER" = "projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github"
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Read deployed account function runtime email
+        run: |
+          set -euo pipefail
+          ttc_account_runtime=$(gcloud functions describe nativeAccountSession \
+            --gen2 --region=us-central1 --project=thousandth-chapter-dev \
+            --format='value(serviceConfig.serviceAccountEmail)')
+          test -n "$ttc_account_runtime"
+          printf '%s\n' "$ttc_account_runtime"
+      - name: Read project default runtime email
+        run: |
+          set -euo pipefail
+          ttc_pricing_default_runtime=$(gcloud compute project-info describe \
+            --project=thousandth-chapter-dev --format='value(defaultServiceAccount)')
+          test -n "$ttc_pricing_default_runtime"
+          printf '%s\n' "$ttc_pricing_default_runtime"

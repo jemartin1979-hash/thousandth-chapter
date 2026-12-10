@@ -54,7 +54,7 @@ async function lookup(query,mode='auto'){called=[];chosen=null;await ctx.lookup(
  await lookup('https://goodreads.com/book/show/6383507.Slow_Reading');assert.equal(state().results.length,0);page.children.find(e=>e.textContent==='Enter Book Manually').onclick();assert.ok(chosen);
  scenarios.noMatch=false;scenarios.dropDetails=true;
  await lookup('B00UFWTMUC');assert.ok(state().sources[0].failed);assert.equal(state().results.length,0);
- scenarios.dropDetails=false;await page.children.find(e=>e.textContent==='Retry unavailable databases').onclick();await new Promise(resolve=>setImmediate(resolve));assert.equal(state().results.length,1);
+ scenarios.dropDetails=false;await page.children.find(e=>e.textContent==='Retry').onclick();await new Promise(resolve=>setImmediate(resolve));assert.equal(state().results.length,1);
  for(const q of ['https://goodreads.com.evil.example/book/show/6383507','https://someone@www.amazon.com/dp/B00UFWTMUC']){
   await lookup(q);assert.equal(called.length,0);assert.match(page.textContent,/Enter a book link/);
  }

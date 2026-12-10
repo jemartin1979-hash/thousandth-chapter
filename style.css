@@ -354,3 +354,41 @@ html.native-android:has(#android-scroll-shell) body{height:var(--ttc-android-vis
 html:not(.native-app) #toast.toast-error{position:fixed;bottom:calc(90px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 24px);margin:0}
 .dash-actions button.secondary,.profile-appearance-editor button.secondary,.profile-popup-footer button.secondary{background:var(--card);color:var(--ttc-card-foreground,var(--ink));border:1px solid var(--ttc-card-foreground,var(--ink))}
 .profile-appearance-editor button:not(.secondary):not(:disabled),.profile-popup-footer button:not(.secondary):not(:disabled){background:var(--green);color:var(--ttc-button-foreground,#fff)}
+
+/* v1.19.1: Compact And Refined. Outer button is the touch target; inset face is visual only. */
+button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corner,.genre-options button,.genre-tag,.audit-row,.genre-stat,.book,.dash-book,.dash-tile,.dash-goal-button,.profile-home-option){
+ --ttc-action-fill:var(--green);--ttc-action-text:var(--ttc-button-foreground,var(--headerInk,#fff));--ttc-action-border:var(--ttc-card-foreground,var(--ink));
+ position:relative;isolation:isolate;box-sizing:border-box;min-width:44px!important;min-height:44px!important;height:auto!important;
+ padding:12px 16px!important;font-size:.875rem!important;line-height:1.3!important;font-weight:600!important;
+ border:0!important;border-radius:6px!important;background:transparent!important;color:var(--ttc-action-text)!important;
+ text-decoration:none!important;box-shadow:none!important;max-width:100%;white-space:normal;overflow-wrap:anywhere;vertical-align:middle;
+}
+button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corner,.genre-options button,.genre-tag,.audit-row,.genre-stat,.book,.dash-book,.dash-tile,.dash-goal-button,.profile-home-option)::before{content:"";position:absolute;inset:9px 4px;z-index:-1;pointer-events:none;border:1px solid var(--ttc-action-border);border-radius:6px;background:var(--ttc-action-fill)}
+button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corner,.genre-options button,.genre-tag,.audit-row,.genre-stat,.book,.dash-book,.dash-tile,.dash-goal-button,.profile-home-option):is(.secondary,.link){--ttc-action-fill:var(--card);--ttc-action-text:var(--ttc-card-foreground,var(--ink))}
+button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corner,.genre-options button,.genre-tag,.audit-row,.genre-stat,.book,.dash-book,.dash-tile,.dash-goal-button,.profile-home-option).danger{--ttc-action-fill:#a52c36;--ttc-action-text:#fff;--ttc-action-border:#7f1d28}
+button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corner,.genre-options button,.genre-tag,.audit-row,.genre-stat,.book,.dash-book,.dash-tile,.dash-goal-button,.profile-home-option):disabled{--ttc-action-fill:color-mix(in srgb,var(--ink) 13%,var(--card));--ttc-action-text:var(--ttc-card-foreground,var(--ink));--ttc-action-border:var(--ink);opacity:.58!important;cursor:default}
+button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corner,.genre-options button,.genre-tag,.audit-row,.genre-stat,.book,.dash-book,.dash-tile,.dash-goal-button,.profile-home-option):not(:disabled):active::before{filter:brightness(.88)}
+button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corner,.genre-options button,.genre-tag,.audit-row,.genre-stat,.book,.dash-book,.dash-tile,.dash-goal-button,.profile-home-option):focus-visible{outline:2px solid var(--ttc-card-foreground,var(--ink));outline-offset:1px}
+.row,.book-dialog .book-actions,.book-photo-dialog .photo-dialog-heading,.book-photo-dialog .photo-dialog-actions,.book-photo-body .photo-tools,.profile-popup-footer,.home-option,.loan-action-row,.profile-actions,.organization-tabs{gap:8px}
+.profile-edit-section,.card,dialog:not(.book-dialog):not(.book-photo-dialog){padding:12px}
+.profile-edit-footer{padding:8px;bottom:calc(65px + env(safe-area-inset-bottom,0px))}
+.native-app .profile-edit-footer{bottom:0}
+.profile-popup-footer{padding:8px}
+.profile-edit-footer .row,.profile-popup-footer{flex-wrap:wrap;justify-content:center}
+.profile-edit-footer button,.profile-popup-footer button{flex:0 1 auto}
+.dash-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.dash-actions button{width:auto}
+.profile-appearance-editor button.profile-home-option{min-height:44px;border:1px solid var(--ttc-card-foreground,var(--ink));border-radius:6px;padding:8px 10px}
+.profile-photo-picker{padding:3px 12px;min-height:26px;border:1px solid var(--ttc-card-foreground,var(--ink));border-radius:6px;margin:8px 0}
+.editor-action-bar{position:sticky;bottom:0;z-index:4;background:var(--paper);border-top:1px solid var(--line);padding:8px;gap:8px;margin:12px 0 0;justify-content:flex-start;flex-wrap:wrap}
+.editor-action-bar button{flex:0 1 auto}
+#testingNotice button{--ttc-action-fill:#69528e;--ttc-action-text:#fff;--ttc-action-border:#493660}
+#requiredUpdateGate button[data-required-now]{--ttc-action-fill:var(--card);--ttc-action-text:var(--ttc-card-foreground,var(--ink))}
+h2{font-size:clamp(1.25rem,5.3vw,1.5rem)}
+h3{font-size:1.08rem}
+.card{box-shadow:none}
+img.cover,svg.cover,.cover-wrap:has(>img.cover),.cover-wrap:has(>svg.cover){background:transparent}
+img.cover{object-fit:contain}
+
+/* Status notifications are informational, never intercept editing actions. */
+#toast,#toast *{pointer-events:none!important}

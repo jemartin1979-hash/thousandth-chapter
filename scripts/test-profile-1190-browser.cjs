@@ -44,6 +44,7 @@ async function check(browser,platform){
  await dialog.getByRole('button',{name:'Apply',exact:true}).click();
  assert(await save.isEnabled());
  assert.match(await notice.innerText(),/Save To Keep Changes/);
+ assert.equal(await notice.evaluate(el=>getComputedStyle(el).pointerEvents),'none','Notifications must not intercept clicks');
  await editor.getByRole('button',{name:/Home Book Rows/}).click();
  await dialog.getByRole('checkbox',{name:'Wishlist',exact:true}).check();
  await dialog.locator('select').selectOption('a'.repeat(64));

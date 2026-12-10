@@ -121,7 +121,7 @@ async function run() {
   scenario = 'outage';
   await lookup('Some novel', 'title');
   assert.match(out.html, /catalogs are unavailable/i);
-  assert.ok(out.children.some(el => el.textContent === 'Retry unavailable databases'));
+  assert.ok(out.children.some(el => el.textContent === 'Retry'));
   scenario = 'limited';
   context.TTC_GOOGLE_BOOKS_API_KEY = 'test-client-identifier';
   firstEdition(await lookup('Peculiar Stars', 'auto'), '429 fallback');

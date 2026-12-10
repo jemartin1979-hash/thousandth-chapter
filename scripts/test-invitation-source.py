@@ -96,6 +96,72 @@ class Recovery(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'does not match'):
                 module.live()
 
+    def approval_function(self):
+        name = module.LOCATION + '/functions/notifyAccountApproval'
+        mock = patch.object(module, 'FUNCTION', name)
+        mock.start()
+        self.addCleanup(mock.stop)
+        self.fn.update(name=name, eventTrigger={
+            'eventType':'google.cloud.firestore.document.v1.written',
+            'eventFilters':[{'attribute':'document','value':'approvedUsers/{uid}','operator':'match-path-pattern'},
+                            {'attribute':'database','value':'(default)'},
+                            {'attribute':'namespace','value':'(default)'}],
+            'serviceAccountEmail':'existing-trigger-identity', 'retryPolicy':'RETRY_POLICY_RETRY'})
+        self.fn['buildConfig']['entryPoint'] = 'notifyAccountApproval'
+        return module.capture(module.live())
+
+    def test_account_approval_source_only_update_preserves_trigger_and_bindings(self):
+        baseline = self.approval_function()
+        self.fn['eventTrigger']['eventFilters'].reverse()
+        original = copy.deepcopy(self.fn)
+        module.recover(baseline, DENIAL)
+        self.assertEqual(self.fn['serviceConfig']['revision'], 'r2')
+        self.assertEqual(module.config_hash(self.fn), baseline['config'])
+        self.assertEqual(self.fn['eventTrigger'], original['eventTrigger'])
+        self.assertEqual(self.fn['buildConfig'], original['buildConfig'])
+        self.assertEqual(self.fn['serviceConfig']['serviceAccountEmail'], original['serviceConfig']['serviceAccountEmail'])
+        self.assertEqual(self.fn['serviceConfig']['secretEnvironmentVariables'], original['serviceConfig']['secretEnvironmentVariables'])
+        self.assertEqual(sum(method == 'PATCH' for method, *_ in self.calls), 1)
+        with zipfile.ZipFile(io.BytesIO(self.uploaded)) as packed:
+            self.assertEqual({name:packed.read(name) for name in packed.namelist()}, SOURCE)
+
+    def test_account_approval_requires_exact_unambiguous_written_document_trigger(self):
+        self.approval_function()
+        expected = copy.deepcopy(self.fn['eventTrigger'])
+        cases = [None, {}, [], {**expected,'eventType':'google.cloud.firestore.document.v1.created'},
+                 {**expected,'eventFilters':None}, {**expected,'eventFilters':[None]},
+                 {**expected,'eventFilters':expected['eventFilters'][1:]},
+                 {**expected,'eventFilters':expected['eventFilters']+[expected['eventFilters'][0]]}]
+        for change in ({'value':'unrelated/{uid}'}, {'value':'approvedUsers/{other}'},
+                       {'operator':'equal'}, {'operator':None}):
+            trigger = copy.deepcopy(expected)
+            trigger['eventFilters'][0].update(change)
+            cases.append(trigger)
+        for trigger in cases:
+            with self.subTest(trigger=trigger):
+                self.fn['eventTrigger'] = trigger
+                with self.assertRaisesRegex(RuntimeError, r'does not match approvedUsers/\{uid\}'):
+                    module.live()
+        self.assertFalse(any(method != 'GET' for method, *_ in self.calls))
+
+    def test_account_approval_refuses_runtime_secret_or_trigger_drift_before_update(self):
+        baseline = self.approval_function()
+        original = copy.deepcopy(self.fn)
+        for change in ('runtime', 'secret', 'trigger'):
+            with self.subTest(change=change):
+                self.fn = copy.deepcopy(original)
+                self.calls.clear()
+                if change == 'runtime':
+                    self.fn['serviceConfig']['serviceAccountEmail'] = 'other-runtime'
+                elif change == 'secret':
+                    self.fn['serviceConfig']['secretEnvironmentVariables'][0]['version'] = '4'
+                else:
+                    self.fn['eventTrigger']['serviceAccountEmail'] = 'other-trigger-identity'
+                with self.assertRaisesRegex(RuntimeError, 'changed during the primary deploy'):
+                    module.recover(baseline, DENIAL)
+                self.assertIsNone(self.uploaded)
+                self.assertFalse(any(method == 'PATCH' for method, *_ in self.calls))
+
     def test_already_updated(self):
         self.remote = archive(SOURCE)
         self.fn['serviceConfig']['revision']='r2'

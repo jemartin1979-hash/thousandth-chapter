@@ -19,7 +19,7 @@ import zipfile
 
 PROJECT = "thousandth-chapter-dev"
 LOCATION = f"projects/{PROJECT}/locations/us-central1"
-MAIL_ENDPOINTS = ("sendInvitation", "libraryConnections", "notifyAdminIssue")
+MAIL_ENDPOINTS = ("sendInvitation", "libraryConnections", "notifyAdminIssue", "notifyAccountApproval")
 FUNCTION = f"{LOCATION}/functions/sendInvitation"
 ALLOWED_PROJECTS = {PROJECT, "409262482559"}
 API = "https://cloudfunctions.googleapis.com/v2/"
@@ -82,6 +82,15 @@ def live():
                any(f.get("attribute") == "document" and f.get("value") == "adminEmailIssues/{issue}" and
                    f.get("operator") == "match-path-pattern" for f in trigger.get("eventFilters", [])),
                "Existing optional email delivery trigger does not match adminEmailIssues/{issue}")
+    elif endpoint == "notifyAccountApproval":
+        filters = trigger.get("eventFilters") if isinstance(trigger, dict) else None
+        ensure(isinstance(filters, list) and all(isinstance(item, dict) for item in filters),
+               "Existing account approval trigger does not match approvedUsers/{uid}")
+        documents = [item for item in filters if item.get("attribute") == "document"]
+        ensure(trigger.get("eventType") == "google.cloud.firestore.document.v1.written" and
+               len(documents) == 1 and documents[0].get("value") == "approvedUsers/{uid}" and
+               documents[0].get("operator") == "match-path-pattern",
+               "Existing account approval trigger does not match approvedUsers/{uid}")
     else:
         ensure(not trigger, "Expected a callable mail function")
     ensure(result.get("name") in expected and result.get("environment") == "GEN_2" and

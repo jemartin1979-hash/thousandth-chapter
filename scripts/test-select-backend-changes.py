@@ -10,6 +10,7 @@ from unittest.mock import patch
 spec = spec_from_file_location("select_backend_changes", Path(__file__).with_name("select-backend-changes.py"))
 selector = module_from_spec(spec)
 spec.loader.exec_module(selector)
+WORKFLOW = (Path(__file__).resolve().parents[1]/'.github/workflows/firebase-functions.yml').read_text()
 
 
 class Deployments(unittest.TestCase):
@@ -113,11 +114,13 @@ class SourceSelection(unittest.TestCase):
         for path in ("functions/index.js", "functions-push/index.js",
                      "functions-account/index.js", "functions-pricing/index.js",
                      "firebase.account.json", "firebase.pricing.json",
-                     "scripts/deploy-isolated-function.sh", "scripts/test-native-account-session.cjs",
+                     "scripts/deploy-isolated-function.sh", "scripts/update-invitation-source.py",
+                     "scripts/test-native-account-session.cjs",
                      "scripts/test-replacement-quote.cjs", ".github/workflows/firebase-functions.yml"):
             target = Path(path)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text("initial\n")
+        Path('functions/package.json').write_text('{"name":"mail-test","scripts":{"test":"node test.cjs"}}\n')
         self.commit()
         self.base = self.git("rev-parse", "HEAD").strip()
         self.revisions = dict.fromkeys(selector.DEPLOY_STEPS, self.base)
@@ -154,6 +157,34 @@ class SourceSelection(unittest.TestCase):
     def test_shared_deployment_helper_selects_both_isolated_codebases(self):
         self.change("scripts/deploy-isolated-function.sh")
         self.assert_selected("functions-account", "functions-pricing")
+
+    def selected_mail_functions(self):
+        # Execute the real workflow's read-only selection prefix, stopping before
+        # capture/deploy. This checks the shell paths instead of duplicating them.
+        lines = WORKFLOW.splitlines()
+        start = next(i for i,line in enumerate(lines) if line.startswith('          for name in libraryConnections '))
+        end = next(i for i in range(start,len(lines)) if lines[i].startswith('            baseline='))
+        script = '\n'.join(line[10:] for line in lines[start:end])
+        script = script.replace('${{ github.event_name }}','push')
+        script += '\n  printf "SELECTED:%s\\n" "$name"\ndone\n'
+        output = subprocess.check_output(['bash','-euo','pipefail','-c',script], text=True,
+                                         env={**os.environ,'BEFORE':self.base})
+        return [line.removeprefix('SELECTED:') for line in output.splitlines() if line.startswith('SELECTED:')]
+
+    def test_mail_helper_change_selects_only_existing_account_approval_trigger(self):
+        self.change('scripts/update-invitation-source.py')
+        self.assert_selected('functions')
+        self.assertEqual(self.selected_mail_functions(), ['notifyAccountApproval'])
+
+    def test_unchanged_mail_source_does_not_redeploy_any_endpoint(self):
+        self.assert_selected()
+        self.assertEqual(self.selected_mail_functions(), [])
+
+    def test_shared_mail_source_change_preserves_all_existing_targets(self):
+        self.change('functions/index.js')
+        self.assert_selected('functions')
+        self.assertEqual(self.selected_mail_functions(),
+                         ['libraryConnections','notifyAdminIssue','sendInvitation','notifyAccountApproval'])
 
     def test_verification_only_changes_do_not_redeploy(self):
         self.change("scripts/test-native-account-session.cjs", "scripts/test-replacement-quote.cjs",

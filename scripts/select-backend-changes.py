@@ -17,7 +17,7 @@ ISOLATED_CODEBASES = {"functions-account", "functions-pricing"}
 # Verification-only changes run the workflow without rolling unchanged services.
 # Each isolated deployment config/helper must be compared with its own baseline.
 DEPLOY_PATHS = {
-    "functions": ("functions",),
+    "functions": ("functions", "scripts/update-invitation-source.py"),
     "functions-push": ("functions-push",),
     "functions-account": ("functions-account", "firebase.account.json",
                           "scripts/deploy-isolated-function.sh"),

@@ -10,7 +10,7 @@ function between(start, stop) {
   return source.slice(index, end);
 }
 
-const verifiedUser = {uid: 'member', email: 'Reader@Example.org', emailVerified: true};
+const verifiedUser = {uid: 'member', email: 'Reader@fictional-library.com', emailVerified: true};
 const grantPath = 'approvedUsers/member';
 async function enroll({mode = 'open', existing, rosterStatus, user = verifiedUser} = {}) {
   const writes = [];
@@ -56,7 +56,7 @@ async function signupForm(mode) {
     passwordFields: () => '', bindPasswordFields: () => () => true,
     normalizedEmail: value => value.trim().toLowerCase(), auth: {},
     sdk: {createUserWithEmailAndPassword: async (_, address) => {
-      assert.equal(address, 'reader@example.org');
+      assert.equal(address, 'reader@fictional-library.com');
       return {user: verifiedUser};
     }},
     accountEmail: async action => verification.push(action),
@@ -73,13 +73,14 @@ async function signupForm(mode) {
   assert.match(open.section.innerHTML, />Create Account</);
   assert.doesNotMatch(open.section.innerHTML + open.status.textContent, /invited|invitation/i);
   assert.equal(open.form.hidden, false);
-  open.form.elements.email.value = 'Reader@Example.org';
+  open.form.elements.email.value = 'Reader@fictional-library.com';
   await open.form.onsubmit({preventDefault() {}});
   assert.deepEqual(open.verification, ['verify']);
+  const blocked=await signupForm('open');blocked.form.elements.email.value='tester@example.com';await blocked.form.onsubmit({preventDefault(){}});assert.deepEqual(blocked.verification,[]);assert.match(blocked.status.textContent,/real email address/);
   assert.equal((await signupForm('closed')).form.hidden, true);
 
   assert.deepEqual(await enroll(), {status: 'accepted', writes: [[grantPath, {
-    enabled: true, email: 'reader@example.org', joinedAt: 'SERVER_TIME'
+    enabled: true, email: 'reader@fictional-library.com', joinedAt: 'SERVER_TIME'
   }]]});
   assert.deepEqual(await enroll({existing: {enabled: true}}), {status: 'accepted', writes: []});
   assert.deepEqual(await enroll({user: {...verifiedUser, emailVerified: false}}), {status: 'verify', writes: []});

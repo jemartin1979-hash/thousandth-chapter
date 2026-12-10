@@ -17,3 +17,17 @@ flag.isIOSNative=()=>false;flag.addTestFlightFeedbackTip(container);assert.equal
 assert.match(fs.readFileSync('.github/workflows/ios-testflight.yml','utf8'),/runs-on: xcode-27/);
 assert.match(fs.readFileSync('scripts/sign-ios-testflight.sh','utf8'),/python3 scripts\/check-ios-sdk.py/);
 console.log('PASS: Android keyboard viewport without double subtraction, TestFlight-only instructions and SDK gate');
+
+
+/* A mandatory update must not interrupt the gap between rapid ISBN scans. */
+{
+ const nodes=new Map();let opened=0,scheduled=0;
+ const gate={open:false,querySelector(sel){if(!nodes.has(sel))nodes.set(sel,{});return nodes.get(sel)},showModal(){this.open=true;opened++}};
+ const c=vm.createContext({rapidActive:true,modal:{open:false},cloudBusy:false,requiredUpdate:{platform:'ios',label:'Update ready',action:async()=>{}},requiredGateTimer:0,clearTimeout(){},setTimeout(){scheduled++;return scheduled},document:{activeElement:null,getElementById:id=>id==='requiredUpdateGate'?gate:null}});
+ vm.runInContext(part('function renderRequiredUpdate(','async function refreshWebUpdate('),c);
+ c.renderRequiredUpdate();assert.equal(opened,0);assert.equal(scheduled,1,'Defer even when the scan dialog is closed');
+ c.rapidActive=false;c.cloudBusy=true;c.renderRequiredUpdate();assert.equal(opened,0);
+ c.cloudBusy=false;c.modal.open=true;c.renderRequiredUpdate();assert.equal(opened,0);
+ c.modal.open=false;c.renderRequiredUpdate();assert.equal(opened,1,'Present update only after the session and saving are complete');
+ console.log('PASS: mandatory update deferral throughout a rapid scan session');
+}

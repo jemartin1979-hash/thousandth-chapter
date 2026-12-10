@@ -1222,16 +1222,30 @@ async function findInternalBookMatches(s){
   const owner=cloudUser.uid,f=await firebaseModule('functions');
   const reply=await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),'internalBookCatalog',{timeout:7000})({mode:s.mode,query:s.q,title:s.title,author:s.author,isbn:s.isbn||''});
   if(cloudUser?.uid!==owner)return [];
-  const data=reply.data||{};if(data.status!=='ready')s.internalUnavailable=true;
+  const data=reply.data||{};s.internalUnavailable=data.status!=='ready';
   if(Array.isArray(data.books))mergeSearchBooks(rows,data.books.filter(b=>internalSearchMatch(b,s)).map(internalBibliography));
  }catch{ s.internalUnavailable=true }
  return rows;
+}
+async function retryBookSearch(s){
+ if(!searchCurrent(s)||s.busy)return;
+ if(s.internalUnavailable){
+  s.busy=true;syncBookSearchRetry(s,false);
+  try{const matches=await findInternalBookMatches(s);if(!searchCurrent(s))return;const combined=[];mergeSearchBooks(combined,matches);mergeSearchBooks(combined,s.results);s.results=combined}
+  finally{s.busy=false}
+ }
+ if(!searchCurrent(s))return;
+ const failed=s.sources.filter(p=>p.failed);
+ if(!failed.length){renderSearchPage(s);return}
+ for(const p of failed){p.failed=false;p.failure=''}
+ if(s.internalOnly){renderSearchPage(s);return}
+ return showSearchPage(s,s.page,true);
 }
 function syncBookSearchRetry(s,visible){
  const button=typeof document!=='undefined'&&document.getElementById?.('bookRetryButton');
  if(!button)return false;
  button.hidden=!visible;button.disabled=!!s?.busy;
- button.onclick=visible?()=>{if(!searchCurrent(s)||s.busy)return;for(const p of s.sources)if(p.failed){p.failed=false;p.failure=''}return showSearchPage(s,s.page,true)}:null;
+ button.onclick=visible?()=>retryBookSearch(s):null;
  return true;
 }
 function searchCurrent(s){return activeBookSearch===s&&s.seq===lookupSequence&&s.out.isConnected}
@@ -1326,7 +1340,7 @@ async function showSearchPage(s,page,retry=false){
   if(s.page===1&&s.isbn&&rapidActive&&!s.results.length&&!s.unmatchedCounted&&s.sources.every(p=>!p.failed)){s.unmatchedCounted=true;rapid.review++;rapidSummary()}
   s.visibleThrough=Math.max(s.visibleThrough||0,s.page*SEARCH_PAGE_SIZE);
   renderSearchPage(s);if(page>1)s.out.scrollIntoView?.({block:'start',behavior:'auto'});
- }finally{s.busy=false;if(searchCurrent(s))syncBookSearchRetry(s,s.sources.some(p=>p.failed))}
+ }finally{s.busy=false;if(searchCurrent(s))syncBookSearchRetry(s,s.internalUnavailable||s.sources.some(p=>p.failed))}
 }
 function renderSearchPage(s){
  const {out,q,mode,isbn,results,page}=s,start=(page-1)*SEARCH_PAGE_SIZE,visible=results.slice(start,start+SEARCH_PAGE_SIZE),pages=Math.max(1,Math.ceil(results.length/SEARCH_PAGE_SIZE)),more=!s.internalOnly&&searchHasMore(s),failed=s.sources.some(p=>p.failed);
@@ -1356,8 +1370,8 @@ function renderSearchPage(s){
   const names={google:'Google Books',openlibrary:'Open Library',supplemental:'Google Books Supplemental Catalog'},issues=new Map();
   for(const p of s.sources.filter(p=>p.failed))issues.set(names[p.name]||'Book catalog',p.failure||'Request failed.');
   const p=document.createElement('p');p.className='muted';p.textContent=[...issues].map(([name,reason])=>name+': '+reason).join(' ')+' Results may be incomplete.';out.append(p);
-  if(!syncBookSearchRetry(s,true)){const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent='Retry';b.onclick=()=>{for(const p of s.sources)p.failed=false;return showSearchPage(s,s.page,true)};out.append(b)}
- }else syncBookSearchRetry(s,false);
+   }
+ if(failed||s.internalUnavailable){if(!syncBookSearchRetry(s,true)){const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent='Retry';b.onclick=()=>retryBookSearch(s);out.append(b)}}else syncBookSearchRetry(s,false);
  if(isbn&&typeof editSeriesSet==='function'){const setButton=document.createElement('button');setButton.type='button';setButton.className='secondary';setButton.textContent='This ISBN is a boxed set';setButton.onclick=()=>editSeriesSet('',{isbn,title:results[0]?.title||''});out.append(setButton)}
  if(isbn||s.identifier?.field==='amazon'){const btn=document.createElement('button');btn.className='secondary';btn.textContent='Enter '+(isbn?'ISBN':'ASIN')+' manually';btn.onclick=()=>editBook(null,isbn?{isbn}:{asin:s.identifier.value,format:'eBook'});out.append(btn)}
  if(!results.length&&s.identifier?.field==='goodreads'){const manual=document.createElement('button');manual.textContent='Enter Book Manually';manual.onclick=()=>editBook(null);out.append(manual)}
@@ -2734,10 +2748,10 @@ function bindFeatureAvailabilityAdmin(container,{user,current,request,adminBusy=
  const initial=currentFeatureAvailability();for(const key of keys)form.elements[key].checked=initial.flags[key];sync();
  return {refresh:load,sync};
 }
-function bindCommunityReviewAdmin(container,{user,current,request}){
+function bindCommunityReviewAdmin(container,{user,current,request,catalogRequest}){
  if(!container||!isBetaOwner(user))return;
- container.innerHTML='<h4>Community Book Link Review</h4><p class="muted">Approve only books that are the same work. Approved links combine community ratings, not personal copies. Incorrect catalog links can be revoked.</p><div class="row"><button type="button" class="secondary" data-review-refresh>Refresh Book Links</button><button type="button" data-confirm-action data-community-backfill>Index Existing Ratings</button></div><p data-community-status role="status"></p><div data-review-items></div>';
- const status=container.querySelector('[data-community-status]'),items=container.querySelector('[data-review-items]'),refresh=container.querySelector('[data-review-refresh]'),backfill=container.querySelector('[data-community-backfill]');
+ container.innerHTML='<h4>Community Book Link Review</h4><p class="muted">Approve only books that are the same work. Approved links combine community ratings, not personal copies. Incorrect catalog links can be revoked.</p><div class="row"><button type="button" class="secondary" data-review-refresh>Refresh Book Links</button><button type="button" data-confirm-action data-community-backfill>Index Existing Ratings</button><button type="button" data-confirm-action data-catalog-backfill>Index Existing Book Catalog</button></div><p data-community-status role="status"></p><div data-review-items></div>';
+ const status=container.querySelector('[data-community-status]'),items=container.querySelector('[data-review-items]'),refresh=container.querySelector('[data-review-refresh]'),backfill=container.querySelector('[data-community-backfill]'),catalogBackfill=container.querySelector('[data-catalog-backfill]');
  let busy=false;
  const active=()=>container.isConnected&&current()&&isBetaOwner(auth?.currentUser);
  const describe=b=>'<strong>'+esc(b?.title||'Unknown Title')+'</strong><br>'+esc(b?.author||'Unknown Author')+'<br><small>'+esc(b?.format||'')+(b?.isbn?' · ISBN: '+isbnDisplay(b.isbn):'')+'</small>';
@@ -2752,6 +2766,7 @@ function bindCommunityReviewAdmin(container,{user,current,request}){
  async function run(fn){if(busy||!active())return;busy=true;container.querySelectorAll('button').forEach(b=>b.disabled=true);try{await fn()}catch(e){if(active())status.textContent=e.message||'Community ratings service unavailable.'}finally{busy=false;if(active())container.querySelectorAll('button').forEach(b=>b.disabled=false)}}
  function decision(data,question){if(!active()||busy||!confirm(question))return;run(async()=>{await request(data);await load();if(active())status.textContent='Review saved.'})}
  refresh.onclick=()=>run(async()=>{await load();if(active())status.textContent='Book links refreshed.'});
+ catalogBackfill.onclick=()=>run(async()=>{let total=0;for(let i=0;i<20&&active();i++){const result=await catalogRequest({action:'backfill'});total+=result.processed||0;if(!active())return;status.textContent='Indexed '+total+' book records this session.';if(result.status==='complete'){status.textContent='Existing book catalog index is complete.';return}}if(active())status.textContent='Indexed '+total+' books. Select Index Existing Book Catalog to continue.'});
  backfill.onclick=()=>run(async()=>{let total=0;for(let i=0;i<20&&active();i++){const result=await request({action:'backfill'});total+=result.processed||0;if(!active())return;status.textContent='Indexed '+total+' records this session.';if(result.status==='complete'){status.textContent='Existing rating index is complete.';return}}if(active())status.textContent='Indexed '+total+' records. Select Index Existing Ratings to continue.'});
 }
 function invitationPanel(){
@@ -2777,7 +2792,7 @@ function invitationPanel(){
   return (await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),name)(data)).data;
  }
  const featureControls=bindFeatureAvailabilityAdmin(card.querySelector('[data-feature-availability]'),{user,current,request:data=>api('betaAdministration',data),adminBusy:()=>busy});
- bindCommunityReviewAdmin(card.querySelector('[data-community-review]'),{user,current,request:data=>api('communityRatings',data)});
+ bindCommunityReviewAdmin(card.querySelector('[data-community-review]'),{user,current,request:data=>api('communityRatings',data),catalogRequest:data=>api('internalBookCatalog',data)});
  function button(parent,label,action,decision=''){
   const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;if(decision)b.setAttribute(decision==='affirmative'?'data-confirm-action':'data-destructive-action','');b.onclick=action;parent.append(b);
  }

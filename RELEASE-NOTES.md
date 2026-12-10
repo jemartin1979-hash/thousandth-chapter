@@ -1,4 +1,7 @@
-# Unreleased — Library Refinements
+# Version 1.21.2 — Library And Book Details Refinements
+
+- Place the cover on the left of Book Details, with normal-size Title and Author labels and larger centered values to its right. Move collection badges below the full row and remove the repeated Title and Author(s) from the detail list, which now starts with ISBN when present.
+- Slightly reduce horizontal badge padding throughout the app. Make Previous and Next equal compact widths based on Previous, with existing narrow-screen arrow fallback; retain clickable page numbers.
 
 - Remove Reading Status from the fields that contribute to the Collection Health Score. The score now uses Title, Author(s), Valid ISBN, Genre / Categories and Format. Reading Status remains available as an optional field in Add/Edit Book and the reading journal, outside the core information group. Existing statuses and reading behavior are preserved.
 - Tighten the vertical spacing around Clear Filters, the sticky page controls and the displayed-book range. Remove the redundant Filters Returned result-count line; the displayed range retains the total. Add directly selectable page numbers with the current page highlighted, showing all pages through seven and a compact window with ellipses for longer lists. Keep one sticky top pager and 25 books per page; the displayed range announces page and filter changes for screen readers.

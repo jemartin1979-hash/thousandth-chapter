@@ -37,3 +37,6 @@ assert.equal(context.saved.notes,'Updated private thoughts','Personal notes rema
 assert.equal(stored.notes,'Keep private thoughts','The original record is not mutated');
 console.log('PASS: editor order, single set of inputs, multi-select collections and five core scoring fields including valid ISBN');
 console.log('PASS: Description hidden in edit/details without empty rows or stored-data loss; personal notes preserved');
+
+const detailIdentityFixture=context.bookDetailFields({id:'book',title:'Example Title',author:'Example Author',isbn:'9780143127741',publisher:'Example Publisher'});
+assert.doesNotMatch(detailIdentityFixture,/<dt>Title<\/dt>|<dt>Author\(s\)<\/dt>/,'Identity fields shown only in the cover header');assert.match(detailIdentityFixture,/^<div><dt>ISBN<\/dt>/,'ISBN is first bibliographic detail');

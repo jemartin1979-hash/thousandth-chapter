@@ -74,6 +74,7 @@ async function check(browser,platform){
    await page.evaluate(items=>{books=items;librarySource='own';listMode='all';libraryFilters={};library()},makeBooks(150));await settle(page);
    assert.deepEqual(await pager.locator('.library-page-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Previous','Page 1 Of 6','Page 2 Of 6','Page 3 Of 6','Page 4 Of 6','Page 5 Of 6','Page 6 Of 6','Next'],'All six numbered pages appear between accessible Previous and Next controls');
    await checkNumberLayout();
+   const directions=await pager.locator('.library-page-direction').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().width));assert.ok(Math.abs(directions[0]-directions[1])<=1,'Previous and Next equal widths: '+directions);
    await pager.getByRole('button',{name:'Page 4 Of 6',exact:true}).click();await settle(page);
    assert.equal(await pageNumber.getAttribute('aria-label'),'Page 4 Of 6');assert.equal(await range.textContent(),'Showing 76–100 Of 150 Books');assert.equal(await rows().count(),25);
    assert.equal(await rows().first().locator('strong').textContent(),'Book 076 Own','Numbered jump selects its page rather than moving one page');

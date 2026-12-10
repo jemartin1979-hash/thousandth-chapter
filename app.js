@@ -3784,7 +3784,7 @@ function initializeNativePush(){
  const plugin=pushPlugin();if(!plugin||!cloudReady)return;
  if(!pushListening){pushListening=true;
   Promise.resolve(plugin.addListener('tokenReceived',e=>{const current=pushLocal();if(current?.uid===cloudUser?.uid&&e.token&&e.token!==current.token)queuePush(()=>registerPushToken(current.uid,e.token)).catch(()=>{})})).catch(()=>{});
-  Promise.resolve(plugin.addListener('notificationReceived',e=>{if(e.notification?.data?.kind==='requiredUpdate'&&isIOSNative())findIOSUpdate(true).catch(()=>{});if(isAndroidNative())presentAndroidPush(e).catch(()=>showPushStatus('Could not display notification. Check Android notification settings.'))})).catch(()=>{});
+  Promise.resolve(plugin.addListener('notificationReceived',e=>{globalThis.TTCCollectionIntelligence?.recordNotification?.(e.notification?.data?.kind);if(e.notification?.data?.kind==='requiredUpdate'&&isIOSNative())findIOSUpdate(true).catch(()=>{});if(isAndroidNative())presentAndroidPush(e).catch(()=>showPushStatus('Could not display notification. Check Android notification settings.'))})).catch(()=>{});
   Promise.resolve(plugin.addListener('notificationActionPerformed',e=>openPushDestination(e.notification?.data?.kind))).catch(()=>{});
   const local=androidLocalNotifications();if(local)Promise.resolve(local.addListener('localNotificationActionPerformed',e=>openPushDestination(e.notification?.extra?.kind))).catch(()=>{});
   window.addEventListener('focus',()=>queuePush(refreshNativePush).catch(()=>{}));

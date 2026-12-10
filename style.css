@@ -615,3 +615,14 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 .book-dialog .community-rating > h3,
 #modal .detail-rating > h3,
 #modal .community-rating > h3{text-align:center;margin-inline:auto}
+
+/* v1.22.2: center save confirmation within visible app instead of bottom of page. */
+#toast.toast-success{position:fixed!important;top:50%!important;bottom:auto!important;left:50%!important;transform:translate(-50%,-50%)!important;width:max-content;max-width:calc(100% - 24px);margin:0;z-index:1100}
+/* Align automatic online lookup scroll with pinned header. */
+#lookupResults, #lookupResults + *, #lookup:focus-within{scroll-margin-top:calc(var(--ttc-main-header-height,72px) + 8px)}
+#lookupResults:has(> *){scroll-margin-top:calc(var(--ttc-main-header-height,72px) + 8px)}
+#lookupResults .isbn-verification.valid,.isbn-verification.valid{color:#23753a;font-weight:bold}
+.isbn-verification.invalid{color:#b02d36;font-weight:bold}
+#lookupResults + .add-book-actions{scroll-margin-top:calc(var(--ttc-main-header-height,72px) + 8px)}
+
+#lookupResults{scroll-margin-top:calc(var(--ttc-main-header-height,72px) + 8px)}

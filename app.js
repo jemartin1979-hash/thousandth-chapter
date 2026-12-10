@@ -1315,7 +1315,7 @@ function renderSearchPage(s){
 let scanIdle=null,scanGeneration=0;
 function pauseScan(){const track=stream?.getVideoTracks?.()[0];if(track?.getSettings?.().torch)track.applyConstraints({advanced:[{torch:false}]}).catch(()=>{});scanGeneration++;if(scanStop){scanStop();scanStop=null}clearTimeout(scanIdle);if(stream)scanIdle=setTimeout(stopScan,180000)}
 function stopScan(){pauseScan();clearTimeout(scanIdle);if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}}
-const modal=$('#modal');modal.addEventListener('cancel',()=>stopScan());function closeModal(keepCamera=false){delete modal.dataset.bookDetails;modal.oninput=modal.onchange=modal.oncancel=null;modal.dataset.bookEditor='';modal.classList.remove('book-dialog');modal.style.maxHeight=modal.style.top=modal.style.bottom=modal.style.margin='';if(keepCamera)pauseScan();else stopScan();modal.close()}
+const modal=$('#modal');modal.addEventListener('cancel',()=>stopScan());function closeModal(keepCamera=false){const returnTo=(!keepCamera&&(modal.dataset.bookDetails||modal.dataset.bookEditor==='true'))?globalThis.__ttcReturnToIntelligence:null;delete globalThis.__ttcReturnToIntelligence;delete modal.dataset.bookDetails;modal.oninput=modal.onchange=modal.oncancel=null;modal.dataset.bookEditor='';modal.classList.remove('book-dialog');modal.style.maxHeight=modal.style.top=modal.style.bottom=modal.style.margin='';if(keepCamera)pauseScan();else stopScan();modal.close();if(typeof returnTo==='function')returnTo()}
 function initializePinnedHeader(){
  const header=document.querySelector('body > header');
  if(!header?.getBoundingClientRect)return;

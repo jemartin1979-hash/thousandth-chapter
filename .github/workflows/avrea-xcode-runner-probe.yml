@@ -1,0 +1,21 @@
+name: Avrea Xcode Runner Probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/avrea-xcode-runner-probe.yml']
+permissions: {}
+jobs:
+  probe:
+    name: Avrea Xcode and SDK verification
+    runs-on: avrea-macos-27-8-vcpu
+    timeout-minutes: 3
+    steps:
+      - name: Inspect installed Xcode and SDK
+        run: |
+          sw_vers
+          xcodebuild -version
+          ls -d /Applications/Xcode*.app
+          xcrun --sdk iphoneos --show-sdk-version
+          DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer xcodebuild -version
+          DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer xcrun --sdk iphoneos --show-sdk-version

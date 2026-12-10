@@ -135,5 +135,5 @@
  }
  const observer=new MutationObserver(()=>{if(!document.body)return;attach()});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{observer.observe(document.getElementById('app'),{childList:true,subtree:false});attach()});else{observer.observe(document.getElementById('app'),{childList:true,subtree:false});attach()}
- window.TTCCollectionIntelligence=Object.freeze({open,duplicates:dups,series:seriesGroups,recordNotification,canonicalISBN,missingReplacementBooks});
+ window.TTCCollectionIntelligence=Object.freeze({open,duplicates:dups,series:seriesGroups,recordNotification,canonicalISBN,missingReplacementBooks,exportMissingReplacement});
 })();

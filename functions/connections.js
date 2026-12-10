@@ -4,6 +4,8 @@ const digest=s=>createHash('sha256').update(s).digest('hex');
 const COLLECTIONS=['owned','tbr','wishlist'];
 const loanLockId=(owner,id)=>digest(JSON.stringify([owner,id]));
 const eligibleForLoan=(b,selected)=>selected.includes('owned')&&b?.owned===true&&b.borrowed!==true&&b.lendable===true&&typeof b.title==='string'&&b.title.trim()&&!/audio|ebook|e-book|kindle|digital/i.test(b.format||'');
+const CONTRIBUTOR_FIELDS=['title','subtitle','author','publisher','published','pages','genre','language','edition'];
+const publicRevision=b=>digest(JSON.stringify(CONTRIBUTOR_FIELDS.map(k=>b?.[k]??null)));
 const FIELDS=['title','author','isbn','publisher','published','pages','genre','series','volume','language','edition','format','description','owned','tbr','wishlist','signed','firstEdition','arc','cover'];
 function projectBook(book,collections){
  const result={};
@@ -115,6 +117,42 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
     return {status:'updated',collections:next};
    });
   }
+  if(data.action==='editMetadata'){
+   if(typeof data.bookId!=='string'||!data.bookId||data.bookId.length>180||data.bookId.includes('/')||typeof data.expectedRevision!=='string'||!/^[a-f0-9]{64}$/.test(data.expectedRevision))error('invalid-argument','Invalid book or revision.');
+   const changes=data.changes;
+   if(!changes||Array.isArray(changes)||typeof changes!=='object')error('invalid-argument','Select permitted metadata fields.');
+   const keys=Object.keys(changes);
+   if(!keys.length||keys.length>CONTRIBUTOR_FIELDS.length||keys.some(k=>!CONTRIBUTOR_FIELDS.includes(k)))error('invalid-argument','Only public bibliographic fields may be edited.');
+   const cleaned={};
+   for(const k of keys){
+    const value=changes[k];
+    if(k==='pages'){
+     if(!Number.isInteger(value)||value<0||value>100000)error('invalid-argument','Enter a valid page count.');
+     cleaned[k]=value;
+    }else{
+     if(typeof value!=='string'||value.length>500||/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(value))error('invalid-argument','Invalid metadata value.');
+     cleaned[k]=value.trim();
+     if(k==='title'&&!cleaned[k])error('invalid-argument','A book title cannot be empty.');
+    }
+   }
+   return db.runTransaction(async tx=>{
+    const connection=(await tx.get(ref)).data();
+    if(!connection||connection.status!=='accepted'||connection.guestUid!==uid||connection.role!=='contributor'||!await isApproved(tx,uid)||!await isApproved(tx,connection.ownerUid))error('permission-denied','Contributor access is not active.');
+    const selected=COLLECTIONS.filter(k=>Array.isArray(connection.collections)&&connection.collections.includes(k));
+    if(!selected.length)error('permission-denied','No shared collections are available.');
+    const target=db.doc('users/'+connection.ownerUid+'/books/'+data.bookId),snapshot=await tx.get(target);
+    if(!snapshot.exists())error('not-found','Book is no longer available.');
+    const current=snapshot.data();
+    if(!selected.some(k=>current[k]===true))error('permission-denied','Book is not included in shared collections.');
+    if(publicRevision(current)!==data.expectedRevision)error('aborted','Book details changed. Refresh the shared library before editing.');
+    const updated=Object.fromEntries(Object.entries(cleaned).filter(([k,v])=>current[k]!==v));
+    if(!Object.keys(updated).length)return {status:'unchanged',revision:publicRevision(current)};
+    const after={...current,...updated};
+    tx.update(target,updated);
+    tx.set(db.doc('libraryContributorEditsV1/'+randomUUID()),{connectionId:data.id,ownerUid:connection.ownerUid,contributorUid:uid,bookId:data.bookId,fields:Object.keys(updated),createdAt:stamp});
+    return {status:'updated',revision:publicRevision(after)};
+   });
+  }
   if(data.action==='view'){
    const cursor=data.cursor;if(cursor!=null&&(typeof cursor!=='string'||!cursor.length||cursor.length>1500||cursor.includes('/')||cursor==='.'||cursor==='..'))error('invalid-argument','Invalid page.');
    return db.runTransaction(async tx=>{
@@ -128,6 +166,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
     const snap=await tx.get(query.limit(31)),docs=snap.docs.slice(0,30),prefs=await tx.get(db.doc('users/'+row.ownerUid+'/preferences/library'));
     const books=await Promise.all(docs.map(async d=>{
      const b=d.data(),out=projectBook(b,selected);
+     if(row.role==='contributor'){out.sharedBookId=d.id;out.sharedRevision=publicRevision(b)}
      if(eligibleForLoan(b,selected)){
       // Only expose the copy identifier when the owner explicitly permits lending and inventory access.
       const lock=(await tx.get(db.doc('libraryLoanLocksV1/'+loanLockId(row.ownerUid,d.id)))).data();
@@ -141,4 +180,4 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
   error('invalid-argument','Unknown connection action.');
  };
 }
-module.exports={connectionHandler,projectBook};
+module.exports={connectionHandler,projectBook,publicRevision,CONTRIBUTOR_FIELDS};

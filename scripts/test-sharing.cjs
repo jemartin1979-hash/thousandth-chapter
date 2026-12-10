@@ -7,7 +7,7 @@ const own={title:'One',author:'Author A',genre:'Fantasy',owned:true,format:'phys
 const shared={title:'Two',author:'Author B',genre:'Mystery',tbr:true,format:'ebook',published:'2020',sourceId:'connection',sourceName:'James Library',rating:5,status:'Finished'};
 assert(match(own,{mode:'owned',genre:'Fantasy',author:'Author A',year:'2024',feature:'signed',status:'Finished'}));
 assert(!match(own,{mode:'owned',genre:'Mystery'}));assert(match(shared,{mode:'tbr',format:'ebook',search:'james'}));assert(!match(shared,{mode:'owned'}));assert(!match(shared,{mode:'favorites'}));assert(!match(shared,{mode:'all',status:'Finished'}));assert(match(shared,{mode:'all',year:'2020'}));assert(!match(shared,{mode:'all',year:'2024'}));
-assert(!source.includes('function publishShare'));assert(!source.includes('function startGuest'));assert(!source.includes('function sharingPanel'));assert(source.includes('b.sourceId?connectedBookRow(b):bookRow(b)'));
+assert(!source.includes('function publishShare'));assert(!source.includes('function startGuest'));assert(!source.includes('function sharingPanel'));assert(source.includes('b.sourceId?connectedBookRow(b,matchSources(b),connections.find(c=>c.id===b.sourceId)):bookRow(b)'));
 console.log('PASS: combined library filters, shared read-only rendering, private reading filters and public sharing removal');
 for(const total of [0,1,25,26,50,51,63]){
  const rows=Array.from({length:total},(_,id)=>({id})),pages=Math.max(1,Math.ceil(total/25));

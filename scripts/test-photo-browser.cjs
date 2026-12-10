@@ -44,6 +44,33 @@ async function checkBookPhotoPicker(browser) {
       'Both actions stack to the right of the cover at 320px');
     assert.equal(await page.locator('#photo').isVisible(),false);
     assert.equal(await page.getByLabel('Or Paste a Cover Image URL',{exact:true}).getAttribute('id'),'coverURL');
+    await page.evaluate(()=>{
+      window.originalCatalogImagePixels=catalogImagePixels;
+      catalogImagePixels=async source=>{await new Promise(resolve=>window.releaseExistingCover=resolve);return window.originalCatalogImagePixels(source);};
+    });
+    const existingCrop=page.getByRole('button',{name:'Crop Existing Photo',exact:true});
+    await existingCrop.click();
+    const loading=page.getByRole('dialog',{name:'Cover Photo',exact:true}).locator('.book-photo-loading');
+    await loading.waitFor({state:'visible'});
+    assert.ok(await existingCrop.isDisabled());
+    assert.equal(await loading.getAttribute('role'),'status');
+    assert.equal(await existingCrop.getAttribute('aria-busy'),'true');
+    const centered=await loading.evaluate(element=>{
+      const r=element.getBoundingClientRect(),v=window.visualViewport;
+      return {x:r.x+r.width/2,y:r.y+r.height/2,expectedX:(v?.offsetLeft||0)+(v?.width||innerWidth)/2,
+        expectedY:(v?.offsetTop||0)+(v?.height||innerHeight)/2,width:r.width,height:r.height};
+    });
+    assert.ok(Math.abs(centered.x-centered.expectedX)<=1&&Math.abs(centered.y-centered.expectedY)<=1,
+      'Loading indicator is centered in the visible phone viewport: '+JSON.stringify(centered));
+    assert.ok(centered.width<=60&&centered.height<=60,'Loading indicator remains small.');
+    await page.waitForFunction(()=>typeof window.releaseExistingCover==='function');
+    await page.evaluate(()=>window.releaseExistingCover());
+    const existingEditor=page.getByRole('dialog',{name:'Crop Book Cover',exact:true});
+    await existingEditor.waitFor({state:'visible'});
+    assert.equal(await page.locator('.book-photo-loading').count(),0,'Loading clears as the usable editor opens.');
+    await existingEditor.getByRole('button',{name:'Cancel',exact:true}).click();
+    assert.equal(await page.locator('#coverPreview img').getAttribute('src'),original);
+    await page.evaluate(()=>{catalogImagePixels=window.originalCatalogImagePixels;delete window.originalCatalogImagePixels;delete window.releaseExistingCover;});
     const source = await page.evaluate(()=>{
       const canvas=document.createElement('canvas');canvas.width=180;canvas.height=250;
       const ctx=canvas.getContext('2d');ctx.fillStyle='tan';ctx.fillRect(0,0,180,250);

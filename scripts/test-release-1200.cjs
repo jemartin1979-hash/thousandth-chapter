@@ -4,7 +4,22 @@ const section=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+a.length);assert.
 const library=section('function library(){','let rapid='),editor=section('function editBook(id','function genrePie('),set=section('function editSeriesSet(','function showDuplicateReview(');
 for(const id of ['openLending','openBookshelf','discoverWishlist'])assert.match(library,new RegExp('id="'+id+'"'));
 assert.doesNotMatch(library,/Refresh Shared Books|Review Duplicates/);
-assert.match(library,/Filters Returned /);assert.match(css,/grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+assert.doesNotMatch(library,/Filters Returned |library-result-count/);assert.match(library,/library-page-numbers/);assert.match(css,/grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+const pageLinks=vm.runInNewContext(section('function libraryPageLinks(','function library(){')+'\nlibraryPageLinks');
+const links=(current,total)=>Array.from(pageLinks(current,total));
+assert.deepEqual(links(1,1),[1]);
+assert.deepEqual(links(4,6),[1,2,3,4,5,6],'Every page is directly available for a six-page library');
+assert.deepEqual(links(4,7),[1,2,3,4,5,6,7],'Seven-page libraries retain every page number');
+assert.deepEqual(links(1,100),[1,2,3,4,5,null,100]);
+assert.deepEqual(links(50,100),[1,null,49,50,51,null,100],'Middle pages retain nearby choices and both endpoints');
+assert.deepEqual(links(100,100),[1,null,96,97,98,99,100]);
+for(const total of [8,9,100,400])for(const current of [1,4,5,total-4,total-3,total]){
+ const displayed=links(current,total),numbers=displayed.filter(Number.isInteger);
+ assert.ok(displayed.length<=7&&numbers.includes(current),'Page window remains bounded and contains the selected page');
+ assert.equal(numbers[0],1);assert.equal(numbers.at(-1),total);
+ assert.deepEqual(numbers,[...new Set(numbers)].sort((a,b)=>a-b),'No duplicate or out-of-order page numbers');
+ for(let i=0;i<displayed.length;i++)if(displayed[i]===null)assert.ok(i>0&&i<displayed.length-1&&displayed[i+1]-displayed[i-1]>1,'Ellipses represent omitted ranges');
+}
 assert.match(section('function bookRow(','function showList('),/book-chevron/);
 assert.match(set,/data-scan-set/);assert.match(set,/data-scan-member/);
 assert.match(set,/scanIntoIsbn\(form.elements.isbn\)/);

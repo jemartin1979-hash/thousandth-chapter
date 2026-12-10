@@ -125,7 +125,7 @@
   }
   if(kind==='valuation'){
    const valued=p.filter(b=>numeric(b.replacementValue)),missing=p.filter(b=>!numeric(b.replacementValue)),price=p.filter(b=>numeric(b.price)),market=p.filter(b=>numeric(b.marketValue));
-   return '<div class="v122-stats">'+stat('Replacement Total',amount(valued.reduce((t,b)=>t+Number(b.replacementValue),0)))+stat('Purchase Total',amount(price.reduce((t,b)=>t+Number(b.price),0)))+stat('Market Estimates',amount(market.reduce((t,b)=>t+Number(b.marketValue),0)))+stat('Needs Estimate',missing.length)+'</div>'+(missing.length?'<p><button type="button" class="secondary" data-v122-valuation-export>Export Missing Estimates (CSV)</button></p>':'')+'<p class="muted">Missing values are excluded. Replacement, purchase and market values are distinct estimates, not guaranteed sale prices.</p><h3>Books Without Replacement Estimates</h3>'+(missing.length?missing.slice(0,150).map(card).join(''):'<p>All owned physical books have an estimate.</p>')+(missing.length>150?'<p>Showing first 150 of '+missing.length+'.</p>':'');
+   return '<div class="v122-stats">'+stat('Replacement Total',amount(valued.reduce((t,b)=>t+Number(b.replacementValue),0)))+stat('Purchase Total',amount(price.reduce((t,b)=>t+Number(b.price),0)))+stat('Market Estimates',amount(market.reduce((t,b)=>t+Number(b.marketValue),0)))+stat('Needs Estimate',missing.length)+'</div>'+(missing.length?'<p><button type="button" class="secondary" data-v122-valuation-export>Export Missing Estimates (CSV)</button> <button type="button" class="secondary" data-v122-batch>Review Up To Five Quotes</button></p>':'')+'<p class="muted">Missing values are excluded. Replacement, purchase and market values are distinct estimates, not guaranteed sale prices.</p><h3>Books Without Replacement Estimates</h3>'+(missing.length?missing.slice(0,150).map(card).join(''):'<p>All owned physical books have an estimate.</p>')+(missing.length>150?'<p>Showing first 150 of '+missing.length+'.</p>':'');
   }
   if(kind==='notifications'){const messages=readInbox();return '<p class="muted">Notifications received on this device for the signed-in account. Message contents are not stored here, and this history does not yet synchronize across devices.</p><p><button type="button" data-v122-read data-confirm-action>Mark All As Read</button> <button type="button" data-v122-clear data-destructive-action>Clear History</button></p>'+(messages.length?messages.map(n=>'<div class="v122-group"><strong>'+safe(inboxLabel(n.kind))+'</strong> · '+new Date(n.at).toLocaleString()+(n.read?'':' <strong>Unread</strong>')+'</div>').join(''):'<p>No notifications recorded on this device.</p>')}
   const missingCover=a.filter(b=>!b.cover),missingISBN=a.filter(b=>!b.isbn),missingAuthor=a.filter(b=>!b.author),unassigned=a.filter(b=>!b.genre);
@@ -188,6 +188,58 @@
   };
  }
 
+
+ function openValuationBatch(){
+  const owner=typeof cloudUser!=='undefined'?cloudUser?.uid:'';
+  if(!owner)return;
+  const pending=missingReplacementBooks(own()).filter(b=>!b.demo).slice(0,5);
+  const dialog=document.getElementById('modal');if(!dialog)return;
+  if(dialog.open)dialog.close();
+  dialog.classList.add('v122-modal');
+  dialog.innerHTML='<div class="row spread"><h2>Review Replacement Estimates</h2><button type="button" class="secondary" data-close>Close</button></div><p class="muted">Look up up to five missing estimates at a time. Special editions are intentionally excluded. Quotes include known US shipping before tax; nothing is saved automatically.</p><p><button type="button" class="secondary" data-look>Look Up Estimates</button></p><div data-batch-results role="status"></div>';
+  dialog.showModal();
+  const output=dialog.querySelector('[data-batch-results]'),look=dialog.querySelector('[data-look]'),isCurrent=()=>dialog.open&&output.isConnected&&cloudUser?.uid===owner&&auth?.currentUser?.uid===owner;
+  dialog.querySelector('[data-close]').onclick=()=>{dialog.close();dialog.classList.remove('v122-modal')};
+  if(!pending.length){look.disabled=true;output.textContent='All physical books have replacement estimates.';return}
+  look.onclick=async()=>{
+   if(!isCurrent()||!cloudReady||cloudBusy||navigator.onLine===false)return output.textContent='Connect and finish syncing first.';
+   if(typeof requestReplacementQuote!=='function'||typeof replacementRequest!=='function'||typeof matchingReplacementQuote!=='function')return output.textContent='Replacement quote service is not available.';
+   look.disabled=true;output.textContent='Reviewing up to '+pending.length+' books…';
+   const blocks=[];
+   for(const book of pending){
+    if(!isCurrent())return;
+    const request=replacementRequest(book),row=document.createElement('section');
+    row.className='v122-group';
+    row.innerHTML='<h3>'+safe(book.title||'Untitled')+'</h3><p class="muted" data-quote-status></p>';
+    output.append(row);
+    const status=row.querySelector('[data-quote-status]');
+    if(request.message){status.textContent=request.message;blocks.push(row);continue}
+    try{
+     const result=await requestReplacementQuote(request);
+     if(!isCurrent())return;
+     const q=result?.quote;
+     if(!matchingReplacementQuote(q,request)){status.textContent='No verified delivered-price match. Enter an estimate manually in the book editor.';continue}
+     status.textContent=q.source+' · '+amount(q.totalCents/100)+' including US shipping · '+q.quotedAt.slice(0,10)+'.';
+     const link=document.createElement('a');link.href=q.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='View Price Source';row.append(link);
+     const apply=document.createElement('button');apply.type='button';apply.textContent='Save This Estimate';apply.setAttribute('data-confirm-action','');row.append(apply);
+     apply.onclick=async()=>{
+      if(!isCurrent()||!cloudReady||cloudBusy||navigator.onLine===false)return status.textContent='Connect before saving.';
+      const original=books.find(b=>id(b)===id(book));
+      if(original!==book||numeric(book.replacementValue))return status.textContent='Book details changed. Refresh before applying a quote.';
+      if(!matchingReplacementQuote(q,replacementRequest(book)))return status.textContent='This offer no longer matches this edition.';
+      if(!confirm('Save the verified delivered replacement estimate of '+amount(q.totalCents/100)+' for '+book.title+'?'))return;
+      const previous=books,next={...book,replacementValue:(q.totalCents/100).toFixed(2),valuationSource:q.source+' delivered quote',valuationDate:q.quotedAt.slice(0,10),replacementQuote:q};
+      if(typeof recordInsuranceValuation==='function')recordInsuranceValuation(book,next);
+      books=books.map(b=>id(b)===id(book)?next:b);apply.disabled=true;
+      if(await commit({refreshView:false})){status.textContent='Saved '+amount(q.totalCents/100)+' including US shipping, with source evidence and valuation history.';apply.remove()}
+      else{books=previous;apply.disabled=false;status.textContent='Save was not completed.'}
+     };
+    }catch(e){if(isCurrent())status.textContent=e?.message||'Price service unavailable. No changes were made.'}
+   }
+   if(isCurrent()){look.disabled=false;look.textContent='Repeat Lookup';}
+  };
+ }
+
  function open(kind='overview'){
   let shelfSort='title',shelfView='covers';
   const account=typeof cloudUser!=='undefined'?cloudUser?.uid:null;if(!account)return alert('Sign in to review collection intelligence.');
@@ -196,7 +248,7 @@
   dlg.classList.add('v122-modal');
   dlg.innerHTML='<div class="row spread"><h2>Collection Intelligence</h2><button type="button" class="secondary" data-v122-close>Close</button></div>'+tabs()+'<div class="v122-content"></div>';
   dlg.showModal();dlg.querySelector('[data-v122-close]').onclick=()=>{dlg.close();dlg.classList.remove('v122-modal')};
-  function select(k){if(typeof cloudUser==='undefined'||cloudUser?.uid!==account){dlg.close();return}dlg.querySelectorAll('[data-v122-tab]').forEach(b=>{b.setAttribute('aria-selected',String(b.dataset.v122Tab===k));b.classList.toggle('active',b.dataset.v122Tab===k)});const el=dlg.querySelector('.v122-content');el.innerHTML=renderBody(k,own(),{shelfSort,shelfView});const sortShelf=el.querySelector('[data-v122-shelf-sort]');if(sortShelf)sortShelf.onchange=()=>{shelfSort=sortShelf.value;select('shelves')};const viewShelf=el.querySelector('[data-v122-shelf-view]');if(viewShelf)viewShelf.onchange=()=>{shelfView=viewShelf.value;select('shelves')};const exportButton=el.querySelector('[data-v122-valuation-export]');if(exportButton)exportButton.onclick=exportMissingReplacement;el.querySelectorAll('[data-v122-edit-series]').forEach(btn=>btn.onclick=()=>{const book=own().find(b=>id(b)===btn.dataset.v122EditSeries);if(!book)return;dlg.close();dlg.classList.remove('v122-modal');if(typeof editBook==='function')editBook(book.id,{},true)});el.querySelectorAll('[data-v122-dup]').forEach(btn=>btn.onclick=()=>{const g=dups(own()).find(g=>dupGroupId(g)===btn.dataset.v122Dup);if(!g)return;setDuplicateReviewed(g,!duplicateReviews()[dupGroupId(g)]);select('duplicates')});const cleanup=el.querySelector('[data-v122-cleanup]');if(cleanup)cleanup.onclick=openSeriesCleanup;const seriesManager=el.querySelector('[data-v122-series-manager]');if(seriesManager)seriesManager.onclick=()=>{dlg.close();dlg.classList.remove('v122-modal');if(typeof openOrganization==='function')openOrganization('series')};const allRead=el.querySelector('[data-v122-read]');if(allRead)allRead.onclick=()=>{writeInbox(readInbox().map(m=>({...m,read:true})));select('notifications')};const clear=el.querySelector('[data-v122-clear]');if(clear)clear.onclick=()=>{if(!confirm('Permanently clear notification history on this device?'))return;writeInbox([]);select('notifications')};el.querySelectorAll('[data-v122-book]').forEach(btn=>btn.onclick=()=>{const book=own().find(b=>id(b)===btn.dataset.v122Book);if(!book)return;dlg.close();dlg.classList.remove('v122-modal');if(typeof editBook==='function')editBook(book.id)})}
+  function select(k){if(typeof cloudUser==='undefined'||cloudUser?.uid!==account){dlg.close();return}dlg.querySelectorAll('[data-v122-tab]').forEach(b=>{b.setAttribute('aria-selected',String(b.dataset.v122Tab===k));b.classList.toggle('active',b.dataset.v122Tab===k)});const el=dlg.querySelector('.v122-content');el.innerHTML=renderBody(k,own(),{shelfSort,shelfView});const sortShelf=el.querySelector('[data-v122-shelf-sort]');if(sortShelf)sortShelf.onchange=()=>{shelfSort=sortShelf.value;select('shelves')};const viewShelf=el.querySelector('[data-v122-shelf-view]');if(viewShelf)viewShelf.onchange=()=>{shelfView=viewShelf.value;select('shelves')};const batch=el.querySelector('[data-v122-batch]');if(batch)batch.onclick=openValuationBatch;const exportButton=el.querySelector('[data-v122-valuation-export]');if(exportButton)exportButton.onclick=exportMissingReplacement;el.querySelectorAll('[data-v122-edit-series]').forEach(btn=>btn.onclick=()=>{const book=own().find(b=>id(b)===btn.dataset.v122EditSeries);if(!book)return;dlg.close();dlg.classList.remove('v122-modal');if(typeof editBook==='function')editBook(book.id,{},true)});el.querySelectorAll('[data-v122-dup]').forEach(btn=>btn.onclick=()=>{const g=dups(own()).find(g=>dupGroupId(g)===btn.dataset.v122Dup);if(!g)return;setDuplicateReviewed(g,!duplicateReviews()[dupGroupId(g)]);select('duplicates')});const cleanup=el.querySelector('[data-v122-cleanup]');if(cleanup)cleanup.onclick=openSeriesCleanup;const seriesManager=el.querySelector('[data-v122-series-manager]');if(seriesManager)seriesManager.onclick=()=>{dlg.close();dlg.classList.remove('v122-modal');if(typeof openOrganization==='function')openOrganization('series')};const allRead=el.querySelector('[data-v122-read]');if(allRead)allRead.onclick=()=>{writeInbox(readInbox().map(m=>({...m,read:true})));select('notifications')};const clear=el.querySelector('[data-v122-clear]');if(clear)clear.onclick=()=>{if(!confirm('Permanently clear notification history on this device?'))return;writeInbox([]);select('notifications')};el.querySelectorAll('[data-v122-book]').forEach(btn=>btn.onclick=()=>{const book=own().find(b=>id(b)===btn.dataset.v122Book);if(!book)return;dlg.close();dlg.classList.remove('v122-modal');if(typeof editBook==='function')editBook(book.id)})}
   dlg.querySelectorAll('[data-v122-tab]').forEach(b=>b.onclick=()=>select(b.dataset.v122Tab));select(kind);
  }
  function attach(){
@@ -208,5 +260,5 @@
  }
  const observer=new MutationObserver(()=>{if(!document.body)return;attach()});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{observer.observe(document.getElementById('app'),{childList:true,subtree:false});attach()});else{observer.observe(document.getElementById('app'),{childList:true,subtree:false});attach()}
- window.TTCCollectionIntelligence=Object.freeze({open,openSeriesCleanup,duplicates:dups,series:seriesGroups,recordNotification,canonicalISBN,missingReplacementBooks,exportMissingReplacement});
+ window.TTCCollectionIntelligence=Object.freeze({open,openSeriesCleanup,openValuationBatch,duplicates:dups,series:seriesGroups,recordNotification,canonicalISBN,missingReplacementBooks,exportMissingReplacement});
 })();

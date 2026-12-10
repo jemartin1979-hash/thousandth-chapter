@@ -3809,8 +3809,9 @@ async function signOutWithPush(){
 }
 function pushPanel(){
  const d=document.createElement('div');d.className='card';
- d.innerHTML='<h3>Notifications</h3>';
+ d.innerHTML='<h3>Notifications</h3><p><button type="button" class="secondary" id="v122NotificationHistory">View Notification History</button></p>';
  $('#app').append(d);
+ d.querySelector('#v122NotificationHistory').onclick=()=>globalThis.TTCCollectionIntelligence?.open?.('notifications');
  const plugin=pushPlugin();
  if(!plugin){d.insertAdjacentHTML('beforeend','<p class="muted">To receive push notifications, enable them in the Android or iPhone/iPad app.</p>');addPushPreferenceControls(d);return}
  d.insertAdjacentHTML('beforeend','<p id="pushStatus" role="status"></p><div class="push-device-actions"><button id="pushEnable"></button><button id="pushTest" class="secondary" data-confirm-action>Send Test Notification</button></div>');

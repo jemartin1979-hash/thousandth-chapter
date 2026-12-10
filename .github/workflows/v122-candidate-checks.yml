@@ -4,6 +4,7 @@ on:
     branches:
       - candidate-v1.22.0
       - candidate-v1.22.1
+      - candidate-v1.22.2
   workflow_dispatch:
 jobs:
   candidate-checks:

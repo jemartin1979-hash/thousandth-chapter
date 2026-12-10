@@ -146,17 +146,19 @@ with tempfile.TemporaryDirectory() as folder:
     subprocess.run([sys.executable, str(repo / 'scripts/configure-ios-testflight.py')], cwd=root, env=env, check=True, capture_output=True, text=True)
     app = root / 'ios/App/App'
     result = plistlib.loads((app / 'Info.plist').read_bytes())
-    assert result['FacebookAppID'] == fixture['TTC_FACEBOOK_APP_ID']
+    assert 'FacebookAppID' not in result, 'Retired Facebook SDK must not configure iOS startup'
     assert result['FirebaseMessagingAutoInitEnabled'] is False
     assert 'itms-beta' in result['LSApplicationQueriesSchemes']
     entitlements = plistlib.loads((app / 'App.entitlements').read_bytes())
     assert entitlements == {'aps-environment': 'production', 'com.apple.developer.applesignin': ['Default']}
     privacy = plistlib.loads((app / 'PrivacyInfo.xcprivacy').read_bytes())
     assert any(row['NSPrivacyAccessedAPIType'] == 'NSPrivacyAccessedAPICategoryFileTimestamp' and 'C617.1' in row['NSPrivacyAccessedAPITypeReasons'] for row in privacy['NSPrivacyAccessedAPITypes'])
-    assert 'CapacitorFirebaseAuthentication/Facebook' in (root / 'ios/App/Podfile').read_text()
+    assert 'CapacitorFirebaseAuthentication/Facebook' not in (root / 'ios/App/Podfile').read_text()
+    assert 'CapacitorFirebaseAuthentication/Google' in (root / 'ios/App/Podfile').read_text()
     delegate = (app / 'AppDelegate.swift').read_text()
-    assert 'import FBSDKCoreKit' in delegate
-    assert delegate.index('if ApplicationDelegate.shared.application(app, open: url') < delegate.index('return ApplicationDelegateProxy.shared.application(app, open: url')
+    assert 'import FBSDKCoreKit' not in delegate
+    assert 'ApplicationDelegate.shared.application(app, open: url' not in delegate
+    assert 'return ApplicationDelegateProxy.shared.application(app, open: url' in delegate
     assert 'didRegisterForRemoteNotificationsWithDeviceToken' in delegate
 print('PASS: required provider config, native callback/dependency setup, analytics opt-out, Apple entitlement and Filesystem privacy reason with existing push/TestFlight controls')
 

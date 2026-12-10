@@ -647,3 +647,13 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 .connection-card button{margin:3px;min-width:0}
 .connection-heading{justify-content:flex-start;align-items:center;gap:8px}
 .connection-heading>.connection-status{margin-left:auto}
+
+/* Shared-library first Add Book confirmation. */
+.shared-lookup-candidates{display:grid;gap:7px;max-height:55dvh;overflow-y:auto}
+.shared-lookup-option{display:grid;grid-template-columns:58px minmax(0,1fr) auto;align-items:center;gap:9px;border-bottom:1px solid var(--line);padding:7px 0}
+.shared-lookup-option .cover-wrap,.shared-lookup-option .cover{max-width:54px}
+.shared-lookup-option>div:nth-child(2){min-width:0;display:grid;gap:3px}
+.shared-lookup-option strong,.shared-lookup-option small{overflow-wrap:anywhere;line-height:1.15}
+.shared-lookup-option button{width:auto;min-width:64px;margin:0}
+.shared-lookup-actions{display:flex;justify-content:center;margin-top:10px}
+.shared-lookup-actions button{width:auto}

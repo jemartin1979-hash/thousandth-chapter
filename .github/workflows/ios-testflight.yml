@@ -17,7 +17,7 @@ concurrency:
 jobs:
   compile:
     if: startsWith(github.ref, 'refs/heads/ios-testflight-v') || github.ref == 'refs/heads/work-v1.13.0'
-    runs-on: xcode-27
+    runs-on: avrea-macos-27-8-vcpu
     timeout-minutes: 65
     env:
       TTC_IOS_BUILD_NUMBER: ${{ github.run_number }}

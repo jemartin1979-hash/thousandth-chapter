@@ -73,7 +73,7 @@ jobs:
 
   ios:
     name: iOS candidate compile
-    runs-on: xcode-27
+    runs-on: avrea-macos-27-8-vcpu
     timeout-minutes: 65
     env:
       TTC_IOS_BUILD_NUMBER: ${{ github.run_number }}

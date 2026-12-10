@@ -330,3 +330,16 @@ exports.libraryConnections=onCall({region:'us-central1',secrets:[apiKey],maxInst
  };
  return connectionHandler({db,Filter,FieldPath,HttpsError,project:()=>process.env.GCLOUD_PROJECT,notify,recipientAccount})(request);
 });
+
+// Community data is derived on the server from personal ratings; no client may
+// write contributions, catalog edges, or aggregates directly.
+function communityRatingsService(){
+ const {communityService}=require('./community-ratings');
+ const {FieldPath}=require('firebase-admin/firestore');
+ return communityService({db,FieldPath,HttpsError,requireOwner:request=>requireOwner(request,{auth:getAuth(),db,fail:reject}),project:()=>process.env.GCLOUD_PROJECT});
+}
+exports.communityRatings=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:120},request=>communityRatingsService().handle(request));
+exports.syncCommunityBookRating=onDocumentWritten({region:'us-central1',document:'users/{uid}/books/{bookId}',maxInstances:5,timeoutSeconds:60,retry:true},async event=>{
+ if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
+ await communityRatingsService().syncCopy(event.params.uid,event.params.bookId);
+});

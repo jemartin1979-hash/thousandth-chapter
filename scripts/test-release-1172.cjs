@@ -14,9 +14,9 @@ vm.runInContext(part('function addTestFlightFeedbackTip(','function feedbackPane
 flag.addTestFlightFeedbackTip(container);assert.equal(tips.length,0);
 flag.iosTestFlightDistribution=true;flag.addTestFlightFeedbackTip(container);assert.equal(tips.length,1);assert.match(tips[0].textContent,/Share Beta Feedback/);
 flag.isIOSNative=()=>false;flag.addTestFlightFeedbackTip(container);assert.equal(tips.length,1);
-assert.match(fs.readFileSync('.github/workflows/ios-testflight.yml','utf8'),/runs-on: xcode-27/);
+assert.match(fs.readFileSync('.github/workflows/ios-testflight.yml','utf8'),/runs-on: macos-26-intel/);
 assert.match(fs.readFileSync('scripts/sign-ios-testflight.sh','utf8'),/python3 scripts\/check-ios-sdk.py/);
-console.log('PASS: Android keyboard viewport without double subtraction, TestFlight-only instructions and SDK gate');
+console.log('PASS: Android keyboard viewport without double subtraction, TestFlight-only instructions and preserved working iOS build toolchain');
 
 
 /* A mandatory update must not interrupt the gap between rapid ISBN scans. */

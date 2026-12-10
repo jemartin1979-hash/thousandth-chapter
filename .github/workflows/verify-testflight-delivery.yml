@@ -1,54 +1,39 @@
 name: Confirm internal TestFlight delivery
 on:
   push:
-    branches: ['verify-testflight-v*']
+    branches: ['verify-testflight-v1.21.0-b39']
 permissions:
   contents: read
   actions: read
   checks: read
+concurrency:
+  group: ttc-confirm-testflight-v1.21.0-b39
+  cancel-in-progress: false
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    outputs:
+      upload_sha: ${{ steps.availability.outputs.upload_sha }}
+      uploaded_at: ${{ steps.availability.outputs.uploaded_at }}
     steps:
       - uses: actions/checkout@v4
-      - name: Identify release and build
-        run: |
-          [[ "$GITHUB_REF_NAME" =~ ^verify-testflight-v([0-9]+\.[0-9]+\.[0-9]+)-b([0-9]+)$ ]]
-          version="${BASH_REMATCH[1]}"
-          build="${BASH_REMATCH[2]}"
-          test "$version" = "$(node -p "require('./package.json').version")"
-          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
-          echo "IOS_BUILD_NUMBER=$build" >> "$GITHUB_ENV"
-      - name: Check signed upload workflow
-        id: upload
+      - name: Test confirmation and immutable marker gates
+        run: python3 scripts/test-testflight-verification.py
+      - name: Verify the exact original signed upload
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          # Build numbers are unique across branches of this workflow.
-          runs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/ios-testflight.yml/runs?event=push&per_page=100" |
-            jq -s '{workflow_runs: [.[].workflow_runs[] | select(.head_branch | startswith("ios-testflight-v"))]}')
-          run=$(jq -c --argjson n "$IOS_BUILD_NUMBER" '.workflow_runs[] | select(.run_number == $n)' <<< "$runs")
-          test -n "$run"
-          jq -r '"iOS upload workflow: " + .status + " " + (.conclusion // "")' <<< "$run"
-          if jq -e '.conclusion == "success"' <<< "$run" >/dev/null; then
-            echo 'ready=true' >> "$GITHUB_OUTPUT"
-          else
-            # Hosted runner scheduling errors can appear as check annotations before any job log exists.
-            for id in $(jq -r --argjson n "$IOS_BUILD_NUMBER" '.workflow_runs[] | select(.run_number == $n or .run_number == ($n - 1)) | .id' <<< "$runs"); do
-              for job in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" --jq '.jobs[].id'); do
-                gh api "repos/$GITHUB_REPOSITORY/check-runs/$job/annotations" --jq '.[] | [.annotation_level, .message] | @tsv' || true
-              done
-            done
-            exit 1
-          fi
+        run: python3 scripts/verify-testflight-release.py verify-upload
       - name: Check internal availability and encryption declaration
-        if: steps.upload.outputs.ready == 'true'
+        id: availability
         env:
           API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
           API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
           API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
-        run: python3 scripts/check-testflight.py --wait-seconds 1800
+        run: |
+          export CONFIRMATION_JSON="$RUNNER_TEMP/testflight-1.21.0-b39.json"
+          python3 scripts/check-testflight.py --wait-seconds 1800 --confirmation-json "$CONFIRMATION_JSON"
+          python3 scripts/verify-testflight-release.py confirm-availability
 
   mark-testflight-availability:
     needs: check
@@ -56,13 +41,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Record the version confirmed for the internal TestFlight group
+      - uses: actions/checkout@v4
+      - name: Recheck immutable marker gates
+        run: python3 scripts/test-testflight-verification.py
+      - name: Record readiness at the original verified upload SHA
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          [[ "$GITHUB_REF_NAME" =~ ^verify-testflight-v([0-9]+\.[0-9]+\.[0-9]+)-b[0-9]+$ ]]
-          tag="testflight-ready-v${BASH_REMATCH[1]}"
-          if ! gh api "repos/$GITHUB_REPOSITORY/git/refs" -X POST -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null; then
-            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
-          fi
+          VERIFIED_UPLOAD_SHA: ${{ needs.check.outputs.upload_sha }}
+          VERIFIED_UPLOAD_TIMESTAMP: ${{ needs.check.outputs.uploaded_at }}
+        run: python3 scripts/verify-testflight-release.py publish

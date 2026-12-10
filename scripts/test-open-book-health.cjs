@@ -12,3 +12,19 @@ assert.equal(ctx.seriesAuditApplicability({id:'b'},[{kind:'series',members:[{boo
 assert.equal(ctx.seriesAuditApplicability({id:'b',volume:0},[]).series,true);
 assert.match(s,/Only six core fields contribute/);assert.match(s,/T\('isbn','Valid ISBN',always,false/);assert.match(s,/delete values.currentlyReading/);
 console.log('PASS: open-book rating, quarter values, conservative series applicability and six-field score');
+
+const themeStart=s.indexOf('function readableThemeForeground('),themeEnd=s.indexOf('function applyTheme(',themeStart);
+vm.runInContext(s.slice(themeStart,themeEnd),ctx);
+const themes=vm.runInNewContext(s.match(/^const themes=.*$/m)[0]+'\nthemes');
+const lum=hex=>hex.slice(1).match(/../g).map(x=>parseInt(x,16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4).reduce((sum,x,i)=>sum+x*[.2126,.7152,.0722][i],0);
+const contrast=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
+for(const [name,colors] of Object.entries(themes))for(const surface of [colors[2],colors[4]]){
+ const color=ctx.ratingThemeColor(surface,colors[1]),page=ctx.ratingThemeColor(color,surface);
+ assert.ok(contrast(surface,color)>=3,name+' icon contrast');assert.ok(contrast(color,page)>=3,name+' page line contrast');
+ assert.ok(!['#000000','#ffffff'].includes(color),name+' retains a chromatic theme color');
+ if(contrast(surface,colors[1])>=3)assert.equal(color,colors[1]);
+}
+assert.equal(ctx.ratingThemeColor('#303149','#c49a55'),'#c49a55');
+assert.match(s,/--ttc-rating-editor-accent/);
+assert.match(ctx.starShape(0.75),/--rating-page-ink/);
+console.log('PASS: all built-in rating palettes retain theme color and graphical contrast');

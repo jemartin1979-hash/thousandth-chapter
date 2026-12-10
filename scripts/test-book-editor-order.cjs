@@ -3,7 +3,7 @@ const s=fs.readFileSync('app.js','utf8'),css=fs.readFileSync('style.css','utf8')
 const start=s.indexOf('function editBook(id,prefill={}'),end=s.indexOf('\nfunction syncCollections()',start);
 const editor=s.slice(start,end);
 const at=x=>{const i=editor.indexOf(x);assert.ok(i>=0,x);return i};
-const order=['id="coverPreview"','id="setCoverPhoto"','id="bookCollections"','class="book-core-fields"',"fields.filter(([k])=>['title','author','isbn','genre'].includes(k))",'name="format"','name="status"','<label>Personal Rating</label>','name="notes"','id="borrowedWrap"',"fields.filter(([k])=>!['title','author','isbn','genre'].includes(k))",'id="digitalBookFields"'];
+const order=['id="coverPreview"','id="setCoverPhoto"','id="bookCollections"','class="book-core-fields"',"fields.filter(([k])=>['title','author','isbn','genre'].includes(k))",'name="format"','name="status"','<label class="personal-rating-label">Personal Rating: ','name="notes"','id="borrowedWrap"',"fields.filter(([k])=>!['title','author','isbn','genre'].includes(k))",'id="digitalBookFields"'];
 order.slice(1).forEach((x,i)=>assert.ok(at(order[i])<at(x),order[i]+' before '+x));
 assert.equal((editor.match(/name="format"/g)||[]).length,1);
 assert.equal((editor.match(/name="status"/g)||[]).length,1);

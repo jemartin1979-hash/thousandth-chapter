@@ -1,3 +1,10 @@
+# Version 1.21.1 — Queued: Linked Sign-In And Rating Layout
+
+- In Linked Sign-In Methods, available Connect actions use green and available Disconnect actions use red, including the password connection form and disconnect confirmation. Unavailable or disabled actions retain their muted theme colors. Account verification, linking, last-method safeguards and confirmations are unchanged.
+- Personal Rating displays its score beside the label in Book Details and Add/Edit Book, with two decimal places (for example, 5.00 / 5.00). Quarter-rating controls, Clear Rating and the approved theme colors are retained.
+- Book Details shows Community Rating as Not Available Yet and explains that an average will require at least five different readers. Secure aggregation and contribution consent remain pending; no live average or reader count is shown, and personal ratings are not published.
+- Regular badges stay together above a separate row of Signed Copy, First Edition and ARC badges in personal libraries, connected libraries and Book Details. Both groups wrap when needed; books without special badges have no empty row. First Edition and ARC gain matching decorative icons, Signed Copy retains its pen, and the lending badge reads Lendable. Existing gold and theme badge colors are retained.
+
 # Version 1.21.0 — Account Sign-In, Admin Controls And Insurance Center
 
 - Add owner-only Admin Panel switches for email/password, Google, Apple, Facebook and replacement-value lookup. Settings apply to updated clients without another binary release. Email/password, Google and Apple start on; Facebook and live replacement-value lookup start off while their provider setup remains unfinished. Existing signed-in sessions stay signed in.

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {chromium, webkit} = require('playwright');
 const src = fs.readFileSync('app.js', 'utf8');
 const css = fs.readFileSync('style.css', 'utf8');
+const themes = new Function(src.match(/^const themes=.*$/m)[0]+';return themes')();
 const extract = (start, end) => src.slice(src.indexOf(start), src.indexOf(end, src.indexOf(start)));
 const sections = ['Collection Health', 'Library Valuation','Collection Statistics', 'Appearance & Themes','Personalize Your Library', 'My Profile',
   'Connected Libraries', 'Back Up Your Library', 'Cloud Account', 'Feedback & Support', 'About The Thousandth Chapter', 'Admin Panel'];
@@ -87,6 +88,7 @@ async function checkViewport(browser, platform) {
       (native ? "window.Capacitor={isNativePlatform:()=>true,getPlatform:()=>"+JSON.stringify(platform)+"};" : '') +
       extract('function createFeatureAvailabilityRuntime(', 'async function iosStartupDeadline(') +
       extract('function statusBadge(value)', '\nfunction ') +
+      extract('function passwordFields(){', 'async function authActionScreen(') +
       extract('function providerFor(id)', 'function parseGoodreadsCSV(') +
       ";providerControls($('#providerLogin'),false);providerControls($('#accountMethods'),true);"});
     const login = page.locator('#providerLogin'), methods = page.locator('#accountMethods');
@@ -119,7 +121,47 @@ async function checkViewport(browser, platform) {
     });
     assert.ok(await row('Email').getByRole('button',{name:'Disconnect'}).isDisabled(),'Keep the only remaining sign-in method');
     for (const name of ['Apple','Facebook','Google']) assert.ok(await row(name).getByRole('button',{name:'Connect'}).isEnabled());
-    console.log('PASS '+browser.browserType().name()+' '+platform+': pinned Manage controls, compact right-aligned single-panel dropdown and provider availability');
+    await page.evaluate(()=>acceptFeatureAvailability({flags:{emailPassword:true,google:true,apple:true,facebook:false,replacementLookup:false},revision:4}));
+    const face = button => button.evaluate(el=>({fill:getComputedStyle(el).backgroundColor,opacity:Number(getComputedStyle(el).opacity)}));
+    const green = 'rgb(33, 122, 61)', red = 'rgb(165, 44, 54)';
+    const assertMuted = async (button, label) => {
+      assert.ok(await button.isDisabled(),label+' is unavailable');
+      const style=await face(button);
+      assert.ok(style.opacity<1&&![green,red].includes(style.fill),label+' stays muted');
+    };
+    for(const name of ['Lavender','Midnight']){
+      await page.evaluate(colors=>{
+        ['--green','--gold','--paper','--ink','--card','--headerInk'].forEach((key,i)=>document.documentElement.style.setProperty(key,colors[i]));
+        auth.currentUser.providerData=[{providerId:'password'},{providerId:'apple.com'}];
+        providerControls(document.querySelector('#accountMethods'),true,false);
+      },themes[name]);
+      const disconnect=row('Apple').getByRole('button',{name:'Disconnect',exact:true});
+      const connect=row('Google').getByRole('button',{name:'Connect',exact:true});
+      assert.ok(await disconnect.isEnabled());assert.equal((await face(disconnect)).fill,red,name+' available Disconnect is red');
+      assert.ok(await connect.isEnabled());assert.equal((await face(connect)).fill,green,name+' available Connect is green');
+      await assertMuted(row('Facebook').getByRole('button',{name:'Connect',exact:true}),name+' disabled provider Connect');
+      await disconnect.click();
+      const confirmation=methods.locator('.unlink-confirm');
+      assert.equal((await face(confirmation.getByRole('button',{name:'Verify & Disconnect',exact:true}))).fill,red,name+' disconnect confirmation is red');
+      await confirmation.getByRole('button',{name:'Cancel',exact:true}).click();
+      await page.evaluate(()=>{
+        auth.currentUser.providerData=[{providerId:'google.com'}];
+        providerControls(document.querySelector('#accountMethods'),true,false);
+      });
+      await assertMuted(row('Google').getByRole('button',{name:'Disconnect',exact:true}),name+' only remaining method Disconnect');
+      await row('Email').getByRole('button',{name:'Connect',exact:true}).click();
+      const passwordForm=confirmation.locator('form');
+      await passwordForm.waitFor({state:'visible'});
+      const passwordConnect=passwordForm.getByRole('button',{name:'Connect',exact:true});
+      await assertMuted(passwordConnect,name+' incomplete password Connect');
+      await passwordForm.locator('[name=newPassword]').fill('Library-Color-123');
+      await passwordForm.locator('[name=confirmPassword]').fill('Library-Color-123');
+      assert.ok(await passwordConnect.isEnabled());assert.equal((await face(passwordConnect)).fill,green,name+' valid password Connect is green');
+      await passwordForm.locator('[name=confirmPassword]').fill('Different-Password-123');
+      await assertMuted(passwordConnect,name+' mismatched password Connect');
+      await passwordForm.getByRole('button',{name:'Cancel',exact:true}).click();
+    }
+    console.log('PASS '+browser.browserType().name()+' '+platform+': pinned Manage controls, compact right-aligned single-panel dropdown, provider availability and green/red/muted linked sign-in actions in Lavender/Midnight');
   } finally { await page.close(); }
 }
 

@@ -37,6 +37,11 @@ assert.match(downloaded.data,/\r\n/,'CSV uses CRLF row separators');
 assert.ok(downloaded.data.includes("'=SUM(A1)"),'CSV formula injection must be escaped');
 books.pop();
 
+assert.equal(window.TTCCollectionIntelligence.draftConflicts(
+ {title:'Old',author:'A'}, {title:'New'},{title:'Remote',author:'B'}).join(','),'title','Only edited fields should cause sync conflicts');
+assert.equal(window.TTCCollectionIntelligence.draftConflicts(
+ {title:'Old',author:'A'}, {title:'New'},{title:'Old',author:'B'}).length,0,'Unrelated cloud updates must be preserved without blocking draft sync');
+assert.equal(typeof window.TTCCollectionIntelligence.openOfflineDrafts,'function');
 const html=fs.readFileSync('index.html','utf8');
 assert.match(html,/v122-intelligence\.js/);
 assert.match(html,/v122-intelligence\.css/);

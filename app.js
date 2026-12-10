@@ -496,7 +496,7 @@ function createConnectedCache({call,read,write,active,online,homeRows,now=()=>Da
   if(!alive())return Promise.resolve();
   if(pending)return pending;
   const configured=homeRows().filter(r=>r.source!=='own'),homeKey=JSON.stringify(configured);
-  if(!force&&now()-lastCheck<SHARED_CHECK_MS&&homeKey===lastHome)return Promise.resolve();
+  if(!force&&ready&&!error&&!failures.size&&now()-lastCheck<SHARED_CHECK_MS&&homeKey===lastHome)return Promise.resolve();
   lastCheck=now();lastHome=homeKey;const run=epoch,live=()=>alive()&&epoch===run;
   pending=(async()=>{
    if(!loaded){loaded=true;try{const saved=await read();if(!live())return;for(const [id,entry] of Array.isArray(saved)?saved:[])if(typeof id==='string'&&entry&&Array.isArray(entry.rows)&&typeof entry.scope==='string'&&Number.isFinite(entry.fullAt))records.set(id,entry)}catch{}}
@@ -2361,7 +2361,7 @@ function adopt(data){books=clone(mergePending(data.books,pendingAdds));settings=
 async function refreshCloud(force=false){
  if(yearNow!==new Date().getFullYear()&&cloudReady&&tab==='home'&&!modal.open)render();
  if(!cloudReady||cloudBusy||!cloudUser)return;
- startConnectedCache()?.refresh();
+ startConnectedCache()?.refresh(force);
  if(navigator.onLine===false){offlineCached=true;status(syncLabel());return}
  // Retry even if the user is on Add/Manage or has a dialog open. Do not
  // rerender a form or replace its in-progress inputs.
@@ -2740,7 +2740,7 @@ function loginScreen(message=''){
   finally{signingIn=false;showAvailability()}
  };
 }
-function cloudPanel(){const panel=document.createElement('div');panel.className='card';panel.innerHTML='<h3>Cloud Account</h3><p id="cloudStatus" role="status"></p><small id="cloudEmail"></small><p><button id="cloudRefresh" class="secondary">Refresh Cloud Library</button> <button id="cloudLogout" class="secondary">Sign Out</button></p>'+(legacy?.books?.length?'<button id="cloudImport" data-confirm-action>Import existing local books ('+legacy.books.length+')</button><p class="muted">Original device records are retained as a safety backup.</p>':'');$('#app').prepend(panel);$('#cloudEmail').textContent=cloudUser.email||'';const methods=document.createElement('div');panel.append(methods);providerControls(methods,true);status(cloudStatus);$('#cloudRefresh').onclick=()=>refreshCloud(true);$('#cloudLogout').onclick=async()=>{if(cloudBusy)return;if(confirm(pendingAdds.length?'Sign out? Unsynced books stay on this device and will sync when you sign back into this account.':'Sign out of the cloud library?'))await signOutWithPush()};if($('#cloudImport'))$('#cloudImport').onclick=importLegacy}
+function cloudPanel(){const panel=document.createElement('div');panel.className='card';panel.innerHTML='<h3>Cloud Account</h3><p id="cloudStatus" role="status"></p><small id="cloudEmail"></small><p><button id="cloudRefresh" class="secondary">Refresh Cloud Library</button> <button id="cloudLogout" class="secondary">Sign Out</button></p>'+(legacy?.books?.length?'<button id="cloudImport" data-confirm-action>Import existing local books ('+legacy.books.length+')</button><p class="muted">Original device records are retained as a safety backup.</p>':'');$('#app').prepend(panel);$('#cloudEmail').textContent=cloudUser.email||'';const methods=document.createElement('div');panel.append(methods);providerControls(methods,true);status(cloudStatus);const account=cloudUser?.uid;const active=auth?.currentUser;if(account&&active?.uid===account&&typeof sdk.reload==='function')void sdk.reload(active).then(()=>{if(panel.isConnected&&cloudUser?.uid===account&&auth?.currentUser?.uid===account)providerControls(methods,true,false)}).catch(error=>console.warn('Linked sign-in methods will retry on account refresh',error));$('#cloudRefresh').onclick=()=>{if(cloudUser?.uid===account&&auth?.currentUser?.uid===account&&typeof sdk.reload==='function')void sdk.reload(auth.currentUser).then(()=>{if(panel.isConnected&&cloudUser?.uid===account)providerControls(methods,true,false)}).catch(()=>{});refreshCloud(true)};$('#cloudLogout').onclick=async()=>{if(cloudBusy)return;if(confirm(pendingAdds.length?'Sign out? Unsynced books stay on this device and will sync when you sign back into this account.':'Sign out of the cloud library?'))await signOutWithPush()};if($('#cloudImport'))$('#cloudImport').onclick=importLegacy}
 // Native iOS uses bundled Firebase modules; no remote script imports or browser OAuth iframe at startup.
 async function firebaseModule(name){
  if(isIOSNative()||globalThis.TTCFirebaseModules){

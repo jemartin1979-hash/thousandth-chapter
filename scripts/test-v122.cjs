@@ -23,6 +23,20 @@ assert.equal(window.TTCCollectionIntelligence.duplicates([{id:'x',isbn:'97803064
 assert.equal(window.TTCCollectionIntelligence.series(books).length,1);
 assert.equal(window.TTCCollectionIntelligence.series(books)[0].books.length,3);
 assert.equal(books.length,4,'Scan must not mutate library');
+assert.equal(window.TTCCollectionIntelligence.missingReplacementBooks([
+{id:'v1',title:'Missing',owned:true,format:'Paperback',replacementValue:''},
+{id:'v2',title:'Valued Zero',owned:true,format:'Hardcover',replacementValue:0},
+{id:'v3',title:'Ebook',owned:true,format:'eBook',replacementValue:''}
+]).length,1);
+let downloaded;
+ctx.downloadFile=(name,data,mime)=>{downloaded={name,data,mime}};
+books.push({id:'csv',title:'=SUM(A1)',author:'Test, Author',owned:true,format:'Paperback',replacementValue:''});
+window.TTCCollectionIntelligence.exportMissingReplacement();
+assert.equal(downloaded.name,'replacement-estimates-to-review.csv');
+assert.match(downloaded.data,/\r\n/,'CSV uses CRLF row separators');
+assert.ok(downloaded.data.includes("'=SUM(A1)"),'CSV formula injection must be escaped');
+books.pop();
+
 const html=fs.readFileSync('index.html','utf8');
 assert.match(html,/v122-intelligence\.js/);
 assert.match(html,/v122-intelligence\.css/);

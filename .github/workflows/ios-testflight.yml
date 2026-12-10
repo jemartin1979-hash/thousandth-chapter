@@ -39,6 +39,20 @@ jobs:
             ruby scripts/add-ios-firebase-resource.rb
           fi
           python3 scripts/configure-ios-testflight.py
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+          path=Path('ios/App/App/Info.plist')
+          info=plistlib.loads(path.read_bytes())
+          manifest=info['UIApplicationSceneManifest']
+          roles=manifest['UISceneConfigurations']['UIWindowSceneSessionRoleApplication']
+          assert roles[0]['UISceneDelegateClassName']=='$(PRODUCT_MODULE_NAME).TTCSceneDelegate'
+          swift=Path('ios/App/App/AppDelegate.swift').read_text()
+          assert 'class TTCSceneDelegate:' in swift
+          assert 'UIWindow(windowScene: windowScene)' in swift
+          assert 'instantiateInitialViewController()' in swift
+          print('PASS: iPadOS scene lifecycle with native Capacitor window')
+          PY
           python3 -m venv "$RUNNER_TEMP/ttc-icon-env"
           "$RUNNER_TEMP/ttc-icon-env/bin/python" -m pip install Pillow
           "$RUNNER_TEMP/ttc-icon-env/bin/python" - <<'PY'

@@ -1,3 +1,10 @@
+# Version 1.19.2 — Unified Compact Buttons (beta candidate)
+
+- Actual button elements now render their own compact border and fill, replacing the inset pseudo-element face and oversized tap rectangle.
+- Pressed and keyboard focus feedback stays within the visible button; existing button spacing and editor controls are retained.
+- Development browser and compilation tests passed; final candidate validation and physical-device verification are required before confirming distribution. Compact touch targets should be evaluated on mobile devices.
+- Crop Existing Photo and revised cover-editor layout remain queued for a subsequent v1.19.x update. Account/subscription work and the remaining app-wide interface audit are not included in this increment.
+
 # Version 1.19.1 — Compact And Refined (incremental beta)
 
 - Compact 14 px action labels, inset outlined button faces, theme-aware colors and separate mobile touch targets.

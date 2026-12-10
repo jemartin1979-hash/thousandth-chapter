@@ -626,3 +626,5 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 #lookupResults + .add-book-actions{scroll-margin-top:calc(var(--ttc-main-header-height,72px) + 8px)}
 
 #lookupResults{scroll-margin-top:calc(var(--ttc-main-header-height,72px) + 8px)}
+
+#onlineBookLookup{scroll-margin-top:calc(var(--ttc-main-header-height,72px) + 8px)}

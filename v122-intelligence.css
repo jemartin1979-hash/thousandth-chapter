@@ -41,3 +41,11 @@
 .v122-shelf-list{display:flex;flex-direction:column;align-items:stretch}
 .v122-shelf-list .v122-book{width:100%}
 @media(max-width:400px){.v122-shelf{grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:7px}.v122-shelf-book{padding:7px 4px}.v122-shelf-tools{flex-direction:column;align-items:stretch}}
+
+.v122-cleanup-items{max-height:52vh;overflow:auto;display:grid;gap:6px;margin:10px 0}
+.v122-cleanup-item{display:grid;grid-template-columns:minmax(140px,1fr) minmax(130px,1fr);gap:8px;align-items:center;padding:8px;border:1px solid var(--gold);border-radius:9px}
+.v122-cleanup-item input:not([type=checkbox]){width:100%;min-width:0;margin:0}
+.v122-cleanup-item label{min-width:0;overflow-wrap:anywhere}
+.v122-modal [data-commit]{padding:10px 0;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.v122-modal [data-commit][hidden]{display:none}
+@media(max-width:480px){.v122-cleanup-item{grid-template-columns:1fr}}

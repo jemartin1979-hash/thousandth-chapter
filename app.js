@@ -445,9 +445,9 @@ function openLending(initial='borrowing'){
  load(true);
 }
 
-function connectedBookRow(b,matchingSources=[],connection,ownershipIndex=sharedOwnershipIndex()){
+function connectedBookRow(b,matchingSources=[],connection,ownershipIndex=null){
  if(connection)b=connectedBookSource(b,connection);if(!b)return '';
- const indicators=sharedMatchMarkup(b,ownershipIndex);
+ const indicators=typeof sharedMatchMarkup==='function'?sharedMatchMarkup(b,ownershipIndex||(typeof sharedOwnershipIndex==='function'?sharedOwnershipIndex():{isbn:new Set(),work:new Set(),authors:new Set()})):{book:'',author:''};
  const library=b.sourceName||'Shared Library',reader=b.sourceOwnerName||'Name Not Available';
  const matches=matchingSources.length>1?'<section class="wishlist-match-sources"><h4>Matching Libraries</h4><ul>'+matchingSources.map(s=>'<li><strong>'+esc(s.sourceOwnerName||'Name Not Available')+'</strong> · '+esc(s.sourceName||'Shared Library')+'</li>').join('')+'</ul></section>':'';
  return '<details class="card connected-book"><summary><div class="row">'+cover(b)+'<div><strong>'+esc(b.title||'Untitled')+indicators.book+'</strong><small class="connected-owner">'+esc(b.author||'Unknown author')+indicators.author+'</small><small class="connected-owner">'+esc(b.sourceOwnerName?reader+' · '+library:library)+'</small><div class="collection-pill-group">'+collectionPillRows([...shareChoices.map(([k,label])=>[label,b[k]]),[b.format||'Physical',true],['✒ Signed Copy',b.signed,'signed'],['First Edition',b.firstEdition,'first'],['ARC',b.arc,'arc']])+'</div></div></div></summary><div class="connected-book-details"><p><strong>Shared By:</strong> '+esc(reader)+'</p><p><strong>Library:</strong> '+esc(library)+'</p>'+[['edition','Edition'],['genre','Genre'],['isbn','ISBN'],['publisher','Publisher'],['published','Published'],['pages','Pages'],['series','Series']].filter(([k])=>b[k]).map(([k,label])=>'<p>'+label+': '+esc(b[k])+'</p>').join('')+matches+'</div></details>';

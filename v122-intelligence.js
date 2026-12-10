@@ -106,7 +106,7 @@
     const cluster=g.books.length>=5&&dated.length>=5&&dated.at(-1)-dated[0]<=24*3600000;
     return '<section class="v122-group"><h3>'+safe(g.label)+'</h3><p>'+g.books.filter(isOwned).length+' Owned · '+g.books.length+' Catalog Entries'+(holes.length?' · Unrecorded Positions Between Known Volumes: '+holes.join(', '):'')+'</p>'+(cluster?'<p class="muted">Several books were cataloged with this same series name within one day. Check these assignments if you experienced a series-name carryover.</p>':'')+g.books.map(b=>'<div class="v122-series-book">'+card(b)+'<button type="button" class="secondary" data-v122-edit-series="'+safe(id(b))+'">Edit Series Assignment</button></div>').join('')+'</section>';
    }).join('');
-   return '<p class="muted">Series and box-set containers are organizational records only. Completeness can be confirmed only against an explicitly verified member checklist. A gap between known volume numbers does not prove a missing book.</p><p><button type="button" class="secondary" data-v122-series-manager>Open Series &amp; Boxed Sets Manager</button></p><h3>Managed Sets</h3>'+(sets||'<p>No managed sets yet.</p>')+'<h3>Series Metadata Review</h3>'+(groups||'<p>No series metadata on cataloged books.</p>');
+   return '<p class="muted">Series and box-set containers are organizational records only. Completeness can be confirmed only against an explicitly verified member checklist. A gap between known volume numbers does not prove a missing book.</p><p><button type="button" class="secondary" data-v122-series-manager>Open Series &amp; Boxed Sets Manager</button> <button type="button" class="secondary" data-v122-cleanup>Review Series Assignments</button></p><h3>Managed Sets</h3>'+(sets||'<p>No managed sets yet.</p>')+'<h3>Series Metadata Review</h3>'+(groups||'<p>No series metadata on cataloged books.</p>');
   }
   if(kind==='shelves'){
    const sort=['title','author','series','recent'].includes(options.shelfSort)?options.shelfSort:'title';
@@ -125,6 +125,62 @@
   return '<div class="v122-stats">'+stat('Missing Covers',missingCover.length)+stat('Missing ISBN',missingISBN.length)+stat('Missing Authors',missingAuthor.length)+stat('Missing Genres',unassigned.length)+'</div><p class="muted">Missing values may be appropriate for some editions. This view never edits existing records automatically.</p><h3>Books Needing Review</h3>'+[...new Set([...missingCover,...missingISBN,...missingAuthor,...unassigned])].slice(0,100).map(card).join('');
  }
  function bars(items){if(!items.length)return '<p>No recorded information yet.</p>';const peak=items[0][1]||1;return '<div class="v122-bars">'+items.map(([k,n])=>'<div class="v122-bar"><span>'+safe(k)+'</span><div><i style="width:'+Math.round(n/peak*100)+'%"></i></div><b>'+n+'</b></div>').join('')+'</div>'}
+
+ function openSeriesCleanup(){
+  const owner=typeof cloudUser!=='undefined'?cloudUser?.uid:'';
+  if(!owner)return;
+  const entries=own().filter(b=>String(b.series||'').trim()).slice(0,200);
+  const dialog=document.getElementById('modal');if(!dialog)return;
+  if(dialog.open)dialog.close();
+  dialog.classList.add('v122-modal');
+  dialog.innerHTML='<div class="row spread"><h2>Correct Series Assignments</h2><button type="button" class="secondary" data-close>Close</button></div><p class="muted">Select books and enter their correct series name. Leave the corrected field empty to clear an assignment. Nothing changes until you preview, download a backup, and confirm.</p><div class="v122-cleanup-items">'+entries.map(b=>'<div class="v122-cleanup-item"><label><input type="checkbox" data-id="'+safe(id(b))+'"> '+safe(b.title||'Untitled')+'</label><input data-value="'+safe(id(b))+'" value="'+safe(b.series)+'" maxlength="150" aria-label="Correct Series For '+safe(b.title)+'"></div>').join('')+'</div><button type="button" class="secondary" data-preview>Preview Changes</button><div data-summary role="status"></div><div data-commit hidden><button type="button" class="secondary" data-backup>Download Original Records</button><label class="check"><input type="checkbox" data-ack> I Saved My Backup</label><button type="button" data-confirm-action data-apply disabled>Apply Changes</button></div><div data-undo></div>';
+  dialog.showModal();
+  const summary=dialog.querySelector('[data-summary]'),controls=dialog.querySelector('[data-commit]'),ack=dialog.querySelector('[data-ack]'),apply=dialog.querySelector('[data-apply]');
+  const online=()=>cloudUser?.uid===owner&&cloudReady&&!cloudBusy&&!offlineCached&&navigator.onLine!==false&&(!pendingAdds||!pendingAdds.length);
+  let proposal=null,undo=null;
+  const selected=()=>[...dialog.querySelectorAll('input[data-id]:checked')].map(el=>{
+   const b=books.find(x=>id(x)===el.dataset.id),input=[...dialog.querySelectorAll('[data-value]')].find(x=>x.dataset.value===el.dataset.id);
+   return b&&input?{id:b.id,original:b,from:b.series||'',to:input.value.trim()}:null;
+  }).filter(x=>x&&x.from!==x.to);
+  const invalidate=()=>{proposal=null;controls.hidden=true;apply.disabled=true;ack.checked=false;summary.textContent='Preview again to apply any changes.'};
+  dialog.querySelectorAll('input[data-id],input[data-value]').forEach(el=>el.addEventListener('change',invalidate));
+  dialog.querySelector('[data-close]').onclick=()=>{dialog.close();dialog.classList.remove('v122-modal')};
+  dialog.querySelector('[data-preview]').onclick=()=>{
+   if(!online())return alert('Sign in and finish synchronizing before correcting series.');
+   const changes=selected();
+   if(!changes.length||changes.length>100)return alert('Select 1–100 books and change their series names.');
+   if(changes.some(x=>typeof linkedSets==='function'&&linkedSets(x.id).length))return alert('Linked books must be corrected through the Series & Boxed Sets manager.');
+   proposal=changes;controls.hidden=false;ack.checked=false;apply.disabled=true;
+   summary.innerHTML='<h3>Preview · '+changes.length+' Books</h3><ul>'+changes.map(x=>'<li>'+safe(x.original.title)+': '+safe(x.from||'(None)')+' → '+safe(x.to||'(None)')+'</li>').join('')+'</ul>';
+  };
+  dialog.querySelector('[data-backup]').onclick=()=>{
+   if(!proposal||typeof downloadFile!=='function')return alert('The backup export is not available; do not apply changes.');
+   downloadFile('series-assignment-backup.json',JSON.stringify({format:'ttc-series-backup-v1',records:proposal.map(x=>x.original)},null,2),'application/json');
+  };
+  ack.onchange=()=>{apply.disabled=!ack.checked||!proposal};
+  apply.onclick=async()=>{
+   if(!proposal||!ack.checked||!online())return;
+   const current=selected();
+   if(JSON.stringify(current.map(x=>[x.id,x.from,x.to]))!==JSON.stringify(proposal.map(x=>[x.id,x.from,x.to])))return alert('Changes differ from the preview. Preview again.');
+   if(proposal.some(x=>books.find(b=>id(b)===x.id)!==x.original))return alert('Your library changed. Reopen the correction tool.');
+   if(!confirm('Save these '+proposal.length+' reviewed series corrections?'))return;
+   const previous=books,changes=new Map(proposal.map(x=>[x.id,x.to]));
+   books=books.map(b=>changes.has(id(b))?{...b,series:changes.get(id(b))}:b);
+   apply.disabled=true;
+   if(!await commit({refreshView:false})){books=previous;apply.disabled=false;return}
+   undo=proposal.map(x=>({id:x.id,from:x.from,to:x.to}));controls.hidden=true;summary.textContent=undo.length+' series corrections saved.';
+   const target=dialog.querySelector('[data-undo]');target.innerHTML='<button type="button" class="secondary" data-revert>Undo This Batch</button>';
+   target.querySelector('[data-revert]').onclick=async()=>{
+    if(!undo||!online()||undo.some(x=>books.find(b=>id(b)===x.id)?.series!==x.to))return alert('Refresh and inspect your library before undoing.');
+    if(!confirm('Restore the previous series assignments?'))return;
+    const prior=books,original=new Map(undo.map(x=>[x.id,x.from]));
+    books=books.map(b=>original.has(id(b))?{...b,series:original.get(id(b))}:b);
+    if(await commit({refreshView:false})){undo=null;target.textContent='Series assignments restored.'}
+    else books=prior;
+   };
+  };
+ }
+
  function open(kind='overview'){
   let shelfSort='title',shelfView='covers';
   const account=typeof cloudUser!=='undefined'?cloudUser?.uid:null;if(!account)return alert('Sign in to review collection intelligence.');
@@ -133,7 +189,7 @@
   dlg.classList.add('v122-modal');
   dlg.innerHTML='<div class="row spread"><h2>Collection Intelligence</h2><button type="button" class="secondary" data-v122-close>Close</button></div>'+tabs()+'<div class="v122-content"></div>';
   dlg.showModal();dlg.querySelector('[data-v122-close]').onclick=()=>{dlg.close();dlg.classList.remove('v122-modal')};
-  function select(k){if(typeof cloudUser==='undefined'||cloudUser?.uid!==account){dlg.close();return}dlg.querySelectorAll('[data-v122-tab]').forEach(b=>{b.setAttribute('aria-selected',String(b.dataset.v122Tab===k));b.classList.toggle('active',b.dataset.v122Tab===k)});const el=dlg.querySelector('.v122-content');el.innerHTML=renderBody(k,own(),{shelfSort,shelfView});const sortShelf=el.querySelector('[data-v122-shelf-sort]');if(sortShelf)sortShelf.onchange=()=>{shelfSort=sortShelf.value;select('shelves')};const viewShelf=el.querySelector('[data-v122-shelf-view]');if(viewShelf)viewShelf.onchange=()=>{shelfView=viewShelf.value;select('shelves')};const exportButton=el.querySelector('[data-v122-valuation-export]');if(exportButton)exportButton.onclick=exportMissingReplacement;el.querySelectorAll('[data-v122-edit-series]').forEach(btn=>btn.onclick=()=>{const book=own().find(b=>id(b)===btn.dataset.v122EditSeries);if(!book)return;dlg.close();dlg.classList.remove('v122-modal');if(typeof editBook==='function')editBook(book.id,{},true)});el.querySelectorAll('[data-v122-dup]').forEach(btn=>btn.onclick=()=>{const g=dups(own()).find(g=>dupGroupId(g)===btn.dataset.v122Dup);if(!g)return;setDuplicateReviewed(g,!duplicateReviews()[dupGroupId(g)]);select('duplicates')});const seriesManager=el.querySelector('[data-v122-series-manager]');if(seriesManager)seriesManager.onclick=()=>{dlg.close();dlg.classList.remove('v122-modal');if(typeof openOrganization==='function')openOrganization('series')};const allRead=el.querySelector('[data-v122-read]');if(allRead)allRead.onclick=()=>{writeInbox(readInbox().map(m=>({...m,read:true})));select('notifications')};const clear=el.querySelector('[data-v122-clear]');if(clear)clear.onclick=()=>{if(!confirm('Permanently clear notification history on this device?'))return;writeInbox([]);select('notifications')};el.querySelectorAll('[data-v122-book]').forEach(btn=>btn.onclick=()=>{const book=own().find(b=>id(b)===btn.dataset.v122Book);if(!book)return;dlg.close();dlg.classList.remove('v122-modal');if(typeof editBook==='function')editBook(book.id)})}
+  function select(k){if(typeof cloudUser==='undefined'||cloudUser?.uid!==account){dlg.close();return}dlg.querySelectorAll('[data-v122-tab]').forEach(b=>{b.setAttribute('aria-selected',String(b.dataset.v122Tab===k));b.classList.toggle('active',b.dataset.v122Tab===k)});const el=dlg.querySelector('.v122-content');el.innerHTML=renderBody(k,own(),{shelfSort,shelfView});const sortShelf=el.querySelector('[data-v122-shelf-sort]');if(sortShelf)sortShelf.onchange=()=>{shelfSort=sortShelf.value;select('shelves')};const viewShelf=el.querySelector('[data-v122-shelf-view]');if(viewShelf)viewShelf.onchange=()=>{shelfView=viewShelf.value;select('shelves')};const exportButton=el.querySelector('[data-v122-valuation-export]');if(exportButton)exportButton.onclick=exportMissingReplacement;el.querySelectorAll('[data-v122-edit-series]').forEach(btn=>btn.onclick=()=>{const book=own().find(b=>id(b)===btn.dataset.v122EditSeries);if(!book)return;dlg.close();dlg.classList.remove('v122-modal');if(typeof editBook==='function')editBook(book.id,{},true)});el.querySelectorAll('[data-v122-dup]').forEach(btn=>btn.onclick=()=>{const g=dups(own()).find(g=>dupGroupId(g)===btn.dataset.v122Dup);if(!g)return;setDuplicateReviewed(g,!duplicateReviews()[dupGroupId(g)]);select('duplicates')});const cleanup=el.querySelector('[data-v122-cleanup]');if(cleanup)cleanup.onclick=openSeriesCleanup;const seriesManager=el.querySelector('[data-v122-series-manager]');if(seriesManager)seriesManager.onclick=()=>{dlg.close();dlg.classList.remove('v122-modal');if(typeof openOrganization==='function')openOrganization('series')};const allRead=el.querySelector('[data-v122-read]');if(allRead)allRead.onclick=()=>{writeInbox(readInbox().map(m=>({...m,read:true})));select('notifications')};const clear=el.querySelector('[data-v122-clear]');if(clear)clear.onclick=()=>{if(!confirm('Permanently clear notification history on this device?'))return;writeInbox([]);select('notifications')};el.querySelectorAll('[data-v122-book]').forEach(btn=>btn.onclick=()=>{const book=own().find(b=>id(b)===btn.dataset.v122Book);if(!book)return;dlg.close();dlg.classList.remove('v122-modal');if(typeof editBook==='function')editBook(book.id)})}
   dlg.querySelectorAll('[data-v122-tab]').forEach(b=>b.onclick=()=>select(b.dataset.v122Tab));select(kind);
  }
  function attach(){
@@ -145,5 +201,5 @@
  }
  const observer=new MutationObserver(()=>{if(!document.body)return;attach()});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{observer.observe(document.getElementById('app'),{childList:true,subtree:false});attach()});else{observer.observe(document.getElementById('app'),{childList:true,subtree:false});attach()}
- window.TTCCollectionIntelligence=Object.freeze({open,duplicates:dups,series:seriesGroups,recordNotification,canonicalISBN,missingReplacementBooks,exportMissingReplacement});
+ window.TTCCollectionIntelligence=Object.freeze({open,openSeriesCleanup,duplicates:dups,series:seriesGroups,recordNotification,canonicalISBN,missingReplacementBooks,exportMissingReplacement});
 })();

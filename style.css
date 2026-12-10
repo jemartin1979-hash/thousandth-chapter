@@ -405,8 +405,15 @@ button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corn
 .library-tool-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 14px;align-items:stretch}
 .library-tool-row>button.library-tool-tile{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:5px;min-width:0;min-height:84px;margin:0;padding:6px 3px;font-size:13px;line-height:1.25;white-space:normal}
 .library-tool-tile svg{flex:none}.library-tool-tile span{overflow-wrap:normal}
-#libraryToolbar{grid-template-columns:repeat(2,minmax(0,1fr))}#libraryToolbar select{min-width:0;width:100%}#libraryToolbar #status{grid-column:1/-1}#clearLibraryFilters{grid-column:1/-1;justify-self:center}
-.library-result-count{text-align:center;font-size:15px;font-weight:500;margin:10px 0 12px;color:var(--ink)}
+#libraryToolbar{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:8px}#libraryToolbar select{min-width:0;width:100%}#libraryToolbar #status{grid-column:1/-1}#clearLibraryFilters{grid-column:1/-1;justify-self:center}
+.library-result-count{text-align:center;font-size:15px;font-weight:500;margin:0 0 6px;color:var(--ink)}
+@media(max-width:650px){#libraryToolbar{margin-bottom:6px}}
+.library-pagination{position:sticky;top:var(--ttc-main-header-height,0px);z-index:4;background:var(--paper);padding:6px 0 8px;margin:0 0 8px;border-bottom:1px solid var(--line)}
+.native-ios .library-pagination,.native-android:has(#android-scroll-shell) .library-pagination{top:0}
+.library-page-actions{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;max-width:430px;margin:auto}
+.library-page-actions>button{width:100%;margin:0!important;white-space:nowrap}
+.library-page-number{text-align:center;font-size:14px;white-space:nowrap}
+.library-page-range{text-align:center;font-size:13px;margin:6px 0 0;color:var(--ink)}
 .book>span:not(.book-chevron){flex:1;min-width:0;overflow-wrap:anywhere}.book .book-chevron{flex:0 0 auto;color:var(--ink);opacity:.65;font-size:24px;line-height:1;margin-left:auto}
 .cover-url-actions,.reading-session-action{display:flex;align-items:center;justify-content:space-evenly;gap:8px;margin:6px 0 10px;flex-wrap:wrap}
 .reading-session-action{justify-content:center}
@@ -534,26 +541,23 @@ html:not(.native-ios):not(:has(#android-scroll-shell)) .more-rail{top:var(--ttc-
 /* The initial testing notice and focused modal editors retain their existing behavior. */
 
 
-/* Confirmation actions have a literal green, independent of all theme palettes.
-   Keep existing geometry, click behavior, and theme-muted disabled styling. */
-:root{--ttc-confirm-green:#217a3d;--ttc-confirm-ink:#fff;--ttc-confirm-border:#165a2c}
-#app button[data-confirm-action]:enabled,dialog button[data-confirm-action]:enabled,#pushCategories button[data-confirm-action]:enabled,button[data-confirm-action][data-confirm-action][data-confirm-action]:enabled{
+/* Decision colors express the action, independently of primary/secondary theme styling.
+   Destructive semantics take precedence; unavailable controls always stay muted. */
+:root{--ttc-confirm-green:#217a3d;--ttc-confirm-ink:#fff;--ttc-confirm-border:#165a2c;--ttc-destructive-red:#a52c36;--ttc-destructive-ink:#fff;--ttc-destructive-border:#7f1d28}
+:is(#app,dialog,#pushCategories) button:is([data-confirm-action],[data-linked-action="connect"]):enabled,
+button[data-confirm-action][data-confirm-action][data-confirm-action]:enabled,button[data-linked-action="connect"][data-linked-action="connect"][data-linked-action="connect"]:enabled{
  --ttc-action-fill:var(--ttc-confirm-green);--ttc-action-text:var(--ttc-confirm-ink);--ttc-action-border:var(--ttc-confirm-border);
- background:var(--ttc-confirm-green)!important;color:var(--ttc-confirm-ink)!important;border-color:var(--ttc-confirm-border)!important
+ background:var(--ttc-action-fill)!important;color:var(--ttc-action-text)!important;border-color:var(--ttc-action-border)!important
 }
-#app button[data-confirm-action]:disabled,dialog button[data-confirm-action]:disabled,#pushCategories button[data-confirm-action]:disabled,button[data-confirm-action][data-confirm-action][data-confirm-action]:disabled{
+:is(#app,dialog,#pushCategories) button:is(.danger,[data-destructive-action],[data-linked-action="disconnect"]):enabled,
+button.danger.danger.danger:enabled,button[data-destructive-action][data-destructive-action][data-destructive-action]:enabled,button[data-linked-action="disconnect"][data-linked-action="disconnect"][data-linked-action="disconnect"]:enabled{
+ --ttc-action-fill:var(--ttc-destructive-red);--ttc-action-text:var(--ttc-destructive-ink);--ttc-action-border:var(--ttc-destructive-border);
+ background:var(--ttc-action-fill)!important;color:var(--ttc-action-text)!important;border-color:var(--ttc-action-border)!important
+}
+:is(#app,dialog,#pushCategories) button:is([data-confirm-action],[data-destructive-action],[data-linked-action],.danger):disabled,
+button:is([data-confirm-action],[data-destructive-action],[data-linked-action],.danger):is([data-confirm-action],[data-destructive-action],[data-linked-action],.danger):is([data-confirm-action],[data-destructive-action],[data-linked-action],.danger):disabled{
  --ttc-action-fill:color-mix(in srgb,var(--ink) 13%,var(--card));--ttc-action-text:var(--ttc-card-foreground,var(--ink));--ttc-action-border:var(--ink);
- background:var(--ttc-action-fill)!important;color:var(--ttc-action-text)!important
-}
-
-/* Linked account actions use explicit meaning; disabled controls keep the muted theme rules. */
-#app .linked-method-management button[data-linked-action="connect"]:enabled{
- --ttc-action-fill:var(--ttc-confirm-green);--ttc-action-text:var(--ttc-confirm-ink);--ttc-action-border:var(--ttc-confirm-border);
- background:var(--ttc-action-fill)!important;color:var(--ttc-action-text)!important;border-color:var(--ttc-action-border)!important
-}
-#app .linked-method-management button[data-linked-action="disconnect"]:enabled{
- --ttc-action-fill:#a52c36;--ttc-action-text:#fff;--ttc-action-border:#7f1d28;
- background:var(--ttc-action-fill)!important;color:var(--ttc-action-text)!important;border-color:var(--ttc-action-border)!important
+ background:var(--ttc-action-fill)!important;color:var(--ttc-action-text)!important;border-color:var(--ttc-action-border)!important;opacity:.58!important;cursor:default
 }
 
 /* Keep the loan history actions together; pagination is a separate optional action. */

@@ -14,9 +14,13 @@ async function test(browser,platform){
   const btn=name=>page.getByRole('button',{name,exact:true});
   await page.getByText('Awaiting approval',{exact:true}).waitFor();
   assert.ok(await btn('Approve').isEnabled());
+  assert.equal(await btn('Approve').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(33, 122, 61)','Loan approval is affirmative green');
+  assert.equal(await btn('Decline').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(165, 44, 54)','Loan decline is destructive red');
   assert.equal(await btn('Withdraw Request').count(),0);
   await btn('Approve').click();
   await page.getByText('Approved · awaiting handover',{exact:true}).waitFor();
+  assert.equal(await btn('Confirm Handover').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(33, 122, 61)');
+  assert.equal(await btn('Cancel Loan').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(165, 44, 54)');
   await page.locator('.loan-card input[type=date]').fill('2026-12-12');
   await btn('Confirm Handover').click();
   await page.getByText('On loan',{exact:true}).waitFor();

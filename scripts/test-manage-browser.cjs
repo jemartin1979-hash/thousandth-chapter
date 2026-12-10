@@ -93,8 +93,8 @@ async function checkViewport(browser, platform) {
       ";providerControls($('#providerLogin'),false);providerControls($('#accountMethods'),true);"});
     const login = page.locator('#providerLogin'), methods = page.locator('#accountMethods');
     await page.waitForFunction(()=>featureAvailabilityReady());
-    assert.ok(await login.getByRole('button',{name:'Continue With Facebook · Unavailable',exact:true}).isDisabled(),'Facebook defaults off until owner enables it');
-    assert.ok(await methods.locator('.linked-method-row').filter({hasText:'Facebook'}).getByRole('button',{name:'Connect'}).isDisabled());
+    assert.equal(await login.getByRole('button',{name:/Continue With Facebook/}).count(),0,'Facebook defaults off and is not advertised');
+    assert.equal(await methods.locator('.linked-method-row').filter({hasText:'Facebook'}).count(),0,'A disabled method leaves no account row or gap');
     await page.evaluate(()=>acceptFeatureAvailability({flags:{emailPassword:true,google:true,apple:true,facebook:true,replacementLookup:false},revision:1}));
     for (const name of ['Apple','Facebook']) {
       assert.ok(await login.getByRole('button',{name:'Continue With '+name, exact:true}).isEnabled());
@@ -111,8 +111,9 @@ async function checkViewport(browser, platform) {
       acceptFeatureAvailability({flags:{emailPassword:true,google:false,apple:true,facebook:false,replacementLookup:false},revision:2});
     });
     assert.ok(await row('Email').getByRole('button',{name:'Disconnect'}).isDisabled(),'Disabled Google cannot be the only remaining login');
-    assert.ok(await row('Google').getByRole('button',{name:'Disconnect'}).isEnabled(),'A disabled method may still be removed while email remains');
-    assert.ok(await login.getByRole('button',{name:'Continue With Google · Unavailable',exact:true}).isDisabled());
+    assert.equal(await row('Google').count(),0,'An admin-disabled linked method is hidden');
+    assert.equal(await login.getByRole('button',{name:/Continue With Google/}).count(),0);
+    assert.deepEqual(await page.evaluate(()=>auth.currentUser.providerData.map(p=>p.providerId)),['password','google.com'],'Hiding a method preserves the linked credential records');
     assert.equal(await page.evaluate(()=>auth.currentUser.uid),'reader','Availability changes preserve the current session');
     await page.evaluate(()=>acceptFeatureAvailability({flags:{emailPassword:true,google:true,apple:true,facebook:true,replacementLookup:false},revision:3}));
     await page.evaluate(() => {
@@ -139,7 +140,10 @@ async function checkViewport(browser, platform) {
       const connect=row('Google').getByRole('button',{name:'Connect',exact:true});
       assert.ok(await disconnect.isEnabled());assert.equal((await face(disconnect)).fill,red,name+' available Disconnect is red');
       assert.ok(await connect.isEnabled());assert.equal((await face(connect)).fill,green,name+' available Connect is green');
-      await assertMuted(row('Facebook').getByRole('button',{name:'Connect',exact:true}),name+' disabled provider Connect');
+      assert.equal(await row('Facebook').count(),0,name+' admin-disabled provider stays absent');
+      await page.evaluate(()=>{unlinkBusy=true;providerControls(document.querySelector('#accountMethods'),true,false)});
+      await assertMuted(row('Google').getByRole('button',{name:'Connect',exact:true}),name+' busy enabled provider Connect');
+      await page.evaluate(()=>{unlinkBusy=false;providerControls(document.querySelector('#accountMethods'),true,false)});
       await disconnect.click();
       const confirmation=methods.locator('.unlink-confirm');
       assert.equal((await face(confirmation.getByRole('button',{name:'Verify & Disconnect',exact:true}))).fill,red,name+' disconnect confirmation is red');
@@ -161,7 +165,27 @@ async function checkViewport(browser, platform) {
       await assertMuted(passwordConnect,name+' mismatched password Connect');
       await passwordForm.getByRole('button',{name:'Cancel',exact:true}).click();
     }
-    console.log('PASS '+browser.browserType().name()+' '+platform+': pinned Manage controls, compact right-aligned single-panel dropdown, provider availability and green/red/muted linked sign-in actions in Lavender/Midnight');
+    // The real login and registration markup must collapse email controls without hiding enabled OAuth methods.
+    await page.evaluate(()=>{
+      auth.currentUser=null;
+      document.querySelector('header').append(document.createElement('small'));
+      window.applyRememberedTheme=()=>{};window.readRegistration=async()=> 'open';window.invitationEmail=()=>'';
+      acceptFeatureAvailability({flags:{emailPassword:false,google:true,apple:true,facebook:false,replacementLookup:false},revision:5});
+    });
+    await page.addScriptTag({content:'let cloudReady=false;'+extract('function registrationControls(){','function profilePhotoValid(')+extract("function loginScreen(message='')",'function cloudPanel()')+';loginScreen();'});
+    const emailForm=page.locator('#loginForm'),registration=page.locator('#app > section.card');
+    assert.equal(await emailForm.isVisible(),false);assert.equal(await emailForm.evaluate(el=>getComputedStyle(el).display),'none');assert.equal(await emailForm.boundingBox(),null);
+    assert.equal(await page.locator('#resetPassword').isVisible(),false,'Password reset entry hides with disabled email login');
+    assert.equal(await registration.isVisible(),false);assert.equal(await registration.evaluate(el=>getComputedStyle(el).display),'none');assert.equal(await registration.boundingBox(),null);
+    assert.ok(await page.getByRole('button',{name:'Continue With Google',exact:true}).isVisible());
+    assert.ok(await page.getByRole('button',{name:'Continue With Apple',exact:true}).isVisible());
+    assert.equal(await page.getByRole('button',{name:/Continue With Facebook/}).count(),0);
+    await page.evaluate(()=>acceptFeatureAvailability({flags:{emailPassword:true,google:false,apple:false,facebook:false,replacementLookup:false},revision:6}));
+    assert.ok(await emailForm.isVisible());assert.ok(await registration.isVisible());assert.ok(await page.locator('#resetPassword').isVisible());
+    assert.equal(await page.locator('#providerLogin').isVisible(),false);assert.equal(await page.locator('#providerLogin').evaluate(el=>getComputedStyle(el).display),'none');assert.equal(await page.locator('#providerLogin').boundingBox(),null);
+    await page.evaluate(()=>acceptFeatureAvailability({flags:{emailPassword:true,google:true,apple:true,facebook:true,replacementLookup:false},revision:7}));
+    for(const name of ['Google','Apple','Facebook'])assert.ok(await page.getByRole('button',{name:'Continue With '+name,exact:true}).isVisible());
+    console.log('PASS '+browser.browserType().name()+' '+platform+': pinned Manage controls, compact menu, hidden admin-disabled sign-in methods and green/red/muted available linked actions');
   } finally { await page.close(); }
 }
 

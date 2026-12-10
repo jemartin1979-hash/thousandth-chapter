@@ -24,3 +24,35 @@ vm.createContext(context);vm.runInContext(play.replace('const playDistribution=f
 })().catch(e=>{console.error(e);process.exit(1)});
 
 require('node:assert/strict').match(require('node:fs').readFileSync('style.css','utf8'), /#requiredUpdateGate button\[data-required-now\]\{display:block;width:100%;min-height:48px;border:2px solid var\(--gold\)/);
+
+// Check explicit decisions in real markup, and exercise the actual Admin renderer.
+const markupButtons=[...s.matchAll(/<button\b([^>]*)>([^<]*)<\/button>/g)];
+for(const label of ['Approve Tester Email','Confirm Import','Send Connection Invitation','Create Account','Keep Device Copy','Keep Cloud Copy','Merge Copies','Use Crop']){
+ const matches=markupButtons.filter(([,attrs,text])=>text===label);assert.ok(matches.length,label+' exists');
+ for(const [,attrs] of matches)assert.match(attrs,/\bdata-confirm-action\b/,label+' is affirmative');
+}
+for(const label of ['Remove Pending Approval','Remove Photo','Remove Collection','Discard Changes','Decline Invitation','Remove Cover Photo','Yes']){
+ const matches=markupButtons.filter(([,attrs,text])=>text===label);assert.ok(matches.length,label+' exists');
+ for(const [,attrs] of matches)assert.match(attrs,/\bdata-destructive-action\b|class="[^"]*\bdanger\b/,label+' is destructive');
+}
+for(const label of ['Close','Cancel','Clear Filters','Reset Default']){
+ const matches=markupButtons.filter(([,attrs,text])=>text===label);assert.ok(matches.length,label+' exists');
+ for(const [,attrs] of matches)assert.doesNotMatch(attrs,/\bdata-confirm-action\b|\bdata-destructive-action\b/,label+' stays neutral');
+}
+const adminSection=s.slice(s.indexOf('function invitationPanel(){'),s.indexOf('function isBetaOwner('));
+const adminHelpers=adminSection.slice(adminSection.indexOf(' function button('),adminSection.indexOf(' async function fetchMembers('));
+function adminElement(tag='div'){return {tagName:tag,children:[],attrs:{},style:{},append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]},setAttribute(key,value){this.attrs[key]=value}}}
+const adminRegions=Object.fromEntries(['data-requests','data-list','data-next','data-first'].map(name=>['['+name+']',adminElement()]));
+const adminContext=vm.createContext({document:{createElement:adminElement},modeForm:{elements:{mode:{querySelector:()=>null}}},card:{querySelector:selector=>adminRegions[selector]},change(){},run(){},mode:null,after:'',next:''});
+vm.runInContext(adminHelpers,adminContext);
+adminContext.draw({mode:'invite',next:'',requests:[{email:'pending@example.org'}],roster:[{email:'roster@example.org',status:'approved'}],entries:[
+ {email:'verified@example.org',platforms:['web'],status:'pending',emailStatus:'sent'},
+ {email:'restore@example.org',platforms:['ios'],status:'revoked',hasAccount:true,emailStatus:'sent'},
+ {email:'active@example.org',platforms:['android'],status:'accepted',emailStatus:'sent'}
+]});
+const flatten=nodes=>nodes.flatMap(node=>[node,...flatten(node.children||[])]);
+const adminButtons=flatten(Object.values(adminRegions)).filter(node=>node.tagName==='button');
+for(const [label,attribute] of [['Approve','data-confirm-action'],['Approve Verified Tester','data-confirm-action'],['Restore App Access','data-confirm-action'],['Decline','data-destructive-action'],['Remove Pending Approval','data-destructive-action'],['Cancel Invitation','data-destructive-action'],['Revoke App Access','data-destructive-action']]){
+ const button=adminButtons.find(node=>node.textContent===label);assert.ok(button,label+' rendered');assert.ok(Object.hasOwn(button.attrs,attribute),label+' has correct decision semantics');
+}
+console.log('PASS: explicit app-wide decision semantics, neutral dismissals/navigation and actual Admin approval/decline/access controls');

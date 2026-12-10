@@ -23,9 +23,9 @@ if [[ "$state" != success ]]; then
   echo "::error::No successful catalog and client checks on $branch at $GITHUB_SHA within twenty minutes."
   exit 1
 fi
-# v1.21.0 changes native authentication. Both real native targets must compile
-# at the identical candidate SHA before any channel can distribute this version.
-if [[ "$version" == 1.21.0 ]]; then
+# v1.21 releases retain native authentication and its release validation. Both
+# real native targets must compile at the identical candidate SHA before distribution.
+if [[ "$version" == 1.21.0 || "$version" == 1.21.1 ]]; then
   for attempt in {1..120}; do
     native=$(gh api "$endpoint" | jq -c --arg sha "$GITHUB_SHA" --arg branch "$branch" '
       [.workflow_runs[] | select(.path == ".github/workflows/native-candidate-check.yml" and

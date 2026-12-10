@@ -577,6 +577,34 @@ function libraryPageLinks(current,total){
  if(page>=pages-3)return [1,null,pages-4,pages-3,pages-2,pages-1,pages];
  return [1,null,page-1,page,page+1,null,pages];
 }
+function openContributorEditor(book,owner){
+ if(!book?.sharedBookId||!book?.sharedRevision||!book?.sourceId||!owner||cloudUser?.uid!==owner)return;
+ const keys=[['title','Title'],['subtitle','Subtitle'],['author','Author'],['publisher','Publisher'],['published','Publication Date'],['pages','Page Count'],['genre','Genres'],['language','Language'],['edition','Edition']];
+ if(modal.open)closeModal();
+ modal.innerHTML='<div class="row spread"><h2>Edit Shared Book Details</h2><button type="button" class="secondary" data-cancel>Close</button></div><p class="muted">Contributor access allows editing public bibliographic metadata only. Ownership, ratings, lending status, series links, values, notes and photographs are protected.</p><form data-contributor-form>'+keys.map(([k,label])=>'<label>'+esc(label)+'<input name="'+k+'" '+(k==='pages'?'type="number" min="0" max="100000"':'maxlength="500"')+' value="'+esc(book[k]??'')+'"></label>').join('')+'<p data-status role="status"></p><button type="submit" data-confirm-action>Save Shared Details</button></form>';
+ modal.showModal();
+ const form=modal.querySelector('[data-contributor-form]'),status=form.querySelector('[data-status]'),save=form.querySelector('[type="submit"]');
+ modal.querySelector('[data-cancel]').onclick=()=>closeModal();
+ form.onsubmit=async e=>{
+  e.preventDefault();if(cloudUser?.uid!==owner||auth.currentUser?.uid!==owner)return;
+  const changes={};
+  for(const [k] of keys){
+   const input=form.elements[k],value=k==='pages'?Number(input.value||0):String(input.value||'').trim(),original=k==='pages'?Number(book[k]||0):String(book[k]||'').trim();
+   if(value!==original)changes[k]=value;
+  }
+  if(!Object.keys(changes).length)return status.textContent='No changes to save.';
+  if(changes.title==='')return status.textContent='Book title cannot be blank.';
+  if(navigator.onLine===false)return status.textContent='Connect to save contributor changes.';
+  save.disabled=true;status.textContent='Saving shared details…';
+  try{
+   await connectionCall({action:'editMetadata',id:book.sourceId,bookId:book.sharedBookId,expectedRevision:book.sharedRevision,changes},owner);
+   connectedCache?.invalidate();startConnectedCache()?.refresh(true);
+   if(form.isConnected){closeModal();toast('Shared book details updated','success')}
+  }catch(error){if(form.isConnected)status.textContent=error.message||'Could not update book. Refresh the shared library and retry.'}
+  finally{if(form.isConnected)save.disabled=false}
+ };
+}
+
 function library(){
  const owner=cloudUser?.uid,app=$('#app');
  app.innerHTML='<h2 class="library-picker-heading"><select id="librarySource" aria-label="Select library"><option value="own">'+esc(settings.libraryName||'My Personal Library')+'</option></select></h2><p id="librarySourceStatus" class="muted" role="status"></p><div class="library-tool-row"><button id="openLending" class="secondary library-tool-tile" type="button" ><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h17m-5-4 5 4-5 4M21 17H4m5-4-5 4 5 4"/></svg><span>Borrowing &amp;<br>Lending</span></button><button id="openBookshelf" class="secondary library-tool-tile" type="button" ><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h4v16H3zM10 4h4v16h-4zM17 4l4-1 3 16-4 1z"/></svg><span>Bookshelf &amp;<br>Collections</span></button><button id="discoverWishlist" class="secondary library-tool-tile" type="button" disabled><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20S2 14 2 7a5 5 0 0110-1 5 5 0 0110 1c0 7-10 13-10 13Z"/></svg><span>Find Wishlist<br>Matches</span></button></div><button id="retrySharedBooks" class="secondary" type="button" hidden>Retry Shared Books</button><div id="libraryToolbar" class="toolbar"></div><div id="results"></div>';
@@ -628,6 +656,10 @@ function library(){
       borrow.onclick=async()=>{if(!current())return;borrow.disabled=true;try{if(await requestSharedLoan(b,owner)&&current()){b.loanAvailability='reserved';update()}}catch(e){if(current())alert(e.message||'Unable to request this copy.')}finally{if(current())borrow.disabled=false}};
       actions.append(borrow);
      }
+    }
+    if(b.sharedBookId&&b.sharedRevision&&connections.find(c=>c.id===b.sourceId)?.role==='contributor'){
+     const edit=document.createElement('button');edit.type='button';edit.className='secondary';edit.textContent='Edit Shared Book Details';
+     edit.onclick=()=>openContributorEditor(b,owner);actions.append(edit);
     }
     card.append(actions);
    });
@@ -3009,7 +3041,7 @@ const shareChoices=[['owned','Inventory'],['tbr','TBR'],['wishlist','Wishlist'],
 async function connectionCall(data,owner=cloudUser?.uid){
  const f=await firebaseModule('functions');
  if(!owner||cloudUser?.uid!==owner||auth.currentUser?.uid!==owner)throw Error('Account changed');
- const result=await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),(['list','leave','revoke','editCollections','homeRow'].includes(data.action)||String(data.action).startsWith('loan')?'libraryProfileConnections':'libraryConnections'))(data);
+ const result=await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),(['list','leave','revoke','editCollections','editRole','homeRow'].includes(data.action)||String(data.action).startsWith('loan')?'libraryProfileConnections':'libraryConnections'))(data);
  if(cloudUser?.uid!==owner||auth.currentUser?.uid!==owner)throw Error('Account changed');return result.data;
 }
 function canShareBack(item,connections){return item.direction==='incoming'&&item.status==='accepted'&&!connections.some(c=>c.direction==='outgoing'&&normalizedEmail(c.recipientEmail)===normalizedEmail(item.ownerEmail)&&['accepted','pending'].includes(c.status))}
@@ -3040,12 +3072,12 @@ function connectedLibrariesPanel(){
     for(const item of items){
      const card=document.createElement('div');card.className='card connection-card';
      const name=document.createElement('strong');name.textContent=profileName(item.profile)||(item.direction==='incoming'?item.libraryName:item.recipientEmail);name.title=name.textContent;if(item.direction!=='incoming'&&!profileComplete(item.profile)){name.classList.add('single-line-email');name.tabIndex=0;name.onclick=()=>alert(name.textContent);name.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();alert(name.textContent)}}};const top=document.createElement('div');top.className='connection-heading';if(profileComplete(item.profile))top.append(profileAvatar(item.profile));top.append(name,statusBadge(item.status==='accepted'?'Connected':item.status==='pending'?'Pending':item.status==='expired'?'Expired':item.status));card.append(top);
-     const details=document.createElement('p');details.className='muted';details.textContent='Shared Lists: '+labels(item.collections);if(item.direction==='incoming'||profileComplete(item.profile)){if(item.direction==='incoming'&&profileComplete(item.profile)){const lib=document.createElement('p');lib.className='connection-library-name';lib.textContent=item.libraryName;card.append(lib)}const email=document.createElement('p');email.className='muted connection-email single-line-email';const address=item.direction==='incoming'?item.ownerEmail:item.recipientEmail;email.textContent=address;email.title=address;email.tabIndex=0;email.onclick=()=>alert(address);email.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();alert(address)}};card.append(email)}card.append(details);
+     const details=document.createElement('p');details.className='muted';details.textContent='Shared Lists: '+labels(item.collections)+(item.status==='accepted'?' · Access: '+(item.role==='contributor'?'Contributor':'Viewer'):'');if(item.direction==='incoming'||profileComplete(item.profile)){if(item.direction==='incoming'&&profileComplete(item.profile)){const lib=document.createElement('p');lib.className='connection-library-name';lib.textContent=item.libraryName;card.append(lib)}const email=document.createElement('p');email.className='muted connection-email single-line-email';const address=item.direction==='incoming'?item.ownerEmail:item.recipientEmail;email.textContent=address;email.title=address;email.tabIndex=0;email.onclick=()=>alert(address);email.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();alert(address)}};card.append(email)}card.append(details);
      if(item.direction==='incoming'&&item.status==='pending')card.append(button('Accept',()=>change(item.id,'accept'),'primary','affirmative'),button('Decline',()=>change(item.id,'decline','Decline this connection invitation?'),'secondary','destructive'));
      if(canShareBack(item,result.connections))card.append(button('Share My Library Back',()=>openConnectionInvite(item.ownerEmail),'primary'));
      if(item.direction==='incoming'&&item.status==='accepted')card.append(button('Open in Library',()=>{librarySource=item.id;libraryFilters={};go('library')},'primary'),button('Remove connection',()=>change(item.id,'leave','Remove this connection?'),'secondary','destructive'));
      if(item.direction==='outgoing'&&item.status==='pending'){const delivery=document.createElement('p');delivery.className='muted';delivery.textContent=item.emailStatus==='sent'?'E-mail: Sent':item.emailStatus==='skipped'?'No invitation email was sent.':item.emailStatus==='sending'?'Email delivery not confirmed.':'Email not sent or not confirmed.';card.append(delivery,button('Resend email',async()=>{if(busy)return;busy=true;info.textContent='Sending email…';try{const r=await call({action:'resend',id:item.id});busy=false;await load();info.textContent=r.emailStatus==='sent'?'E-mail: Sent':r.emailStatus==='skipped'?'No invitation email was sent.':r.emailStatus==='limited'?'Email limit reached. Wait at least ten minutes before retrying.':'Invitation remains pending; email not confirmed.'}catch(e){info.textContent=e.message}finally{busy=false}},'secondary','affirmative'))}
-     if(item.direction==='outgoing'&&item.status==='accepted')card.append(button('Edit Shared Lists',()=>editSharedLists(item))); 
+     if(item.direction==='outgoing'&&item.status==='accepted')card.append(button('Edit Shared Lists',()=>editSharedLists(item)),button(item.role==='contributor'?'Change To Viewer':'Allow Contributor Editing',()=>changeRole(item),'secondary',item.role==='contributor'?'destructive':'affirmative')); 
      if(item.direction==='outgoing')card.append(button(item.status==='accepted'?'Revoke access':'Remove invitation',()=>change(item.id,'revoke','Remove this invitation or access?'),'danger'));
      rows.append(card);
     }
@@ -3055,6 +3087,15 @@ function connectedLibrariesPanel(){
  }
  d._loadConnections=load;
  d.querySelector('#connectInvite').onclick=()=>openConnectionInvite();
+ async function changeRole(item){
+  if(busy||!same())return;
+  const role=item.role==='contributor'?'viewer':'contributor';
+  if(!confirm(role==='contributor'?'Allow this person to edit shared public book details? They cannot modify private notes, ownership, ratings, photos or valuations.':'Remove editing permission and return this person to read-only access?'))return;
+  busy=true;info.textContent='Updating contributor permissions…';
+  try{await call({action:'editRole',id:item.id,role});connectedCache?.invalidate();startConnectedCache()?.refresh();busy=false;lastList='';await load();if(d.isConnected)toast('Shared access role updated','success')}
+  catch(e){info.textContent=e.message||'Could not update contributor permissions.'}
+  finally{busy=false}
+ }
  function editSharedLists(item){
   if(busy||!same())return;
   modal.innerHTML='<h2>Edit Shared Lists</h2><form><p>Choose which lists this connected reader may view. Changes take effect without a new invitation.</p><fieldset><legend>Collections to share</legend>'+shareChoices.map(([key,label])=>'<label class="check"><input type="checkbox" name="collections" value="'+key+'" '+(item.collections.includes(key)?'checked':'')+'> '+label+'</label>').join('')+'</fieldset><p role="alert"></p><div class="editor-action-bar row" data-edit-actions><button type="submit" data-confirm-action>Save Changes</button><button type="button" class="secondary" data-cancel>Cancel</button></div></form>';

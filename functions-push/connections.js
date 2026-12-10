@@ -36,21 +36,27 @@ function profileConnections({db,HttpsError,project,now=()=>Date.now()}){
    return {connections:[...rows].map(([id,r])=>{
     const outgoing=r.ownerUid===uid,status=r.status==='pending'&&r.expiresAt<=stamp?'expired':r.status;
     const other=status==='accepted'?(outgoing?r.guestUid:r.ownerUid):status==='pending'&&!outgoing?r.ownerUid:null;
-    const item={id,direction:outgoing?'outgoing':'incoming',status,libraryName:r.libraryName,ownerEmail:r.ownerEmail,collections:r.collections,expiresAt:status==='pending'?r.expiresAt:0,emailStatus:outgoing?r.delivery?.status||'not-sent':null,profile:profiles.get(other)||null};
+    const item={id,direction:outgoing?'outgoing':'incoming',status,libraryName:r.libraryName,ownerEmail:r.ownerEmail,collections:r.collections,role:r.role==='contributor'?'contributor':'viewer',expiresAt:status==='pending'?r.expiresAt:0,emailStatus:outgoing?r.delivery?.status||'not-sent':null,profile:profiles.get(other)||null};
     if(outgoing)item.recipientEmail=r.recipientEmail;
     return item;
    }).sort((a,b)=>String(a.libraryName).localeCompare(String(b.libraryName)))};
   }
-  if(!['leave','revoke','editCollections'].includes(data.action)||typeof data.id!=='string'||!/^[a-f0-9]{64}$/.test(data.id))fail('invalid-argument','Invalid connection action.');
+  if(!['leave','revoke','editCollections','editRole'].includes(data.action)||typeof data.id!=='string'||!/^[a-f0-9]{64}$/.test(data.id))fail('invalid-argument','Invalid connection action.');
   const ref=root.doc(data.id);
   return db.runTransaction(async tx=>{
    const [snap,grant]=await Promise.all([tx.get(ref),tx.get(approved(uid))]),r=snap.data();
    if(!r||grant.data()?.enabled!==true)fail('permission-denied','Connection unavailable.');
+   if(data.action==='editRole'){
+    if(r.ownerUid!==uid||r.status!=='accepted'||!r.guestUid||(await tx.get(approved(r.guestUid))).data()?.enabled!==true)fail('permission-denied','Only an approved owner may change contributor access.');
+    if(!['viewer','contributor'].includes(data.role))fail('invalid-argument','Choose Viewer or Contributor.');
+    if(r.role!==data.role)tx.update(ref,{role:data.role,roleUpdatedAt:stamp});
+    return {status:'accepted',role:data.role};
+   }
    if(data.action==='editCollections'){
     if(r.ownerUid!==uid||r.status!=='accepted'||!r.guestUid||(await tx.get(approved(r.guestUid))).data()?.enabled!==true)fail('permission-denied','Connection unavailable.');
-    if(!Array.isArray(data.collections)||!data.collections.length||data.collections.some(k=>!['owned','tbr','wishlist'].includes(k)))fail('invalid-argument','Select valid shared lists.');
+    if(!Array.isArray(data.collections)||!data.collections.length||data.collections.length>3||new Set(data.collections).size!==data.collections.length||data.collections.some(k=>!['owned','tbr','wishlist'].includes(k)))fail('invalid-argument','Select valid shared lists.');
     const collections=['owned','tbr','wishlist'].filter(k=>data.collections.includes(k));
-    if(JSON.stringify(collections)!==JSON.stringify(r.collections))tx.set(ref,{...r,collections});
+    if(JSON.stringify(collections)!==JSON.stringify(r.collections))tx.update(ref,{collections,scopeUpdatedAt:stamp});
     return {status:'accepted',collections};
    }
    const revoke=data.action==='revoke'&&r.ownerUid===uid,leave=data.action==='leave'&&r.status==='accepted'&&r.guestUid===uid;

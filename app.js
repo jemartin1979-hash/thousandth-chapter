@@ -110,14 +110,48 @@ function bindInsuranceEditor(form,b,markDirty){
 }
 async function editInsuranceDocuments(initial,book){
  const owner=cloudUser?.uid,draft=clone(initial);let selected='',attachment=null,dirty=false,pending=false,editing=false;
- const {dialog,result,finish}=openPhotoDialog('Supporting Records','<div class="insurance-document-body"><p class="muted">Save receipts, appraisals or evidence of a signed or collectible edition. These records are private and included in your full backup. Add a photo, small PDF or private HTTPS link.</p><div data-document-list></div><button type="button" class="secondary" data-document-new>Add Supporting Record</button><form data-document-form hidden><label>Record Type<select name="kind">'+Object.entries(insuranceDocumentKinds).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')+'</select></label><label>Title<input name="title" required maxlength="120"></label><label>Seller Or Appraiser<input name="issuer" maxlength="160"></label><div class="grid"><label>Document Date<input name="date" type="date"></label><label>Amount (USD)<input name="amount" type="number" min="0" max="100000000" step="0.01"></label></div><label>Document Link<input name="url" type="url" maxlength="2000" placeholder="https://…"></label><label>Notes<textarea name="notes" maxlength="3000" rows="3"></textarea></label><label>Photo Or PDF<input type="file" data-document-file accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf"></label><p data-document-file-name></p><button type="button" class="secondary" data-document-remove-file data-destructive-action>Remove Attached File</button><p class="muted">Photos are resized. PDF files may be up to 160 KB; keep larger originals using a private document link.</p><div class="row insurance-actions"><button type="submit" data-confirm-action>Keep Record</button><button type="button" class="secondary" data-document-discard data-destructive-action>Discard Record Edits</button></div></form><p role="alert" data-document-error></p></div><div class="insurance-evidence-footer"><button type="button" data-document-apply data-confirm-action>Apply Supporting Records</button></div>');
+ const {dialog,result,finish}=openPhotoDialog('Supporting Records','<div class="insurance-document-body"><p class="muted">Save receipts, appraisals or evidence of a signed or collectible edition. These records are private and included in your full backup. Add a photo, small PDF or private HTTPS link.</p><div data-document-list></div><button type="button" class="secondary" data-document-new>Add Supporting Record</button><form data-document-form hidden><label>Record Type<select name="kind">'+Object.entries(insuranceDocumentKinds).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')+'</select></label><label>Title<input name="title" required maxlength="120"></label><label>Seller Or Appraiser<input name="issuer" maxlength="160"></label><div class="grid"><label>Document Date<input name="date" type="date"></label><label>Amount (USD)<input name="amount" type="number" min="0" max="100000000" step="0.01"></label></div><label>Document Link<input name="url" type="url" maxlength="2000" placeholder="https://…"></label><label>Notes<textarea name="notes" maxlength="3000" rows="3"></textarea></label><div class="insurance-photo-section"><h4>Document Photo Or PDF</h4><img data-document-preview alt="Attached document preview" hidden><div class="row insurance-photo-actions"><button type="button" class="secondary" data-document-camera>Take Document Photo</button><button type="button" class="secondary" data-document-choose>Choose Photo Or PDF</button><button type="button" class="secondary" data-document-crop>Crop Existing Photo</button><button type="button" class="secondary" data-document-remove-file data-destructive-action>Remove Attached File</button></div><input type="file" hidden data-document-camera-file accept="image/*" capture="environment"><input type="file" hidden data-document-file accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf"><p data-document-file-name role="status"></p></div><p class="muted">Review the full receipt or document before saving. Photos are compressed to fit the attachment limit; use a private document link for larger or high-resolution originals. PDF files may be up to 160 KB.</p><div class="row insurance-actions"><button type="submit" data-confirm-action>Keep Record</button><button type="button" class="secondary" data-document-discard data-destructive-action>Discard Record Edits</button></div></form><p role="alert" data-document-error></p></div><div class="insurance-evidence-footer"><button type="button" data-document-apply data-confirm-action>Apply Supporting Records</button></div>');
  const q=s=>dialog.querySelector(s),form=q('[data-document-form]'),error=q('[data-document-error]'),alive=()=>dialog.open&&cloudUser?.uid===owner&&modal.open;
  function renderDocuments(){q('[data-document-list]').innerHTML=draft.map(d=>'<article><strong>'+esc(d.title)+'</strong><p>'+esc(insuranceDocumentKinds[d.kind])+'</p><div class="row insurance-actions"><button type="button" class="secondary" data-edit-document="'+esc(d.id)+'">Edit</button><button type="button" class="danger" data-remove-document="'+esc(d.id)+'">Remove</button></div></article>').join('')||'<p>No supporting records added.</p>';q('[data-document-list]').querySelectorAll('[data-edit-document]').forEach(btn=>btn.onclick=()=>openRecord(draft.find(d=>d.id===btn.dataset.editDocument)));q('[data-document-list]').querySelectorAll('[data-remove-document]').forEach(btn=>btn.onclick=()=>{if(!alive()||pending)return;if(!form.hidden){error.textContent='Keep or discard the open record before removing a record.';return;}if(!confirm('Remove this supporting record? The change is saved only when you save the book.'))return;const at=draft.findIndex(d=>d.id===btn.dataset.removeDocument);if(at>=0){draft.splice(at,1);dirty=true;renderDocuments();}});}
- function fileName(){q('[data-document-file-name]').textContent=attachment?attachment.name:'No file attached';q('[data-document-remove-file]').disabled=!attachment;}
+ function fileName(){const photo=insuranceAttachmentValid(attachment)&&attachment.mime.startsWith('image/'),preview=q('[data-document-preview]');q('[data-document-file-name]').textContent=attachment?attachment.name:'No file attached';preview.hidden=!photo;if(photo)preview.src=attachment.data;else preview.removeAttribute('src');q('[data-document-camera]').disabled=pending;q('[data-document-choose]').disabled=pending;q('[data-document-remove-file]').disabled=pending||!attachment;q('[data-document-crop]').disabled=pending||!photo;}
  function openRecord(d){if(!alive()||pending)return;if(editing&&!confirm('Discard edits to this supporting record?'))return;selected=d?.id||'';for(const key of ['kind','title','issuer','date','amount','url','notes'])form.elements[key].value=d?.[key]??(key==='kind'?'receipt':'');attachment=d?.attachment?clone(d.attachment):null;form.hidden=false;editing=false;error.textContent='';fileName();form.elements.title.focus();}
  form.oninput=e=>{if(e.target.type!=='file')editing=true;};q('[data-document-new]').onclick=()=>openRecord();q('[data-document-discard]').onclick=()=>{if(pending)return;if(editing&&!confirm('Discard edits to this supporting record?'))return;editing=false;form.hidden=true;};
  q('[data-document-remove-file]').onclick=()=>{if(pending)return;attachment=null;editing=true;fileName();};
- q('[data-document-file]').onchange=async e=>{const file=e.target.files?.[0];e.target.value='';if(!file||pending)return;pending=true;error.textContent='Preparing attachment…';try{const next=await insuranceReadFile(file);if(!alive())return;attachment=next;editing=true;fileName();error.textContent='';}catch(e){if(alive())error.textContent=e.message;}finally{pending=false;}};
+ // Reuse the cover editor's perspective correction without treating a receipt
+ // as a book cover or sharing its pixels with any catalog service.
+ async function prepareDocument(file,button,camera=null,existing=null){
+  if(!alive()||form.hidden||pending)return;
+  pending=true;fileName();error.textContent='';let loading=null;
+  const current=()=>alive()&&form.isConnected&&!form.hidden;
+  try{
+   let input=file;
+   if(camera){input=await captureBookPhoto(camera);if(!input||!current())return;}
+   if(existing){const body=atob(existing.data.split(',')[1]);input=new File([Uint8Array.from(body,c=>c.charCodeAt(0))],existing.name,{type:existing.mime});}
+   if(!input||!current())return;
+   if(input.size>15*1024*1024)throw Error('Choose an image up to 15 MB or a PDF up to 160 KB.');
+   let next;
+   if(input.type==='application/pdf'||/\.pdf$/i.test(input.name||'')){
+    error.textContent='Preparing attachment…';next=await insuranceReadFile(input);
+   }else{
+    if(!/^image\/(jpeg|png|webp|heic|heif)$/.test(input.type))throw Error('Choose a photo or PDF.');
+    loading=beginBookPhotoLoading(form,button);await loading.ready;if(!current()||!loading.active())return;
+    const cropped=await editBookPhoto(input,form,false,{document:true,isCurrent:()=>current()&&loading.active(),onReady:loading.finish});
+    if(!cropped||!current()||!loading.active())return;
+    const name=(existing?.name||input.name||'document-photo').replace(/\.[^.]+$/,'').slice(0,140)+'.jpg';
+    const candidate={name,mime:'image/jpeg',data:cropped};
+    if(insuranceAttachmentValid(candidate)&&cropped.length<=210000)next=candidate;
+    else{const bytes=Uint8Array.from(atob(cropped.split(',')[1]),c=>c.charCodeAt(0));next=await insuranceReadFile(new File([bytes],name,{type:'image/jpeg'}));}
+   }
+   if(!current())return;
+   attachment=next;editing=true;error.textContent='';
+  }catch(e){if(current())error.textContent=e.message||'Unable to open this document photo.';}
+  finally{loading?.finish();pending=false;if(current())fileName();}
+ }
+ const take=q('[data-document-camera]'),choose=q('[data-document-choose]'),crop=q('[data-document-crop]');
+ take.onclick=()=>{if(!alive()||pending||form.hidden)return;const camera=nativeBookCamera();if(camera?.getPhoto)prepareDocument(null,take,camera);else q('[data-document-camera-file]').click();};
+ choose.onclick=()=>{if(alive()&&!pending&&!form.hidden)q('[data-document-file]').click();};
+ crop.onclick=()=>{if(attachment&&insuranceAttachmentValid(attachment)&&attachment.mime.startsWith('image/'))prepareDocument(null,crop,null,attachment);};
+ for(const [input,button] of [[q('[data-document-camera-file]'),take],[q('[data-document-file]'),choose]])input.onchange=e=>{const file=e.target.files?.[0];e.target.value='';if(file)prepareDocument(file,button);};
  form.onsubmit=e=>{e.preventDefault();if(!alive()||pending)return;error.textContent='';try{const d={id:selected||uid(),...Object.fromEntries(new FormData(form))};d.title=d.title.trim();d.url=d.url.trim();if(attachment)d.attachment=attachment;const next=selected?draft.map(x=>x.id===selected?d:x):[...draft,d];validateInsuranceDocuments(next,book);draft.splice(0,draft.length,...next);dirty=true;editing=false;form.hidden=true;renderDocuments();}catch(e){error.textContent=e.message;}};
  const cancel=()=>{if(pending){error.textContent='Wait for the attachment to finish.';return;}if((dirty||editing)&&!confirm('Discard changes to supporting records?'))return;finish();};q('[data-cancel]').onclick=cancel;dialog.oncancel=e=>{e.preventDefault();cancel();};q('[data-document-apply]').onclick=()=>{if(!alive()||pending)return;if(editing||!form.hidden){error.textContent='Keep or discard the open record before applying.';return;}try{validateInsuranceDocuments(draft,book);finish(draft);}catch(e){error.textContent=e.message;}};renderDocuments();return result;
 }
@@ -1507,11 +1541,11 @@ function softenPhotoShadows(image) {
   }
 }
 
-function rectifyCover(source, q, reduceShadows=false) {
+function rectifyCover(source, q, reduceShadows=false, maxDimension=800) {
   if (!validQuad(q)) throw Error('Move the corners to outline the photo.');
   const dist=(a,b)=>Math.hypot((a.x-b.x)*source.width,(a.y-b.y)*source.height);
   const w=Math.max(dist(q[0],q[1]),dist(q[2],q[3])), h=Math.max(dist(q[0],q[3]),dist(q[1],q[2]));
-  const scale=Math.min(1,800/Math.max(w,h)), out=document.createElement('canvas');
+  const scale=Math.min(1,maxDimension/Math.max(w,h)), out=document.createElement('canvas');
   out.width=Math.max(1,Math.round(w*scale)); out.height=Math.max(1,Math.round(h*scale));
   const [a,b,c,d]=q, dx1=b.x-c.x, dx2=d.x-c.x, dy1=b.y-c.y, dy2=d.y-c.y;
   const dx3=a.x-b.x+c.x-d.x, dy3=a.y-b.y+c.y-d.y, det=dx1*dy2-dx2*dy1;
@@ -1667,7 +1701,7 @@ async function editBookPhoto(file, form, signature, options={}) {
     const ctx=sample.getContext('2d'); ctx.drawImage(source,0,0,sample.width,sample.height);
     const suggestion=suggestPhotoFrame(ctx.getImageData(0,0,sample.width,sample.height).data,sample.width,sample.height,signature);
     let points=suggestion.points;
-    const {dialog,result,finish}=openPhotoDialog(signature?'Crop Signature':'Crop Book Cover',
+    const {dialog,result,finish}=openPhotoDialog(options.document?'Crop Document Photo':signature?'Crop Signature':'Crop Book Cover',
       '<div class="book-photo-body photo-crop-body"><p>Drag the corners or edges to outline the area to keep.</p>'+
       '<div data-outline><svg class="crop-overlay" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">'+
       '<path class="crop-mask" fill-rule="evenodd"/><path class="crop-border" vector-effect="non-scaling-stroke"/>'+
@@ -1748,7 +1782,7 @@ async function editBookPhoto(file, form, signature, options={}) {
       stage.style.setProperty('--image-ratio',String(source.width/source.height));draw();
     };
     function accept(full) {
-      try { finish(rectifyCover(source,full ? fullPhotoFrame() : points,!full && el('shadows').checked)); }
+      try { if(options.isCurrent?.()===false){finish();return;} finish(rectifyCover(source,full ? fullPhotoFrame() : points,!full && el('shadows').checked,options.document?1600:800)); }
       catch { el('photo-error').textContent='Unable to save this photo. Try again or choose a smaller image.'; }
     }
     el('apply').onclick=()=>accept(false);

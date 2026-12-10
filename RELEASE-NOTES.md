@@ -1,3 +1,7 @@
+# Unreleased — Insurance Document Camera
+
+- Add private receipt and supporting-document camera capture, photo/PDF selection, preview and existing-photo recropping. Reuse adjustable crop corners/edges, perspective correction, rotation, optional shadow reduction and full-photo selection. Preserve the prior attachment if a retake or crop is canceled. Document crops retain up to 1600 pixels before existing attachment compression and validation; larger originals can still be linked privately. No changes to pricing lookup or authentication.
+
 # Version 1.21.2 — Library And Book Details Refinements
 
 - Place the cover on the left of Book Details, with normal-size Title and Author labels and larger centered values to its right. Move collection badges below the full row and remove the repeated Title and Author(s) from the detail list, which now starts with ISBN when present.

@@ -2415,7 +2415,7 @@ let pendingAdds=[],offlineSyncOwner=null,offlineCached=false,offlineConflicts=ne
 let cloudUser=null, cloudBase={books:[],settings:defaults()}, cloudBusy=false, cloudReady=false, legacy=null, cloudStatus='Not signed in', sdk=null, auth=null, store=null, refreshTimer=null;
 const clone=x=>JSON.parse(JSON.stringify(x));
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-function status(s){cloudStatus=s;const el=$('#cloudStatus');if(el){el.textContent=s;if(el.classList?.contains('sync-footer'))el.hidden=s==='Cloud synced'||!s;}if(cloudReady)updateOfflineReview()}
+function status(s){cloudStatus=s;const el=$('#cloudStatus');if(el){el.textContent=s;if(el.classList?.contains('sync-footer'))el.hidden=s==='Cloud synced'||!s;}if(cloudReady){updateOfflineReview();if(typeof updateCloudAccountStatus==='function')updateCloudAccountStatus(s)}}
 function cloudRefs(owner=cloudUser.uid){const root=['users',owner];return {books:sdk.collection(store,...root,'books'),settings:sdk.doc(store,...root,'preferences','library')}}
 // The cache and outbox are private to the authenticated Firebase UID. Never use
 // another account's snapshot, or the old unowned legacy library, as a fallback.
@@ -2921,7 +2921,24 @@ function loginScreen(message=''){
   finally{signingIn=false;showAvailability()}
  };
 }
-function cloudPanel(){const panel=document.createElement('div');panel.className='card';panel.innerHTML='<h3>Cloud Account</h3><p id="cloudStatus" role="status"></p><small id="cloudEmail"></small><p><button id="cloudRefresh" class="secondary">Refresh Cloud Library</button> <button id="cloudLogout" class="secondary">Sign Out</button></p>'+(legacy?.books?.length?'<button id="cloudImport" data-confirm-action>Import existing local books ('+legacy.books.length+')</button><p class="muted">Original device records are retained as a safety backup.</p>':'');$('#app').prepend(panel);$('#cloudEmail').textContent=cloudUser.email||'';const methods=document.createElement('div');panel.append(methods);providerControls(methods,true);status(cloudStatus);$('#cloudRefresh').onclick=()=>refreshCloud(true);$('#cloudLogout').onclick=async()=>{if(cloudBusy)return;if(confirm(pendingAdds.length?'Sign out? Unsynced books stay on this device and will sync when you sign back into this account.':'Sign out of the cloud library?'))await signOutWithPush()};if($('#cloudImport'))$('#cloudImport').onclick=importLegacy}
+function cloudSyncPresentation(message,online=true,pending=0,conflicts=0){
+ const text=String(message||'').trim();
+ if(conflicts)return {label:'Review Duplicate Books',kind:'warning',retry:false};
+ if(!online||/^Offline\b/i.test(text))return {label:online?'Cloud Sync Interrupted':'Offline · Library Available',kind:'warning',retry:online};
+ if(pending||/waiting to sync|sync unavailable|sync failed|connection timed out/i.test(text))return {label:pending?pending+' Book'+(pending===1?'':'s')+' Waiting To Sync':'Cloud Sync Unavailable',kind:'warning',retry:true};
+ if(text==='Cloud synced')return {label:'Cloud Library Synced',kind:'success',retry:false};
+ return {label:text||'Checking Cloud Sync…',kind:'neutral',retry:false};
+}
+function updateCloudAccountStatus(message){
+ const panel=$('#cloudAccountCard');if(!panel)return;
+ const state=cloudSyncPresentation(message,navigator.onLine!==false,pendingAdds.length,offlineConflicts.size),el=panel.querySelector('#cloudStatus'),retry=panel.querySelector('#cloudRetrySync');
+ if(!el||!retry)return;
+ const working=panel.dataset.syncRetry==='busy';
+ el.textContent=working?'Syncing Library…':(state.kind==='success'?'✓ ':state.kind==='warning'?'! ':'')+state.label;
+ el.dataset.syncKind=working?'neutral':state.kind;
+ retry.hidden=!working&&!state.retry;retry.disabled=working;retry.textContent=working?'Syncing…':'Retry Sync';
+}
+function cloudPanel(){const panel=document.createElement('div');panel.className='card cloud-account-card';panel.id='cloudAccountCard';panel.innerHTML='<div class="cloud-account-heading"><h3>Cloud Account</h3><button type="button" id="cloudLogout" class="danger" data-destructive-action>Sign Out</button></div><small id="cloudEmail"></small><div class="cloud-account-sync"><p id="cloudStatus" role="status" aria-live="polite"></p><button type="button" id="cloudRetrySync" class="secondary" hidden>Retry Sync</button></div>'+(legacy?.books?.length?'<button id="cloudImport" data-confirm-action>Import existing local books ('+legacy.books.length+')</button><p class="muted">Original device records are retained as a safety backup.</p>':'');$('#app').prepend(panel);$('#cloudEmail').textContent=cloudUser.email||'';const methods=document.createElement('div');methods.className='cloud-linked-methods';panel.append(methods);providerControls(methods,true);status(cloudStatus);$('#cloudRetrySync').onclick=async()=>{if(cloudBusy||panel.dataset.syncRetry==='busy')return;panel.dataset.syncRetry='busy';updateCloudAccountStatus(cloudStatus);try{await refreshCloud(true)}finally{delete panel.dataset.syncRetry;if(panel.isConnected)updateCloudAccountStatus(cloudStatus)}};$('#cloudLogout').onclick=async()=>{if(cloudBusy)return;if(confirm(pendingAdds.length?'Sign out? Unsynced books stay on this device and will sync when you sign back into this account.':'Sign out of the cloud library?'))await signOutWithPush()};if($('#cloudImport'))$('#cloudImport').onclick=importLegacy}
 // Native iOS uses bundled Firebase modules; no remote script imports or browser OAuth iframe at startup.
 async function firebaseModule(name){
  if(isIOSNative()||globalThis.TTCFirebaseModules){
@@ -3648,7 +3665,7 @@ function addUnlinkControls(el){
  const linked=[...new Set(user.providerData.map(p=>p.providerId))].filter(id=>signInMethodNames[id]);
  const box=document.createElement('div');box.className='linked-method-management';const updateButtons=[];
 
- const note=document.createElement('p');note.className='muted';note.textContent='Disconnect a sign-in method without deleting your account or library. At least one verified, usable sign-in method must remain.';box.append(note);
+ const note=document.createElement('p');note.className='muted';note.textContent='Keep at least one usable sign-in method.';box.append(note);
  const preparing=!native&&!featureAvailabilityReady();
  let preparationNote;
  if(preparing){preparationNote=document.createElement('p');preparationNote.className='muted';preparationNote.setAttribute('role','status');preparationNote.textContent='Checking available sign-in methods…';box.append(preparationNote)}
@@ -3664,7 +3681,7 @@ function addUnlinkControls(el){
    button.disabled=unlinkBusy||!available||preparing;
    updateButtons.push(()=>{button.disabled=unlinkBusy||!signInMethodAvailable(id,native,platform)||!native&&!featureAvailabilityReady()});
    if(available)button.onclick=()=>connectSignInMethod(el,id,button);
-   row.append(name,button,statusBadge(available?'Disconnected':'Unavailable'));box.append(row);continue;
+   row.append(name,statusBadge(available?'Disconnected':'Unavailable'),button);box.append(row);continue;
   }
   if(!available)name.append(' · Unavailable');
   const alternatives=usableRemainingMethods(user,id,native,platform);
@@ -3700,9 +3717,9 @@ function addUnlinkControls(el){
    };
    confirmBox.scrollIntoView({block:'nearest',behavior:'smooth'});
   };
-  row.append(name,button,statusBadge('Connected'));box.append(row);
+  row.append(name,statusBadge('Connected'),button);box.append(row);
  }
- if(linked.length<2){const only=document.createElement('p');only.className='muted';only.textContent='Link another sign-in method before disconnecting your only method.';box.append(only)}
+ if(linked.length<2){note.textContent='Connect another method before disconnecting your only sign-in.'}
  box.append(confirmBox);el.append(box);
  el._refreshMethodButtons=()=>{updateButtons.forEach(update=>update());if(featureAvailabilityReady())preparationNote?.remove()};
 }
@@ -3757,7 +3774,7 @@ function providerControls(el,link,refresh=true){
  if(refresh)void refreshFeatureAvailability({force:true}).then(()=>{if(preparing&&el.isConnected){if(link?unlinkBusy:providerSignInBusy)el._featureAvailabilityDirty=true;else providerControls(el,link,false)}});
  if(link){
   el.hidden=false;
-  el.innerHTML='<h3>Linked Sign-In Methods</h3><p class="muted">Connect sign-in methods to the same account. Your library stays with this account.</p>';
+  el.innerHTML='<h3>Linked Sign-In Methods</h3>';
   addUnlinkControls(el);return;
  }
  const visibleProviders=['google.com','apple.com','facebook.com'].filter(id=>featureAvailable(signInMethodFeatures[id]));

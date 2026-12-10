@@ -30,7 +30,7 @@ try {
     $code = ([int]$parts[0]*10000 + [int]$parts[1]*100 + [int]$parts[2])*10 + 1
     $target = Join-Path $out "The-Thousandth-Chapter-$version-$code.aab"
     if (Test-Path $target) { throw "Bundle exists: $target. Archive before rebuilding; never reuse an uploaded version code." }
-    foreach ($name in @('package.json','capacitor.config.json','index.html','app.js','style.css','sw.js','manifest.json','icon-192.png','icon-512.png','test-config.js','update-policy.json','scripts','native')) {
+    foreach ($name in @('package.json','capacitor.config.json','index.html','app.js','style.css','sw.js','manifest.json','icon-192.png','icon-512.png','test-config.js','update-policy.json','v122-intelligence.js','v122-intelligence.css','scripts','native')) {
         Copy-Item (Join-Path $repo $name) $stage -Recurse
     }
     New-Item -ItemType Directory -Path (Join-Path $stage 'functions-push') -Force | Out-Null

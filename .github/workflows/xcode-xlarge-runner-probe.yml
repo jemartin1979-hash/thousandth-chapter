@@ -1,0 +1,14 @@
+name: Xcode XL Runner Allocation Probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/xcode-xlarge-runner-probe.yml']
+permissions: {}
+jobs:
+  probe:
+    name: Xcode XL version only
+    runs-on: xcode-27-xlarge
+    timeout-minutes: 3
+    steps:
+      - run: xcodebuild -version

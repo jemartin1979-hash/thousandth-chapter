@@ -14,8 +14,19 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-save playwright@1.57.0
-      - name: Verify native release configuration
-        run: python3 -B scripts/test-native-release-config.py
+      - name: Verify original iPad-compatible native build configuration
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          text=Path('.github/workflows/ios-testflight.yml').read_text()
+          native=Path('scripts/configure-ios-testflight.py').read_text()
+          assert 'runs-on: macos-26-intel' in text
+          assert 'Xcode_27.1' not in text
+          assert 'TTC_MIN_IOS_SDK' not in text
+          assert 'assertDeploymentTarget(installer)' not in native
+          assert 'CapacitorFirebaseAuthentication/Google' in native
+          print('PASS: preserved pre-v1.17.2 native toolchain and CocoaPods configuration')
+          PY
       - name: Verify TestFlight availability and delivery safeguards
         run: python3 -B scripts/test-testflight-verification.py
       - run: npm run check

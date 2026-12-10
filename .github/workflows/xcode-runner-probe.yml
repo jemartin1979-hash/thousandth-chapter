@@ -1,0 +1,13 @@
+name: Xcode Runner Allocation Probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/xcode-runner-probe.yml']
+permissions: {}
+jobs:
+  probe:
+    name: Xcode version only
+    runs-on: xcode-27
+    steps:
+      - run: xcodebuild -version

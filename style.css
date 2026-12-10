@@ -628,3 +628,22 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 #lookupResults{scroll-margin-top:calc(var(--ttc-main-header-height,72px) + 8px)}
 
 #onlineBookLookup{scroll-margin-top:calc(var(--ttc-main-header-height,72px) + 8px)}
+
+/* v1.22.2 Collection Statistics alignment and four primary metrics. */
+.collection-stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:start;justify-items:stretch;gap:8px;text-align:center}
+.collection-stat-grid>div{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;min-width:0;text-align:center}
+.collection-stat-grid .stat{margin:0 auto 4px;text-align:center}
+.collection-stat-grid small{display:block;line-height:1.2;text-align:center;overflow-wrap:anywhere}
+@media(max-width:540px){.collection-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 8px}}
+/* Compact equal-height Home tiles with two lines reserved for labels. */
+.home-tile-row .dash-tile{height:clamp(100px,28vw,126px);min-height:100px;gap:2px;padding:4px 3px;justify-content:center}
+.home-tile-row .dash-tile-label{min-height:2.35em;line-height:1.08;gap:1px;justify-content:center}
+.home-tile-row .dash-tile .dash-icon{margin:0}
+.home-tile-row .dash-tile strong{margin:0;line-height:1.08}
+/* Sharing controls centered, compact and consistently spaced. */
+.connection-card{padding:10px 12px}
+.connection-card>p{margin:3px 0 5px;line-height:1.2}
+.connection-card .connection-library-name{margin:2px 0;font-weight:600}
+.connection-card button{margin:3px;min-width:0}
+.connection-heading{justify-content:flex-start;align-items:center;gap:8px}
+.connection-heading>.connection-status{margin-left:auto}

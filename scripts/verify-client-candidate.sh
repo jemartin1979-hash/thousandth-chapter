@@ -24,7 +24,7 @@ if [[ "$state" != success ]]; then
   exit 1
 fi
 # The new sharing scopes cannot be released before their actual backend deploy.
-if [[ "$version" == 1.18.0 ]]; then
+if [[ "$version" == 1.18.0 || "$version" == 1.19.* ]]; then
   backend_sha=bd8e2d04338548adc5a89e79534fe14017008961
   backend_run=48095129004
   for attempt in {1..180}; do

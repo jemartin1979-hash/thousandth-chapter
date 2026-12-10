@@ -1,0 +1,86 @@
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const {chromium,webkit}=require('playwright');
+const src=fs.readFileSync('app.js','utf8'),css=fs.readFileSync('style.css','utf8');
+function extract(a,b){const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,a);return src.slice(i,j)}
+const code=extract('const defaultHomeTiles=','function homeTileCount(')+extract('function readableThemeForeground(','function applyTheme(')+extract('function profileAppearanceValues(','function goalPreferencesPanel(');
+function fixture(){
+ const $=s=>document.querySelector(s),clone=x=>JSON.parse(JSON.stringify(x)),esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const themes={Classic:['#183b28','#b58b43','#f3ead6','#183526','#f8efd9','#fff0d0'],Lavender:['#69528e','#b17caa','#f7efff','#36274c','#fffaff','#ffffff']};
+ const defaults=()=>({libraryName:'My Library',goals:{2026:50}});
+ const cloudUser={uid:'owner'},auth={currentUser:cloudUser},cloudBusy=false,offlineSyncOwner=null,pendingAdds=[],offlineCached=false;
+ let settings={...defaults(),theme:'Lavender',userProfile:{firstName:'Sample',lastName:'Reader',photo:''}},writes=0,failSave=false,left=false;
+ const profilePrefill=(u,p)=>clone(p),profileComplete=p=>!!(p.firstName&&p.lastName),profilePhotoValid=()=>true,profileAvatar=()=>document.createElement('span');
+ const equalCanonical=(a,b)=>JSON.stringify(a)===JSON.stringify(b),sharedId='a'.repeat(64);
+ function sharedRowScope(kind){return ({recent:'recent',finished:'readHistory',reading:'readingStatus',tbr:'tbr',wishlist:'wishlist'})[kind]}
+ const connectionCall=async()=>({connections:[{id:sharedId,libraryName:'Shared Example',direction:'incoming',status:'accepted',collections:['recent','wishlist']}]});
+ function applyTheme(p=settings){['--green','--gold','--paper','--ink','--card','--headerInk'].forEach((key,i)=>document.documentElement.style.setProperty(key,(themes[p.theme]||themes.Classic)[i]));}
+ function toast(message,kind=''){const t=$('#toast');t.textContent=message;t.className=kind;t.style.display='block'}
+ function orgShell(title,body){const d=$('#modal');if(d.open)d.close();d.innerHTML='<div class="row spread"><h2>'+esc(title)+'</h2><button>Close</button></div>'+body;d.showModal();return d}
+ function closeModal(){ $('#modal').close() }
+ async function cloudSave(){if(failSave)throw Error('Test Failure');writes++}
+ function go(){left=true}
+}
+async function check(browser,platform){
+ const page=await browser.newPage({viewport:{width:390,height:720}});
+ try{
+ const native=platform!=='web';
+ await page.setContent('<!doctype html><html class="'+(native?'native-app native-'+platform:'')+'"><body><div id="'+(platform==='android'?'android-scroll-shell':platform==='ios'?'ios-scroll-shell':'test-shell')+'"><header><h1>The Thousandth Chapter</h1><small></small></header><main id="app"><div class="card"><form id="nameForm"></form></div></main></div><nav id="nav"><button>Manage</button></nav><dialog id="modal"></dialog><div id="toast"></div></body></html>');
+ await page.addStyleTag({content:css});
+ const mock=fixture.toString();
+ await page.addScriptTag({content:mock.slice(mock.indexOf('{')+1,mock.lastIndexOf('}'))+'\n'+code+'\napplyTheme();profileAppearancePanel();'});
+ const editor=page.locator('[data-profile-editor]'),save=editor.getByRole('button',{name:'Save',exact:true}),notice=page.locator('#toast'),dialog=page.locator('#modal');
+ await editor.waitFor();
+ assert(await save.isDisabled());
+ await editor.getByRole('checkbox',{name:'Physical Book Collection Goal'}).uncheck();
+ assert(await save.isEnabled());
+ await editor.getByRole('checkbox',{name:'Physical Book Collection Goal'}).check();
+ assert(await save.isDisabled());
+ await editor.getByRole('button',{name:/Home Tiles/}).click();
+ await dialog.getByRole('button',{name:'Apply',exact:true}).click();
+ assert(await save.isDisabled());
+ assert.match(await notice.innerText(),/No Changes To Apply/);
+ await editor.getByRole('button',{name:/Home Tiles/}).click();
+ await dialog.getByRole('checkbox',{name:'Virtual Bookshelf',exact:true}).check();
+ await dialog.getByRole('button',{name:'Apply',exact:true}).click();
+ assert(await save.isEnabled());
+ assert.match(await notice.innerText(),/Save To Keep Changes/);
+ await editor.getByRole('button',{name:/Home Book Rows/}).click();
+ await dialog.getByRole('checkbox',{name:'Wishlist',exact:true}).check();
+ await dialog.locator('select').selectOption('a'.repeat(64));
+ assert.equal(await dialog.getByRole('checkbox').count(),2);
+ await dialog.getByRole('checkbox',{name:'Recently Added',exact:true}).check();
+ await dialog.locator('select').selectOption('own');
+ assert(await dialog.getByRole('checkbox',{name:'Wishlist',exact:true}).isChecked());
+ await dialog.getByRole('button',{name:'Apply',exact:true}).click();
+ assert(await save.isEnabled());
+ assert.equal(await page.evaluate(()=>settings.homeRows),undefined);
+ await editor.getByRole('button',{name:/Home Book Rows/}).click();
+ await dialog.getByRole('checkbox',{name:'Wishlist',exact:true}).uncheck();
+ await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+ await page.evaluate(()=>{failSave=true});
+ await save.click();
+ assert(await save.isEnabled());
+ assert.match(await notice.innerText(),/Unable To Save/);
+ assert.equal(await page.evaluate(()=>writes),0);
+ await page.evaluate(()=>{failSave=false});
+ await save.click();
+ await page.waitForFunction(()=>document.querySelector('[data-save]').disabled);
+ assert.match(await notice.innerText(),/Changes Saved Successfully/);
+ assert.equal(await page.evaluate(()=>writes),1);
+ assert.equal(await page.evaluate(()=>settings.homeRows.length),3);
+ assert.equal(await page.evaluate(()=>settings.goals[2026]),50);
+ assert.equal(await page.evaluate(()=>settings.homeTiles.includes('shelves')),true);
+ assert.equal(await page.evaluate(()=>readableThemeForeground('#ffffff','#ffffff')),'#000000');
+ assert.equal(await page.evaluate(()=>readableThemeForeground('#000000','#000000')),'#ffffff');
+ await editor.getByRole('checkbox',{name:'Annual Reading Challenge'}).uncheck();
+ await editor.getByRole('button',{name:'Close',exact:true}).click();
+ await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+ assert(await save.isEnabled());
+ await editor.getByRole('button',{name:'Close',exact:true}).click();
+ await dialog.getByRole('button',{name:'Discard Changes',exact:true}).click();
+ assert.equal(await page.evaluate(()=>left),true);
+ assert(await save.isDisabled());
+ console.log('PASS '+browser.browserType().name()+' '+platform+': staged Profile & Appearance edits, independent goal toggles, popup apply/cancel, multi-library rows, save failure and recovery, contrast, close confirmation');
+ }finally{await page.close()}
+}
+(async()=>{for(const [engine,platforms] of [[chromium,['web','android']],[webkit,['web','ios']]]){const b=await engine.launch();try{for(const p of platforms)await check(b,p)}finally{await b.close()}}})().catch(e=>{console.error(e);process.exitCode=1});

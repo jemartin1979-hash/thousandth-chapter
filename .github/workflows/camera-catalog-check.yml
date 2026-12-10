@@ -23,6 +23,8 @@ jobs:
       - run: npx playwright install --with-deps chromium webkit
       - name: Open and review captured photos on phone-sized screens
         run: node scripts/test-photo-browser.cjs
+      - name: Verify staged Profile and Appearance settings
+        run: node scripts/test-profile-1190-browser.cjs
       - name: Verify Home tile symmetry
         run: node scripts/test-home-browser.cjs
       - name: Verify Android keyboard layout on a short phone viewport

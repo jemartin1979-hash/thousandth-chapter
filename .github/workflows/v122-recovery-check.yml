@@ -1,0 +1,31 @@
+name: v1.22.2 Recovery Checks
+on:
+  push:
+    branches:
+      - fix/v1.22.2-recovery
+  workflow_dispatch:
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Verify source syntax and test suite
+        run: |
+          node --check app.js
+          node --check v122-intelligence.js
+          node scripts/test-v122.cjs
+          npm run check
+      - name: Build web and native assets
+        run: npm run build
+      - name: Confirm source included in packaged output
+        run: |
+          test -s dist/app.js
+          test -s dist/v122-intelligence.js
+          test -s dist/v122-intelligence.css

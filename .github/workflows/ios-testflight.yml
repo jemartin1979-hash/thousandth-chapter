@@ -1,14 +1,14 @@
 name: iOS TestFlight beta
 on:
   push:
-    branches: [ios-testflight-v1.21.8, work-v1.13.0]
+    branches: [ios-testflight-v1.21.9, work-v1.13.0]
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 jobs:
   compile:
-    if: github.ref == 'refs/heads/ios-testflight-v1.21.8' || github.ref == 'refs/heads/work-v1.13.0'
+    if: github.ref == 'refs/heads/ios-testflight-v1.21.9' || github.ref == 'refs/heads/work-v1.13.0'
     runs-on: macos-26-intel
     timeout-minutes: 65
     env:
@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: '22'
       - name: Validate rebuilt release candidate at the same commit
-        if: github.ref == 'refs/heads/ios-testflight-v1.21.8'
+        if: github.ref == 'refs/heads/ios-testflight-v1.21.9'
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/verify-client-candidate.sh
@@ -72,7 +72,7 @@ jobs:
       - name: Archive, sign and verify (upload only on TestFlight branch)
         if: vars.TTC_IOS_UPLOAD_ENABLED == 'true'
         env:
-          TTC_IOS_SKIP_UPLOAD: ${{ github.ref != 'refs/heads/ios-testflight-v1.21.8' }}
+          TTC_IOS_SKIP_UPLOAD: ${{ github.ref != 'refs/heads/ios-testflight-v1.21.9' }}
           CERTIFICATE: ${{ secrets.TTC_IOS_DISTRIBUTION_P12_BASE64 }}
           CERT_PASSWORD: ${{ secrets.TTC_IOS_DISTRIBUTION_P12_PASSWORD }}
           PROFILE: ${{ secrets.TTC_IOS_PROFILE_BASE64 }}
@@ -84,7 +84,7 @@ jobs:
 
   confirm-testflight:
     needs: compile
-    if: github.ref == 'refs/heads/ios-testflight-v1.21.8' && vars.TTC_IOS_UPLOAD_ENABLED == 'true'
+    if: github.ref == 'refs/heads/ios-testflight-v1.21.9' && vars.TTC_IOS_UPLOAD_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:

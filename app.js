@@ -557,7 +557,7 @@ function startConnectedCache(){
  return cache;
 }
 
-function v122CompareLibrary(x,y,sort){if(sort==='finished')return readDate(y).localeCompare(readDate(x));if(sort==='recent')return String(y.added||'').localeCompare(String(x.added||''));if(sort==='oldest')return String(x.added||'').localeCompare(String(y.added||''));if(['rating','price','replacementValue','volume'].includes(sort)){const a=Number(x[sort]),b=Number(y[sort]),valid=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v));return (valid(y[sort])?0:1)-(valid(x[sort])?0:1)||(valid(x[sort])&&valid(y[sort])?b-a:0)}if(sort==='published')return String(y.published||'').localeCompare(String(x.published||''));return String(x[sort]||'').localeCompare(String(y[sort]||''))}
+function v122CompareLibrary(x,y,sort){if(sort==='finished')return readDate(y).localeCompare(readDate(x));if(sort==='recent')return String(y.added||'').localeCompare(String(x.added||''));if(sort==='oldest')return String(x.added||'').localeCompare(String(y.added||''));if(['rating','price','replacementValue','volume'].includes(sort)){const a=Number(x[sort]),b=Number(y[sort]),valid=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v));return (valid(x[sort])?0:1)-(valid(y[sort])?0:1)||(valid(x[sort])&&valid(y[sort])?b-a:0)}if(sort==='published')return String(y.published||'').localeCompare(String(x.published||''));return String(x[sort]||'').localeCompare(String(y[sort]||''))}
 function v122QueryText(value){return String(value||'').normalize('NFKC').toLowerCase().replace(/[\\p{P}\\p{S}]/gu,' ').replace(/\\s+/g,' ').trim()}
 function libraryMatches(b,f){
  const mode=f.mode||'all',own=!b.sourceId;

@@ -343,3 +343,14 @@ exports.syncCommunityBookRating=onDocumentWritten({region:'us-central1',document
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
  await communityRatingsService().syncCopy(event.params.uid,event.params.bookId);
 });
+
+function internalCatalogService(){
+ const {catalogService}=require('./internal-book-catalog');
+ const {FieldPath}=require('firebase-admin/firestore');
+ return catalogService({db,FieldPath,HttpsError,requireOwner:request=>requireOwner(request,{auth:getAuth(),db,fail:reject}),projectId:()=>process.env.GCLOUD_PROJECT});
+}
+exports.internalBookCatalog=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:120},request=>internalCatalogService().handle(request));
+exports.syncInternalBookCatalog=onDocumentWritten({region:'us-central1',document:'users/{uid}/books/{bookId}',maxInstances:5,timeoutSeconds:60,retry:true},async event=>{
+ if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
+ await internalCatalogService().syncCopy(event.params.uid,event.params.bookId);
+});

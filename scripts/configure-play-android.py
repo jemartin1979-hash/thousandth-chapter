@@ -1,6 +1,7 @@
 """Configure a staged Play-only project."""
 import json, re, shutil, sys
 from pathlib import Path
+from native_auth_config import configure_android_facebook
 PACKAGE = 'com.thethousandthchapter.app'
 phase, config_path = sys.argv[1:]
 config = json.loads(Path(config_path).read_text(encoding='utf-8-sig'))
@@ -71,7 +72,7 @@ elif phase == 'android':
     replace_once(Path('android/gradle/wrapper/gradle-wrapper.properties'), r'gradle-[0-9.]+-(all|bin)\.zip', r'gradle-8.11.1-\1.zip')
     dest = root/'src/main/java/com/thethousandthchapter/app'
     dest.mkdir(parents=True, exist_ok=True)
-    for name in ('MainActivity.java', 'TTCUpdater.java', 'TTCPlayUpdater.java'):
+    for name in ('MainActivity.java', 'TTCUpdater.java', 'TTCPlayUpdater.java', 'TTCAccountAuth.java'):
         s = (Path('native/android')/name).read_text().replace('com.thousandthchapter.library', PACKAGE)
         if name == 'MainActivity.java':
             assert 'registerPlugin(TTCUpdater.class);' in s
@@ -97,6 +98,9 @@ elif phase == 'android':
     s = s.replace('</application>', '<meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />\n    </application>')
     s = s.replace('</application>', '<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="ttc_library_alerts" />\n        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_ttc_notification" />\n    </application>')
     manifest.write_text(s)
+    configure_android_facebook()
+    with gradle.open('a', encoding='utf-8') as f:
+        f.write("\ndependencies { implementation 'com.google.firebase:firebase-auth:23.1.0' }\n")
     res = root/'src/main/res'
     for folder in list(res.glob('mipmap-*')) + list(res.glob('drawable*')):
         for p in folder.glob('ic_launcher*'):

@@ -2,6 +2,7 @@ from pathlib import Path
 import os, json, re, shutil
 from PIL import Image
 from launcher_artwork import development_launcher
+from native_auth_config import configure_android_facebook
 
 root=Path('android/app')
 gradle=root/'build.gradle'
@@ -53,3 +54,7 @@ for density,size in [('mdpi',48),('hdpi',72),('xhdpi',96),('xxhdpi',144),('xxxhd
     for name in ['ic_launcher.png','ic_launcher_round.png']:
         im.resize((size,size),Image.Resampling.LANCZOS).save(p/name)
 print('Explicit persistent signing, OAuth configuration and DEV launcher icons configured.')
+
+configure_android_facebook()
+with gradle.open('a') as target:
+    target.write("\ndependencies { implementation 'com.google.firebase:firebase-auth:23.1.0' }\n")

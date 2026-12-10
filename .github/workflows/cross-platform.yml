@@ -3,6 +3,9 @@ on:
   push:
     branches: [v1.7-cross-platform, play-v1.12.5]
   workflow_dispatch:
+env:
+  TTC_FACEBOOK_APP_ID: ${{ vars.TTC_FACEBOOK_APP_ID }}
+  TTC_FACEBOOK_CLIENT_TOKEN: ${{ secrets.TTC_FACEBOOK_CLIENT_TOKEN }}
 permissions:
   contents: read
 jobs:
@@ -63,6 +66,7 @@ jobs:
       - name: Install native update bridge
         run: |
           cp native/android/TTCUpdater.java android/app/src/main/java/com/thousandthchapter/library/TTCUpdater.java
+          cp native/android/TTCAccountAuth.java android/app/src/main/java/com/thousandthchapter/library/TTCAccountAuth.java
           cp native/android/MainActivity.java android/app/src/main/java/com/thousandthchapter/library/MainActivity.java
       - run: npx cap sync android
       - run: chmod +x android/gradlew && cd android && ./gradlew assembleDebug

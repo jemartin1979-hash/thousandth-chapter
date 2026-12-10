@@ -1,0 +1,26 @@
+name: Firebase account session checks
+on:
+  push:
+    branches: [backend-release]
+    paths:
+      - functions-account/**
+      - firebase.account.json
+      - scripts/test-native-account-session.cjs
+      - .github/workflows/firebase-account.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix functions-account
+      - name: Verify account isolation and authentication protections
+        run: |
+          node --check functions-account/index.js
+          node scripts/test-native-account-session.cjs
+          node -e "require('./functions-account')"

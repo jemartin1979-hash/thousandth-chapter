@@ -4,6 +4,8 @@ on:
     branches: ['play-v*', android-release-automation, work-v1.13.0]
   workflow_dispatch:
 env:
+  TTC_FACEBOOK_APP_ID: ${{ vars.TTC_FACEBOOK_APP_ID }}
+  TTC_FACEBOOK_CLIENT_TOKEN: ${{ secrets.TTC_FACEBOOK_CLIENT_TOKEN }}
   TTC_GOOGLE_BOOKS_API_KEY: ${{ vars.TTC_GOOGLE_BOOKS_API_KEY }}
 permissions:
   contents: read
@@ -84,11 +86,11 @@ jobs:
           cd android
           # Retry transient dependency-repository rate limits without changing dependencies.
           set -o pipefail
-          for attempt in 1 2 3; do
+          for attempt in 1 2; do
             if bash gradlew :app:bundleRelease --no-daemon 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"; then
               break
             fi
-            if [ "$attempt" -eq 3 ] || ! grep -Eiq 'status code 429|Too Many Requests|Read timed out|Connection reset|Temporary failure in name resolution' "$RUNNER_TEMP/gradle-build.log"; then
+            if [ "$attempt" -eq 2 ] || ! grep -Eiq 'status code 429|Too Many Requests|Read timed out|Connection reset|Temporary failure in name resolution' "$RUNNER_TEMP/gradle-build.log"; then
               exit 1
             fi
             echo "Transient dependency download error; retrying Gradle."

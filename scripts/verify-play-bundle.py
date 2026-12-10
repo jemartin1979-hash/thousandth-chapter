@@ -3,8 +3,10 @@ import json
 import sys
 import zipfile
 from pathlib import Path
+from android_manifest_privacy import release_manifest_path, validate_merged_manifest
 
 bundle = Path(sys.argv[1])
+validate_merged_manifest(release_manifest_path())
 dist = Path("dist")
 version = json.loads(Path("package.json").read_text())["version"]
 with zipfile.ZipFile(bundle) as archive:
@@ -14,4 +16,4 @@ with zipfile.ZipFile(bundle) as archive:
     source = archive.read("base/assets/public/app.js").decode()
     assert f"const nativeUpdateVersion='{version}';" in source
     assert "const playDistribution=true;" in source
-print(f"PASS: signed-release input bundle contains the exact v{version} staged app assets.")
+print(f"PASS: release input bundle contains the exact v{version} staged app assets; its merged manifest excludes advertising permissions/configuration.")

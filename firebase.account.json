@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "source": "functions-account",
+    "codebase": "account-auth",
+    "runtime": "nodejs22"
+  }
+}

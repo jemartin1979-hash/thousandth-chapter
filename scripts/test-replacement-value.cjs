@@ -3,12 +3,20 @@ const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
 
 const app = readFileSync(require.resolve('../app.js'), 'utf8');
+let lookupAvailable = true;
+const featureListeners = new Set();
+function setLookupAvailable(value) { lookupAvailable = value; for (const listener of [...featureListeners]) listener(); }
 const context = vm.createContext({
   URL,
   navigator: { onLine: true },
   modal: { open: true },
   cloudUser: { uid: 'reader' },
-  document: { createElement: () => ({}) }
+  auth: {currentUser:{uid:'reader'}},
+  document: { createElement: () => ({}) },
+  featureAvailable: key => key === 'replacementLookup' && lookupAvailable,
+  subscribeFeatureAvailability: listener => { featureListeners.add(listener); return () => featureListeners.delete(listener); },
+  refreshFeatureAvailability: async () => {},
+  requireFeatureAvailable: async key => { if (key !== 'replacementLookup' || !lookupAvailable) throw Object.assign(Error('Pending availability'), {code:'feature/unavailable'}); }
 });
 const functions = app.split('\n').filter(line => /^function (cleanISBN|validISBN|normISBN)\(/.test(line));
 const media = app.match(/^const media=.*$/m)[0];
@@ -135,5 +143,73 @@ async function test() {
   stale.apply.onclick();
   assert.equal(stale.amount.value, '25');
   assert.equal(stale.evidence(), null);
+
+  // A disabled service keeps the saved quote and manual values; no lookup runs.
+  setLookupAvailable(false);
+  let disabledCalls = 0;
+  const disabled = editor({replacementValue:'11.49', replacementQuote:quote}, async () => { disabledCalls++; return {quote}; });
+  assert.equal(disabled.find.disabled, true);
+  assert.match(disabled.status.textContent, /currently turned off.*manually.*history.*records.*reports/);
+  assert.equal(disabled.evidence(), quote);
+  await disabled.find.onclick();
+  disabled.submit();
+  assert.equal(disabledCalls, 0);
+  assert.equal(disabled.amount.value, '11.49');
+  assert.equal(disabled.evidence(), quote);
+  disabled.change('replacementValue', '19.00');
+  assert.equal(disabled.amount.value, '19.00');
+  assert.match(disabled.status.textContent, /currently turned off/);
+
+  // A successful flag refresh updates an already-open editor without reloading it.
+  setLookupAvailable(true);
+  assert.equal(disabled.find.disabled, false);
+  await disabled.find.onclick();
+  assert.equal(disabledCalls, 1);
+  assert.equal(disabled.apply.hidden, false);
+  setLookupAvailable(false);
+  assert.equal(disabled.apply.hidden, true);
+  disabled.apply.onclick();
+  assert.equal(disabled.amount.value, '19.00');
+
+  setLookupAvailable(true);
+  let finishQuote;
+  const revoked = editor({}, () => new Promise(resolve => { finishQuote = resolve; }));
+  const pendingQuote = revoked.find.onclick();
+  setLookupAvailable(false);
+  finishQuote({quote});
+  await pendingQuote;
+  assert.equal(revoked.amount.value, '');
+  assert.equal(revoked.find.disabled, true);
+  assert.match(revoked.status.textContent, /currently turned off/);
+
+  setLookupAvailable(true);
+  let switchedReply;
+  const switched = editor({}, () => new Promise(resolve => { switchedReply = resolve; }));
+  const switchedPending = switched.find.onclick();
+  context.cloudUser = {uid:'different-reader'};
+  switchedReply({quote});
+  await switchedPending;
+  assert.equal(switched.amount.value, '');
+  assert.equal(switched.evidence(), null);
+  context.cloudUser = {uid:'reader'};
+
+  // A server-side disable between the UI check and request refreshes availability.
+  context.refreshFeatureAvailability = async () => setLookupAvailable(false);
+  const remotelyDisabled = editor({replacementValue:'8'}, async () => { throw Object.assign(Error('Disabled'), {code:'functions/failed-precondition'}); });
+  await remotelyDisabled.find.onclick();
+  assert.equal(remotelyDisabled.amount.value, '8');
+  assert.equal(remotelyDisabled.find.disabled, true);
+  assert.match(remotelyDisabled.status.textContent, /currently turned off/);
+  assert.doesNotMatch(remotelyDisabled.status.textContent, /provider|Price lookup is unavailable/);
+
+  let moduleCalls = 0;
+  context.firebaseModule = async () => { moduleCalls++; throw Error('Unexpected backend access'); };
+  await assert.rejects(context.requestReplacementQuote({isbn, country:'US', condition:'any'}), error => error.code === 'feature/unavailable');
+  assert.equal(moduleCalls, 0, 'disabled direct requests stop before loading or calling the quote backend');
+
+  const listenerCount = featureListeners.size;
+  remotelyDisabled.form.isConnected = false;
+  setLookupAvailable(true);
+  assert.ok(featureListeners.size < listenerCount, 'detached editor releases its feature listener');
 }
 test().then(() => console.log('Replacement-value editor tests passed')).catch(error => {console.error(error); process.exitCode = 1});

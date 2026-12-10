@@ -1,0 +1,67 @@
+name: Compile Android sources with synthetic configuration
+on:
+  push:
+    branches: [candidate-v1.21.0]
+permissions:
+  contents: read
+jobs:
+  android-source:
+    name: Android source compile (synthetic config only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    env:
+      # Public test fixtures. This job cannot establish provider availability.
+      TTC_FACEBOOK_APP_ID: '123456789000000'
+      TTC_FACEBOOK_CLIENT_TOKEN: fixture_client_token_not_a_real_credential
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify separation from actual release validation
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "candidate-v$(node -p "require('./package.json').version")"
+          echo "::notice::Synthetic configuration only: source compilation does not authorize release or verify any identity provider."
+          python3 -B scripts/test-native-candidate-gate.py
+      - name: Install and validate the complete application source
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run check
+          python3 -B scripts/test-native-auth-config.py
+          python3 -B scripts/test-native-release-config.py
+      - name: Generate unsigned Android sources with public fixtures
+        run: |
+          set -euo pipefail
+          python3 -m pip install --break-system-packages Pillow
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if ! test -f "$sdk/platforms/android-36/android.jar"; then
+            manager="$(find "$sdk/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -1)"
+            if test -n "$manager"; then "$manager" "platforms;android-36"; else echo "Gradle will resolve the required Android SDK platform."; fi
+          fi
+          fixture="$GITHUB_WORKSPACE/scripts/fixtures/android-source-compile-google-services.json"
+          python3 scripts/configure-play-android.py prepare "$fixture"
+          npm run build
+          npx cap add android
+          python3 scripts/configure-play-android.py android "$fixture"
+      - name: Compile native Java sources and merge the Release manifest only
+        run: |
+          set -euo pipefail
+          cd android
+          bash gradlew :app:processReleaseManifestForPackage :app:compileReleaseJavaWithJavac --no-daemon
+      - name: Verify compiled bridges and merged manifest without a distributable
+        run: |
+          set -euo pipefail
+          python3 -B scripts/verify-android-source-compile.py
+          echo "::notice::Unsigned source compilation passed with synthetic configuration. The actual-config native candidate gate still determines release eligibility."
+      - name: Remove synthetic application configuration
+        if: always()
+        run: rm -f android/app/google-services.json

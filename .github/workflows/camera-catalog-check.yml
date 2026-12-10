@@ -43,8 +43,12 @@ jobs:
         run: node scripts/test-notification-actions-browser.cjs
       - name: Verify enabled green and disabled muted confirmation actions
         run: node scripts/test-confirmation-colors-browser.cjs
+      - name: Verify owner feature controls on phone-sized screens
+        run: node scripts/test-feature-admin-browser.cjs
       - name: Verify borrowing and lending actions on phone-sized screens
         run: node scripts/test-lending-browser.cjs
+      - name: Verify private insurance evidence editing on phone-sized screens
+        run: node scripts/test-insurance-browser.cjs
       - name: Check two published edition cross-references
         continue-on-error: true
         run: node scripts/check-public-editions.cjs

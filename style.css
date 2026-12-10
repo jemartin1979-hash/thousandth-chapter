@@ -377,8 +377,8 @@ button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corn
 .profile-popup-footer{padding:8px}
 .profile-edit-footer .row,.profile-popup-footer{flex-wrap:wrap;justify-content:center}
 .profile-edit-footer button,.profile-popup-footer button{flex:0 1 auto}
-.dash-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.dash-actions button{width:auto}
+.dash-actions{display:flex;flex-wrap:wrap;align-items:stretch;justify-content:center;gap:8px}
+.dash-actions button{width:auto;max-width:100%;min-width:0;text-align:center;white-space:normal}
 .profile-appearance-editor button.profile-home-option{min-height:44px;border:1px solid var(--ttc-card-foreground,var(--ink));border-radius:6px;padding:8px 10px}
 .profile-photo-picker{padding:3px 12px;min-height:26px;border:1px solid var(--ttc-card-foreground,var(--ink));border-radius:6px;margin:8px 0}
 .editor-action-bar{position:sticky;bottom:0;z-index:4;background:var(--paper);border-top:1px solid var(--line);padding:8px;gap:8px;margin:12px 0 0;justify-content:flex-start;flex-wrap:wrap}
@@ -551,3 +551,23 @@ html:not(.native-ios):not(:has(#android-scroll-shell)) .more-rail{top:var(--ttc-
 
 /* The About page follows the active theme and existing Manage scroll layout. */
 .about-panel{line-height:1.55}.about-brand{text-align:center;margin:18px 0}.about-brand img{display:block;margin:0 auto;border-radius:17px}.about-brand p,.about-tagline{font-family:Georgia,serif;font-style:italic}.about-panel h4{font-family:Georgia,serif;margin:20px 0 6px;font-size:1.13rem}.about-panel blockquote{margin:18px 0;padding:12px 16px;border-inline-start:3px solid var(--gold);background:var(--paper);font:italic 1.1rem/1.5 Georgia,serif;color:var(--ink)}.about-footer{text-align:center;border-top:1px solid var(--line);margin-top:22px;padding-top:8px}.about-footer a{color:var(--ttc-card-foreground,var(--ink));text-decoration:underline;font-weight:600;display:inline-block;padding:8px}
+
+/* Insurance Center: bounded inventory lists and private evidence editors. */
+.insurance-actions{justify-content:center;gap:10px;flex-wrap:wrap}
+.insurance-actions>button{flex:0 1 auto;min-width:100px}
+.insurance-book-list{display:grid;gap:8px}
+button.insurance-book{display:flex;width:100%;justify-content:space-between;align-items:center;gap:12px;text-align:left;white-space:normal}
+.insurance-book>span{min-width:0;overflow-wrap:anywhere}
+.insurance-book>span:last-child{text-align:right;flex-shrink:0;max-width:45%}
+.insurance-book small{display:block;margin-top:3px}
+.insurance-history{margin-top:14px}
+.insurance-history>summary{cursor:pointer;font-weight:600;padding:8px 0}
+.insurance-history article,.insurance-evidence article,[data-document-list]>article{border-bottom:1px solid color-mix(in srgb,var(--ink) 18%,transparent);padding:10px 0;overflow-wrap:anywhere}
+.insurance-history article p,.insurance-evidence article p{margin:5px 0}
+.insurance-document-body{overflow:auto;min-height:0;padding:12px 4px;overscroll-behavior:contain}
+.insurance-document-body form{margin-top:14px;border-top:1px solid var(--gold);padding-top:8px}
+.insurance-document-body label{display:block}
+.insurance-document-body input:not([type=checkbox]),.insurance-document-body textarea,.insurance-document-body select{width:100%;box-sizing:border-box}
+.insurance-evidence-footer{position:sticky;bottom:0;z-index:2;background:var(--card);padding:12px 0 calc(12px + env(safe-area-inset-bottom));text-align:center;border-top:1px solid var(--gold)}
+.insurance-center #insuranceExportStatus:empty{display:none}
+.insurance-evidence a{overflow-wrap:anywhere}

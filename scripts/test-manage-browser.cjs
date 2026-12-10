@@ -83,22 +83,42 @@ async function checkViewport(browser, platform) {
     await page.evaluate(() => {
       document.querySelector('#app').innerHTML='<div id="providerLogin"></div><div id="accountMethods"></div>';
     });
-    await page.addScriptTag({content: "const auth={currentUser:{providerData:[{providerId:'password'},{providerId:'apple.com'}]}},sdk={};"+
+    await page.addScriptTag({content: "const auth={currentUser:{uid:'reader',email:'reader@example.com',emailVerified:true,providerData:[{providerId:'password'},{providerId:'apple.com'}]}},sdk={};"+
       (native ? "window.Capacitor={isNativePlatform:()=>true,getPlatform:()=>"+JSON.stringify(platform)+"};" : '') +
+      extract('function createFeatureAvailabilityRuntime(', 'async function iosStartupDeadline(') +
       extract('function statusBadge(value)', '\nfunction ') +
       extract('function providerFor(id)', 'function parseGoodreadsCSV(') +
       ";providerControls($('#providerLogin'),false);providerControls($('#accountMethods'),true);"});
     const login = page.locator('#providerLogin'), methods = page.locator('#accountMethods');
+    await page.waitForFunction(()=>featureAvailabilityReady());
+    assert.ok(await login.getByRole('button',{name:'Continue With Facebook · Unavailable',exact:true}).isDisabled(),'Facebook defaults off until owner enables it');
+    assert.ok(await methods.locator('.linked-method-row').filter({hasText:'Facebook'}).getByRole('button',{name:'Connect'}).isDisabled());
+    await page.evaluate(()=>acceptFeatureAvailability({flags:{emailPassword:true,google:true,apple:true,facebook:true,replacementLookup:false},revision:1}));
     for (const name of ['Apple','Facebook']) {
-      assert.ok(await login.getByRole('button',{name:'Continue with '+name+' · Unavailable', exact:true}).isDisabled());
-      assert.ok((await methods.locator('.linked-method-row').filter({hasText:name}).innerText()).includes('Unavailable'));
+      assert.ok(await login.getByRole('button',{name:'Continue With '+name, exact:true}).isEnabled());
+      assert.ok(!(await methods.locator('.linked-method-row').filter({hasText:name}).innerText()).includes('Unavailable'));
     }
     const row = name => methods.locator('.linked-method-row').filter({hasText:name});
-    assert.ok(await row('Facebook').getByRole('button',{name:'Connect'}).isDisabled());
+    assert.ok(await row('Facebook').getByRole('button',{name:'Connect'}).isEnabled());
     assert.ok(await row('Apple').getByRole('button',{name:'Disconnect'}).isEnabled());
-    assert.ok(await row('Email').getByRole('button',{name:'Disconnect'}).isDisabled());
+    assert.ok(await row('Email').getByRole('button',{name:'Disconnect'}).isEnabled());
     assert.ok(await row('Google').getByRole('button',{name:'Connect'}).isEnabled());
-    assert.ok(await login.getByRole('button',{name:'Continue with Google'}).isEnabled());
+    assert.ok(await login.getByRole('button',{name:'Continue With Google'}).isEnabled());
+    await page.evaluate(()=>{
+      auth.currentUser.providerData=[{providerId:'password'},{providerId:'google.com'}];
+      acceptFeatureAvailability({flags:{emailPassword:true,google:false,apple:true,facebook:false,replacementLookup:false},revision:2});
+    });
+    assert.ok(await row('Email').getByRole('button',{name:'Disconnect'}).isDisabled(),'Disabled Google cannot be the only remaining login');
+    assert.ok(await row('Google').getByRole('button',{name:'Disconnect'}).isEnabled(),'A disabled method may still be removed while email remains');
+    assert.ok(await login.getByRole('button',{name:'Continue With Google · Unavailable',exact:true}).isDisabled());
+    assert.equal(await page.evaluate(()=>auth.currentUser.uid),'reader','Availability changes preserve the current session');
+    await page.evaluate(()=>acceptFeatureAvailability({flags:{emailPassword:true,google:true,apple:true,facebook:true,replacementLookup:false},revision:3}));
+    await page.evaluate(() => {
+      auth.currentUser.providerData=[{providerId:'password'}];
+      providerControls(document.querySelector('#accountMethods'),true);
+    });
+    assert.ok(await row('Email').getByRole('button',{name:'Disconnect'}).isDisabled(),'Keep the only remaining sign-in method');
+    for (const name of ['Apple','Facebook','Google']) assert.ok(await row(name).getByRole('button',{name:'Connect'}).isEnabled());
     console.log('PASS '+browser.browserType().name()+' '+platform+': pinned Manage controls, compact right-aligned single-panel dropdown and provider availability');
   } finally { await page.close(); }
 }

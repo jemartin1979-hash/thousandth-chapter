@@ -42,7 +42,7 @@ async function enroll({mode = 'open', existing, rosterStatus, user = verifiedUse
   return {status, writes};
 }
 
-async function signupForm(mode) {
+async function signupForm(mode, emailEnabled=true) {
   const email = {value: ''}, submit = {}, status = {}, verification = [];
   const form = {
     hidden: true,
@@ -53,8 +53,10 @@ async function signupForm(mode) {
   const context = vm.createContext({
     document: {createElement: () => section}, $: () => ({append() {}}),
     readRegistration: async () => mode, invitationEmail: () => '',
+    featureAvailable:()=>emailEnabled,featureUnavailableMessage:()=> 'Email/password sign-in is currently turned off.',
+    bindFeatureAvailabilityView(){},requireFeatureAvailable:async()=>{if(!emailEnabled)throw Error('Email/password sign-in is currently turned off.')},
     passwordFields: () => '', bindPasswordFields: () => () => true,
-    normalizedEmail: value => value.trim().toLowerCase(), auth: {},
+    normalizedEmail: value => value.trim().toLowerCase(), auth: {}, enrollmentPending:false,
     sdk: {createUserWithEmailAndPassword: async (_, address) => {
       assert.equal(address, 'reader@fictional-library.com');
       return {user: verifiedUser};
@@ -78,6 +80,7 @@ async function signupForm(mode) {
   assert.deepEqual(open.verification, ['verify']);
   const blocked=await signupForm('open');blocked.form.elements.email.value='tester@example.com';await blocked.form.onsubmit({preventDefault(){}});assert.deepEqual(blocked.verification,[]);assert.match(blocked.status.textContent,/real email address/);
   assert.equal((await signupForm('closed')).form.hidden, true);
+  const disabled=await signupForm('open',false);assert.equal(disabled.form.hidden,true);disabled.form.elements.email.value='reader@fictional-library.com';await disabled.form.onsubmit({preventDefault(){}});assert.deepEqual(disabled.verification,[]);assert.match(disabled.status.textContent,/turned off/);
 
   assert.deepEqual(await enroll(), {status: 'accepted', writes: [[grantPath, {
     enabled: true, email: 'reader@fictional-library.com', joinedAt: 'SERVER_TIME'

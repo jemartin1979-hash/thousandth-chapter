@@ -663,6 +663,7 @@ function library(){
    const draw=++generation,current=()=>alive()&&generation===draw&&librarySource===viewSource;
    const pageLinks=libraryPageLinks(page.page,page.pages).map(number=>number===null?'<span class="library-page-ellipsis" aria-hidden="true">…</span>':'<button type="button" class="secondary" data-library-page="'+number+'" aria-label="Page '+number+' Of '+page.pages+'"'+(number===page.page?' aria-current="page"':'')+'>'+number+'</button>').join('');
    results.innerHTML='<div class="library-pagination" role="navigation" aria-label="Library Results Pages" tabindex="-1"><div class="library-page-actions"><button type="button" class="secondary library-page-direction" data-library-page="previous" aria-label="Previous" '+(page.page===1?'disabled':'')+'><span class="library-page-direction-label">Previous</span><span class="library-page-direction-icon" aria-hidden="true">‹</span></button><div class="library-page-numbers" role="group" aria-label="Choose Page">'+pageLinks+'</div><button type="button" class="secondary library-page-direction" data-library-page="next" aria-label="Next" '+(page.page===page.pages?'disabled':'')+'><span class="library-page-direction-label">Next</span><span class="library-page-direction-icon" aria-hidden="true">›</span></button></div><p class="library-page-range" role="status" aria-live="polite" aria-atomic="true">Showing '+page.start+'–'+page.end+' Of '+page.total+' Books</p></div><div class="library-page-books">'+page.items.map(b=>b.sourceId?connectedBookRow(b,matchSources(b),connections.find(c=>c.id===b.sourceId),ownershipIndex):bookRow(b).replace('</strong>','</strong>'+(viewSource==='all'?'<small class="connected-owner">'+esc(settings.libraryName||'My Personal Library')+' · Your library</small>':''))).join('')+(!page.total?'<div class="empty">No Results Found!</div>':'')+'</div>';
+   if(!page.total)results.querySelector('.library-pagination')?.remove?.();
    for(const button of results.querySelectorAll('[data-library-page]'))button.onclick=()=>{
     if(!current()||button.disabled)return;
     const action=button.dataset.libraryPage,target=action==='previous'?page.page-1:action==='next'?page.page+1:Number(action);
@@ -692,9 +693,15 @@ function library(){
     }
     card.append(actions);
    });
-   if(scroll){results.scrollIntoView({block:'start',behavior:'auto'});results.querySelector('.library-pagination').focus({preventScroll:true})}
+   if(scroll){results.scrollIntoView({block:'start',behavior:'auto'});results.querySelector('.library-pagination')?.focus?.({preventScroll:true})}
   }
   for(const k of controls){const el=toolbar.querySelector('#'+k);if(el)el[k==='search'?'oninput':'onchange']=()=>{if(el.isConnected)update({resetPage:true})}}
+  const searchField=toolbar.querySelector('#search');
+  if(searchField){
+   searchField.setAttribute('enterkeyhint','search');
+   searchField.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();searchField.blur();update({resetPage:true})}};
+   searchField.onfocus=()=>{const end=searchField.value.length;searchField.setSelectionRange?.(end,end)};
+  }
   if(privateOnly){
    const presetChoice=toolbar.querySelector('#v122PresetChoice'),presetName=toolbar.querySelector('#v122PresetName');
    const safePresets=()=>Array.isArray(settings.savedLibraryFilters)?settings.savedLibraryFilters.filter(p=>p&&typeof p.name==='string'&&p.name.length<=50&&p.filters&&typeof p.filters==='object'):[];

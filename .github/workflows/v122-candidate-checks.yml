@@ -1,0 +1,33 @@
+name: v1.22.0 Candidate Checks
+on:
+  push:
+    branches:
+      - candidate-v1.22.0
+  workflow_dispatch:
+jobs:
+  candidate-checks:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Candidate
+        uses: actions/checkout@v4
+      - name: Set Up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install Dependencies
+        run: npm ci
+      - name: Check Syntax And Regression Suite
+        run: |
+          node --check app.js
+          node --check v122-intelligence.js
+          npm run check
+      - name: Build Web And Native Assets
+        run: npm run build
+      - name: Verify New Files In Output
+        run: |
+          test -s dist/v122-intelligence.js
+          test -s dist/v122-intelligence.css
+          grep -q 'v122-intelligence.js' dist/index.html

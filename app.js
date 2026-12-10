@@ -317,14 +317,14 @@ function discoveryIdentity(b){
 function discoveryMatch(a,b){const x=discoveryIdentity(a),y=discoveryIdentity(b);if(x.isbn&&x.isbn===y.isbn)return 'edition';return x.work&&x.work===y.work?'title':''}
 function sharedAuthorKey(value){return String(value||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()}
 function sharedOwnershipIndex(local=books){
- const isbn=new Set(),work=new Set(),authors=new Set();
- for(const b of local){if(b.owned!==true||b.borrowed===true)continue;const key=discoveryIdentity(b),author=sharedAuthorKey(b.author);if(key.isbn)isbn.add(key.isbn);if(key.work)work.add(key.work);if(author)authors.add(author)}
- return {isbn,work,authors};
+ const isbn=new Set(),work=new Set(),authors=new Set(),ids=new Set();
+ for(const b of local){if(b.owned!==true||b.borrowed===true)continue;const key=discoveryIdentity(b),author=sharedAuthorKey(b.author);if(key.isbn)isbn.add(key.isbn);if(key.work)work.add(key.work);if(author)authors.add(author);if(typeof b.id==='string')ids.add(b.id)}
+ return {isbn,work,authors,ids};
 }
 function sharedOwnershipIndicators(b,index){
  if(!b?.sourceId)return {book:false,author:false};
  const key=discoveryIdentity(b),author=sharedAuthorKey(b.author);
- return {book:b.owned===true&&b.borrowed!==true&&!!((key.isbn&&index.isbn.has(key.isbn))||(key.work&&index.work.has(key.work))),author:!!(author&&index.authors.has(author))};
+ return {book:b.owned===true&&b.borrowed!==true&&!!((key.isbn&&index.isbn.has(key.isbn))||(key.work&&index.work.has(key.work))||(b.linkedOwnBookId&&index.ids?.has(b.linkedOwnBookId))),author:!!(author&&index.authors.has(author))};
 }
 function openMatchingAuthor(author){
  const key=sharedAuthorKey(author);if(!key||!books.some(b=>b.owned===true&&b.borrowed!==true&&sharedAuthorKey(b.author)===key))return;
@@ -335,7 +335,52 @@ function sharedMatchMarkup(b,index){
  const match=sharedOwnershipIndicators(b,index),svg=(content)=>'<svg width="18" height="18" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;flex-shrink:0" aria-hidden="true">'+content+'</svg>';
  const book=match.book?'<span role="img" aria-label="Also In Your Library" title="Also In Your Library" style="display:inline-flex;vertical-align:middle;margin-inline-start:5px;color:var(--gold)">'+svg('<rect x="2" y="5" width="12" height="23" rx="2"/><rect x="18" y="5" width="12" height="23" rx="2"/><path d="M6 5V28 M22 5V28 M9 12H11 M9 16H11 M25 12H27 M25 16H27"/>')+'</span>':'';
  const author=match.author?'<button type="button" class="shared-author-match" title="You Own Books By This Author" aria-label="View Your Owned Books By '+esc(b.author)+'" data-match-author="'+esc(b.author)+'" onclick="event.preventDefault();event.stopPropagation();openMatchingAuthor(this.dataset.matchAuthor)" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;width:28px;height:28px;min-width:0;min-height:0;padding:0;margin:0 0 0 4px;border:0;background:transparent;color:var(--gold);box-shadow:none">'+svg('<circle cx="11" cy="8" r="5"/><path d="M2 28V23Q2 17 11 17Q15 17 17 19 M18 23L26 8L30 10L22 25L16 29Z M24 12L28 14"/>')+'</button>':'';
- return {book,author};
+ const manualAvailable=b.sourceId&&b.owned===true&&b.borrowed!==true&&/^[a-f0-9]{64}$/.test(b.matchToken||'');
+ const attributes=manualAvailable?' data-source-id="'+esc(b.sourceId)+'" data-match-token="'+esc(b.matchToken)+'" data-title="'+esc(b.title||'')+'" data-author="'+esc(b.author||'')+'" data-isbn="'+esc(b.isbn||'')+'" data-linked-id="'+esc(b.linkedOwnBookId||'')+'"':'';
+ const link=manualAvailable&&!match.book?'<button type="button" class="shared-manual-match" aria-label="Manually Match This Book" title="Manually Match This Book"'+attributes+' onclick="event.preventDefault();event.stopPropagation();openManualBookLink(this)" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;width:32px;height:32px;min-width:0;min-height:0;padding:0;margin:0 0 0 4px;border:0;background:transparent;color:var(--gold);box-shadow:none">'+svg('<path d="M14 19a6 6 0 0 0 8.5 0l5-5a6 6 0 0 0-8.5-8.5l-3 3M18 13a6 6 0 0 0-8.5 0l-5 5a6 6 0 0 0 8.5 8.5l3-3"/>')+'</button>':'';
+ const unlink=manualAvailable&&b.linkedOwnBookId?'<button type="button" class="secondary"'+attributes+' onclick="openManualBookLink(this,true)">Manage Manual Book Link</button>':'';
+ return {book,author,link,unlink};
+}
+function manualBookCandidates(shared,local,query=''){
+ const clean=v=>String(v||'').normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}]+/gu,' ').replace(/\s+/g,' ').trim();
+ const target=clean(shared.title),author=sharedAuthorKey(shared.author),terms=clean(query).split(' ').filter(Boolean);
+ const rank=b=>{if(discoveryMatch(b,shared))return 100;const t=clean(b.title),sameAuthor=!!author&&sharedAuthorKey(b.author)===author;return (target&&t===target?65:target&&t&&(target.includes(t)||t.includes(target))?45:0)+(sameAuthor?20:0)};
+ return local.filter(b=>b.owned===true&&b.borrowed!==true&&typeof b.id==='string'&&String(b.title||'').trim()).map(b=>({b,score:rank(b)})).filter(({b,score})=>{
+  if(!terms.length)return score>0;
+  const hay=[b.title,b.author,b.isbn,b.format,b.series,b.edition].map(clean).join(' ');
+  const numeric=cleanISBN(query);return terms.every(t=>hay.includes(t))||(numeric.length>=8&&cleanISBN(b.isbn||'').includes(numeric));
+ }).sort((a,b)=>b.score-a.score||String(a.b.title).localeCompare(String(b.b.title))||String(a.b.author||'').localeCompare(String(b.b.author||''))).map(x=>x.b);
+}
+async function openManualBookLink(button,manage=false){
+ const owner=cloudUser?.uid,d=button.dataset,shared={sourceId:d.sourceId,matchToken:d.matchToken,title:d.title,author:d.author,isbn:d.isbn,linkedOwnBookId:d.linkedId};
+ const alive=()=>owner&&cloudUser?.uid===owner&&auth?.currentUser?.uid===owner&&cloudReady;
+ if(!alive()||!shared.sourceId||!/^[a-f0-9]{64}$/.test(shared.matchToken||''))return;
+ if(navigator.onLine===false)return alert('Connect to the internet to link books.');
+ const {dialog,finish}=openPhotoDialog(manage?'Manage Manual Book Link':'Find In My Library','<p><strong>'+esc(shared.title)+'</strong><br>'+esc(shared.author||'Unknown Author')+'</p><p class="muted">Select the same book from your owned collection. Your book details and personal ratings will not be changed.</p><label>Search Your Library<input type="search" data-link-search placeholder="Title, author or ISBN" autocomplete="off"></label><p class="muted" data-link-status role="status"></p><div data-link-results style="max-height:45vh;overflow:auto"></div><div class="row"><button type="button" data-confirm-action data-link-confirm disabled>Link Books</button>'+(manage?'<button type="button" class="danger" data-link-remove>Unlink Books</button>':'')+'</div>');
+ const input=dialog.querySelector('[data-link-search]'),results=dialog.querySelector('[data-link-results]'),status=dialog.querySelector('[data-link-status]'),save=dialog.querySelector('[data-link-confirm]'),remove=dialog.querySelector('[data-link-remove]');
+ let selected='',busy=false;
+ function draw(){
+  if(busy)return;selected='';save.disabled=true;
+  const found=manualBookCandidates(shared,books,input.value);
+  if(manage&&!input.value&&shared.linkedOwnBookId){const linked=books.find(b=>b.id===shared.linkedOwnBookId&&b.owned===true&&b.borrowed!==true);if(linked&&!found.some(b=>b.id===linked.id))found.unshift(linked)}
+  status.textContent=found.length?(input.value?'Search Results':'Suggested Matches')+' · '+found.length+(found.length>50?' (Showing First 50)':''):(input.value?'No matching owned books found. Try another search.':'No likely matches. Search your library by title, author or ISBN.');
+  results.innerHTML=found.slice(0,50).map(b=>'<label class="card row" style="cursor:pointer;flex-wrap:nowrap"><input type="radio" name="manualBookSelection" value="'+esc(b.id)+'" style="width:auto;flex-shrink:0"><span><strong>'+esc(b.title)+'</strong><br>'+esc(b.author||'Unknown Author')+'<br><small>'+esc([b.format,b.edition,b.isbn].filter(Boolean).join(' · '))+'</small></span></label>').join('');
+  results.querySelectorAll('input').forEach(r=>r.onchange=()=>{selected=r.value;save.disabled=!selected});
+ }
+ async function submit(unlink=false){
+  if(busy||!alive()||!dialog.open)return;
+  const own=books.find(b=>b.id===selected&&b.owned===true&&b.borrowed!==true);
+  if(!unlink&&!own)return;
+  if(!confirm(unlink?'Remove your manual link? Your books and ratings will not be changed.':'Link “'+shared.title+'” with “'+own.title+'”? Only confirm if these are the same book.'))return;
+  busy=true;save.disabled=true;input.disabled=true;if(remove)remove.disabled=true;status.textContent=unlink?'Removing Link…':'Linking Books…';
+  try{
+   await connectionCall({action:unlink?'unlinkOwnedBook':'linkOwnedBook',id:shared.sourceId,matchToken:shared.matchToken,sharedTitle:shared.title,...(!unlink?{ownBookId:own.id}:{})},owner);
+   if(!alive())return;finish(true);toast(unlink?'Manual link removed':'Books linked · community verification pending','success');
+   const cache=startConnectedCache();if(cache){await cache.refresh(true);const row=cache.snapshot().entries.find(e=>e.id===shared.sourceId)?.rows?.find(b=>b.matchToken===shared.matchToken);if(row&&String(row.linkedOwnBookId||'')!==(unlink?'':own.id))await cache.refresh(true)}
+  }catch(e){if(dialog.open&&alive())status.textContent=e.message||'Could not save this link. Please try again.'}
+  finally{busy=false;if(dialog.open&&alive()){input.disabled=false;save.disabled=!selected;if(remove)remove.disabled=false}}
+ }
+ input.oninput=draw;save.onclick=()=>submit(false);if(remove)remove.onclick=()=>submit(true);draw();
 }
 function discoverySameRecord(a,b){const x=discoveryIdentity(a),y=discoveryIdentity(b);return x.isbn&&y.isbn?x.isbn===y.isbn:!!(x.work&&x.work===y.work&&x.format===y.format)}
 function discoveryCopy(b,kind,id,added){
@@ -450,7 +495,7 @@ function connectedBookRow(b,matchingSources=[],connection,ownershipIndex=sharedO
  const indicators=sharedMatchMarkup(b,ownershipIndex);
  const library=b.sourceName||'Shared Library',reader=b.sourceOwnerName||'Name Not Available';
  const matches=matchingSources.length>1?'<section class="wishlist-match-sources"><h4>Matching Libraries</h4><ul>'+matchingSources.map(s=>'<li><strong>'+esc(s.sourceOwnerName||'Name Not Available')+'</strong> · '+esc(s.sourceName||'Shared Library')+'</li>').join('')+'</ul></section>':'';
- return '<details class="card connected-book"><summary><div class="row">'+cover(b)+'<div><strong>'+esc(b.title||'Untitled')+indicators.book+'</strong><small class="connected-owner">'+esc(b.author||'Unknown author')+indicators.author+'</small><small class="connected-owner">'+esc(b.sourceOwnerName?reader+' · '+library:library)+'</small><div class="collection-pill-group">'+collectionPillRows([...shareChoices.map(([k,label])=>[label,b[k]]),[b.format||'Physical',true],['✒ Signed Copy',b.signed,'signed'],['First Edition',b.firstEdition,'first'],['ARC',b.arc,'arc']])+'</div></div></div></summary><div class="connected-book-details"><p><strong>Shared By:</strong> '+esc(reader)+'</p><p><strong>Library:</strong> '+esc(library)+'</p>'+[['edition','Edition'],['genre','Genre'],['isbn','ISBN'],['publisher','Publisher'],['published','Published'],['pages','Pages'],['series','Series']].filter(([k])=>b[k]).map(([k,label])=>'<p>'+label+': '+esc(b[k])+'</p>').join('')+matches+'</div></details>';
+ return '<details class="card connected-book"><summary><div class="row">'+cover(b)+'<div><strong>'+esc(b.title||'Untitled')+indicators.book+indicators.link+'</strong><small class="connected-owner">'+esc(b.author||'Unknown author')+indicators.author+'</small><small class="connected-owner">'+esc(b.sourceOwnerName?reader+' · '+library:library)+'</small><div class="collection-pill-group">'+collectionPillRows([...shareChoices.map(([k,label])=>[label,b[k]]),[b.format||'Physical',true],['✒ Signed Copy',b.signed,'signed'],['First Edition',b.firstEdition,'first'],['ARC',b.arc,'arc']])+'</div></div></div></summary><div class="connected-book-details"><p><strong>Shared By:</strong> '+esc(reader)+'</p><p><strong>Library:</strong> '+esc(library)+'</p>'+[['edition','Edition'],['genre','Genre'],['isbn','ISBN'],['publisher','Publisher'],['published','Published'],['pages','Pages'],['series','Series']].filter(([k])=>b[k]).map(([k,label])=>'<p>'+label+': '+esc(b[k])+'</p>') .join('')+matches+indicators.unlink+'</div></details>';
 }
 function connectedBookSource(b,connection){
  // Names come from the current authorized connection, never a persisted book or email.

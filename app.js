@@ -1161,7 +1161,7 @@ async function fetchSearchBatch(s,providers=s.sources.filter(p=>!p.done&&!p.fail
 /* Candidate review only uses currently authorized connected-library inventory.
    Never disclose private membership or nonshared book records. */
 async function sharedLookupCandidates(q,mode,authorInput,isbn){
- const cache=startConnectedCache();if(!cache)return [];
+ const cache=typeof startConnectedCache==='function'?startConnectedCache():null;if(!cache)return [];
  let state=cache.snapshot();
  if(!state.ready&&navigator.onLine!==false){try{await cache.refresh();state=cache.snapshot()}catch{return []}}
  const query=cleanSearchText(q),authorQuery=cleanSearchText(authorInput);

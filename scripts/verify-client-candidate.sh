@@ -41,3 +41,21 @@ if [[ "$version" == 1.18.0 || "$version" == 1.19.* ]]; then
   echo "::error::Required sharing backend deployment not verified."
   exit 1
 fi
+
+if [[ "$version" == 1.20.1 ]]; then
+  backend_sha=9d6c38998128df8a4b1af389e96bbfb7b91fa920
+  backend_run=48230865334
+  for attempt in {1..180}; do
+    status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$backend_run")
+    test "$(jq -r .head_sha <<< "$status")" = "$backend_sha"
+    case "$(jq -r '.conclusion // .status' <<< "$status")" in
+      success)
+        gh api "repos/$GITHUB_REPOSITORY/actions/runs/$backend_run/jobs" | jq -e '[.jobs[] | select(.name=="deploy" and .conclusion=="success") | .steps[] | select((.name=="Deploy affected mail functions with their existing secret bindings" or .name=="Deploy beta enrollment and notification functions") and .conclusion=="success")] | length==2'
+        exit 0 ;;
+      queued|in_progress|pending|requested|waiting) sleep 10 ;;
+      *) echo "::error::Required v1.20.1 backend deployment failed."; exit 1 ;;
+    esac
+  done
+  echo "::error::Required v1.20.1 backend deployment not verified."
+  exit 1
+fi

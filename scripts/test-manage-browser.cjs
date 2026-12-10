@@ -26,28 +26,18 @@ async function checkViewport(browser, platform) {
       "document.querySelector('#app .card:last-child')._loadBeta=()=>{};"+
       extract('function organizeMore(){', 'const auditPresent=')+';organizeMore();'});
 
-    const rail = page.locator('.more-rail'), slider = rail.getByRole('scrollbar');
-    const tabs = rail.getByRole('tab');
-    assert.equal(await tabs.count(), groups.length);
-    for (let i=0; i<groups.length; i++) {
-      await tabs.nth(i).click();
-      assert.deepEqual(await page.locator('.card:visible h3').allTextContents(), groups[i]);
-      await page.evaluate(ios => {
-        (ios ? document.querySelector('#ios-scroll-shell') : document.scrollingElement).scrollTop=900;
-      }, ios);
-      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      const box = await rail.boundingBox(), title = await rail.getByRole('heading').boundingBox();
-      const track = await slider.boundingBox();
-      assert.ok(box.y >= topInset-1 && title.y >= topInset-1 && track.y+track.height <= 550, platform+' sticky controls');
-      if (i!==6) assert.ok(Math.abs(box.y-topInset)<=1, platform+' sticky top on '+groups[i][0]);
-      assert.ok(track.width > 0 && track.height >= 18);
+    const rail=page.locator('.more-rail'),menu=rail.getByRole('button',{name:'Menu',exact:true});
+    const list=rail.locator('.manage-menu-list');
+    assert.equal(await list.isVisible(),false);
+    assert.equal(await list.locator('button').first().textContent(),'Account & Updates');
+    for(const group of groups){
+      const name=group[0];
+      const key=({'Collection Health':'health','Collection Statistics':'statistics','My Profile':'profile','Connected Libraries':'sharing','Back Up Your Library':'backup','Cloud Account':'account','Feedback & Support':'feedback','Admin Panel':'beta'})[name];
+      await menu.click();await list.locator('[data-more="'+key+'"]').click();assert.equal(await list.isVisible(),false);assert.deepEqual(await page.locator('.card:visible h3').allTextContents(),group);
+      await page.evaluate(ios=>{(ios?document.querySelector('#ios-scroll-shell'):document.scrollingElement).scrollTop=900},ios);
+      await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+      const box=await rail.boundingBox();assert.ok(box.y>=topInset-1&&box.y+box.height<=550,platform+' sticky menu');
     }
-    await slider.focus();
-    await page.keyboard.press('Home');
-    assert.equal(await slider.getAttribute('aria-valuenow'), '0');
-    await page.keyboard.press('End');
-    assert.equal(await slider.getAttribute('aria-valuenow'), '100');
-
     await page.evaluate(() => {
       document.querySelector('#app').innerHTML='<div id="providerLogin"></div><div id="accountMethods"></div>';
     });

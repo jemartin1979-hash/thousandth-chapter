@@ -1,6 +1,7 @@
 'use strict';
 const {OWNER_UID,OWNERS_EMAIL,requireOwner,testerByEmail}=require('./beta-owner');
 const {randomUUID,createHash}=require('node:crypto');
+const {featureAvailabilityService}=require('./feature-availability');
 const modes = ['closed', 'invite', 'open'];
 const emailPattern = /^[a-z0-9.!#$%&'*+=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,63}$/i;
 
@@ -16,8 +17,13 @@ function betaService({auth, db, fail, timestamp, documentId}) {
   const grant = uid => db.doc('approvedUsers/' + uid);
 
   return async function handle(request) {
-    await requireOwner(request, {auth, db, fail});
     const {action, ...data} = request.data || {};
+    if (action === 'getFeatureAvailability') {
+      if (Object.keys(data).length) fail('invalid-argument', 'Feature availability accepts no account or setting parameters.');
+      return featureAvailabilityService({auth, db, fail, timestamp}).read();
+    }
+    await requireOwner(request, {auth, db, fail});
+    if (action === 'setFeatureAvailability') return featureAvailabilityService({auth, db, fail, timestamp}).save(data);
     const jobId='beta-approval-'+createHash('sha256').update(randomUUID()).digest('hex');
     const mail=(tx,email)=>tx.set(db.doc('adminEmailIssues/'+jobId),{type:'betaApproval',email,approvedBy:OWNER_UID,status:'pending',createdAt:Date.now(),attempt:0,nextAttempt:Date.now()+600000});
     if (action === 'approveTesterEmail' || action === 'removeTesterEmail') {

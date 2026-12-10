@@ -8,6 +8,8 @@ on:
       - functions-account/**
       - functions-pricing/**
       - scripts/test-beta.cjs
+      - scripts/test-feature-availability.cjs
+      - scripts/test-booksrun-key.cjs
       - scripts/test-lending-backend.cjs
       - scripts/test-invitation-source.py
       - scripts/select-backend-changes.py
@@ -54,6 +56,7 @@ jobs:
           node --check functions-push/index.js
           npm --prefix functions test
           node scripts/test-beta.cjs
+          node --test scripts/test-feature-availability.cjs
           node scripts/test-lending-backend.cjs
           node scripts/test-push.cjs
           node scripts/test-profile-connections.cjs
@@ -182,11 +185,37 @@ jobs:
           triggers=(notifyLibraryConnectionPush notifySharedBookPush trackLibraryAlertPreferences notifyLoanWork notifyNewTesterRequest)
           targets=$(IFS=,; echo "${triggers[*]/#/functions:native-push:}")
           npx --yes firebase-tools@14 deploy "${config[@]}" --only "$targets" --force
-          for name in claimTesterApproval trackLibraryAlertPreferences notifyLoanWork notifyNewTesterRequest; do
+          for name in betaAdministration claimTesterApproval trackLibraryAlertPreferences notifyLoanWork notifyNewTesterRequest; do
             state=$(gcloud functions describe "$name" --gen2 --region us-central1 \
               --project thousandth-chapter-dev --format='value(state)')
             test "$state" = ACTIVE
           done
+      - name: Verify public feature availability from the deployed callable
+        if: steps.changes.outputs.functions-push == 'true' && steps.changes.outputs.timer-only != 'true'
+        run: |
+          python3 - <<'PY'
+          import json, sys, urllib.error, urllib.request
+          endpoint = 'https://us-central1-thousandth-chapter-dev.cloudfunctions.net/betaAdministration'
+          payload = json.dumps({'data': {'action': 'getFeatureAvailability'}}).encode()
+          request = urllib.request.Request(endpoint, data=payload, headers={'Content-Type': 'application/json'})
+          try:
+              with urllib.request.urlopen(request, timeout=20) as response:
+                  body = json.load(response)
+              if not isinstance(body, dict) or set(body) != {'result'}:
+                  raise ValueError('Unexpected callable response.')
+              state = body['result']
+              keys = {'emailPassword', 'google', 'apple', 'facebook', 'replacementLookup'}
+              if not isinstance(state, dict) or set(state) != {'flags', 'revision'}:
+                  raise ValueError('Unexpected public fields.')
+              flags = state['flags']
+              if not isinstance(flags, dict) or set(flags) != keys or any(type(value) is not bool for value in flags.values()):
+                  raise ValueError('Invalid public flags.')
+              if type(state['revision']) is not int or not 0 <= state['revision'] <= 9007199254740991:
+                  raise ValueError('Invalid public revision.')
+          except (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError):
+              sys.exit('The deployed public feature availability response could not be verified.')
+          print(json.dumps(state, sort_keys=True))
+          PY
       - name: Deploy private notification worker
         if: steps.changes.outputs.functions-push == 'true' && steps.changes.outputs.timer-only != 'true'
         run: |

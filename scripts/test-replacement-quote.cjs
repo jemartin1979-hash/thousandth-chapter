@@ -3,6 +3,7 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {replacementQuoteService} = require('../functions-pricing/replacement-quote');
+const {FEATURE_DOCUMENT, DEFAULT_FLAGS} = require('../functions-pricing/feature-availability-state');
 
 const isbn = '9780134093413';
 const data = {isbn, country: 'US', condition: 'any'};
@@ -16,7 +17,8 @@ class HttpsError extends Error {
 }
 
 function setup(offers = {}, overrides = {}) {
-  const docs = new Map([['approvedUsers/tester', {enabled: true}]]);
+  const docs = new Map([['approvedUsers/tester', {enabled: true}],
+    [FEATURE_DOCUMENT, {flags: {...DEFAULT_FLAGS, replacementLookup: true}, revision: 1}]]);
   const calls = [];
   const db = {
     doc: name => name,
@@ -136,4 +138,52 @@ test('provider failures are distinguished from a genuine empty result and never 
   assert.equal((await setup({}).query({})).quote, null);
   assert.equal((await setup([]).query({})).quote, null);
   await assert.rejects(setup({}, {apiKey: () => ''}).query({}), {code: 'unavailable'});
+});
+
+test('off and missing settings require no secret or provider call and consume no lookup quota', async () => {
+  for (const record of [undefined, {flags: {...DEFAULT_FLAGS}, revision: 2}]) {
+    let keyReads = 0;
+    const f = setup({}, {apiKey: async () => { keyReads++; throw new Error('must not be called'); }});
+    if (record === undefined) f.docs.delete(FEATURE_DOCUMENT); else f.docs.set(FEATURE_DOCUMENT, record);
+    await assert.rejects(f.query({}), {code: 'failed-precondition'});
+    assert.equal(keyReads, 0);
+    assert.equal(f.calls.length, 0);
+    assert.equal([...f.docs.keys()].some(path => path.startsWith('replacementQuoteLimitsV1/')), false);
+  }
+});
+
+test('the persisted switch is rechecked on every request and corrupt settings fail closed', async () => {
+  let keyReads = 0;
+  const f = setup({}, {apiKey: async () => { keyReads++; return key; }});
+  await f.query({});
+  f.docs.set(FEATURE_DOCUMENT, {flags: {...DEFAULT_FLAGS}, revision: 2});
+  await assert.rejects(f.query({}), {code: 'failed-precondition'});
+  assert.equal(f.docs.get('replacementQuoteLimitsV1/global').count, 1);
+  assert.equal(keyReads, 1);
+  assert.equal(f.calls.length, 1);
+  f.docs.set(FEATURE_DOCUMENT, {flags: {...DEFAULT_FLAGS, replacementLookup: 'true'}, revision: 3});
+  await assert.rejects(f.query({}), {code: 'unavailable'});
+  assert.equal(keyReads, 1);
+});
+
+test('authentication, approval and quota checks finish before any secret access', async () => {
+  let keyReads = 0;
+  const f = setup({}, {apiKey: async () => { keyReads++; return key; }});
+  await assert.rejects(f.handle({data}), {code: 'unauthenticated'});
+  await assert.rejects(f.query({isbn: 'invalid'}), {code: 'invalid-argument'});
+  f.docs.set('approvedUsers/tester', {enabled: false});
+  await assert.rejects(f.query({}), {code: 'permission-denied'});
+  f.docs.set('approvedUsers/tester', {enabled: true});
+  f.docs.set('replacementQuoteLimitsV1/global', {day, count: 5000});
+  await assert.rejects(f.query({}), {code: 'resource-exhausted'});
+  assert.equal(keyReads, 0);
+  assert.equal(f.calls.length, 0);
+});
+
+test('lazy secret permission and missing-key errors are sanitized before any provider request', async () => {
+  for (const apiKey of [async () => { throw new Error('secret denied: ' + key); }, async () => '', async () => null]) {
+    const f = setup({}, {apiKey});
+    await assert.rejects(f.query({}), error => error.code === 'unavailable' && !error.message.includes(key));
+    assert.equal(f.calls.length, 0);
+  }
 });

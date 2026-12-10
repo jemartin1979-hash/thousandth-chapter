@@ -2,22 +2,21 @@
 
 const {initializeApp} = require('firebase-admin/app');
 const {getFirestore} = require('firebase-admin/firestore');
-const {defineSecret} = require('firebase-functions/params');
+const {SecretManagerServiceClient} = require('@google-cloud/secret-manager');
 const {HttpsError, onCall} = require('firebase-functions/v2/https');
 const {replacementQuoteService} = require('./replacement-quote');
+const {booksRunKeyLoader} = require('./booksrun-key');
 
 initializeApp();
-const booksRunApiKey = defineSecret('BOOKSRUN_API_KEY');
 const handler = replacementQuoteService({
   db: getFirestore(),
   project: () => process.env.GCLOUD_PROJECT,
-  apiKey: () => booksRunApiKey.value(),
+  apiKey: booksRunKeyLoader(() => new SecretManagerServiceClient()),
   HttpsError
 });
 
 exports.getReplacementQuote = onCall({
   region: 'us-central1',
   maxInstances: 3,
-  timeoutSeconds: 30,
-  secrets: [booksRunApiKey]
+  timeoutSeconds: 30
 }, handler);

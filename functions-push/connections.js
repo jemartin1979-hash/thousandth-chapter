@@ -49,14 +49,14 @@ function profileConnections({db,HttpsError,project,now=()=>Date.now()}){
    if(data.action==='editRole'){
     if(r.ownerUid!==uid||r.status!=='accepted'||!r.guestUid||(await tx.get(approved(r.guestUid))).data()?.enabled!==true)fail('permission-denied','Only an approved owner may change contributor access.');
     if(!['viewer','contributor'].includes(data.role))fail('invalid-argument','Choose Viewer or Contributor.');
-    if(r.role!==data.role)tx.update(ref,{role:data.role,roleUpdatedAt:stamp});
+    if(r.role!==data.role)tx.set(ref,{...r,role:data.role,roleUpdatedAt:stamp});
     return {status:'accepted',role:data.role};
    }
    if(data.action==='editCollections'){
     if(r.ownerUid!==uid||r.status!=='accepted'||!r.guestUid||(await tx.get(approved(r.guestUid))).data()?.enabled!==true)fail('permission-denied','Connection unavailable.');
     if(!Array.isArray(data.collections)||!data.collections.length||data.collections.length>3||new Set(data.collections).size!==data.collections.length||data.collections.some(k=>!['owned','tbr','wishlist'].includes(k)))fail('invalid-argument','Select valid shared lists.');
     const collections=['owned','tbr','wishlist'].filter(k=>data.collections.includes(k));
-    if(JSON.stringify(collections)!==JSON.stringify(r.collections))tx.update(ref,{collections,scopeUpdatedAt:stamp});
+    if(JSON.stringify(collections)!==JSON.stringify(r.collections))tx.set(ref,{...r,collections,scopeUpdatedAt:stamp});
     return {status:'accepted',collections};
    }
    const revoke=data.action==='revoke'&&r.ownerUid===uid,leave=data.action==='leave'&&r.status==='accepted'&&r.guestUid===uid;

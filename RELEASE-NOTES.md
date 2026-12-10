@@ -1,3 +1,11 @@
+## v1.21.4 — Urgent iPad Startup Hotfix Candidate
+
+- Stop initializing the retired Facebook native SDK during iOS application startup.
+- Preserve Google and Apple native sign-in and existing library data.
+- Add a real iPad simulator cold-launch smoke check to the TestFlight compilation workflow.
+- Update asset/cache version identifiers to 1.21.4.
+- **Not yet validated on a physical iPad.** A device crash report is required to confirm the root cause before distribution.
+
 # Version 1.21.3 — Insurance Document Camera
 
 - Add private receipt and supporting-document camera capture, photo/PDF selection, preview and existing-photo recropping. Reuse adjustable crop corners/edges, perspective correction, rotation, optional shadow reduction and full-photo selection. Preserve the prior attachment if a retake or crop is canceled. Document crops retain up to 1600 pixels before existing attachment compression and validation; larger originals can still be linked privately. No changes to pricing lookup or authentication.

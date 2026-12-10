@@ -7,8 +7,7 @@
       "skipNativeAuth": true,
       "providers": [
         "google.com",
-        "apple.com",
-        "facebook.com"
+        "apple.com"
       ]
     },
     "FirebaseMessaging": {

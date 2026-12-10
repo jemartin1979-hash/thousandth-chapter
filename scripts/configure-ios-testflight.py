@@ -39,6 +39,18 @@ if google.exists():
     info['GIDClientID'] = cfg['CLIENT_ID']
 # The rebuilt app preserves Apple Sign In without altering the known-working
 # v1.17.1 Xcode/CocoaPods initialization path.
+# iPadOS 27 / iOS 27 requires UIScene configuration for applications built
+# using the newer SDK. Explicitly retain Capacitor's Main storyboard as the
+# scene's root UI rather than letting UIKit trap before the WebView launches.
+info['UIApplicationSceneManifest'] = {
+    'UIApplicationSupportsMultipleScenes': False,
+    'UISceneConfigurations': {
+        'UIWindowSceneSessionRoleApplication': [{
+            'UISceneConfigurationName': 'Default Configuration',
+            'UISceneDelegateClassName': '$(PRODUCT_MODULE_NAME).TTCSceneDelegate',
+        }]
+    },
+}
 p.write_bytes(plistlib.dumps(info))
 project = root / 'App.xcodeproj/project.pbxproj'
 s = project.read_text()
@@ -87,5 +99,7 @@ s = s.replace(marker, """    func application(_ application: UIApplication, didR
     }
 
 """ + marker, 1)
+if 'class TTCSceneDelegate:' not in s:
+    s += "\n// UIScene lifecycle. This is intentionally compiled in AppDelegate.swift so\n// fresh Capacitor-generated projects need no additional Xcode source phase.\n@available(iOS 13.0, *)\nclass TTCSceneDelegate: UIResponder, UIWindowSceneDelegate {\n    var window: UIWindow?\n\n    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {\n        guard let windowScene = scene as? UIWindowScene else { return }\n        let storyboard = UIStoryboard(name: \"Main\", bundle: nil)\n        guard let rootController = storyboard.instantiateInitialViewController() else {\n            assertionFailure(\"Capacitor Main storyboard has no root view controller\")\n            return\n        }\n        let appWindow = UIWindow(windowScene: windowScene)\n        appWindow.rootViewController = rootController\n        self.window = appWindow\n        appWindow.makeKeyAndVisible()\n    }\n\n    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {\n        for context in URLContexts {\n            _ = ApplicationDelegateProxy.shared.application(\n                UIApplication.shared, open: context.url, options: [:]\n            )\n        }\n    }\n}\n"
 delegate.write_text(s)
 print(f'iOS version {version}, build {build}; Firebase configuration present: {google.exists()}')

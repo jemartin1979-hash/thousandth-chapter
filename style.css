@@ -605,3 +605,9 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 
 /* Private insurance attachments use the same crop controls as book photos. */
 .insurance-photo-section{margin:12px 0;text-align:center}.insurance-photo-section h4{margin:0 0 6px}.insurance-photo-actions{justify-content:space-evenly;gap:8px;flex-wrap:wrap}.insurance-photo-actions button{margin:0!important;max-width:100%;white-space:normal}.insurance-photo-section input[hidden],.insurance-photo-section img[hidden]{display:none!important}.insurance-photo-section img{display:block;width:auto;max-width:100%;max-height:230px;object-fit:contain;margin:6px auto;border:1px solid var(--line);border-radius:6px}.insurance-photo-section [data-document-file-name]{overflow-wrap:anywhere;margin:6px 0}
+
+/* v1.22.0: Center Book Details rating headings over their rating displays. */
+.book-dialog .detail-rating > h3,
+.book-dialog .community-rating > h3,
+#modal .detail-rating > h3,
+#modal .community-rating > h3{text-align:center;margin-inline:auto}

@@ -1,3 +1,14 @@
+# Version 1.17.2 — Android keyboard, beta feedback and catalog improvements
+
+Approved for beta distribution. Supplemental provider improvements are included; the proposed independent primary catalog is a separate unfinished feature.
+
+- Find books by title, title and author, or ISBN. Search can recover from a catalog outage and ranks closer matches first. Separate editions can be selected even when some details are missing.
+- Select a search result to look for a higher-resolution cover for that edition. Readers can replace the cover in the editor.
+- The tester welcome screen and Feedback & Support explain how to send a screenshot from the iOS beta.
+- The TestFlight workflow now uses a branch named for the release version, selects Xcode 27.1, and verifies the SDK and signed archive before upload.
+- Android measures the visible area above the keyboard and scrolls focused inputs into view while keeping book actions visible. Physical Android device verification is still required.
+- TestFlight feedback instructions are gated to the beta distribution; public iOS builds omit the testing notice and beta screenshot tips.
+
 # Version 1.17.0 — Borrowing & Lending
 
 - Mark an owned physical copy as lendable. A connected reader with permission to view the inventory can request that copy. Signed copies and first editions are not automatically offered.

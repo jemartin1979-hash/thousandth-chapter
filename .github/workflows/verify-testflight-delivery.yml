@@ -25,7 +25,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ios-testflight.yml/runs?branch=ios-testflight-v1.12.4&per_page=15")
+          # Build numbers are unique across branches of this workflow.
+          runs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/ios-testflight.yml/runs?event=push&per_page=100" |
+            jq -s '{workflow_runs: [.[].workflow_runs[] | select(.head_branch | startswith("ios-testflight-v"))]}')
           run=$(jq -c --argjson n "$IOS_BUILD_NUMBER" '.workflow_runs[] | select(.run_number == $n)' <<< "$runs")
           test -n "$run"
           jq -r '"iOS upload workflow: " + .status + " " + (.conclusion // "")' <<< "$run"

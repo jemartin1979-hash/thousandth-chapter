@@ -1,7 +1,7 @@
 name: Verify camera review and catalog lookup
 on:
   push:
-    branches: [candidate-v1.14.1, candidate-v1.14.2, candidate-v1.15.0, candidate-v1.16.0, candidate-v1.16.1, candidate-v1.17.0, candidate-v1.17.1]
+    branches: ['candidate-v*']
 permissions:
   contents: read
 jobs:
@@ -14,11 +14,15 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-save playwright@1.57.0
+      - name: Verify native release configuration
+        run: python3 -B scripts/test-native-release-config.py
       - run: npm run check
       - run: npm run build
       - run: npx playwright install --with-deps chromium webkit
       - name: Open and review captured photos on phone-sized screens
         run: node scripts/test-photo-browser.cjs
+      - name: Verify Android keyboard layout on a short phone viewport
+        run: node scripts/test-android-keyboard-browser.cjs
       - name: Verify the first-launch notice and required update flow
         run: node scripts/test-testing-notice.cjs
       - name: Verify pinned Manage controls and available sign-in methods

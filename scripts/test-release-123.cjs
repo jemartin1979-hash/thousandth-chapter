@@ -15,7 +15,7 @@ async function smoke(native,platform="android") {
  const context={console:{warn(){},error(){}},document:{getElementById:id=>id==='testingNotice'?notice:null,querySelector:get,createElement:element,documentElement:element(),addEventListener(){}},window:{addEventListener(){}},localStorage:{getItem(key){return key==='ttc-testing-notice'?'1':null}},navigator:{},indexedDB:{open(){dbAttempted++;const r={error:Error('Simulated storage error')};queueMicrotask(()=>r.onerror());return r}},setTimeout,clearTimeout,setInterval:()=>0,fetch:async()=>{throw Error('offline')},location:{reload(){}},AbortSignal};
  if(native)context.Capacitor={isNativePlatform:()=>true,getPlatform:()=> platform,Plugins:{TTCUpdater:{setThemeStatusBar(){throw Error('Simulated native plugin failure')}}}};
  vm.createContext(context);
- const script=native&&platform==="android"?src.replace('const playDistribution=false;','const playDistribution=true;'):src;
+ const script=native&&platform==='ios'?src.replace('const iosTestFlightDistribution=false;','const iosTestFlightDistribution=true;'):native&&platform==='android'?src.replace('const playDistribution=false;','const playDistribution=true;'):src;
  const startup=vm.runInContext(script,context);
  assert.equal(dbAttempted,0,'Cold launch waits for acknowledgment');
  assert.equal(button.disabled,false);

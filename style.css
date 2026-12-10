@@ -439,7 +439,11 @@ dialog input:not([type=checkbox]):not([type=radio]),dialog select,dialog textare
 #moreTabList.manage-menu-list>button:focus-visible{outline:2px solid var(--ttc-button-foreground,var(--headerInk))!important;outline-offset:-3px!important}
 #moreTabList.manage-menu-list>button:not(:disabled):hover{background:color-mix(in srgb,var(--ttc-button-foreground,var(--headerInk)) 12%,var(--green))!important}
 .alert-group-heading th{background:var(--paper);text-align:left}
-.notification-apply-row{justify-content:center}
+/* Notification actions: two equal columns, equal heights, no wrapping of the row. */
+#pushCategories .notification-apply-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;justify-content:center;gap:10px;width:100%;max-width:350px;margin:14px auto 4px;min-width:0}
+#pushCategories .notification-apply-row>button{display:flex;align-items:center;justify-content:center;min-width:0;width:100%;min-height:38px!important;height:auto!important;box-sizing:border-box;margin:0!important;padding:6px 7px!important;text-align:center;white-space:normal;overflow-wrap:normal;line-height:1.2!important}
+#pushCategories .notification-apply-row>button:not(:disabled),button.primary:not(:disabled){--ttc-action-fill:var(--green);--ttc-action-text:var(--ttc-button-foreground,var(--headerInk,#fff));background:var(--green)!important;color:var(--ttc-button-foreground,var(--headerInk,#fff))!important}
+#pushCategories .notification-apply-row>button:disabled{--ttc-action-fill:color-mix(in srgb,var(--ink) 13%,var(--card));--ttc-action-text:var(--ttc-card-foreground,var(--ink))}
 button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corner,.genre-options button,.genre-tag,.audit-row,.genre-stat,.book,.dash-book,.dash-tile,.dash-goal-button,.profile-home-option):is(.secondary,.link):not(:disabled){--ttc-action-fill:var(--green);--ttc-action-text:var(--ttc-button-foreground,var(--headerInk,#fff))}
 #requiredUpdateGate button[data-required-now]:not(:disabled){--ttc-action-fill:var(--green);--ttc-action-text:var(--ttc-button-foreground,var(--headerInk,#fff))}
 
@@ -475,7 +479,12 @@ dialog.publication-date-popup[open]{box-sizing:border-box;padding:8px!important;
 
 
 /* Theme-aware book status labels and Midnight goal progress contrast. */
-.pill:not(.signed-pill){background:var(--ttc-pill-background,var(--paper));color:var(--ttc-pill-foreground,var(--ink))}
+.pill:not(.signed-pill){background:var(--ttc-pill-background,var(--green));color:var(--ttc-pill-foreground,var(--headerInk,#fff))}
+/* Consistent filled, contrasting collection tags wherever book badges appear. */
+.collection-pill-group{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;margin:4px 0 0}
+.pill{display:inline-flex;align-items:center;justify-content:center;flex:none;max-width:100%;padding:4px 9px;border-radius:999px;font-size:12px;line-height:1.2;font-weight:600;letter-spacing:normal;margin:0 3px 3px 0;white-space:normal;overflow-wrap:anywhere}
+.collection-pill-group>.pill{margin:0}
+.detail-hero .collection-pill-group,.connected-book .collection-pill-group{margin:6px 0 0}
 .pill.arc-pill{color:var(--ttc-pill-foreground,var(--ink))}
 .bar.goal-progress{background:var(--ttc-goal-track,var(--line))}
 .bar.goal-progress i{background:var(--ttc-goal-fill,var(--gold))}
@@ -508,3 +517,16 @@ dialog.publication-date-popup[open]{box-sizing:border-box;padding:8px!important;
 .personal-rating-number{text-align:center;margin:4px 0 12px;font-weight:600}
 .book-core-fields>h3{margin:16px 0 4px}
 .core-book-help{margin:0 0 6px}
+
+/* Special edition labels are intentionally gold in every theme. */
+.pill.collectible-pill{background:#e9d19b!important;color:#493311!important;border:0!important}
+
+
+/* The branded app header remains visible; only page content scrolls. */
+body > header{position:sticky;top:0;z-index:6;flex-shrink:0}
+html:not(.native-ios):not(:has(#android-scroll-shell)){scroll-padding-top:calc(var(--ttc-main-header-height,0px) + 8px)}
+html:not(.native-ios):not(:has(#android-scroll-shell)) .more-rail{top:var(--ttc-main-header-height,0px)}
+.native-ios body > header,.native-android:has(#android-scroll-shell) body > header{position:relative;top:auto;flex:0 0 auto}
+.native-ios .more-rail,.native-android:has(#android-scroll-shell) .more-rail{top:0}
+.native-ios body > .play-update-notice,.native-android:has(#android-scroll-shell) body > .play-update-notice{flex:none}
+/* The initial testing notice and focused modal editors retain their existing behavior. */

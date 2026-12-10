@@ -1,3 +1,15 @@
+# Version 1.20.4 — Consistent collection badges (development candidate)
+
+- Keep the branded main header visible while regular page content scrolls on Android, iOS and web; pin the Manage heading immediately beneath it. Full-screen modal editors and the startup notice retain their dedicated layouts.
+
+- Manage dropdown closes when tapping or clicking outside the menu or pressing Escape, without changing the active section.
+
+- Restored filled, theme-specific oval collection labels with contrasting text on the library list, Book Details and shared book cards.
+- Personal book cards and details now use one shared badge renderer, including Currently Reading, format, and special signed/ARC styling.
+- Retained cream Midnight labels and standardized gold badges for Signed Copy, First Edition and ARC, including shared libraries. Browser checks cover shape, contrast, matching labels and collectible colors.
+- Corrected Notifications Restore Default Settings and Apply: equal-width, equal-height buttons on one centered row, including narrow mobile layouts.
+- Enabled primary confirmation actions use the active theme's primary (green-token) fill and contrasting text; disabled actions remain visibly disabled. Save & Finish uses primary styling.
+
 # Version 1.20.3 — Manage menu correction (beta candidate)
 
 - Manage menu opens as one compact themed dropdown, anchored beneath the right-aligned Menu button. Its width is determined by the longest menu label, not the page.

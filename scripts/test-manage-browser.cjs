@@ -16,7 +16,7 @@ async function checkViewport(browser, platform) {
     const main = '<header><h1>The Thousandth Chapter</h1></header><main id="app"><h2>Library Tools</h2>' +
       sections.map((name, i) => '<section class="card"><h3>'+name+'</h3>' +
         '<p>Sample content</p>'.repeat(name === 'Feedback & Support' ? 1 : 100) + '</section>').join('') + '</main>';
-    const shell = ios ? '<div id="ios-scroll-shell">'+main+'</div>' : main;
+    const shell = ios ? main.replace('<main id="app">','<div id="ios-scroll-shell"><main id="app">')+'</div>' : main;
     await page.setContent('<!doctype html><html class="'+(native ? 'native-app native-'+platform : '')+'"><body>'+
       shell+'<nav id="nav"><button>Manage</button></nav><dialog id="modal"></dialog></body></html>');
     const topInset = ios ? 26 : 0;
@@ -24,18 +24,31 @@ async function checkViewport(browser, platform) {
     await page.addScriptTag({content: "const $=s=>document.querySelector(s), modal=$('#modal'), playDistribution=false;"+
       "let moreTab='health',healthScroll=false;function applyTheme(){};"+
       "document.querySelector('#app .card:last-child')._loadBeta=()=>{};"+
-      extract('function organizeMore(){', 'const auditPresent=')+';organizeMore();'});
+      extract('function initializePinnedHeader(){','function initializeIOSLayout(){')+';initializePinnedHeader();'+extract('function organizeMore(){', 'const auditPresent=')+';organizeMore();'});
 
     const rail=page.locator('.more-rail'),menu=rail.getByRole('button',{name:'Menu',exact:true});
     const list=rail.locator('.manage-menu-list');
     assert.equal(await list.isVisible(),false);
     assert.equal(await list.locator('button').first().textContent(),'Account & Updates');
+    // Clicking the title, card body, or bottom navigation dismisses the menu, without changing section.
+    for(const target of [rail.locator('h2'),page.locator('.card:visible h3').first(),page.locator('#nav button')]){
+      await menu.click();assert.equal(await list.isVisible(),true);assert.equal(await menu.getAttribute('aria-expanded'),'true');
+      await target.click({position:{x:5,y:5}});assert.equal(await list.isVisible(),false);assert.equal(await menu.getAttribute('aria-expanded'),'false');
+      assert.deepEqual(await page.locator('.card:visible h3').allTextContents(),['Collection Health']);
+    }
+    await menu.click();await list.evaluate(el=>el.dispatchEvent(new MouseEvent('click',{bubbles:true})));assert.equal(await list.isVisible(),true);
+    await menu.click();assert.equal(await list.isVisible(),false);
+    await menu.click();await menu.press('Escape');assert.equal(await list.isVisible(),false);
     for(const group of groups){
       const name=group[0];
       const key=({'Collection Health':'health','Collection Statistics':'statistics','My Profile':'profile','Connected Libraries':'sharing','Back Up Your Library':'backup','Cloud Account':'account','Feedback & Support':'feedback','Admin Panel':'beta'})[name];
-      const closedRail=await rail.boundingBox(),closedCard=await page.locator('.card:visible').first().boundingBox();
-      await menu.click();
-      const openRail=await rail.boundingBox(),menuBox=await menu.boundingBox(),panel=await list.boundingBox(),openCard=await page.locator('.card:visible').first().boundingBox();
+      // Use the real toggle handler without Playwright auto-scrolling the sticky button.
+      // Check layout coordinates at a stable scroll offset, independently of pointer navigation tests above.
+      await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+      const layout=()=>page.evaluate(ios=>{const scroller=ios?document.querySelector('#ios-scroll-shell'):document.scrollingElement;const card=document.querySelector('#app .card:not([hidden])');return {scroll:scroller.scrollTop,contentHeight:scroller.scrollHeight,cardY:card.getBoundingClientRect().y+scroller.scrollTop}},ios);
+      const closedRail=await rail.boundingBox(),closedLayout=await layout();
+      await menu.evaluate(el=>el.click());
+      const openRail=await rail.boundingBox(),menuBox=await menu.boundingBox(),panel=await list.boundingBox(),openLayout=await layout();
       const geometry=await list.evaluate(el=>{
         const items=[...el.querySelectorAll('button')],style=getComputedStyle(el),rect=el.getBoundingClientRect();
         const details=items.map(item=>{const s=getComputedStyle(item),r=item.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(item);return {align:s.textAlign,border:s.borderTopWidth,radius:s.borderTopLeftRadius,font:parseFloat(s.fontSize),width:r.width,textWidth:range.getBoundingClientRect().width,height:r.height}});
@@ -43,14 +56,14 @@ async function checkViewport(browser, platform) {
       });
       assert.ok(panel&&Math.abs(panel.x+panel.width-(menuBox.x+menuBox.width))<=2,platform+' right-aligned panel');
       assert.ok(panel.width<openRail.width-35,platform+' compact content-width menu');
-      assert.ok(Math.abs(openRail.height-closedRail.height)<=1&&Math.abs(openCard.y-closedCard.y)<=1,platform+' overlay must not move content');
+      assert.ok(Math.abs(openRail.height-closedRail.height)<=1&&Math.abs(openLayout.cardY-closedLayout.cardY)<=1&&Math.abs(openLayout.contentHeight-closedLayout.contentHeight)<=1,platform+' overlay must not move content '+JSON.stringify({closedLayout,openLayout}));
       assert.equal(geometry.position,'absolute');assert.equal(geometry.gap,'0px');assert.equal(geometry.border,'1px');
       assert.ok(geometry.details.every(i=>i.align==='center'&&i.border==='0px'&&i.radius==='0px'&&i.font===13&&i.height>=32&&Math.abs(i.width-geometry.details[0].width)<=1));
       assert.ok(geometry.width<=Math.max(...geometry.details.map(i=>i.textWidth))+36,platform+' longest-label width');
       await list.locator('[data-more="'+key+'"]').click();assert.equal(await list.isVisible(),false);assert.deepEqual(await page.locator('.card:visible h3').allTextContents(),group);
       await page.evaluate(ios=>{(ios?document.querySelector('#ios-scroll-shell'):document.scrollingElement).scrollTop=900},ios);
       await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
-      const box=await rail.boundingBox();assert.ok(box.y>=topInset-1&&box.y+box.height<=550,platform+' sticky menu');
+      const box=await rail.boundingBox(),header=await page.locator('body > header').boundingBox();assert.ok(box.y>=header.y+header.height-2&&box.y+box.height<=550,platform+' sticky menu beneath fixed app header');
     }
     await page.evaluate(() => {
       document.querySelector('#app').innerHTML='<div id="providerLogin"></div><div id="accountMethods"></div>';

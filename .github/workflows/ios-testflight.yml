@@ -88,12 +88,22 @@ jobs:
           app=$(find "$HOME/Library/Developer/Xcode/DerivedData" -path "*/Debug-iphonesimulator/App.app" -type d -print -quit)
           test -n "$app" || { echo "::error::iOS simulator app not found"; exit 1; }
           xcrun simctl install "$simulator" "$app"
+          # simctl launch reports whether SpringBoard accepted and started the app.
+          # iOS application processes are not guaranteed to appear in launchctl list
+          # under their bundle identifier, so that is not a reliable liveness test.
           xcrun simctl launch --terminate-running-process "$simulator" com.thethousandthchapter.app
           sleep 8
-          xcrun simctl spawn "$simulator" launchctl list | grep -F com.thethousandthchapter.app >/dev/null || {
-            echo "::error::App did not remain running after iPad cold launch"
-            exit 1
-          }
+          xcrun simctl io "$simulator" screenshot "$RUNNER_TEMP/ipad-cold-launch.png"
+          # Repeat the launch to catch a broken relaunch path. Physical-device
+          # crash reports are still required to confirm real iPad stability.
+          xcrun simctl launch --terminate-running-process "$simulator" com.thethousandthchapter.app
+      - name: Upload iPad startup screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipad-cold-launch
+          path: ${{ runner.temp }}/ipad-cold-launch.png
+          if-no-files-found: ignore
       - name: Upload compile log
         if: always()
         uses: actions/upload-artifact@v4

@@ -78,7 +78,6 @@ jobs:
     env:
       TTC_IOS_BUILD_NUMBER: ${{ github.run_number }}
       TTC_IOS_TESTFLIGHT: 'true'
-      TTC_IOS_LEGACY_STARTUP: 'true' # controlled iPad recovery experiment
       TTC_MIN_IOS_SDK: '27.0'
       TTC_XCODE_PATH: /Applications/Xcode_27.1.app/Contents/Developer
       TTC_IOS_EXPORT_EXEMPT: ${{ vars.TTC_IOS_EXPORT_EXEMPT || 'true' }}

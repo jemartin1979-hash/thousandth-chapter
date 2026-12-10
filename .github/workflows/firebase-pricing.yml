@@ -1,0 +1,59 @@
+name: Replacement value pricing
+on:
+  pull_request:
+    branches: [backend-release]
+    paths: &pricing_paths
+      - functions-pricing/**
+      - firebase.pricing.json
+      - scripts/test-replacement-quote.cjs
+      - .github/workflows/firebase-pricing.yml
+  push:
+    branches: [backend-release]
+    paths: *pricing_paths
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix functions-pricing
+      - run: npm --prefix functions-pricing test
+      - name: Load Firebase function definition
+        run: node -e "require('./functions-pricing')"
+  deploy:
+    if: github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: ttc-dev-pricing-deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix functions-pricing
+      - name: Verify workload identity configuration
+        env:
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: test "$WIF_PROVIDER" = "projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github"
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Deploy and verify pricing callable
+        run: |
+          npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.pricing.json --only functions:pricing:getReplacementQuote
+          state=$(gcloud functions describe getReplacementQuote --gen2 --region us-central1 --project thousandth-chapter-dev --format='value(state)')
+          test "$state" = ACTIVE

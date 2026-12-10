@@ -141,7 +141,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
     const selected=COLLECTIONS.filter(k=>Array.isArray(connection.collections)&&connection.collections.includes(k));
     if(!selected.length)error('permission-denied','No shared collections are available.');
     const target=db.doc('users/'+connection.ownerUid+'/books/'+data.bookId),snapshot=await tx.get(target);
-    if(!snapshot.exists())error('not-found','Book is no longer available.');
+    if(!snapshot.exists)error('not-found','Book is no longer available.');
     const current=snapshot.data();
     if(!selected.some(k=>current[k]===true))error('permission-denied','Book is not included in shared collections.');
     if(publicRevision(current)!==data.expectedRevision)error('aborted','Book details changed. Refresh the shared library before editing.');

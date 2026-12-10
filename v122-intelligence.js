@@ -36,14 +36,14 @@
  function setDuplicateReviewed(group,reviewed){const key=dupReviewStorage();if(!key)return;const data=duplicateReviews(),id=dupGroupId(group);if(reviewed)data[id]=Date.now();else delete data[id];const entries=Object.entries(data).filter(([,v])=>typeof v==='number'&&Date.now()-v<365*86400000).slice(-300);try{localStorage.setItem(key,JSON.stringify(Object.fromEntries(entries)))}catch{}}
 
  function missingReplacementBooks(rows){return rows.filter(b=>isOwned(b)&&(typeof media==='function'?media(b)==='physical':!/audio|ebook/i.test(b.format||''))&&!numeric(b.replacementValue))}
- function csvCell(value){let s=String(value??'').replace(/^[\\s]*[=+@-]/,v=>"'"+v);return '"'+s.replace(/"/g,'""')+'"'}
+ function csvCell(value){let s=String(value??'').replace(/^[\s]*[=+@-]/,v=>"'"+v);return '"'+s.replace(/"/g,'""')+'"'}
  function exportMissingReplacement(){
   if(typeof cloudUser==='undefined'||!cloudUser?.uid)return;
   const missing=missingReplacementBooks(own());
   if(!missing.length)return alert('All owned physical books already have a replacement estimate.');
   const cols=['Title','Author','ISBN','Edition','Condition','Signed','Purchase Price','Retail Value','Replacement Estimate','Valuation Source'];
   const rows=missing.map(b=>[b.title,b.author,b.isbn,b.edition,b.condition,b.signed?'Yes':'No',b.price,b.retailValue,'',b.valuationSource]);
-  const csv=[cols,...rows].map(r=>r.map(csvCell).join(',')).join('\\r\\n');
+  const csv=[cols,...rows].map(r=>r.map(csvCell).join(',')).join('\r\n');
   if(typeof downloadFile==='function')downloadFile('replacement-estimates-to-review.csv',csv,'text/csv');
   else alert('Export is unavailable in this version of the app.');
  }

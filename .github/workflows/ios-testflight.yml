@@ -64,11 +64,29 @@ jobs:
           from pathlib import Path
           from PIL import Image
           folder = Path('ios/App/App/Assets.xcassets/AppIcon.appiconset')
+          # Remove template icons not represented by Contents.json. Unassigned
+          # app-icon assets produce actool warnings and ambiguous metadata.
+          for stale in folder.iterdir():
+              if stale.suffix.lower() in ('.png', '.jpg', '.jpeg'):
+                  stale.unlink()
           im = Image.open('icon-512.png').convert('RGBA').resize((1024,1024),Image.Resampling.LANCZOS)
           base = Image.new('RGBA',im.size,'#fcefe0')
           base.alpha_composite(im)
           base.convert('RGB').save(folder/'AppIcon-1024.png')
           (folder/'Contents.json').write_text(json.dumps({'images':[{'filename':'AppIcon-1024.png','idiom':'universal','platform':'ios','size':'1024x1024'}],'info':{'author':'xcode','version':1}},indent=2))
+          PY
+      - name: Verify the app icon source catalog is unambiguous
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          folder=Path('ios/App/App/Assets.xcassets/AppIcon.appiconset')
+          data=json.loads((folder/'Contents.json').read_text())
+          referenced={entry['filename'] for entry in data['images']}
+          actual={p.name for p in folder.glob('*.png')}
+          assert referenced==actual=={'AppIcon-1024.png'}, (referenced,actual)
+          assert (folder/'AppIcon-1024.png').stat().st_size>1000
+          print('PASS: one assigned, nonempty native iOS app icon')
           PY
       - name: Resolve sign-in dependencies in fresh generated project
         run: |

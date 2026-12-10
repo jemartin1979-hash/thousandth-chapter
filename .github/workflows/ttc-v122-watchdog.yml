@@ -1,0 +1,79 @@
+name: TTC v1.22.0 Runner Watchdog
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: ttc-v122-runner-watchdog
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Retry cancelled macOS jobs without bypassing release checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repository="$GITHUB_REPOSITORY"
+          head=$(gh api "repos/$repository/git/ref/heads/candidate-v1.22.0" --jq '.object.sha')
+          test "${#head}" -eq 40
+          get_run() {
+            local branch="$1" workflow="$2"
+            gh api "repos/$repository/actions/runs?branch=$branch&head_sha=$head&per_page=100" |
+              jq -c --arg workflow "$workflow" '[.workflow_runs[] | select(.path == $workflow)] | max_by(.id) // empty'
+          }
+          retry_no_runner() {
+            local branch="$1" workflow="$2" jobname="$3"
+            local item id attempt status conclusion jobs job jobid
+            item=$(get_run "$branch" "$workflow")
+            if [[ -z "$item" ]]; then echo "No matching run for $branch"; return; fi
+            id=$(jq -r '.id' <<< "$item")
+            attempt=$(jq -r '.run_attempt // 1' <<< "$item")
+            status=$(jq -r '.status' <<< "$item")
+            conclusion=$(jq -r '.conclusion // ""' <<< "$item")
+            if [[ "$status" != completed || "$conclusion" != failure || "$attempt" -ge 3 ]]; then
+              echo "No retry needed for $branch: $status / $conclusion / attempt $attempt"
+              return
+            fi
+            jobs=$(gh api "repos/$repository/actions/runs/$id/jobs?per_page=100")
+            job=$(jq -c --arg name "$jobname" '[.jobs[] | select(.name == $name)] | first // empty' <<< "$jobs")
+            [[ -n "$job" ]] || return
+            # A job that never acquired a runner is not a failed compile.
+            if [[ "$(jq -r '.conclusion // ""' <<< "$job")" != cancelled ||
+                  "$(jq -r '.started_at // ""' <<< "$job")" != "" ]]; then
+              echo "Not retrying actual build failure or job that started: $branch"
+              return
+            fi
+            jobid=$(jq -r '.id' <<< "$job")
+            echo "::notice::Retrying no-runner cancellation: $jobname ($jobid) attempt $attempt"
+            gh api -X POST "repos/$repository/actions/jobs/$jobid/rerun" >/dev/null
+          }
+          retry_no_runner "candidate-v1.22.0" ".github/workflows/native-candidate-check.yml" "iOS candidate compile"
+          retry_no_runner "ios-testflight-v1.22.0" ".github/workflows/ios-testflight.yml" "compile"
+          # Retry Play only after both actual native candidate jobs pass at this SHA.
+          native=$(get_run "candidate-v1.22.0" ".github/workflows/native-candidate-check.yml")
+          if [[ -n "$native" && "$(jq -r '.conclusion // ""' <<< "$native")" == success ]]; then
+            native_id=$(jq -r '.id' <<< "$native")
+            verified=$(gh api "repos/$repository/actions/runs/$native_id/jobs?per_page=100" |
+              jq -r '[.jobs[] | select(.name == "Android candidate compile" or .name == "iOS candidate compile")] | length == 2 and all(.[]; .conclusion == "success")')
+            if [[ "$verified" == true ]]; then
+              play=$(get_run "play-v1.22.0" ".github/workflows/android-play.yml")
+              if [[ -n "$play" && "$(jq -r '.status' <<< "$play")" == completed &&
+                    "$(jq -r '.conclusion // ""' <<< "$play")" == failure &&
+                    "$(jq -r '.run_attempt // 1' <<< "$play")" -lt 3 ]]; then
+                play_id=$(jq -r '.id' <<< "$play")
+                job=$(gh api "repos/$repository/actions/runs/$play_id/jobs?per_page=100" |
+                  jq -c '[.jobs[] | select(.name == "build-upload")] | first // empty')
+                if [[ -n "$job" && "$(jq -r '[.steps[] | select(.conclusion == "failure") | .name] | length == 1 and .[0] == "Verify the release candidate passed catalog and client checks"' <<< "$job")" == true ]]; then
+                  echo "::notice::Retrying Play candidate-gate timeout after verified native release."
+                  gh api -X POST "repos/$repository/actions/jobs/$(jq -r '.id' <<< "$job")/rerun" >/dev/null
+                fi
+              fi
+            fi
+          fi

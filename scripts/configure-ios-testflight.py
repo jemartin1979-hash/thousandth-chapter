@@ -37,6 +37,8 @@ if google.exists():
     schemes = info.setdefault('CFBundleURLTypes', [])
     schemes.append({'CFBundleTypeRole': 'Editor', 'CFBundleURLSchemes': [cfg['REVERSED_CLIENT_ID']]})
     info['GIDClientID'] = cfg['CLIENT_ID']
+# The rebuilt app preserves Apple Sign In without altering the known-working
+# v1.17.1 Xcode/CocoaPods initialization path.
 p.write_bytes(plistlib.dumps(info))
 project = root / 'App.xcodeproj/project.pbxproj'
 s = project.read_text()
@@ -45,7 +47,7 @@ for key, val in [('MARKETING_VERSION', version), ('CURRENT_PROJECT_VERSION', bui
     assert n, f'Missing {key}'
 # Assign push entitlement to the generated App target; simulator is unsigned.
 entitlements = app / 'App.entitlements'
-entitlements.write_bytes(plistlib.dumps({'aps-environment': 'production'}))
+entitlements.write_bytes(plistlib.dumps({'aps-environment': 'production', 'com.apple.developer.applesignin': ['Default']}))
 s, n = re.subn(r'(\bPRODUCT_BUNDLE_IDENTIFIER = "?com\.thethousandthchapter\.app"?;)', r'\1\n\t\t\t\tCODE_SIGN_ENTITLEMENTS = App/App.entitlements;', s)
 assert n, 'Missing application target bundle identifier'
 project.write_text(s)

@@ -802,7 +802,7 @@ function library(){
 let rapid={added:0,duplicates:0,review:0},rapidActive=false,lookupSequence=0;
 function rapidSummary(){const el=document.getElementById('rapidProgress');if(el)el.textContent=rapidActive?rapid.added+' Added · '+rapid.duplicates+' Duplicate Scans · '+rapid.review+' Unmatched Scans':'';if(!cloudUser?.uid)return;try{const key='ttc-rapid-progress:'+cloudUser.uid;if(rapidActive)localStorage.setItem(key,JSON.stringify(rapid));else localStorage.removeItem(key)}catch{}}
 function finishRapid(){stopScan();rapidActive=false;if($('#bulk'))$('#bulk').checked=false;alert('Session complete: '+rapid.added+' added, '+rapid.duplicates+' duplicate scans, '+rapid.review+' unmatched scans.');rapid={added:0,duplicates:0,review:0};rapidSummary()}
-function add(){ $('#app').innerHTML=`<h2>Add a Book</h2><p class="muted" id="cloudStatus" role="status">${esc(syncLabel())}</p><div class="card"><h3>Scan ISBN Barcode</h3><p>Use your rear camera to scan the 978 or 979 barcode on the back of a book.</p><button onclick="startScan()">Open Camera</button> <label class="check"><input type="checkbox" id="bulk"> <span>Rapid cataloging<small class="rapid-explain">(Review matches before saving)</small></span></label><p id="rapidProgress" role="status"></p><p><button class="secondary" onclick="finishRapid()">Finish Scanning Session</button></p></div><div class="card"><h3>Find a Book Online</h3><form id="lookup"><select id="lookupMode"><option value="auto">Automatic search</option><option value="isbn">ISBN</option><option value="title">Title</option><option value="title-author">Title and author</option><option value="author">Author</option><option value="asin">ASIN</option></select><input id="query" aria-label="Search query" required placeholder="ISBN, title, author, ASIN or book link"><input id="queryAuthor" aria-label="Author" placeholder="Author" hidden><div class="book-search-actions" style="display:flex;justify-content:center;align-items:center;gap:16px;margin:12px 0"><button type="submit" id="bookSearchButton" style="width:100px">Search</button><button type="button" id="bookRetryButton" style="width:100px" hidden>Retry</button></div></form><div id="lookupResults"></div></div><div class="add-book-actions"><button type="button" class="secondary" onclick="editBook(null)">Enter Book Manually</button><button type="button" class="secondary" onclick="editSeriesSet()">Add Series / Boxed Set</button></div>`;const mode=$('#lookupMode'),author=$('#queryAuthor'),query=$('#query');mode.onchange=()=>{const both=mode.value==='title-author';author.hidden=!both;author.required=both;query.placeholder=both?'Book title':'ISBN, title, author, ASIN or book link'};$('#lookup').onsubmit=e=>{e.preventDefault();lookup(query.value,mode.value,author.hidden?'':author.value)};$('#bulk').checked=rapidActive;$('#bulk').onchange=e=>{if(e.target.checked){rapidActive=true;rapidSummary()}else if(rapidActive)finishRapid()};rapidSummary()}
+function add(){ $('#app').innerHTML=`<h2>Add a Book</h2><p class="muted" id="cloudStatus" role="status">${esc(syncLabel())}</p><div class="card"><h3>Scan ISBN Barcode</h3><p>Use your rear camera to scan the 978 or 979 barcode on the back of a book.</p><button onclick="startScan()">Open Camera</button> <label class="check"><input type="checkbox" id="bulk"> <span>Rapid cataloging<small class="rapid-explain">(Review matches before saving)</small></span></label><p id="rapidProgress" role="status"></p><p><button class="secondary" onclick="finishRapid()">Finish Scanning Session</button></p></div><div class="card"><h3>Find a Book Online</h3><form id="lookup"><select id="lookupMode"><option value="auto">Automatic search</option><option value="isbn">ISBN</option><option value="title">Title</option><option value="title-author">Title and author</option><option value="author">Author</option><option value="asin">ASIN</option></select><input id="query" aria-label="Search query" required placeholder="ISBN, title, author, ASIN or book link"><input id="queryAuthor" aria-label="Author" placeholder="Author" hidden><div class="book-search-actions" style="display:flex;justify-content:center;align-items:center;gap:16px;margin:12px 0"><button type="submit" id="bookSearchButton" style="width:100px">Search</button><button type="button" id="bookRetryButton" style="width:100px" hidden>Retry</button></div><p id="bookSearchProgress" role="status" aria-live="polite" style="margin:4px 0;text-align:center;font-size:.84rem" hidden></p></form><div id="lookupResults"></div></div><div class="add-book-actions"><button type="button" class="secondary" onclick="editBook(null)">Enter Book Manually</button><button type="button" class="secondary" onclick="editSeriesSet()">Add Series / Boxed Set</button></div>`;const mode=$('#lookupMode'),author=$('#queryAuthor'),query=$('#query');mode.onchange=()=>{const both=mode.value==='title-author';author.hidden=!both;author.required=both;query.placeholder=both?'Book title':'ISBN, title, author, ASIN or book link'};$('#lookup').onsubmit=e=>{e.preventDefault();lookup(query.value,mode.value,author.hidden?'':author.value)};$('#bulk').checked=rapidActive;$('#bulk').onchange=e=>{if(e.target.checked){rapidActive=true;rapidSummary()}else if(rapidActive)finishRapid()};rapidSummary()}
 function cleanISBN(s){return String(s).replace(/[^0-9X]/gi,'').toUpperCase()}
 function validISBN(s){if(/^97[89]\d{10}$/.test(s))return [...s].reduce((a,c,i)=>a+Number(c)*(i%2?3:1),0)%10===0;if(/^\d{9}[\dX]$/.test(s))return [...s].reduce((a,c,i)=>a+(c==='X'?10:Number(c))*(10-i),0)%11===0;return false}
 function isbnStatus(value){
@@ -1227,24 +1227,51 @@ async function findInternalBookMatches(s){
  }catch{ s.internalUnavailable=true }
  return rows;
 }
-async function retryBookSearch(s){
- if(!searchCurrent(s)||s.busy)return;
- if(s.internalUnavailable){
-  s.busy=true;syncBookSearchRetry(s,false);
-  try{const matches=await findInternalBookMatches(s);if(!searchCurrent(s))return;const combined=[];mergeSearchBooks(combined,matches);mergeSearchBooks(combined,s.results);s.results=combined}
-  finally{s.busy=false}
- }
+function confidentBookSearch(s){
+ const rows=s.results||[];
+ if(s.isbn)return rows.some(b=>isbnStatus(b.isbn)==='valid'&&normISBN(b.isbn)===s.isbn&&cleanSearchText(b.title)&&cleanSearchText(b.author));
+ if(s.identifier)return rows.some(b=>cleanSearchText(b.title)&&cleanSearchText(b.author)&&(s.identifier.field==='amazon'?String(b.asin||'').toUpperCase()===s.identifier.value:String(b.goodreadsId||'')===s.identifier.value));
+ if(s.mode==='author'||s.externalRequested)return false;
+ const q=cleanSearchText(s.title||s.q),a=cleanSearchText(s.author);
+ if(a)return rows.some(b=>cleanSearchText(b.title)===q&&cleanSearchText(b.author)===a&&isbnStatus(b.isbn)==='valid');
+ const exact=rows.filter(b=>cleanSearchText(b.title)===q&&cleanSearchText(b.author));
+ return exact.length>0&&new Set(exact.map(b=>cleanSearchText(b.author))).size===1&&exact.some(b=>isbnStatus(b.isbn)==='valid');
+}
+function bookSearchNeedsRetry(s){return !!s&&!confidentBookSearch(s)&&(!!s.internalUnavailable||s.sources.some(p=>p.failed))}
+function bookSearchProgress(s,message=''){
  if(!searchCurrent(s))return;
- const failed=s.sources.filter(p=>p.failed);
- if(!failed.length){renderSearchPage(s);return}
- for(const p of failed){p.failed=false;p.failure=''}
- if(s.internalOnly){renderSearchPage(s);return}
- return showSearchPage(s,s.page,true);
+ const el=document.getElementById?.('bookSearchProgress'),search=document.getElementById?.('bookSearchButton');
+ if(el){el.hidden=!message;el.textContent=message}
+ if(search){search.disabled=!!s.retrying;search.setAttribute?.('aria-busy',String(!!s.retrying))}
+}
+async function retryBookSearch(s){
+ if(!searchCurrent(s)||s.busy||s.retrying)return;
+ const prior=s.results.length;s.retrying=true;syncBookSearchRetry(s,true);bookSearchProgress(s,'Retrying unavailable databases…');
+ try{
+  if(s.internalUnavailable){
+   s.busy=true;
+   try{const matches=await findInternalBookMatches(s);if(!searchCurrent(s))return;const combined=[];mergeSearchBooks(combined,matches);mergeSearchBooks(combined,s.results);s.results=combined}
+   finally{s.busy=false}
+  }
+  if(!searchCurrent(s))return;
+  const failed=s.sources.filter(p=>p.failed);
+  if(failed.length&&!s.internalOnly){for(const p of failed){p.failed=false;p.failure=''}await showSearchPage(s,s.page,true,failed)}
+  else renderSearchPage(s);
+ }finally{
+  s.retrying=false;
+  if(searchCurrent(s)){
+   syncBookSearchRetry(s,bookSearchNeedsRetry(s));
+   const remaining=bookSearchNeedsRetry(s),added=Math.max(0,s.results.length-prior);
+   bookSearchProgress(s,remaining?'Retry complete. Some databases are still unavailable.':added?'Retry complete. '+added+' additional result'+(added===1?'':'s')+' found.':'Retry complete.');
+  }
+ }
 }
 function syncBookSearchRetry(s,visible){
  const button=typeof document!=='undefined'&&document.getElementById?.('bookRetryButton');
  if(!button)return false;
- button.hidden=!visible;button.disabled=!!s?.busy;
+ button.hidden=!visible&&!s?.retrying;button.disabled=!!(s?.busy||s?.retrying);
+ button.setAttribute?.('aria-busy',String(!!s?.retrying));
+ button.textContent=s?.retrying?'Retrying…':'Retry';
  button.onclick=visible?()=>retryBookSearch(s):null;
  return true;
 }
@@ -1273,7 +1300,7 @@ async function fetchSearchBatch(s,providers=s.sources.filter(p=>!p.done&&!p.fail
  mergeSearchBooks(s.results,rows);
 }
 async function lookup(q,mode='auto',authorInput=''){
- const out=$('#lookupResults'),seq=++lookupSequence;if(!out)return;syncBookSearchRetry(null,false);q=String(q).trim();const raw=cleanISBN(q),isbn=(mode==='isbn'||mode==='auto'||mode==='asin')&&/^[0-9X\s-]+$/i.test(q)&&validISBN(raw)?normISBN(raw):null;
+ const out=$('#lookupResults'),seq=++lookupSequence;if(!out)return;syncBookSearchRetry(null,false);const progress=document.getElementById?.('bookSearchProgress'),searchButton=document.getElementById?.('bookSearchButton');if(progress){progress.hidden=true;progress.textContent=''}if(searchButton){searchButton.disabled=false;searchButton.setAttribute?.('aria-busy','false')}q=String(q).trim();const raw=cleanISBN(q),isbn=(mode==='isbn'||mode==='auto'||mode==='asin')&&/^[0-9X\s-]+$/i.test(q)&&validISBN(raw)?normISBN(raw):null;
  if(!q){out.textContent='Enter a book title, author or ISBN.';return}
  if(isbn&&typeof isKnownBoxedSet==='function'&&isKnownBoxedSet(isbn)){editSeriesSet('',{isbn});return}
  const identifier=isbn?null:searchIdentifier(q,mode);
@@ -1293,9 +1320,9 @@ async function lookup(q,mode='auto',authorInput=''){
  if(s.results.length){s.internalOnly=true;renderSearchPage(s);return}
  await showSearchPage(s,1);
 }
-async function showSearchPage(s,page,retry=false){
- if(!searchCurrent(s)||s.busy)return;s.busy=true;syncBookSearchRetry(s,false);
- s.out.textContent=page===1?(s.identifier?'Looking up this edition…':'Searching Google Books and Open Library…'):'Loading more results…';
+async function showSearchPage(s,page,retry=false,retryProviders=[]){
+ if(!searchCurrent(s)||s.busy)return;s.busy=true;syncBookSearchRetry(s,!!s.retrying);
+ if(!retry)s.out.textContent=page===1?(s.identifier?'Looking up this edition…':'Searching Google Books and Open Library…'):'Loading more results…';
  try{
   if(!s.started){
    s.started=true;
@@ -1312,7 +1339,8 @@ async function showSearchPage(s,page,retry=false){
   }
   // Fetch ahead by one match so a full page never promises a nonexistent next page.
   // Limit each click to three provider batches; duplicate-heavy queries can continue.
-  for(let n=0;n<3&&(n===0&&retry||s.results.length<page*SEARCH_PAGE_SIZE+1)&&searchCurrent(s)&&searchHasMore(s);n++)await fetchSearchBatch(s);
+  if(retry&&retryProviders.length)await fetchSearchBatch(s,retryProviders);
+  else for(let n=0;n<3&&s.results.length<page*SEARCH_PAGE_SIZE+1&&searchCurrent(s)&&searchHasMore(s);n++)await fetchSearchBatch(s);
   if(!searchCurrent(s))return;
   if(!s.identifier&&!s.isbn){
    // Keep visited pages stable when later batches add more editions.
@@ -1340,10 +1368,10 @@ async function showSearchPage(s,page,retry=false){
   if(s.page===1&&s.isbn&&rapidActive&&!s.results.length&&!s.unmatchedCounted&&s.sources.every(p=>!p.failed)){s.unmatchedCounted=true;rapid.review++;rapidSummary()}
   s.visibleThrough=Math.max(s.visibleThrough||0,s.page*SEARCH_PAGE_SIZE);
   renderSearchPage(s);if(page>1)s.out.scrollIntoView?.({block:'start',behavior:'auto'});
- }finally{s.busy=false;if(searchCurrent(s))syncBookSearchRetry(s,s.internalUnavailable||s.sources.some(p=>p.failed))}
+ }finally{s.busy=false;if(searchCurrent(s))syncBookSearchRetry(s,bookSearchNeedsRetry(s))}
 }
 function renderSearchPage(s){
- const {out,q,mode,isbn,results,page}=s,start=(page-1)*SEARCH_PAGE_SIZE,visible=results.slice(start,start+SEARCH_PAGE_SIZE),pages=Math.max(1,Math.ceil(results.length/SEARCH_PAGE_SIZE)),more=!s.internalOnly&&searchHasMore(s),failed=s.sources.some(p=>p.failed);
+ const {out,q,mode,isbn,results,page}=s,start=(page-1)*SEARCH_PAGE_SIZE,visible=results.slice(start,start+SEARCH_PAGE_SIZE),pages=Math.max(1,Math.ceil(results.length/SEARCH_PAGE_SIZE)),more=!s.internalOnly&&searchHasMore(s),failed=s.sources.some(p=>p.failed),confident=confidentBookSearch(s);
  const allFailed=s.sources.every(p=>p.failed);
  out.innerHTML=results.length?'<p class="muted">Choose the correct edition. Verify details before saving.</p>':allFailed?
   '<p>The book catalogs are unavailable. Retry or enter this book manually.</p>':failed?
@@ -1354,7 +1382,7 @@ function renderSearchPage(s){
   web.target='_blank';web.rel='noopener noreferrer';web.textContent='Search Google Books on the web';out.append(web);
  }
  if(visible.length){
-  const count=document.createElement('p');count.className='muted search-count';count.setAttribute('role','status');count.textContent='Showing '+(start+1)+'–'+(start+visible.length)+' of '+results.length+(more||failed?' results found so far':' results');out.append(count);
+  const count=document.createElement('p');count.className='muted search-count';count.setAttribute('role','status');count.textContent='Showing '+(start+1)+'–'+(start+visible.length)+' of '+results.length+(more||failed&&!confident?' results found so far':' results');out.append(count);
  }
  for(const b of visible){if(b.genre&&!b.importedSubjects){b.importedSubjects=b.genre;b.genre=normalizedGenre(b)}const btn=document.createElement('button');btn.type='button';btn.className='book';btn.innerHTML=cover(b)+`<span><strong>${esc(b.title)}</strong><small>${esc([b.author,b.published,b.publisher,b.format].filter(Boolean).join(' · '))}</small><br><small>${isbnDisplay(b.isbn)}</small>${b.internalCatalog?'<br><small>The Thousandth Chapter Catalog</small>':''}${b.referenceSource?'<br><small>'+esc(b.referenceSource)+' · confirm edition</small>':''}</span>`;btn.onclick=()=>rapidActive&&isbn?quickReview(b,true):editBook(null,b,false,true);out.append(btn)}
  if(!isbn&&(pages>1||more)){
@@ -1363,15 +1391,15 @@ function renderSearchPage(s){
   button('Previous',page-1,page===1);const first=Math.max(1,Math.min(page-2,pages-4)),last=Math.min(pages,first+4);for(let n=first;n<=last;n++)button(String(n),n,n===page,n===page);button('Next',page+1,page>=pages&&!more);out.append(nav);
  }
  if(s.internalOnly&&s.sources.length){
-  const link=document.createElement('button');link.type='button';link.className='link';link.textContent='Find Other Editions In External Databases';link.onclick=()=>{s.internalOnly=false;s.page=1;return showSearchPage(s,1)};out.append(link);
+  const link=document.createElement('button');link.type='button';link.className='link';link.textContent='Find Other Editions In External Databases';link.onclick=()=>{s.internalOnly=false;s.externalRequested=true;s.page=1;return showSearchPage(s,1)};out.append(link);
  }
- if(s.internalUnavailable){const note=document.createElement('p');note.className='muted';note.textContent='The shared app catalog is not available right now. Your local library was still checked.';out.append(note)}
- if(failed){
+ if(s.internalUnavailable&&!confident){const note=document.createElement('p');note.className='muted';note.textContent='The shared app catalog is not available right now. Your local library was still checked.';out.append(note)}
+ if(failed&&!confident){
   const names={google:'Google Books',openlibrary:'Open Library',supplemental:'Google Books Supplemental Catalog'},issues=new Map();
   for(const p of s.sources.filter(p=>p.failed))issues.set(names[p.name]||'Book catalog',p.failure||'Request failed.');
   const p=document.createElement('p');p.className='muted';p.textContent=[...issues].map(([name,reason])=>name+': '+reason).join(' ')+' Results may be incomplete.';out.append(p);
    }
- if(failed||s.internalUnavailable){if(!syncBookSearchRetry(s,true)){const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent='Retry';b.onclick=()=>retryBookSearch(s);out.append(b)}}else syncBookSearchRetry(s,false);
+ if(bookSearchNeedsRetry(s)){if(!syncBookSearchRetry(s,true)){const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent='Retry';b.onclick=()=>retryBookSearch(s);out.append(b)}}else syncBookSearchRetry(s,false);
  if(isbn&&typeof editSeriesSet==='function'){const setButton=document.createElement('button');setButton.type='button';setButton.className='secondary';setButton.textContent='This ISBN is a boxed set';setButton.onclick=()=>editSeriesSet('',{isbn,title:results[0]?.title||''});out.append(setButton)}
  if(isbn||s.identifier?.field==='amazon'){const btn=document.createElement('button');btn.className='secondary';btn.textContent='Enter '+(isbn?'ISBN':'ASIN')+' manually';btn.onclick=()=>editBook(null,isbn?{isbn}:{asin:s.identifier.value,format:'eBook'});out.append(btn)}
  if(!results.length&&s.identifier?.field==='goodreads'){const manual=document.createElement('button');manual.textContent='Enter Book Manually';manual.onclick=()=>editBook(null);out.append(manual)}

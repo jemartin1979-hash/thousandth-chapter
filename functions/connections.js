@@ -2,6 +2,10 @@
 const {createHash,randomUUID}=require('node:crypto');
 const digest=s=>createHash('sha256').update(s).digest('hex');
 const COLLECTIONS=['owned','tbr','wishlist'];
+// Opaque, connection-scoped references never expose another member's document ID.
+const manualMatchToken=(connectionId,bookId)=>digest(JSON.stringify(['manualBookLinkV1',connectionId,bookId]));
+const manualLinkEligible=b=>b?.owned===true&&b.borrowed!==true&&typeof b.title==='string'&&!!b.title.trim()&&b.title.length<=1000;
+const validBookId=id=>typeof id==='string'&&id.length>0&&id.length<=180&&!id.includes('/')&&id!=='.'&&id!=='..';
 const loanLockId=(owner,id)=>digest(JSON.stringify([owner,id]));
 const eligibleForLoan=(b,selected)=>selected.includes('owned')&&b?.owned===true&&b.borrowed!==true&&b.lendable===true&&typeof b.title==='string'&&b.title.trim()&&!/audio|ebook|e-book|kindle|digital/i.test(b.format||'');
 const CONTRIBUTOR_FIELDS=['title','subtitle','author','publisher','published','pages','genre','language','edition'];
@@ -153,6 +157,28 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
     return {status:'updated',revision:publicRevision(after)};
    });
   }
+  if(data.action==='linkOwnedBook'||data.action==='unlinkOwnedBook'){
+   const token=data.matchToken,title=data.sharedTitle,linking=data.action==='linkOwnedBook';
+   if(!validId(token)||typeof title!=='string'||!title.trim()||title.length>1000||(linking&&!validBookId(data.ownBookId)))error('invalid-argument','Choose an owned book and refresh the shared library if necessary.');
+   return db.runTransaction(async tx=>{
+    const row=(await tx.get(ref)).data();
+    if(!row||row.status!=='accepted'||row.guestUid!==uid||row.ownerUid===uid||!Array.isArray(row.collections)||!row.collections.includes('owned')||!await isApproved(tx,uid)||!await isApproved(tx,row.ownerUid))error('permission-denied','Shared inventory access is not active.');
+    const sharedQuery=db.collection('users/'+row.ownerUid+'/books').where('title','==',title).limit(100);
+    const matches=(await tx.get(sharedQuery)).docs.filter(d=>manualMatchToken(data.id,d.id)===token&&manualLinkEligible(d.data()));
+    if(matches.length!==1)error('not-found','The shared book is unavailable or has changed. Refresh and try again.');
+    const shared=matches[0],linkRef=db.doc('manualBookLinksV1/'+token);
+    const prior=(await tx.get(linkRef)).data();
+    if(prior&&(prior.viewerUid!==uid||prior.connectionId!==data.id||prior.sharedOwnerUid!==row.ownerUid||prior.sharedBookId!==shared.id))error('permission-denied','This link is unavailable.');
+    if(!linking){if(prior)tx.delete(linkRef);return {status:'unlinked'}}
+    const own=await tx.get(db.doc('users/'+uid+'/books/'+data.ownBookId));
+    if(!own.exists||!manualLinkEligible(own.data()))error('failed-precondition','Select a book you currently own.');
+    if(prior?.ownBookId===own.id)return {status:'linked',communityStatus:prior.communityStatus};
+    // A reader assertion is immediately useful for their private matching display.
+    // It is not authorization to merge public works or count either user's rating.
+    tx.set(linkRef,{version:1,connectionId:data.id,viewerUid:uid,ownBookId:own.id,sharedOwnerUid:row.ownerUid,sharedBookId:shared.id,communityStatus:'pendingReview',createdAt:stamp});
+    return {status:'linked',communityStatus:'pendingReview'};
+   });
+  }
   if(data.action==='view'){
    const cursor=data.cursor;if(cursor!=null&&(typeof cursor!=='string'||!cursor.length||cursor.length>1500||cursor.includes('/')||cursor==='.'||cursor==='..'))error('invalid-argument','Invalid page.');
    return db.runTransaction(async tx=>{
@@ -167,6 +193,12 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
     const books=await Promise.all(docs.map(async d=>{
      const b=d.data(),out=projectBook(b,selected);
      if(row.role==='contributor'){out.sharedBookId=d.id;out.sharedRevision=publicRevision(b)}
+     if(selected.includes('owned')&&manualLinkEligible(b)){
+      const token=manualMatchToken(data.id,d.id);
+      out.matchToken=token;
+      const link=(await tx.get(db.doc('manualBookLinksV1/'+token))).data();
+      if(link?.viewerUid===uid&&link.connectionId===data.id&&link.sharedOwnerUid===row.ownerUid&&link.sharedBookId===d.id&&validBookId(link.ownBookId))out.linkedOwnBookId=link.ownBookId;
+     }
      if(eligibleForLoan(b,selected)){
       // Only expose the copy identifier when the owner explicitly permits lending and inventory access.
       const lock=(await tx.get(db.doc('libraryLoanLocksV1/'+loanLockId(row.ownerUid,d.id)))).data();

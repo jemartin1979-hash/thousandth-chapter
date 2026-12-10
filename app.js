@@ -1216,7 +1216,7 @@ async function showSearchPage(s,page,retry=false){
   s.page=Math.min(page,Math.max(1,Math.ceil(s.results.length/SEARCH_PAGE_SIZE)));
   if(s.page===1&&s.isbn&&rapidActive&&!s.results.length&&!s.unmatchedCounted&&s.sources.every(p=>!p.failed)){s.unmatchedCounted=true;rapid.review++;rapidSummary()}
   s.visibleThrough=Math.max(s.visibleThrough||0,s.page*SEARCH_PAGE_SIZE);
-  renderSearchPage(s);if(searchCurrent(s)){const section=s.out.closest('.card');(section||s.out).scrollIntoView?.({block:'start',behavior:page===1?'smooth':'auto'});}
+  renderSearchPage(s);if(searchCurrent(s)){const section=typeof s.out.closest==='function'?s.out.closest('.card'):null;(section||s.out).scrollIntoView?.({block:'start',behavior:page===1?'smooth':'auto'});}
  }finally{s.busy=false}
 }
 function renderSearchPage(s){

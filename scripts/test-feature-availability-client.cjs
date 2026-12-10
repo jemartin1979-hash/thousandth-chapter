@@ -43,17 +43,46 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
  let notified=0;const initial=create({now:()=>time,fetchSettings:async()=>config(0)});initial.subscribe(()=>notified++);await initial.refresh({force:true});assert.equal(notified,1,'Confirming unchanged defaults releases the preparation UI');
  // Exercise the actual email login handler with live availability changes.
  for(const mode of ['enabled','disabled','disabled-during-preflight']){
-  let enabled=mode!=='disabled',signIns=0;const nodes=new Map();
+  let enabled=mode!=='disabled',signIns=0,renderAvailability;const nodes=new Map();
   const element=()=>({isConnected:true,hidden:false,disabled:false,textContent:'',value:'',addEventListener(){}});
   const get=selector=>{if(!nodes.has(selector))nodes.set(selector,element());return nodes.get(selector)};
   const button=element(),form=get('#loginForm');form.querySelector=()=>button;
   get('#loginEmail').value='reader@example.net';get('#loginPassword').value='fixture-password';
-  const ctx=vm.createContext({setTimeout,clearTimeout,cloudReady:false,document:{querySelector:get},$:get,applyRememberedTheme(){},registrationControls(){},providerControls(){},bindFeatureAvailabilityView(){},featureAvailable:()=>enabled,featureUnavailableMessage:()=> 'Email/password sign-in is currently turned off.',auth:{currentUser:null},
+  const ctx=vm.createContext({setTimeout,clearTimeout,cloudReady:false,document:{querySelector:get},$:get,applyRememberedTheme(){},registrationControls(){},providerControls(){},bindFeatureAvailabilityView(_element,render){renderAvailability=render},featureAvailable:()=>enabled,featureUnavailableMessage:()=> 'Email/password sign-in is currently turned off.',auth:{currentUser:null},
    requireFeatureAvailable:async()=>{if(mode==='disabled-during-preflight')enabled=false;if(!enabled)throw Error('Email/password sign-in is currently turned off.')},sdk:{signInWithEmailAndPassword:async()=>{signIns++}}});
   vm.runInContext(source.slice(source.indexOf("function loginScreen(message='')"),source.indexOf('function cloudPanel()'))+';loginScreen()',ctx);
-  assert.equal(button.disabled,mode==='disabled');await form.onsubmit({preventDefault(){}});
+  assert.equal(button.disabled,mode==='disabled');assert.equal(form.hidden,mode==='disabled','Admin-disabled email form is hidden');assert.equal(get('#emailLoginAvailability').hidden,true,'No disabled-email stub is shown');await form.onsubmit({preventDefault(){}});
   assert.equal(signIns,mode==='enabled'?1:0,'Disabled email login cannot reach Firebase');
-  if(mode!=='enabled')assert.equal(button.disabled,true);
+  if(mode!=='enabled'){assert.equal(button.disabled,true);assert.equal(form.hidden,true);enabled=true;renderAvailability();assert.equal(form.hidden,false,'Re-enabling email restores its form without a rebuild')}
+ }
+ // Render the real public/account provider controls; visibility never changes provider records.
+ function element(tag='div'){
+  const el={tagName:tag,children:[],dataset:{},isConnected:true,hidden:false,disabled:false,textContent:'',className:'',
+   append(...children){this.children.push(...children)},replaceChildren(...children){this.children=children},setAttribute(key,value){this[key]=value},remove(){this.isConnected=false}};
+  Object.defineProperty(el,'innerHTML',{set(value){this.html=value;this.children=[]},get(){return this.html||''}});
+  return el;
+ }
+ for(const platform of ['web','ios','android','unsupported']){
+  const flags={...defaults,facebook:true},views=new Map(),user={uid:'reader',providerData:['password','google.com','apple.com','facebook.com'].map(providerId=>({providerId}))};
+  const original=same(user),login=element(),account=element();
+  const ctx=vm.createContext({document:{createElement:element},featureAvailable:key=>flags[key]===true,featureAvailabilityReady:()=>true,
+   refreshFeatureAvailability:async()=>config(0,flags),bindFeatureAvailabilityView:(el,render)=>views.set(el,render),statusBadge:value=>Object.assign(element('span'),{textContent:value}),auth:{currentUser:user},
+   Capacitor:{isNativePlatform:()=>platform!=='web',getPlatform:()=>platform}});
+  vm.runInContext(source.slice(source.indexOf('function providerFor(id)'),source.indexOf('function parseGoodreadsCSV(')),ctx);
+  ctx.login=login;ctx.account=account;vm.runInContext('providerControls(login,false,false);providerControls(account,true,false)',ctx);
+  const buttons=()=>login.children.filter(el=>el.tagName==='button');
+  const rows=()=>account.children[0].children.filter(el=>el.className==='row spread linked-method-row');
+  assert.equal(buttons().length,3);assert.equal(rows().length,4);
+  if(platform==='unsupported')assert.ok(buttons().every(el=>el.disabled),'Enabled but unsupported platform methods remain visible and disabled');
+  flags.facebook=false;views.get(login)();views.get(account)();
+  assert.equal(buttons().some(el=>el.textContent.includes('Facebook')),false,'Admin-disabled public Facebook entry is absent');
+  assert.equal(rows().some(row=>row.children[0].textContent==='Facebook'),false,'Admin-disabled linked Facebook row is absent');
+  flags.emailPassword=false;views.get(account)();
+  assert.equal(rows().some(row=>row.children[0].textContent==='Email'),false,'Admin-disabled email account row is absent');
+  assert.deepEqual(same(user),original,'Hiding a linked method must not unlink it or change the session');
+  flags.emailPassword=true;flags.google=flags.apple=false;views.get(login)();
+  assert.equal(login.hidden,true);assert.deepEqual(login.children,[],'No empty social-provider heading or layout gap remains');
+  flags.google=true;views.get(login)();assert.equal(login.hidden,false);assert.equal(buttons().length,1,'Re-enabled providers appear from the existing live refresh listener');
  }
  // An initial settings read must not redraw an active unlink confirmation.
  let finishPreparation,renders=0;
@@ -65,5 +94,5 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
  panelContext.unlinkBusy=true;finishPreparation(config(0));await tick();assert.equal(renders,1,'Pending unlink form must survive settings-read completion');assert.equal(panel._featureAvailabilityDirty,true);
  assert.match(source,/initializeFeatureAvailability\(\);const actionParams/);
  assert.match(source,/addEventListener\?\.\('visibilitychange',refresh\)/);
- console.log('PASS: default-off integrations, validated persistent cache, coalescing, fresh-read requirements, outage fallback, stale-response rejection and OAuth preparation');
+ console.log('PASS: default-off integrations, validated persistent cache, coalescing, fresh-read requirements, outage fallback, stale-response rejection, OAuth preparation and hidden admin-disabled login methods');
 })().catch(error=>{console.error(error);process.exitCode=1});

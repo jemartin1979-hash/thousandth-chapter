@@ -8,6 +8,9 @@ const start = source.indexOf('function bindFeatureAvailabilityAdmin(');
 const end = source.indexOf('function invitationPanel(', start);
 assert.ok(start >= 0 && end > start, 'actual admin helper is available');
 const helper = source.slice(start, end);
+const invitationEnd = source.indexOf('function isBetaOwner(', end);
+assert.ok(invitationEnd > end, 'actual Admin Panel renderer is available');
+const invitationHelper = source.slice(end, invitationEnd);
 const themeSource = source.match(/^const themes=.*$/m)[0];
 const lavender = new Function(themeSource + ';return themes.Lavender')();
 
@@ -74,7 +77,54 @@ const lavender = new Function(themeSource + ';return themes.Lavender')();
         await panel.getByLabel('Facebook', {exact:true}).uncheck();
         assert.equal(await save.isDisabled(), true);
         assert.notEqual((await appearance()).fill, 'rgb(33, 122, 61)');
-        console.log('PASS ' + engine.name() + ': five admin toggles, safe defaults, 375px layout, spaced actions and muted/green Save states');
+        await page.locator('#app').evaluate(app => app.replaceChildren());
+        await page.addScriptTag({content:`
+          const $=selector=>document.querySelector(selector),cloudUser=user,sdk={getApp:()=>({})};
+          const normalizedEmail=value=>String(value).trim().toLowerCase();
+          window.confirm=message=>{window.adminConfirmation=message;return true};
+          window.adminApi=async data=>{
+            if(data.action==='getFeatureAvailability')return currentFeatureAvailability();
+            if(data.action==='list')return {mode:'invite',next:'',requests:[{email:'request@example.test'}],roster:[{email:'roster@example.test',status:'approved'}],entries:[
+              {email:'invited@example.test',status:'pending',platforms:['web'],emailStatus:'sent'},
+              {email:'revoked@example.test',status:'revoked',hasAccount:true,platforms:['ios'],emailStatus:'sent'},
+              {email:'accepted@example.test',status:'accepted',platforms:['android'],emailStatus:'sent'}
+            ]};
+            if(data.action==='members')return {next:'',members:[
+              {uid:'owner',email:'owner@example.test',owner:true,enabled:true},
+              {uid:'enabled',email:'enabled@example.test',enabled:true},
+              {uid:'disabled',email:'disabled@example.test',enabled:false,restorable:true}
+            ]};
+            if(data.action==='approve')return new Promise(resolve=>{window.finishAdminApproval=()=>resolve({})});
+            throw Error('Unexpected fixture action: '+data.action);
+          };
+          async function firebaseModule(){return {getFunctions:()=>({}),httpsCallable:()=>async data=>({data:await window.adminApi(data)})}};
+          ${invitationHelper}
+          invitationPanel();window.adminPanel=document.querySelector('#app > .card');
+        `});
+        await page.evaluate(() => window.adminPanel._loadBeta());
+        const admin=page.locator('#app > .card');
+        async function assertDecisionLabels(labels,color){
+          for(const label of labels){
+            const buttons=admin.getByRole('button',{name:label,exact:true});
+            assert.ok(await buttons.count()>0,'Actual '+label+' control is rendered');
+            assert.ok((await buttons.evaluateAll(nodes=>nodes.map(button=>({disabled:button.matches(':disabled'),color:getComputedStyle(button).backgroundColor})))).every(state=>!state.disabled&&state.color===color),engine.name()+' '+label+' uses its enabled decision color');
+          }
+        }
+        const positive=['Approve','Approve Tester Email','Approve Verified Tester','Restore App Access'];
+        const negative=['Decline','Remove Pending Approval','Cancel Invitation','Revoke App Access'];
+        await assertDecisionLabels(positive,'rgb(33, 122, 61)');
+        await assertDecisionLabels(negative,'rgb(165, 44, 54)');
+        assert.ok(!['rgb(33, 122, 61)','rgb(165, 44, 54)'].includes(await admin.getByRole('button',{name:'Refresh List',exact:true}).evaluate(button=>getComputedStyle(button).backgroundColor)),'Refresh stays neutral');
+        await admin.getByRole('button',{name:'Approve',exact:true}).click();
+        await page.waitForFunction(() => typeof window.finishAdminApproval==='function');
+        assert.match(await page.evaluate(()=>window.adminConfirmation),/Approve app access for request@example\.test/,'Existing approval confirmation is preserved');
+        const busyDecisions=await admin.locator('button[data-confirm-action],button[data-destructive-action]').evaluateAll(nodes=>nodes.map(button=>({disabled:button.matches(':disabled'),fill:getComputedStyle(button).backgroundColor,opacity:Number(getComputedStyle(button).opacity)})));
+        assert.ok(busyDecisions.length>0&&busyDecisions.every(button=>button.disabled&&button.opacity<1&&!['rgb(33, 122, 61)','rgb(165, 44, 54)'].includes(button.fill)),'All decisions are disabled and muted during approval');
+        await page.evaluate(() => window.finishAdminApproval());
+        await page.waitForFunction(() => document.querySelector('#app > .card [data-status]').textContent==='Tester status updated.');
+        await assertDecisionLabels(positive,'rgb(33, 122, 61)');
+        await assertDecisionLabels(negative,'rgb(165, 44, 54)');
+        console.log('PASS ' + engine.name() + ': five admin toggles, safe defaults, 375px layout, spaced actions, green approvals, red declines and muted pending decisions');
       } finally { await page.close(); }
     } finally { await browser.close(); }
   }

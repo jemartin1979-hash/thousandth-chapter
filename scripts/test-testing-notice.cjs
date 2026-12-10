@@ -67,6 +67,7 @@ async function verifyNotice(engine) {
     await page.goto(origin + '/index.html', { waitUntil: 'commit' });
     await page.locator('#testingNotice[open]').waitFor();
     assert.equal(await acknowledge.isDisabled(), true);
+    assert.notEqual(await acknowledge.evaluate(button=>getComputedStyle(button).backgroundColor),'rgb(33, 122, 61)','Unavailable acknowledgment stays muted');
     assert.equal(await page.locator('.startup-status').count(),0);
     startScript();
     await heading.waitFor();
@@ -84,6 +85,7 @@ async function verifyNotice(engine) {
     assert.equal(policyChecks, 0);
 
     const bounds = await acknowledge.boundingBox();
+    assert.equal(await acknowledge.evaluate(button=>getComputedStyle(button).backgroundColor),'rgb(33, 122, 61)','Enabled acknowledgment follows the app-wide green policy');
     assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 321 &&
       bounds.y >= -1 && bounds.y + bounds.height <= 361, 'Button must fit on a short phone screen');
     await acknowledge.focus();
@@ -91,6 +93,7 @@ async function verifyNotice(engine) {
     await page.waitForFunction(() => typeof window.notifyAuth === 'function');
     const opening = notice.getByRole('button', { name: 'Opening…' });
     assert.equal(await opening.isDisabled(), true);
+    assert.notEqual(await opening.evaluate(button=>getComputedStyle(button).backgroundColor),'rgb(33, 122, 61)','Busy acknowledgment returns to muted styling');
     assert.equal(await notice.isVisible(), true);
     assert.equal(await notice.locator('img[src="icon-192.png"]').count(), 1);
     assert.equal(await page.locator('#app img:not(#testingNotice img)').count(), 0);

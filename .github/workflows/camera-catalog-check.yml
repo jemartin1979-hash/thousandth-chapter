@@ -16,6 +16,8 @@ jobs:
       - run: npm install --no-save playwright@1.57.0
       - name: Verify native release configuration
         run: python3 -B scripts/test-native-release-config.py
+      - name: Verify TestFlight availability and delivery safeguards
+        run: python3 -B scripts/test-testflight-verification.py
       - run: npm run check
       - name: Verify delivered-price quote matching
         run: node --test scripts/test-replacement-quote.cjs
@@ -39,6 +41,8 @@ jobs:
         run: node scripts/test-manage-browser.cjs
       - name: Verify consistent collection pills on library and detail pages
         run: node scripts/test-collection-pills-browser.cjs
+      - name: Verify library pages, sticky navigation and shared-book actions
+        run: node scripts/test-library-pagination-browser.cjs
       - name: Verify notification action layout and primary button colors
         run: node scripts/test-notification-actions-browser.cjs
       - name: Verify enabled green and disabled muted confirmation actions

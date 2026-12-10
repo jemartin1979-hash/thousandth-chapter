@@ -101,7 +101,7 @@ exports.sendAccountEmail = onCall({region:'us-central1',secrets:[apiKey],maxInst
 });
 
  // Status emails are server-generated only, with fixed templates and no arbitrary recipient/body.
-const APP_URL='https://thousandth-chapter-dev.web.app/';
+const APP_URL='https://app.thethousandthchapter.com/';
 const NOTICE={
   pending:['accounts','Your access request was received','Your email is verified and your access request is awaiting approval. We will email you when a decision is made.'],
   declined:['accounts','Your access request was declined','Your access request was declined. You do not have access to a library at this time.'],

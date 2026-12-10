@@ -9,3 +9,14 @@ assert(match(own,{mode:'owned',genre:'Fantasy',author:'Author A',year:'2024',fea
 assert(!match(own,{mode:'owned',genre:'Mystery'}));assert(match(shared,{mode:'tbr',format:'ebook',search:'james'}));assert(!match(shared,{mode:'owned'}));assert(!match(shared,{mode:'favorites'}));assert(!match(shared,{mode:'all',status:'Finished'}));assert(match(shared,{mode:'all',year:'2020'}));assert(!match(shared,{mode:'all',year:'2024'}));
 assert(!source.includes('function publishShare'));assert(!source.includes('function startGuest'));assert(!source.includes('function sharingPanel'));assert(source.includes('b.sourceId?connectedBookRow(b):bookRow(b)'));
 console.log('PASS: combined library filters, shared read-only rendering, private reading filters and public sharing removal');
+for(const total of [0,1,25,26,50,51,63]){
+ const rows=Array.from({length:total},(_,id)=>({id})),pages=Math.max(1,Math.ceil(total/25));
+ for(const requested of [-2,0,1,2,3,100,NaN,Infinity]){
+  const page=ctx.libraryPage(rows,requested),expected=Math.min(pages,Number.isFinite(requested)?Math.max(1,Math.floor(requested)):1);
+  assert.equal(page.page,expected);assert.equal(page.pages,pages);assert.equal(page.total,total);assert.ok(page.items.length<=25);
+  assert.deepEqual(Array.from(page.items,b=>b.id),rows.slice((expected-1)*25,expected*25).map(b=>b.id));
+  assert.equal(page.start,total?(expected-1)*25+1:0);assert.equal(page.end,Math.min(total,expected*25));
+ }
+}
+assert(match(own,{mode:'owned',page:3}),'Page metadata does not change filter eligibility');
+console.log('PASS: 25-book page boundaries, ranges, empty results, invalid requests and shrinking-result clamping');

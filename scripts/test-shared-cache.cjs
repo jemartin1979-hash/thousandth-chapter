@@ -1,0 +1,23 @@
+const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('node:vm');
+const s=fs.readFileSync('app.js','utf8');
+const block=s.slice(s.indexOf('const SHARED_CHECK_MS='),s.indexOf('let connectedCache=null'));
+const ctx=vm.createContext({equalCanonical:(a,b)=>JSON.stringify(a)===JSON.stringify(b),sharedRowScope:k=>({recent:'recent',finished:'readHistory',reading:'readingStatus',tbr:'tbr',wishlist:'wishlist'})[k]});
+vm.runInContext(block,ctx);
+const create=vm.runInContext('createConnectedCache',ctx);
+(async()=>{
+ let time=1000,allowed=true,online=true,active=true,granted=['owned','tbr'],disk=null,calls=[],title='First';
+ const call=async data=>{calls.push(data);if(data.action==='list')return {connections:allowed?[{id:'abc',direction:'incoming',status:'accepted',libraryName:'Reader',collections:granted}]:[]};if(data.action==='view'){if(!allowed)throw Object.assign(Error('revoked'),{code:'functions/permission-denied'});return {books:data.cursor?[{title:'Second',owned:true,tbr:true}]:[{title,owned:true,tbr:false}],nextCursor:data.cursor?null:'next',collections:granted,libraryName:'Reader'}};throw Error('Unexpected request')};
+ const opts={call,read:async()=>disk,write:async v=>{disk=v},active:()=>active,online:()=>online,homeRows:()=>[{source:'abc',kind:'tbr'}],now:()=>time};
+ let cache=create(opts);const a=cache.refresh(),b=cache.refresh();assert.equal(a,b,'coalesced startup requests');await a;
+ assert.equal(cache.snapshot().entries[0].rows.length,2);assert.equal(cache.getHome({source:'abc',kind:'tbr'}).books.length,1);assert.equal(calls.filter(c=>c.action==='view').length,2);
+ calls=[];await cache.refresh();await cache.refresh();assert.equal(calls.length,0,'no repeated network requests while navigating');
+ cache=create(opts);assert.equal(cache.snapshot().entries.length,0,'never display persisted rows before online authorization');await cache.refresh();assert.equal(calls.filter(c=>c.action==='view').length,1,'cold restart verifies first page and reuses full local snapshot');
+ calls=[];time+=60001;await cache.refresh();assert.equal(calls.filter(c=>c.action==='view').length,1,'normal authorization check does not re-download later pages');
+ calls=[];time+=600001;await cache.refresh();assert.equal(calls.filter(c=>c.action==='view').length,2,'periodic full refresh');
+ title='Updated';calls=[];time+=60001;await cache.refresh();assert.equal(cache.snapshot().entries[0].rows[0].title,'Updated');assert.equal(calls.filter(c=>c.action==='view').length,2,'changed first page triggers full refresh');
+ online=false;assert.equal(cache.snapshot().entries.length,0);assert.equal(cache.getHome({source:'abc',kind:'tbr'}),null);
+ online=true;allowed=false;cache.invalidate();await cache.refresh();assert.equal(cache.snapshot().entries.length,0);assert.equal(disk.length,0,'revocation deletes persisted snapshots');
+ allowed=true;granted=['owned','tbr'];cache.invalidate();await cache.refresh();granted=['owned'];time+=60001;await cache.refresh();assert.equal(cache.getHome({source:'abc',kind:'tbr'}),null,'removed scope no longer displayed');
+ active=false;assert.equal(cache.snapshot().entries.length,0,'different account cannot see cached records');
+ console.log('PASS: proactive shared-library cache, persisted restart reuse, coalesced requests, permission revocation, scope change, and offline isolation');
+})().catch(e=>{console.error(e);process.exitCode=1});

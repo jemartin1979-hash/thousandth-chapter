@@ -430,7 +430,7 @@ dialog input:not([type=checkbox]):not([type=radio]),dialog select,dialog textare
 .library-tool-row{grid-auto-rows:1fr}
 .arc-pill{color:var(--headerInk,#fff);color:var(--ttc-button-foreground,var(--headerInk,#fff))}
 .manage-menu-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.manage-menu-heading h2{margin:0;min-width:0}
+.manage-menu-heading h2{margin:0;min-width:0;flex:1;line-height:1.2;font-size:clamp(16px,4.5vw,24px);overflow-wrap:anywhere}
 .more-rail .manage-menu-heading>button{flex:none;margin:0!important}
 /* Manage menu: a single right-aligned dropdown, not separate full-page buttons. */
 #moreTabList.manage-menu-list:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:0;position:absolute;top:calc(100% + 3px);right:0;left:auto;z-index:4;width:max-content;max-width:100%;max-height:60dvh;overflow-y:auto;overflow-x:hidden;margin:0;padding:4px 0;background:var(--green);color:var(--ttc-button-foreground,var(--headerInk));border:1px solid var(--ttc-card-foreground,var(--ink));border-radius:8px;box-shadow:0 5px 14px color-mix(in srgb,var(--ink) 20%,transparent)}
@@ -530,3 +530,24 @@ html:not(.native-ios):not(:has(#android-scroll-shell)) .more-rail{top:var(--ttc-
 .native-ios .more-rail,.native-android:has(#android-scroll-shell) .more-rail{top:0}
 .native-ios body > .play-update-notice,.native-android:has(#android-scroll-shell) body > .play-update-notice{flex:none}
 /* The initial testing notice and focused modal editors retain their existing behavior. */
+
+
+/* Confirmation actions have a literal green, independent of all theme palettes.
+   Keep existing geometry, click behavior, and theme-muted disabled styling. */
+:root{--ttc-confirm-green:#217a3d;--ttc-confirm-ink:#fff;--ttc-confirm-border:#165a2c}
+#app button[data-confirm-action]:enabled,dialog button[data-confirm-action]:enabled,#pushCategories button[data-confirm-action]:enabled,button[data-confirm-action][data-confirm-action][data-confirm-action]:enabled{
+ --ttc-action-fill:var(--ttc-confirm-green);--ttc-action-text:var(--ttc-confirm-ink);--ttc-action-border:var(--ttc-confirm-border);
+ background:var(--ttc-confirm-green)!important;color:var(--ttc-confirm-ink)!important;border-color:var(--ttc-confirm-border)!important
+}
+#app button[data-confirm-action]:disabled,dialog button[data-confirm-action]:disabled,#pushCategories button[data-confirm-action]:disabled,button[data-confirm-action][data-confirm-action][data-confirm-action]:disabled{
+ --ttc-action-fill:color-mix(in srgb,var(--ink) 13%,var(--card));--ttc-action-text:var(--ttc-card-foreground,var(--ink));--ttc-action-border:var(--ink);
+ background:var(--ttc-action-fill)!important;color:var(--ttc-action-text)!important
+}
+
+/* Keep the loan history actions together; pagination is a separate optional action. */
+.loan-history-more{justify-content:center}.loan-history-more:has(>button[hidden]){display:none}
+.loan-page .loan-history-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:stretch;width:100%;max-width:350px;margin:12px auto 4px;min-width:0}
+.loan-page .loan-history-actions>button{display:flex;align-items:center;justify-content:center;min-width:0;width:100%;min-height:36px!important;height:auto!important;margin:0!important;padding:6px 7px!important;white-space:normal;text-align:center;line-height:1.2!important}
+
+/* The About page follows the active theme and existing Manage scroll layout. */
+.about-panel{line-height:1.55}.about-brand{text-align:center;margin:18px 0}.about-brand img{display:block;margin:0 auto;border-radius:17px}.about-brand p,.about-tagline{font-family:Georgia,serif;font-style:italic}.about-panel h4{font-family:Georgia,serif;margin:20px 0 6px;font-size:1.13rem}.about-panel blockquote{margin:18px 0;padding:12px 16px;border-inline-start:3px solid var(--gold);background:var(--paper);font:italic 1.1rem/1.5 Georgia,serif;color:var(--ink)}.about-footer{text-align:center;border-top:1px solid var(--line);margin-top:22px;padding-top:8px}.about-footer a{color:var(--ttc-card-foreground,var(--ink));text-decoration:underline;font-weight:600;display:inline-block;padding:8px}

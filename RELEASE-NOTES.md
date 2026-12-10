@@ -1,3 +1,18 @@
+# Version 1.20.5 — Confirmation button color correction (development candidate)
+
+- Added Manage > About for every tester, below Feedback & Support and above the owner-only Admin Panel. Includes the origin story, the meaning of the name, the app icon and tagline, installed version, and official website link. Content follows the active theme and existing pinned header layout.
+
+- Prefetch connected libraries after sign-in, regardless of selected page. Reuse authorized projected book snapshots in memory and IndexedDB across screen switches and app restarts; check access periodically, fail closed offline or on grant errors, and clear prior-account data on sign-out. Configured shared Home rows use the same cache where possible. The existing backend still requires paged reads for full refreshes; validate the first page every minute and refresh full snapshots at least every ten minutes while active or on explicit retry.
+
+- Lavender open-book ratings use the deeper purple (#69528e) instead of the light accent. Other themes are unchanged.
+- Borrowing & Lending Refresh and Clear History appear side by side, equally sized, centered and evenly spaced; More History remains a separate pagination action. Clear History retains its destructive styling and confirmation.
+
+- Rename Library Tools to Manage and show the active submenu in the pinned page heading, e.g. Manage > Account & Updates. The heading updates on section selection and wraps on narrow screens without overlapping the dropdown.
+
+- Enabled Save, Apply and OK buttons (including longer labels) use literal green #217a3d with white contrasting text, independent of the theme. Disabled buttons retain the muted theme palette and turn green only when enabled.
+- Preserve existing sticky action controls, placement, spacing and handlers. Other actions and destructive colors remain unchanged.
+- Browser validation checks all built-in themes and a custom theme, enabled/disabled transitions and inherited disabled fieldsets.
+
 # Version 1.20.4 — Consistent collection badges (development candidate)
 
 - Keep the branded main header visible while regular page content scrolls on Android, iOS and web; pin the Manage heading immediately beneath it. Full-screen modal editors and the startup notice retain their dedicated layouts.

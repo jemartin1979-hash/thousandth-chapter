@@ -5,15 +5,15 @@ const src = fs.readFileSync('app.js', 'utf8');
 const css = fs.readFileSync('style.css', 'utf8');
 const extract = (start, end) => src.slice(src.indexOf(start), src.indexOf(end, src.indexOf(start)));
 const sections = ['Collection Health', 'Library Valuation','Collection Statistics', 'Appearance & Themes','Personalize Your Library', 'My Profile',
-  'Connected Libraries', 'Back Up Your Library', 'Cloud Account', 'Feedback & Support', 'Admin Panel'];
-const groups=[['Collection Health'],['Collection Statistics','Library Valuation'],['My Profile','Personalize Your Library','Appearance & Themes'],['Connected Libraries'],['Back Up Your Library'],['Cloud Account'],['Feedback & Support'],['Admin Panel']];
+  'Connected Libraries', 'Back Up Your Library', 'Cloud Account', 'Feedback & Support', 'About The Thousandth Chapter', 'Admin Panel'];
+const groups=[['Collection Health'],['Collection Statistics','Library Valuation'],['My Profile','Personalize Your Library','Appearance & Themes'],['Connected Libraries'],['Back Up Your Library'],['Cloud Account'],['Feedback & Support'],['About The Thousandth Chapter'],['Admin Panel']];
 
 async function checkViewport(browser, platform) {
   const page = await browser.newPage({viewport: {width: 375, height: 550}});
   try {
     const native = platform !== 'web';
     const ios = platform === 'ios';
-    const main = '<header><h1>The Thousandth Chapter</h1></header><main id="app"><h2>Library Tools</h2>' +
+    const main = '<header><h1>The Thousandth Chapter</h1></header><main id="app"><h2>Manage</h2>' +
       sections.map((name, i) => '<section class="card"><h3>'+name+'</h3>' +
         '<p>Sample content</p>'.repeat(name === 'Feedback & Support' ? 1 : 100) + '</section>').join('') + '</main>';
     const shell = ios ? main.replace('<main id="app">','<div id="ios-scroll-shell"><main id="app">')+'</div>' : main;
@@ -30,6 +30,8 @@ async function checkViewport(browser, platform) {
     const list=rail.locator('.manage-menu-list');
     assert.equal(await list.isVisible(),false);
     assert.equal(await list.locator('button').first().textContent(),'Account & Updates');
+    assert.equal(await rail.locator('h2').textContent(),'Manage > Collection Health');
+    assert.deepEqual((await list.locator('button').allTextContents()).slice(-3),['Feedback & Support','About','Admin Panel']);
     // Clicking the title, card body, or bottom navigation dismisses the menu, without changing section.
     for(const target of [rail.locator('h2'),page.locator('.card:visible h3').first(),page.locator('#nav button')]){
       await menu.click();assert.equal(await list.isVisible(),true);assert.equal(await menu.getAttribute('aria-expanded'),'true');
@@ -41,7 +43,7 @@ async function checkViewport(browser, platform) {
     await menu.click();await menu.press('Escape');assert.equal(await list.isVisible(),false);
     for(const group of groups){
       const name=group[0];
-      const key=({'Collection Health':'health','Collection Statistics':'statistics','My Profile':'profile','Connected Libraries':'sharing','Back Up Your Library':'backup','Cloud Account':'account','Feedback & Support':'feedback','Admin Panel':'beta'})[name];
+      const key=({'Collection Health':'health','Collection Statistics':'statistics','My Profile':'profile','Connected Libraries':'sharing','Back Up Your Library':'backup','Cloud Account':'account','Feedback & Support':'feedback','About The Thousandth Chapter':'about','Admin Panel':'beta'})[name];
       // Use the real toggle handler without Playwright auto-scrolling the sticky button.
       // Check layout coordinates at a stable scroll offset, independently of pointer navigation tests above.
       await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
@@ -60,11 +62,24 @@ async function checkViewport(browser, platform) {
       assert.equal(geometry.position,'absolute');assert.equal(geometry.gap,'0px');assert.equal(geometry.border,'1px');
       assert.ok(geometry.details.every(i=>i.align==='center'&&i.border==='0px'&&i.radius==='0px'&&i.font===13&&i.height>=32&&Math.abs(i.width-geometry.details[0].width)<=1));
       assert.ok(geometry.width<=Math.max(...geometry.details.map(i=>i.textWidth))+36,platform+' longest-label width');
+      const selectedLabel=await list.locator('[data-more="'+key+'"]').textContent();
       await list.locator('[data-more="'+key+'"]').click();assert.equal(await list.isVisible(),false);assert.deepEqual(await page.locator('.card:visible h3').allTextContents(),group);
+      assert.equal(await rail.locator('h2').textContent(),'Manage > '+selectedLabel);
+      const titleBox=await rail.locator('h2').boundingBox(),toggleBox=await menu.boundingBox();assert.ok(titleBox.x+titleBox.width<=toggleBox.x,platform+' heading must not overlap menu');
       await page.evaluate(ios=>{(ios?document.querySelector('#ios-scroll-shell'):document.scrollingElement).scrollTop=900},ios);
       await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
       const box=await rail.boundingBox(),header=await page.locator('body > header').boundingBox();assert.ok(box.y>=header.y+header.height-2&&box.y+box.height<=550,platform+' sticky menu beneath fixed app header');
     }
+    await page.evaluate(()=>{document.querySelector('#app').innerHTML='<h2>Manage</h2>'});
+    await page.addScriptTag({content:"const nativeUpdateVersion='fixture-version',esc=String;"+extract('function aboutPanel(){','function feedbackPanel(){')+';aboutPanel();organizeMore();'});
+    await page.locator('.more-rail').getByRole('button',{name:'Menu',exact:true}).click();
+    assert.equal(await page.locator('#moreTabList [data-more=beta]').count(),0,'About is available without admin rights');
+    await page.locator('#moreTabList [data-more=about]').click();
+    assert.equal(await page.locator('.more-rail h2').textContent(),'Manage > About');
+    assert.match(await page.locator('.about-panel').innerText(),/1,000 books/);
+    assert.match(await page.locator('.about-panel').innerText(),/represents a journey/);
+    assert.match(await page.locator('.about-panel').innerText(),/Version fixture-version/);
+    assert.equal(await page.locator('.about-footer a').getAttribute('href'),'https://thethousandthchapter.com');
     await page.evaluate(() => {
       document.querySelector('#app').innerHTML='<div id="providerLogin"></div><div id="accountMethods"></div>';
     });

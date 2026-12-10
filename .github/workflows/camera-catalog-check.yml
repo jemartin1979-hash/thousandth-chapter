@@ -41,6 +41,8 @@ jobs:
         run: node scripts/test-collection-pills-browser.cjs
       - name: Verify notification action layout and primary button colors
         run: node scripts/test-notification-actions-browser.cjs
+      - name: Verify enabled green and disabled muted confirmation actions
+        run: node scripts/test-confirmation-colors-browser.cjs
       - name: Verify borrowing and lending actions on phone-sized screens
         run: node scripts/test-lending-browser.cjs
       - name: Check two published edition cross-references

@@ -115,4 +115,4 @@ The five-reader display minimum is separate from both the five Library Score fie
 3. Add safe missing-field enrichment, optional allowlisted contributions, and conflict review.
 4. Add confirmed work links and optional Community Rating contributions, then validate privacy and aggregate behavior before distribution.
 
-Keep Facebook and replacement-price Lookup work deferred. This design concerns bibliographic identification and enrichment.
+Owner decision: retire Facebook login permanently after checking that existing accounts retain another usable method. Replacement-price lookup remains a priority before public launch, but must remain disabled until the provider setup and delivered-price verification succeed. This design concerns bibliographic identification and enrichment; it does not activate shared catalog reads or rating contributions.

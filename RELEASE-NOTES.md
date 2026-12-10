@@ -1,6 +1,8 @@
-# Unreleased — Insurance Document Camera
+# Version 1.21.3 — Insurance Document Camera
 
 - Add private receipt and supporting-document camera capture, photo/PDF selection, preview and existing-photo recropping. Reuse adjustable crop corners/edges, perspective correction, rotation, optional shadow reduction and full-photo selection. Preserve the prior attachment if a retake or crop is canceled. Document crops retain up to 1600 pixels before existing attachment compression and validation; larger originals can still be linked privately. No changes to pricing lookup or authentication.
+
+Release scope: Facebook login is slated for permanent retirement after verifying existing accounts have another usable sign-in method. The shared catalog, Community Rating aggregation, live replacement pricing and production-scale load testing remain unfinished; none is activated by this release.
 
 # Version 1.21.2 — Library And Book Details Refinements
 

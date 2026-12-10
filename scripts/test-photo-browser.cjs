@@ -37,10 +37,11 @@ async function checkBookPhotoPicker(browser) {
     });
     const choose=page.getByRole('button',{name:'Choose Cover Photo',exact:true});
     const take=page.getByRole('button',{name:'Take Cover Photo',exact:true});
+    await page.getByRole('button',{name:'Set Cover Photo',exact:true}).click();
     await choose.waitFor();
     const boxes=await Promise.all([take.boundingBox(),choose.boundingBox()]);
-    assert.ok(Math.abs(boxes[0].y-boxes[1].y)<1 && boxes[1].x>=boxes[0].x+boxes[0].width,
-      'Both camera and gallery actions fit alongside one another at 320px');
+    assert.ok(Math.abs(boxes[0].x-boxes[1].x)<1 && boxes[1].y>=boxes[0].y+boxes[0].height,
+      'Both actions stack to the right of the cover at 320px');
     assert.equal(await page.locator('#photo').isVisible(),false);
     assert.equal(await page.getByLabel('Or Paste a Cover Image URL',{exact:true}).getAttribute('id'),'coverURL');
     const source = await page.evaluate(()=>{
@@ -64,10 +65,12 @@ async function checkBookPhotoPicker(browser) {
     const crop=page.getByRole('dialog',{name:'Crop Book Cover'});
     await crop.getByRole('button',{name:'Cancel',exact:true}).click();
     assert.equal(await preview.getAttribute('src'),original);
+    await page.getByRole('dialog',{name:'Cover Photo',exact:true}).getByRole('button',{name:'Cancel',exact:true}).click();
     await page.getByRole('button',{name:'Close',exact:true}).click();
     assert.equal(await page.locator('#modal').isVisible(),false);
     assert.deepEqual(errors,[],'Canceling the native picker or crop should leave the book untouched');
     await page.evaluate(()=>editBook('known',{},true));
+    await page.getByRole('button',{name:'Set Cover Photo',exact:true}).click();
     await pick(file);
     await crop.getByRole('button',{name:'Use Crop',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('#coverPreview img')?.getAttribute('src').startsWith('data:image/jpeg'));
@@ -75,8 +78,11 @@ async function checkBookPhotoPicker(browser) {
     await page.getByLabel('Or Paste a Cover Image URL').fill('http://example.test/cover.jpg');
     await page.getByRole('button',{name:'Use Image URL'}).click();
     assert.deepEqual(errors,['Enter a direct HTTPS image URL.']);
+    await page.getByRole('button',{name:'Apply Cover Photo',exact:true}).click();
     await page.evaluate(()=>{closeModal();editBook()});
     await page.getByRole('heading',{name:'Add Book'}).waitFor();
+    assert.equal(await choose.isVisible(),false);
+    await page.getByRole('button',{name:'Set Cover Photo',exact:true}).click();
     assert.equal(await choose.isVisible(),true);
   } finally {await page.close()}
 }

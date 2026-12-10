@@ -14,10 +14,30 @@ for attempt in {1..120}; do
     [.workflow_runs[] | select(.path == ".github/workflows/camera-catalog-check.yml")] |
     max_by(.id) | .conclusion // .status // "missing"')
   case "$state" in
-    success) exit 0 ;;
+    success) break ;;
     queued|in_progress|pending|requested|waiting|missing) sleep 10 ;;
     *) echo "::error::Catalog and client checks on $branch at $GITHUB_SHA ended with $state."; exit 1 ;;
   esac
 done
-echo "::error::No successful catalog and client checks on $branch at $GITHUB_SHA within twenty minutes."
-exit 1
+if [[ "$state" != success ]]; then
+  echo "::error::No successful catalog and client checks on $branch at $GITHUB_SHA within twenty minutes."
+  exit 1
+fi
+# The new sharing scopes cannot be released before their actual backend deploy.
+if [[ "$version" == 1.18.0 ]]; then
+  backend_sha=bd8e2d04338548adc5a89e79534fe14017008961
+  backend_run=48095129004
+  for attempt in {1..180}; do
+    status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$backend_run")
+    test "$(jq -r .head_sha <<< "$status")" = "$backend_sha"
+    case "$(jq -r '.conclusion // .status' <<< "$status")" in
+      success)
+        gh api "repos/$GITHUB_REPOSITORY/actions/runs/$backend_run/jobs" | jq -e '[.jobs[] | select(.name=="deploy" and .conclusion=="success") | .steps[] | select((.name=="Deploy affected mail functions with their existing secret bindings" or .name=="Deploy beta enrollment and notification functions") and .conclusion=="success")] | length==2'
+        exit 0 ;;
+      queued|in_progress|pending|requested|waiting) sleep 10 ;;
+      *) echo "::error::Required sharing backend deployment failed."; exit 1 ;;
+    esac
+  done
+  echo "::error::Required sharing backend deployment not verified."
+  exit 1
+fi

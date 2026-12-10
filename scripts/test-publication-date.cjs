@@ -1,0 +1,23 @@
+const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('node:vm');
+const src=fs.readFileSync('app.js','utf8'),css=fs.readFileSync('style.css','utf8');
+const start=src.indexOf('const publicationMonths='),end=src.indexOf('function bindPublicationDate(',start);
+assert.ok(start>=0&&end>start);
+const ctx=vm.createContext({});vm.runInContext(src.slice(start,end),ctx);
+const value=(...args)=>ctx.publicationDateValue(...args);
+const parts=v=>ctx.publicationDateParts(v);
+assert.equal(value('year','2024'),'2024');
+assert.equal(value('month','2024','03'),'2024-03');
+assert.equal(value('full','','','2024-02-29'),'2024-02-29');
+for(const v of ['1900-02-29','2023-02-29','2024-04-31','2024-00-01','0000-01-01','2024-13-01'])assert.equal(value('full','','',v),null);
+assert.equal(value('full','','','2000-02-29'),'2000-02-29');
+assert.equal(value('month','2024',''),null);
+assert.equal(value('year',''),null);assert.equal(value('year','0000'),null);
+assert.equal(value('unknown'),'');assert.equal(value('custom','','','','circa 1840–1845'),'circa 1840–1845');
+for(const [v,m,l] of [['2024','year','2024'],['2024-03','month','March 2024'],['2024-03-15','full','March 15, 2024'],['','unknown','Select publication date'],['circa 1840–1845','custom','circa 1840–1845']]){assert.equal(parts(v).mode,m);assert.equal(ctx.publicationDateLabel(v),l)}
+assert.equal(parts('2024-02-30').mode,'custom');
+assert.match(src,/bindPublicationDate\(form\);const acquiredField/);
+assert.match(src,/field\.type='hidden'/);assert.match(src,/trigger\.getBoundingClientRect\(\)/);
+assert.match(src,/field\.dispatchEvent\(new Event\('change',\{bubbles:true\}\)\)/);
+assert.match(css,/\.publication-date-field\{position:relative;width:100%/);
+assert.match(css,/dialog\.publication-date-popup\[open\].*background:var\(--card\)/);
+console.log('PASS: publication date precision, leap years, legacy dates, labels, anchor and theme bindings');

@@ -1,3 +1,15 @@
+# Version 1.20.2 — Book editor and collection health refinements (beta candidate)
+
+- Reorganized Add/Edit Book around a compact multi-select Collections dropdown and six core fields: Title, Author, ISBN, Genre, Format and Reading Status. Valid ISBN contributes to Collection Health but is not required to save.
+- Added Currently Reading selection synchronized with Reading Status, and mutually exclusive ownership/wishlist transitions. Separate copies can have separate records.
+- Replaced personal star ratings with theme-aware open-book icons, retained quarter ratings and added a clear action.
+- Added anchored publication date picker supporting year, month/year, full date and unknown, preserving legacy date strings.
+- Corrected series/volume applicability in the field-level audit without adding them to the score.
+- Improved Midnight status-label and goal progress contrast; updated Kindle+ terminology.
+- Automatically recheck email verification when the verification screen regains focus or visibility; manual check remains available. Native email deep links are not included in this build.
+- Community Rating is not included: secure aggregate storage, consent and privacy controls remain pending.
+- Candidate validation and store availability must be confirmed independently; existing beta access and distribution restrictions remain.
+
 # Version 1.19.2 — Unified Compact Buttons (beta candidate)
 
 - Actual button elements now render their own compact border and fill, replacing the inset pseudo-element face and oversized tap rectangle.

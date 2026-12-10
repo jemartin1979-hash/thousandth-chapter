@@ -446,3 +446,60 @@ button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corn
 .book-detail-list dd{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
 
 .acquired-date-row{display:flex;align-items:center;gap:8px;min-width:0;width:100%}.acquired-date-row>input{flex:1 1 0;min-width:0;max-width:100%;margin:0}.acquired-date-row>button{flex:0 0 auto;margin:0}
+
+
+/* Anchored publication date picker: the field uses the shared input theme and the panel uses the shared action theme. */
+.publication-date-field{position:relative;width:100%;min-width:0}
+.publication-date-field .publication-date-trigger{display:block;width:100%;min-width:0;appearance:none;-webkit-appearance:none;text-align:left;padding-inline-end:42px;text-overflow:ellipsis;cursor:pointer}
+.publication-date-icon{position:absolute;right:12px;top:50%;transform:translateY(-50%);display:flex;align-items:center;color:var(--ink);pointer-events:none}
+dialog.publication-date-popup[open]{box-sizing:border-box;padding:8px!important;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:15px;overflow:auto;overscroll-behavior:contain}
+.publication-date-popup::backdrop{background:transparent}
+.publication-date-panel{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:12px}
+.publication-date-heading{padding-bottom:10px;border-bottom:1px solid var(--line);flex-wrap:nowrap}
+.publication-date-heading h3{margin:0;min-width:0;font:600 1rem system-ui,sans-serif}
+.publication-date-options{display:grid;gap:7px}
+.publication-date-options label.check{margin:0;font-weight:400;display:flex;align-items:center;gap:8px;cursor:pointer}
+.publication-date-options input[type=radio]{width:auto;margin:0;accent-color:var(--green)}
+.publication-date-parts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.publication-date-parts>div{min-width:0}
+.publication-date-parts:has([data-date-month][hidden]){grid-template-columns:1fr}
+.publication-date-popup label:not(.check){margin:0 0 4px}
+.publication-date-popup input[type=date]{width:100%;min-width:0}
+.publication-date-actions{display:grid;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+.publication-date-actions button{width:100%;margin:0!important}
+.publication-date-secondary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.publication-date-popup [hidden]{display:none!important}
+
+
+/* Theme-aware book status labels and Midnight goal progress contrast. */
+.pill:not(.signed-pill){background:var(--ttc-pill-background,var(--paper));color:var(--ttc-pill-foreground,var(--ink))}
+.pill.arc-pill{color:var(--ttc-pill-foreground,var(--ink))}
+.bar.goal-progress{background:var(--ttc-goal-track,var(--line))}
+.bar.goal-progress i{background:var(--ttc-goal-fill,var(--gold))}
+.classic-dashboard .bar.goal-progress{background:var(--ttc-goal-track,color-mix(in srgb,var(--gold) 32%,var(--card)))}
+.classic-dashboard .bar.goal-progress i{background:var(--ttc-goal-fill,var(--green))}
+
+
+/* Add/Edit Book: compact multi-select collections and core fields first. */
+.book-collections-dropdown{width:100%;min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.book-collections-dropdown>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;list-style:none;cursor:pointer;padding:11px;min-height:44px;font-size:16px}
+.book-collections-dropdown>summary::-webkit-details-marker{display:none}
+.book-collections-dropdown>summary::after{content:"";flex:0 0 9px;width:9px;height:9px;border-right:2px solid var(--ink);border-bottom:2px solid var(--ink);transform:rotate(45deg);margin:0 3px 5px}
+.book-collections-dropdown[open]>summary::after{transform:rotate(225deg);margin-top:5px;margin-bottom:0}
+.book-collections-dropdown>summary:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:8px}
+#bookCollectionsSelected{min-width:0;overflow-wrap:anywhere}
+.book-collections-options{padding:4px 12px 10px;border-top:1px solid var(--line)}
+.book-collections-options .check{margin:0;min-height:40px;cursor:pointer}
+.book-collections-options .check input{width:auto;flex-shrink:0;accent-color:var(--green)}
+.book-core-fields{min-width:0}
+
+
+/* Personal rating: open books retain numeric quarter precision and use the active theme. */
+.star-strip,.star-edit button{color:var(--ttc-rating-accent,var(--gold))}
+.star-shape{aspect-ratio:48/44}
+.star-edit .star-shape{max-width:64px}
+.star-edit button:focus-visible{outline:2px solid var(--ttc-rating-accent,var(--gold));outline-offset:2px;border-radius:6px}
+.personal-rating-footer{display:grid;justify-items:center;gap:6px;margin:6px 0 12px}
+.personal-rating-number{text-align:center;margin:4px 0 12px;font-weight:600}
+.book-core-fields>h3{margin:16px 0 4px}
+.core-book-help{margin:0 0 6px}

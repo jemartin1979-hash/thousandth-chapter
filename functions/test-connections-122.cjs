@@ -7,7 +7,7 @@ const records=new Map([
  ['approvedUsers/owner',{enabled:true}],
  ['approvedUsers/reader',{enabled:true}],
 ]);
-const doc=p=>({path:p});
+const doc=p=>({path:p,get:async()=>({data:()=>records.get(p)})});
 const db={
  doc,
  collection:name=>({doc:id=>doc(name+'/'+id)}),

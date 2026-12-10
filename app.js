@@ -4005,7 +4005,7 @@ async function pushCall(action,token,uid){
  const result=await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),'nativePush',{timeout:15000})({action,token,platform:globalThis.Capacitor.getPlatform(),distribution:isIOSNative()?'ios':playDistribution?'androidPlay':'androidDev'});
  if(auth.currentUser?.uid!==uid)throw Error('Account changed.');return result.data;
 }
-function showPushStatus(message){pushMessage=message;const out=$('#pushStatus');if(out)out.textContent=message;const enable=$('#pushEnable'),test=$('#pushTest');const enabled=!!cloudUser?.uid&&pushLocal()?.uid===cloudUser?.uid;if(enable){enable.textContent=enabled?'Disable Notifications':'Enable Notifications';enable.disabled=pushBusy}if(test)test.disabled=pushBusy||!enabled}
+function showPushStatus(message){pushMessage=message;const out=$('#pushStatus');if(out)out.textContent=message;const enable=$('#pushEnable'),test=$('#pushTest');const enabled=!!cloudUser?.uid&&pushLocal()?.uid===cloudUser?.uid;if(enable){enable.textContent=enabled?'Disable Notifications':'Enable Notifications';enable.className=enabled?'danger':'';if(enabled){enable.setAttribute('data-destructive-action','');enable.removeAttribute('data-confirm-action')}else{enable.setAttribute('data-confirm-action','');enable.removeAttribute('data-destructive-action')}enable.disabled=pushBusy}if(test)test.disabled=pushBusy||!enabled}
 async function registerPushToken(uid,token){
  if(!cloudReady||cloudUser?.uid!==uid||auth.currentUser?.uid!==uid||!token)throw Error('Sign in to your library first.');
  const prior=pushLocal();
@@ -4103,7 +4103,7 @@ function pushPanel(){
  d.querySelector('#v122NotificationHistory').onclick=()=>globalThis.TTCCollectionIntelligence?.open?.('notifications');
  const plugin=pushPlugin();
  if(!plugin){d.insertAdjacentHTML('beforeend','<p class="muted">To receive push notifications, enable them in the Android or iPhone/iPad app.</p>');addPushPreferenceControls(d);return}
- d.insertAdjacentHTML('beforeend','<p id="pushStatus" role="status"></p><div class="push-device-actions"><button id="pushEnable"></button><button id="pushTest" class="secondary" data-confirm-action>Send Test Notification</button></div>');
+ d.insertAdjacentHTML('beforeend','<p id="pushStatus" role="status"></p><div class="push-device-actions"><button id="pushEnable"></button><button id="pushTest">Send Test Notification</button></div>');
  addPushPreferenceControls(d);const enabled=!!cloudUser?.uid&&pushLocal()?.uid===cloudUser?.uid;showPushStatus(pushMessage||(enabled?'Notifications enabled on this device.':'Notifications are off.'));
  async function run(action){if(pushBusy)return;pushBusy=true;showPushStatus('Working…');try{await queuePush(action)}catch(e){showPushStatus(e.message||'Notification setup failed. Try again.')}finally{pushBusy=false;showPushStatus(pushMessage)}}
  $('#pushEnable').onclick=()=>run(async()=>{const uid=cloudUser?.uid;if(pushLocal()?.uid===uid){await disableNativePush(uid);return}const prior=pushLocal();if(prior&&prior.uid!==uid){await plugin.deleteToken();savePushLocal(null)}let permission=(await plugin.checkPermissions()).receive;if(permission!=='granted')permission=(await plugin.requestPermissions()).receive;if(permission!=='granted')throw Error('Allow notifications in your device settings to enable alerts.');await prepareAndroidPushChannel();const {token}=await plugin.getToken();await registerPushToken(uid,token)});

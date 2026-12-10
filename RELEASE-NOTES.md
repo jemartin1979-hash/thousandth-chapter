@@ -1,3 +1,7 @@
+# Unreleased — Library Score Fields
+
+- Remove Reading Status from the fields that contribute to the Collection Health Score. The score now uses Title, Author(s), Valid ISBN, Genre / Categories and Format. Reading Status remains available as an optional field in Add/Edit Book and the reading journal, outside the core information group. Existing statuses and reading behavior are preserved.
+
 # Version 1.21.1 — Candidate: Interface Fixes And Refinements
 
 - Fix Series and Boxed Set fields carrying over from unrelated planned checklist entries when adding a new book manually or with the scanner. Only an existing saved book can resolve saved checklist memberships; explicit catalog values and legitimate saved links are preserved. Previously saved book records are not changed automatically.

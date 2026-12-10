@@ -3051,7 +3051,7 @@ function profileAppearancePanel(){
   if(leaving)return true;
   if(busy||photoBusy)return false;
   if(!dirty())return true;
-  const box=orgShell('Unsaved Changes','<p>Would you like to save your changes before leaving?</p><div class="profile-leave-actions"><button type="button" data-save-leave data-confirm-action>Save And Close</button><button type="button" class="secondary" data-discard data-destructive-action>Discard Changes</button><button type="button" class="secondary" data-stay>Cancel</button></div>');
+  const box=orgShell('Unsaved Changes','<p>Would You Like To Save Your Changes Before Leaving?</p><div class="profile-leave-actions"><button type="button" data-save-leave data-confirm-action>Save And Close</button><button type="button" data-discard data-destructive-action>Discard Changes</button><button type="button" class="primary theme-cancel" data-stay>Cancel</button></div>');box.classList.add('unsaved-changes-dialog');box.querySelector('.row.spread button')?.remove();
   box.querySelector('[data-stay]').onclick=()=>closeModal();
   box.querySelector('[data-discard]').onclick=()=>{closeModal();draft=clone(saved);fill();applyTheme(settings);proceed()};
   box.querySelector('[data-save-leave]').onclick=async()=>{closeModal();if(await save())proceed()};

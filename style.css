@@ -638,3 +638,9 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 /* Account and notification actions size to their labels, never to the card. */
 .cloud-account-card #cloudLogout,.cloud-account-card #cloudRetrySync,.cloud-account-card #cloudImport,.cloud-account-card .unlink-confirm .row>button{width:max-content;max-width:100%;flex:0 0 auto}
 #app .push-device-actions>button{width:max-content;max-width:100%;flex:0 0 auto}
+
+/* Match the longest label in each sign-in column without stretching the row. */
+.cloud-account-card .linked-method-management .linked-method-row{grid-template-columns:minmax(0,1fr) 13ch 10ch;column-gap:8px}
+.cloud-account-card .linked-method-row .connection-status{box-sizing:border-box;width:100%;min-width:0;text-align:center;justify-self:stretch;padding:3px 4px}
+.cloud-account-card .linked-method-row>button{box-sizing:border-box;width:100%;max-width:100%;min-width:0;text-align:center;justify-self:stretch;padding:5px 6px}
+@media(max-width:360px){.cloud-account-card .linked-method-management .linked-method-row{column-gap:5px}}

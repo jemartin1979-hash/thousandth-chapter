@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const src=fs.readFileSync('app.js','utf8');
+const startup=src.slice(src.indexOf('async function startCloud()'),src.indexOf('const themes='));
+assert(startup,'Startup function missing');
+const approval=startup.indexOf("if(enrollment!=='accepted')");
+const cache=startup.indexOf("if(isAndroidNative()&&savedState?.snapshot?.hasSettings");
+const server=startup.indexOf("const data=await offlineDeadline(pullCloud())");
+assert(approval>=0&&cache>approval&&server>cache,'Cached content must only appear AFTER confirmed server approval and BEFORE full cloud download');
+assert.match(startup,/profileComplete\(savedState\.snapshot\.settings\.userProfile\)/,'Incomplete profiles still require the original onboarding path');
+assert.match(startup,/Array\.isArray\(savedState\.snapshot\.books\)/);
+assert.match(startup,/if\(cloudUser\?\.uid===user\.uid\)refreshCloud\(true\)/,'Android cache path must refresh from cloud');
+assert.match(startup,/if\(networkFailure\(e\)&&savedState\?\.snapshot/,'Existing offline fallback must remain intact');
+assert.match(startup,/if\(isIOSNative\(\)\)\{await iosStartupDeadline\(auth\.authStateReady\(\)/,'iPad startup path must be unchanged');
+console.log('PASS: Android cached startup is approval-gated, profile-safe, refreshes in background and leaves iOS startup unchanged');

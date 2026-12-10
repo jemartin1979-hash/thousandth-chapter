@@ -1157,6 +1157,54 @@ async function fetchSearchBatch(s,providers=s.sources.filter(p=>!p.done&&!p.fail
  const rows=s.isbn?incoming.filter(b=>b.isbn&&normISBN(b.isbn)===s.isbn):incoming;
  mergeSearchBooks(s.results,rows);
 }
+
+/* Candidate review only uses currently authorized connected-library inventory.
+   Never disclose private membership or nonshared book records. */
+async function sharedLookupCandidates(q,mode,authorInput,isbn){
+ const cache=startConnectedCache();if(!cache)return [];
+ let state=cache.snapshot();
+ if(!state.ready&&navigator.onLine!==false){try{await cache.refresh();state=cache.snapshot()}catch{return []}}
+ const query=cleanSearchText(q),authorQuery=cleanSearchText(authorInput);
+ const records=[];
+ for(const entry of state.entries||[]){
+  const owner=state.connections.find(c=>c.id===entry.id&&c.status==='accepted'&&c.direction==='incoming');
+  if(!owner||!Array.isArray(entry.rows))continue;
+  for(const b of entry.rows){
+   if(!b?.title)continue;
+   const cleanTitle=cleanSearchText(b.title),cleanAuthor=cleanSearchText(b.author);
+   const identity=discoveryIdentity(b);
+   const exactIsbn=!!(isbn&&identity.isbn===isbn);
+   const exactTitle=!!(query&&cleanTitle===query);
+   const titleAuthor=mode==='title-author'&&exactTitle&&(!authorQuery||cleanAuthor===authorQuery);
+   const partial=(mode==='author'?cleanAuthor.includes(query):mode==='title-author'?cleanTitle.includes(query)&&(!authorQuery||cleanAuthor.includes(authorQuery)):cleanTitle.includes(query)||cleanAuthor===query);
+   const score=exactIsbn?0:titleAuthor?1:exactTitle?2:partial&&query.length>=3?3:99;
+   if(score===99||(isbn&&!exactIsbn))continue;
+   records.push({book:b,source:owner,score});
+  }
+ }
+ return records.sort((x,y)=>x.score-y.score||String(x.book.title).localeCompare(String(y.book.title))).slice(0,8);
+}
+async function confirmSharedLookupCandidate(candidates){
+ const html='<p class="muted">This book may already be in a connected library. Confirm the correct edition or search online instead.</p><div class="shared-lookup-candidates">'+candidates.map(({book:b,source},i)=>'<div class="shared-lookup-option">'+cover(b)+'<div><strong>'+esc(b.title)+'</strong><small>'+esc(b.author||'Unknown Author')+'</small><small>'+esc(b.isbn||'ISBN Not Available')+'</small><small>'+esc(source.libraryName||'Connected Library')+'</small></div><button type="button" data-shared-yes="'+i+'" data-confirm-action>Yes</button></div>').join('')+'</div><div class="shared-lookup-actions"><button type="button" class="secondary" data-shared-no>No — Search Online</button></div>';
+ const {dialog,result,finish}=openPhotoDialog('Is This Your Book?',html);
+ dialog.querySelectorAll('[data-shared-yes]').forEach(b=>b.onclick=()=>finish(Number(b.dataset.sharedYes)));
+ dialog.querySelector('[data-shared-no]').onclick=()=>finish(null);
+ return result;
+}
+async function sharedBookPrefill(entry){
+ const allowed=['title','author','isbn','genre','format','publisher','published','pages','series','boxedSet','volume','language','edition','cover'];
+ const info={};for(const key of allowed)if(entry.book[key]!==undefined&&entry.book[key]!==null&&entry.book[key]!=='')info[key]=entry.book[key];
+ const identity=discoveryIdentity(info);
+ if(navigator.onLine===false)return info;
+ try{
+  const terms={q:info.title||info.isbn,mode:info.title?'title-author':'isbn',title:info.title||'',author:info.author||'',isbn:identity.isbn};
+  const responses=await Promise.allSettled(['google','openlibrary'].map(name=>fetchSearchSource(terms,{name,offset:0})));
+  const matches=responses.flatMap(r=>r.status==='fulfilled'?r.value.rows:[]).filter(candidate=>discoveryMatch(info,candidate));
+  const preferred=matches.find(candidate=>identity.isbn&&discoveryIdentity(candidate).isbn===identity.isbn)||matches[0];
+  if(preferred)for(const key of allowed)if((info[key]===undefined||info[key]===null||info[key]==='')&&preferred[key]!==undefined&&preferred[key]!==null&&preferred[key]!=='')info[key]=preferred[key];
+ }catch{/* Shared bibliographic data remains usable if catalogs fail. */}
+ return info;
+}
 async function lookup(q,mode='auto',authorInput=''){
  const out=$('#lookupResults'),seq=++lookupSequence;if(!out)return;q=String(q).trim();const raw=cleanISBN(q),isbn=(mode==='isbn'||mode==='auto'||mode==='asin')&&/^[0-9X\s-]+$/i.test(q)&&validISBN(raw)?normISBN(raw):null;
  if(!q){out.textContent='Enter a book title, author or ISBN.';return}
@@ -1166,6 +1214,18 @@ async function lookup(q,mode='auto',authorInput=''){
  if(globalThis.navigator?.onLine===false){if(isbn){editBook(null,{isbn});return}if(identifier?.field==='amazon'){editBook(null,{asin:identifier.value,format:'eBook'});return}out.textContent='Book databases require internet. Enter your book manually; it will sync when connected.';return}
  if(mode==='isbn'&&!isbn){out.textContent='Enter a valid ISBN-10 or ISBN-13 (check all digits).';return}
  if(mode==='asin'&&!isbn&&!identifier){out.textContent='Enter a 10-character ASIN.';return}
+ // Prefer explicitly shared inventory over third-party catalogs; pressing No continues below.
+ const candidates=await sharedLookupCandidates(q,mode,authorInput,isbn);
+ if(out.isConnected&&seq===lookupSequence&&candidates.length){
+  const choice=await confirmSharedLookupCandidate(candidates);
+  if(!out.isConnected||seq!==lookupSequence)return;
+  if(Number.isInteger(choice)&&choice>=0&&candidates[choice]){
+   out.textContent='Preparing Book Details…';
+   const prefill=await sharedBookPrefill(candidates[choice]);
+   if(!out.isConnected||seq!==lookupSequence)return;
+   editBook(null,prefill,false,true);return;
+  }
+ }
  const terms=searchTerms(q,mode,String(authorInput).trim());
  const s={q,...terms,mode,isbn,identifier,out,seq,results:[],sources:(identifier?['openlibrary']:['google','openlibrary']).map(name=>({name,offset:0,done:false,failed:false})),page:1,busy:false,aliasChecked:false};activeBookSearch=s;
  await showSearchPage(s,1);

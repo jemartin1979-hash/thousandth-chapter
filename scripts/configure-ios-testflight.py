@@ -4,7 +4,6 @@ import os
 import plistlib
 import re
 from pathlib import Path
-from native_auth_config import configure_ios_facebook
 
 root = Path('ios/App')
 app = root / 'App'
@@ -21,7 +20,7 @@ info.update({
     'NSCameraUsageDescription': 'Scan ISBN barcodes and take photos of book covers and signed pages.',
     'NSPhotoLibraryUsageDescription': 'Choose book cover and signature photographs for your personal library.',
 })
-configure_ios_facebook(info)
+# Facebook sign-in is retired: do not configure or initialize the native Facebook SDK.
 # Account holder confirmed the current App Store Connect answer is 'None of
 # the algorithms mentioned above'. Reassess whenever cryptography or dependencies change.
 export_exempt = os.environ.get('TTC_IOS_EXPORT_EXEMPT', 'true')
@@ -72,7 +71,7 @@ s = podfile.read_text()
 marker = '  capacitor_pods'
 assert marker in s, 'Unexpected Capacitor Podfile'
 s = re.sub(r"platform :ios, '[^']+'", "platform :ios, '15.0'", s)
-s = s.replace(marker, marker + "\n  pod 'CapacitorFirebaseAuthentication/Google', :path => '../../node_modules/@capacitor-firebase/authentication'\n  pod 'CapacitorFirebaseAuthentication/Facebook', :path => '../../node_modules/@capacitor-firebase/authentication'", 1)
+s = s.replace(marker, marker + "\n  pod 'CapacitorFirebaseAuthentication/Google', :path => '../../node_modules/@capacitor-firebase/authentication'", 1)
 # Xcode 27 rejects pod deployment targets below iOS 15. Preserve higher
 # dependency targets, and keep the application minimum unchanged at iOS 15.
 post_install = r'(?m)^(\s*post_install do \|installer\|[ \t]*\n)'
@@ -97,14 +96,11 @@ delegate = app / 'AppDelegate.swift'
 s = delegate.read_text()
 if 'import FirebaseCore' not in s:
     s = s.replace('import Capacitor', 'import Capacitor\nimport FirebaseCore', 1)
-if 'import FBSDKCoreKit' not in s:
-    s = s.replace('import Capacitor', 'import Capacitor\nimport FBSDKCoreKit', 1)
 # The Firebase configuration is only available for the registered app. Never
 # fabricate a firebase project or credentials for the compile-only build.
 marker = '        return true'
 assert marker in s
-s = s.replace(marker, '''        ApplicationDelegate.shared.application(application, didFinishLaunchingWithOptions: launchOptions)
-        if FirebaseApp.app() == nil, Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil {
+s = s.replace(marker, '''        if FirebaseApp.app() == nil, Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil {
             FirebaseApp.configure()
         }
 ''' + marker, 1)
@@ -127,6 +123,6 @@ s = s.replace(marker, """    func application(_ application: UIApplication, didR
 # Preserve Capacitor's callback for Google and other native plugins.
 callback = '        return ApplicationDelegateProxy.shared.application(app, open: url, options: options)'
 assert callback in s, 'Unexpected generated URL callback'
-s = s.replace(callback, '        if ApplicationDelegate.shared.application(app, open: url, sourceApplication: options[.sourceApplication] as? String, annotation: options[.annotation]) {\n            return true\n        }\n' + callback, 1)
+# Capacitor continues to handle native authentication callback URLs.
 delegate.write_text(s)
 print(f'iOS version {version}, build {build}; Firebase configuration present: {google.exists()}')

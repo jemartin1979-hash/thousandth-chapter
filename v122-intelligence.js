@@ -86,7 +86,7 @@
   }
   if(kind==='duplicates'){
    const groups=dups(a),marked=duplicateReviews(),unreviewed=groups.filter(g=>!marked[dupGroupId(g)]),reviewed=groups.filter(g=>marked[dupGroupId(g)]);
-   const groupMarkup=(g,i,acknowledged)=>'<section class="v122-group"><h3>'+(acknowledged?'Reviewed Copies ':'Possible Match ')+(i+1)+' · '+g.length+' Records</h3>'+g.map(card).join('')+'<p><button type="button" class="secondary" data-v122-dup="'+safe(dupGroupId(g))+'">'+(acknowledged?'Reopen Review':'Mark As Intentional Copies')+'</button></p></section>';
+   const groupMarkup=(g,i,acknowledged)=>'<section class="v122-group"><h3>'+(acknowledged?'Reviewed Copies ':'Possible Match ')+(i+1)+' · '+g.length+' Records</h3>'+g.map(card).join('')+'<p><button type="button" class="secondary" '+(acknowledged?'':'data-confirm-action')+' data-v122-dup="'+safe(dupGroupId(g))+'">'+(acknowledged?'Reopen Review':'Mark As Intentional Copies')+'</button></p></section>';
    return '<p class="muted">Potential duplicates are suggestions only. Different formats, signed copies and multiple owned copies can be legitimate. Review each record before deciding. Marking copies intentional only changes review status on this device; books are never merged or removed.</p><h3>Needs Review · '+unreviewed.length+'</h3>'+(unreviewed.map((g,i)=>groupMarkup(g,i,false)).join('')||'<p>No unreviewed duplicate groups.</p>')+'<h3>Reviewed Intentional Copies · '+reviewed.length+'</h3>'+reviewed.map((g,i)=>groupMarkup(g,i,true)).join('');
   }
   if(kind==='series'){

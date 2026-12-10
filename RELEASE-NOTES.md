@@ -1,3 +1,10 @@
+## v1.21.5 — iPad Recovery Diagnostic TestFlight Candidate
+
+- Isolate the v1.17.2 TestFlight-specific JavaScript startup path that coincides with the first failing physical-iPad build. The native TestFlight app is still properly signed and distributed; this test build disables only the in-app TestFlight startup/notice and update-path mode.
+- Retain all current library features, locally stored data, Firebase services, Google and Apple sign-in.
+- Remove unassigned template iOS app-icon images and validate the native app icon catalog.
+- **The physical iPad crash cause remains unconfirmed.** Do not declare the issue resolved without a successful test on the affected iPad. Preserve diagnostic report collection.
+
 ## v1.21.4 — Urgent iPad Startup Hotfix Candidate
 
 - Stop initializing the retired Facebook native SDK during iOS application startup.

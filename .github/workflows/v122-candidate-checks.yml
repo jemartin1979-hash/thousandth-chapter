@@ -26,6 +26,7 @@ jobs:
           node scripts/test-v122.cjs
           node functions/test-connections-122.cjs
           node functions/test-contributor-122.cjs
+          node functions-push/test-role-122.cjs
           npm run check
       - name: Build Web And Native Assets
         run: npm run build

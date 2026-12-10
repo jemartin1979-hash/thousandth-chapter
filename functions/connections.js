@@ -104,6 +104,17 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
     tx.update(ref,{status:'accepted',guestUid:uid,acceptedAt:stamp});return {status:'accepted'};
    });
   }
+  if(data.action==='editCollections'){
+   if(!Array.isArray(data.collections)||data.collections.length<1||data.collections.length>COLLECTIONS.length||data.collections.some(k=>!COLLECTIONS.includes(k))||new Set(data.collections).size!==data.collections.length)error('invalid-argument','Choose valid, nonduplicate shared lists.');
+   const next=COLLECTIONS.filter(k=>data.collections.includes(k));
+   return db.runTransaction(async tx=>{
+    const row=(await tx.get(ref)).data();
+    if(!row||row.ownerUid!==uid||row.status!=='accepted'||!row.guestUid||!await isApproved(tx,uid))error('permission-denied','Only the library owner can edit an accepted connection.');
+    if(!await isApproved(tx,row.guestUid))error('permission-denied','Recipient access is no longer valid.');
+    tx.update(ref,{collections:next,scopeUpdatedAt:stamp});
+    return {status:'updated',collections:next};
+   });
+  }
   if(data.action==='view'){
    const cursor=data.cursor;if(cursor!=null&&(typeof cursor!=='string'||!cursor.length||cursor.length>1500||cursor.includes('/')||cursor==='.'||cursor==='..'))error('invalid-argument','Invalid page.');
    return db.runTransaction(async tx=>{

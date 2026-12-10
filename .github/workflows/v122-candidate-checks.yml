@@ -1,8 +1,9 @@
-name: v1.22.0 Candidate Checks
+name: v1.22.x Candidate Checks
 on:
   push:
     branches:
       - candidate-v1.22.0
+      - candidate-v1.22.1
   workflow_dispatch:
 jobs:
   candidate-checks:

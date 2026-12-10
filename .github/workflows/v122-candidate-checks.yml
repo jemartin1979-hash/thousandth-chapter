@@ -25,6 +25,7 @@ jobs:
           node --check v122-intelligence.js
           node scripts/test-v122.cjs
           node functions/test-connections-122.cjs
+          node functions/test-contributor-122.cjs
           npm run check
       - name: Build Web And Native Assets
         run: npm run build

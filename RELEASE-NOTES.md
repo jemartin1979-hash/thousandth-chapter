@@ -1,3 +1,16 @@
+# Version 1.21.2 — Library And Book Details Refinements
+
+- Place the cover on the left of Book Details, with normal-size Title and Author labels and larger centered values to its right. Move collection badges below the full row and remove the repeated Title and Author(s) from the detail list, which now starts with ISBN when present.
+- Slightly reduce horizontal badge padding throughout the app. Make Previous and Next equal compact widths based on Previous, with existing narrow-screen arrow fallback; retain clickable page numbers.
+
+- Remove Reading Status from the fields that contribute to the Collection Health Score. The score now uses Title, Author(s), Valid ISBN, Genre / Categories and Format. Reading Status remains available as an optional field in Add/Edit Book and the reading journal, outside the core information group. Existing statuses and reading behavior are preserved.
+- Tighten the vertical spacing around Clear Filters, the sticky page controls and the displayed-book range. Remove the redundant Filters Returned result-count line; the displayed range retains the total. Add directly selectable page numbers with the current page highlighted, showing all pages through seven and a compact window with ellipses for longer lists. Keep one sticky top pager and 25 books per page; the displayed range announces page and filter changes for screen readers.
+- Center Enter Book Manually and Add Series / Boxed Set in an evenly spaced action row on the Add page, with wrapping for narrow screens.
+- Show a small centered loading spinner immediately after Crop Existing Photo is selected, keep it visible while the image and crop editor prepare, and clear it on readiness, failure or cancellation. Prevent repeated taps and late results from reopening a replaced editor.
+- Identify the reader and library on shared-book cards and details. Wishlist matches list every matching owned source from currently accepted connections, with duplicate copies in the same library listed once. Display names come from the authorized connection profile and are not stored in book records.
+- Remove the visible View Only labels from shared books and shared Home lists while retaining existing access restrictions.
+- Document the proposed shared bibliographic catalog, ISBN-first confirmation flow, evidence-based book linking and optional community-rating contribution in docs/COMMUNITY-CATALOG.md. This is a design record; catalog lookup and rating aggregation are not enabled by this change.
+
 # Version 1.21.1 — Candidate: Interface Fixes And Refinements
 
 - Fix Series and Boxed Set fields carrying over from unrelated planned checklist entries when adding a new book manually or with the scanner. Only an existing saved book can resolve saved checklist memberships; explicit catalog values and legitimate saved links are preserved. Previously saved book records are not changed automatically.

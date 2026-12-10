@@ -10,8 +10,8 @@ assert.equal(ctx.seriesAuditApplicability({id:'b'},[{kind:'box',members:[{bookId
 assert.equal(ctx.seriesAuditApplicability({id:'b',series:'Example'},[]).volume,false);
 assert.equal(ctx.seriesAuditApplicability({id:'b'},[{kind:'series',members:[{bookId:'b',volume:2}]}]).volume,true);
 assert.equal(ctx.seriesAuditApplicability({id:'b',volume:0},[]).series,true);
-assert.match(s,/Only six core fields contribute/);assert.match(s,/T\('isbn','Valid ISBN',always,false/);assert.match(s,/delete values.currentlyReading/);
-console.log('PASS: open-book rating, quarter values, conservative series applicability and six-field score');
+assert.match(s,/Only five core fields contribute/);assert.match(s,/T\('isbn','Valid ISBN',always,false/);assert.match(s,/delete values.currentlyReading/);
+console.log('PASS: open-book rating, quarter values, conservative series applicability and five-field score');
 
 const themeStart=s.indexOf('function readableThemeForeground('),themeEnd=s.indexOf('function applyTheme(',themeStart);
 vm.runInContext(s.slice(themeStart,themeEnd),ctx);

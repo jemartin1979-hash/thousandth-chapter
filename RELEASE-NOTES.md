@@ -1,3 +1,12 @@
+# Version 1.22.1 — Android Account And Shared Library Startup Recovery
+
+- Retry transient shared-library connection lookup errors immediately on the next automatic refresh instead of throttling the failed startup lookup for a full interval.
+- Make Refresh Cloud Library force a fresh connected-library permission and book-cache refresh instead of being silently skipped by the cache interval.
+- Refresh Firebase linked sign-in method information when displaying the Account page and when manually refreshing, without changing the account or unlinking any provider.
+- Add regression coverage for a failed first shared-library lookup that recovers on the next retry, plus account-refresh and cache-refresh wiring.
+- Preserve account isolation, server-verified sharing permissions, existing local records, and current sign-in methods. This fix does not automatically sign in or expose data from other accounts.
+- Requires successful web, Android and iOS candidate checks before tester promotion.
+
 # Version 1.21.3 — Insurance Document Camera
 
 - Add private receipt and supporting-document camera capture, photo/PDF selection, preview and existing-photo recropping. Reuse adjustable crop corners/edges, perspective correction, rotation, optional shadow reduction and full-photo selection. Preserve the prior attachment if a retake or crop is canceled. Document crops retain up to 1600 pixels before existing attachment compression and validation; larger originals can still be linked privately. No changes to pricing lookup or authentication.

@@ -16,15 +16,34 @@
  const id=b=>String(b.id||'');
  const isOwned=b=>b.owned===true&&!b.borrowed;
  const titles=a=>a.map(b=>safe(name(b))).join('; ');
+ function canonicalISBN(raw){
+  const clean=String(raw||'').replace(/[^0-9X]/gi,'').toUpperCase();
+  if(/^97[89][0-9]{10}$/.test(clean)){
+   const sum=[...clean].reduce((n,c,i)=>n+Number(c)*(i%2?3:1),0);
+   return sum%10===0?clean:'';
+  }
+  if(/^[0-9]{9}[0-9X]$/.test(clean)){
+   const sum=[...clean].reduce((n,c,i)=>n+(c==='X'?10:Number(c))*(10-i),0);
+   if(sum%11!==0)return '';
+   const stem='978'+clean.slice(0,9),sum13=[...stem].reduce((n,c,i)=>n+Number(c)*(i%2?3:1),0);
+   return stem+String((10-sum13%10)%10);
+  }
+  return '';
+ }
+ const dupReviewStorage=()=>{const uid=typeof cloudUser!=='undefined'?cloudUser?.uid:'';return uid?'ttc-duplicate-reviews-v122-'+uid:''};
+ const dupGroupId=group=>group.map(b=>id(b)).sort().join('|');
+ function duplicateReviews(){try{const key=dupReviewStorage();if(!key)return {};const data=JSON.parse(localStorage.getItem(key)||'{}');return data&&typeof data==='object'&&!Array.isArray(data)?data:{}}catch{return {}}}
+ function setDuplicateReviewed(group,reviewed){const key=dupReviewStorage();if(!key)return;const data=duplicateReviews(),id=dupGroupId(group);if(reviewed)data[id]=Date.now();else delete data[id];const entries=Object.entries(data).filter(([,v])=>typeof v==='number'&&Date.now()-v<365*86400000).slice(-300);try{localStorage.setItem(key,JSON.stringify(Object.fromEntries(entries)))}catch{}}
+
  function dups(a){
   const groups=[],parent=new Map(a.map(b=>[id(b),id(b)]));
   const root=k=>{while(parent.get(k)!==k)k=parent.get(k);return k};
   const unite=(x,y)=>{x=root(x);y=root(y);if(x!==y)parent.set(y,x)};
   const byIdentifier=new Map(),byWork=new Map();
   for(const b of a){
-   const isbn=String(b.isbn||'').replace(/[^0-9X]/gi,'').toUpperCase();
-   const isbn13=isbn.length===10&&typeof normISBN==='function'?normISBN(isbn):isbn;
-   const key=isbn13.length>=10?'isbn:'+isbn13:'';
+   const isbn13=canonicalISBN(b.isbn);
+   const asin=String(b.asin||'').trim().toUpperCase();
+   const key=isbn13?'isbn:'+isbn13: /^[A-Z0-9]{10}$/.test(asin)?'asin:'+asin:'';
    const work=norm(b.title)+'|'+norm(b.author)+'|'+norm(b.edition)+'|'+norm(b.format);
    for(const [map,k] of [[byIdentifier,key],[byWork,norm(b.title)&&norm(b.author)?work:'']]){
     if(!k)continue;if(map.has(k))unite(id(b),map.get(k));else map.set(k,id(b));
@@ -50,7 +69,9 @@
    return '<div class="v122-stats">'+stat('Owned Books',owned.length)+stat('Physical Books',p.length)+stat('Authors',new Set(owned.map(b=>norm(b.author)).filter(Boolean)).size)+stat('Finished Books',done.length)+stat('Average Rating',ratings.length?(ratings.reduce((t,b)=>t+Number(b.rating),0)/ratings.length).toFixed(2):'—')+stat('Tracked Series',seriesGroups(owned).length)+'</div><h3>Top Genres</h3>'+bars(genres.slice(0,12))+'<h3>Reading By Year</h3>'+bars(byYear.slice(0,12));
   }
   if(kind==='duplicates'){
-   const groups=dups(a);return '<p class="muted">Potential duplicates are suggestions only. Different copies and editions may be intentional. No books are merged or removed automatically.</p>'+ (groups.length?groups.map((g,i)=>'<section class="v122-group"><h3>Possible Match '+(i+1)+' · '+g.length+' Records</h3>'+g.map(card).join('')+'</section>').join(''):'<p>No likely duplicates found.</p>');
+   const groups=dups(a),marked=duplicateReviews(),unreviewed=groups.filter(g=>!marked[dupGroupId(g)]),reviewed=groups.filter(g=>marked[dupGroupId(g)]);
+   const groupMarkup=(g,i,acknowledged)=>'<section class="v122-group"><h3>'+(acknowledged?'Reviewed Copies ':'Possible Match ')+(i+1)+' · '+g.length+' Records</h3>'+g.map(card).join('')+'<p><button type="button" class="secondary" data-v122-dup="'+safe(dupGroupId(g))+'">'+(acknowledged?'Reopen Review':'Mark As Intentional Copies')+'</button></p></section>';
+   return '<p class="muted">Potential duplicates are suggestions only. Different formats, signed copies and multiple owned copies can be legitimate. Review each record before deciding. Marking copies intentional only changes review status on this device; books are never merged or removed.</p><h3>Needs Review · '+unreviewed.length+'</h3>'+(unreviewed.map((g,i)=>groupMarkup(g,i,false)).join('')||'<p>No unreviewed duplicate groups.</p>')+'<h3>Reviewed Intentional Copies · '+reviewed.length+'</h3>'+reviewed.map((g,i)=>groupMarkup(g,i,true)).join('');
   }
   if(kind==='series'){
    const configured=typeof settings!=='undefined'&&Array.isArray(settings.seriesSets)?settings.seriesSets.filter(x=>x&&Array.isArray(x.members)&&typeof x.name==='string'):[];
@@ -90,7 +111,7 @@
   dlg.classList.add('v122-modal');
   dlg.innerHTML='<div class="row spread"><h2>Collection Intelligence</h2><button type="button" class="secondary" data-v122-close>Close</button></div>'+tabs()+'<div class="v122-content"></div>';
   dlg.showModal();dlg.querySelector('[data-v122-close]').onclick=()=>{dlg.close();dlg.classList.remove('v122-modal')};
-  function select(k){if(typeof cloudUser==='undefined'||cloudUser?.uid!==account){dlg.close();return}dlg.querySelectorAll('[data-v122-tab]').forEach(b=>{b.setAttribute('aria-selected',String(b.dataset.v122Tab===k));b.classList.toggle('active',b.dataset.v122Tab===k)});const el=dlg.querySelector('.v122-content');el.innerHTML=renderBody(k,own());const seriesManager=el.querySelector('[data-v122-series-manager]');if(seriesManager)seriesManager.onclick=()=>{dlg.close();dlg.classList.remove('v122-modal');if(typeof openOrganization==='function')openOrganization('series')};const allRead=el.querySelector('[data-v122-read]');if(allRead)allRead.onclick=()=>{writeInbox(readInbox().map(m=>({...m,read:true})));select('notifications')};const clear=el.querySelector('[data-v122-clear]');if(clear)clear.onclick=()=>{if(!confirm('Permanently clear notification history on this device?'))return;writeInbox([]);select('notifications')};el.querySelectorAll('[data-v122-book]').forEach(btn=>btn.onclick=()=>{const book=own().find(b=>id(b)===btn.dataset.v122Book);if(!book)return;dlg.close();dlg.classList.remove('v122-modal');if(typeof editBook==='function')editBook(book.id)})}
+  function select(k){if(typeof cloudUser==='undefined'||cloudUser?.uid!==account){dlg.close();return}dlg.querySelectorAll('[data-v122-tab]').forEach(b=>{b.setAttribute('aria-selected',String(b.dataset.v122Tab===k));b.classList.toggle('active',b.dataset.v122Tab===k)});const el=dlg.querySelector('.v122-content');el.innerHTML=renderBody(k,own());el.querySelectorAll('[data-v122-dup]').forEach(btn=>btn.onclick=()=>{const g=dups(own()).find(g=>dupGroupId(g)===btn.dataset.v122Dup);if(!g)return;setDuplicateReviewed(g,!duplicateReviews()[dupGroupId(g)]);select('duplicates')});const seriesManager=el.querySelector('[data-v122-series-manager]');if(seriesManager)seriesManager.onclick=()=>{dlg.close();dlg.classList.remove('v122-modal');if(typeof openOrganization==='function')openOrganization('series')};const allRead=el.querySelector('[data-v122-read]');if(allRead)allRead.onclick=()=>{writeInbox(readInbox().map(m=>({...m,read:true})));select('notifications')};const clear=el.querySelector('[data-v122-clear]');if(clear)clear.onclick=()=>{if(!confirm('Permanently clear notification history on this device?'))return;writeInbox([]);select('notifications')};el.querySelectorAll('[data-v122-book]').forEach(btn=>btn.onclick=()=>{const book=own().find(b=>id(b)===btn.dataset.v122Book);if(!book)return;dlg.close();dlg.classList.remove('v122-modal');if(typeof editBook==='function')editBook(book.id)})}
   dlg.querySelectorAll('[data-v122-tab]').forEach(b=>b.onclick=()=>select(b.dataset.v122Tab));select(kind);
  }
  function attach(){
@@ -102,5 +123,5 @@
  }
  const observer=new MutationObserver(()=>{if(!document.body)return;attach()});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{observer.observe(document.getElementById('app'),{childList:true,subtree:false});attach()});else{observer.observe(document.getElementById('app'),{childList:true,subtree:false});attach()}
- window.TTCCollectionIntelligence=Object.freeze({open,duplicates:dups,series:seriesGroups,recordNotification});
+ window.TTCCollectionIntelligence=Object.freeze({open,duplicates:dups,series:seriesGroups,recordNotification,canonicalISBN});
 })();

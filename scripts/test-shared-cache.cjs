@@ -22,6 +22,25 @@ const create=vm.runInContext('createConnectedCache',ctx);
  online=false;assert.equal(cache.snapshot().entries.length,0);assert.equal(cache.getHome({source:'abc',kind:'tbr'}),null);assert.equal(attributed().length,0);
  online=true;allowed=false;cache.invalidate();await cache.refresh();assert.equal(cache.snapshot().entries.length,0);assert.equal(disk.length,0,'revocation deletes persisted snapshots');assert.equal(attributed().length,0,'Revoked connections leave no attributed cards');
  allowed=true;granted=['owned','tbr'];cache.invalidate();await cache.refresh();granted=['owned'];time+=60001;await cache.refresh();assert.equal(cache.getHome({source:'abc',kind:'tbr'}),null,'removed scope no longer displayed');
+ // Android cold starts must retry a transient connection failure immediately,
+ // instead of silently suppressing automatic refreshes for the full check interval.
+ let attempts=0;
+ const cold=create({...opts,read:async()=>null,write:async()=>{},homeRows:()=>[],call:async data=>{
+  if(data.action==='list'){
+   attempts++;
+   if(attempts===1)throw Object.assign(Error('Token temporarily unavailable'),{code:'functions/unavailable'});
+   return {connections:[{id:'abc',direction:'incoming',status:'accepted',libraryName:'Reader',collections:['owned']}]};
+  }
+  return {books:[{title:'Recovered Book',owned:true}],collections:['owned'],libraryName:'Reader',nextCursor:null};
+ }});
+ await cold.refresh();
+ assert.equal(cold.snapshot().ready,false,'Transient startup error is not reported as disconnected access');
+ await cold.refresh();
+ assert.equal(attempts,2,'Next automatic retry must revalidate access without waiting a minute');
+ assert.equal(cold.snapshot().ready,true);
+ assert.equal(cold.snapshot().entries[0].rows[0].title,'Recovered Book');
+ assert.match(s,/startConnectedCache\(\)\?\.refresh\(force\)/,'Manual Refresh Cloud Library must force shared access revalidation');
+ assert.match(s,/sdk\.reload\(active\)/,'Account screen refreshes provider linkage from Firebase before showing connected status');
  active=false;assert.equal(cache.snapshot().entries.length,0,'different account cannot see cached records');assert.equal(attributed().length,0,'Different accounts cannot see previous reader names');
  console.log('PASS: proactive shared-library cache, persisted restart reuse, coalesced requests, permission revocation, scope change, and offline isolation');
 })().catch(e=>{console.error(e);process.exitCode=1});

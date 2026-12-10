@@ -74,7 +74,7 @@
   const image=b.cover&&/^https:\/\//i.test(b.cover)?'<img src="'+safe(b.cover)+'" alt="" loading="lazy">':'<span class="v122-shelf-fallback" aria-hidden="true">▤</span>';
   return '<button type="button" class="v122-shelf-book" data-v122-book="'+safe(id(b))+'">'+image+'<strong>'+safe(b.title||'Untitled')+'</strong><small>'+safe(b.author||'')+'</small></button>';
  }
- function tabs(){return '<div class="v122-tabs" role="tablist">'+[['overview','Insights'],['duplicates','Duplicates'],['series','Series'],['shelves','Bookshelves'],['valuation','Valuation'],['catalog','Catalog Health'],['notifications','Notifications']].map(([k,v])=>'<button type="button" data-v122-tab="'+k+'">'+v+'</button>').join('')+'</div>'}
+ function tabs(){return '<div class="v122-tabs" role="tablist">'+[['overview','Insights'],['duplicates','Duplicates'],['series','Series'],['shelves','Bookshelves'],['valuation','Valuation'],['catalog','Catalog Health'],['notifications','Notifications'],['drafts','Offline Drafts']].map(([k,v])=>'<button type="button" data-v122-tab="'+k+'">'+v+'</button>').join('')+'</div>'}
  function stat(label,value){return '<div class="v122-stat"><strong>'+safe(value)+'</strong><small>'+safe(label)+'</small></div>'}
  function frequency(items){const m=new Map();for(const s of items.filter(Boolean)){const key=String(s);m.set(key,(m.get(key)||0)+1)}return [...m].sort((a,b)=>b[1]-a[1])}
  function renderBody(kind,a,options={}){
@@ -127,6 +127,7 @@
    const valued=p.filter(b=>numeric(b.replacementValue)),missing=p.filter(b=>!numeric(b.replacementValue)),price=p.filter(b=>numeric(b.price)),market=p.filter(b=>numeric(b.marketValue));
    return '<div class="v122-stats">'+stat('Replacement Total',amount(valued.reduce((t,b)=>t+Number(b.replacementValue),0)))+stat('Purchase Total',amount(price.reduce((t,b)=>t+Number(b.price),0)))+stat('Market Estimates',amount(market.reduce((t,b)=>t+Number(b.marketValue),0)))+stat('Needs Estimate',missing.length)+'</div>'+(missing.length?'<p><button type="button" class="secondary" data-v122-valuation-export>Export Missing Estimates (CSV)</button> <button type="button" class="secondary" data-v122-batch>Review Up To Five Quotes</button></p>':'')+'<p class="muted">Missing values are excluded. Replacement, purchase and market values are distinct estimates, not guaranteed sale prices.</p><h3>Books Without Replacement Estimates</h3>'+(missing.length?missing.slice(0,150).map(card).join(''):'<p>All owned physical books have an estimate.</p>')+(missing.length>150?'<p>Showing first 150 of '+missing.length+'.</p>':'');
   }
+  if(kind==='drafts')return '<p class="muted">Offline drafts are private to this device and signed-in account. They never overwrite cloud data without a review.</p><p><button type="button" class="secondary" data-v122-open-drafts>Open Offline Book Drafts</button></p>';
   if(kind==='notifications'){const messages=readInbox();return '<p class="muted">Notifications received on this device for the signed-in account. Message contents are not stored here, and this history does not yet synchronize across devices.</p><p><button type="button" data-v122-read data-confirm-action>Mark All As Read</button> <button type="button" data-v122-clear data-destructive-action>Clear History</button></p>'+(messages.length?messages.map(n=>'<div class="v122-group"><strong>'+safe(inboxLabel(n.kind))+'</strong> · '+new Date(n.at).toLocaleString()+(n.read?'':' <strong>Unread</strong>')+'</div>').join(''):'<p>No notifications recorded on this device.</p>')}
   const missingCover=a.filter(b=>!b.cover),missingISBN=a.filter(b=>!b.isbn),missingAuthor=a.filter(b=>!b.author),unassigned=a.filter(b=>!b.genre);
   return '<div class="v122-stats">'+stat('Missing Covers',missingCover.length)+stat('Missing ISBN',missingISBN.length)+stat('Missing Authors',missingAuthor.length)+stat('Missing Genres',unassigned.length)+'</div><p class="muted">Missing values may be appropriate for some editions. This view never edits existing records automatically.</p><h3>Books Needing Review</h3>'+[...new Set([...missingCover,...missingISBN,...missingAuthor,...unassigned])].slice(0,100).map(card).join('');
@@ -240,6 +241,98 @@
   };
  }
 
+
+ const draftFields=['title','author','publisher','published','genre','language','edition'];
+ const textField=v=>String(v??'');
+ function draftConflicts(base,changes,server){return Object.keys(changes).filter(k=>textField(base[k])!==textField(server[k]))}
+ const draftAllowed=()=>typeof cloudUser!=='undefined'&&!!cloudUser?.uid&&typeof offlineRecord==='function';
+ const draftCurrent=owner=>cloudUser?.uid===owner&&auth?.currentUser?.uid===owner;
+ async function draftState(owner){if(!draftCurrent(owner))throw Error('Account changed.');const r=await offlineRecord(owner);return r?.draftsV122||{}}
+ async function writeDraft(owner,bookId,value){
+  if(!draftCurrent(owner))throw Error('Account changed.');
+  await offlineRecord(owner,r=>{
+   const drafts={...(r.draftsV122||{})};
+   if(value)drafts[bookId]=value;else delete drafts[bookId];
+   return {...r,draftsV122:drafts};
+  });
+ }
+ function openOfflineDrafts(){
+  const owner=typeof cloudUser!=='undefined'?cloudUser?.uid:'';
+  if(!owner||!draftAllowed())return alert('Offline drafts require a signed-in cached library.');
+  const dialog=document.getElementById('modal');if(!dialog)return;
+  if(dialog.open)dialog.close();dialog.classList.add('v122-modal');
+  dialog.innerHTML='<div class="row spread"><h2>Offline Book Drafts</h2><button type="button" class="secondary" data-close>Close</button></div><p class="muted">Create or revise book metadata drafts without Wi-Fi. Drafts remain on this device and do not change the cloud until you choose Sync. Server conflicts are never silently overwritten.</p><input type="search" data-search placeholder="Search My Books" aria-label="Search Cached Books"><div data-draft-summary role="status"></div><div data-draft-books></div>';
+  dialog.showModal();
+  dialog.querySelector('[data-close]').onclick=()=>{dialog.close();dialog.classList.remove('v122-modal')};
+  const output=dialog.querySelector('[data-draft-books]'),status=dialog.querySelector('[data-draft-summary]'),search=dialog.querySelector('[data-search]');
+  const booksOwn=()=>own().filter(b=>!!id(b));
+  async function refresh(){
+   if(!draftCurrent(owner)||!dialog.open)return;
+   let drafts;try{drafts=await draftState(owner)}catch(e){status.textContent=e.message;return}
+   status.textContent=Object.keys(drafts).length+' unsynced draft(s) on this device.';
+   const q=norm(search.value),items=booksOwn().filter(b=>!q||norm(b.title).includes(q)||norm(b.author).includes(q)).slice(0,80);
+   output.innerHTML=items.map(b=>'<div class="v122-cleanup-item"><span>'+safe(b.title||'Untitled')+'</span><button type="button" class="secondary" data-draft-book="'+safe(id(b))+'">'+(drafts[id(b)]?'Review Draft':'Create Draft')+'</button></div>').join('')||'<p>No matching books cached.</p>';
+   output.querySelectorAll('[data-draft-book]').forEach(btn=>btn.onclick=()=>edit(btn.dataset.draftBook,drafts[btn.dataset.draftBook]));
+  }
+  search.oninput=()=>refresh();
+  async function edit(bookId,existing){
+   const current=booksOwn().find(b=>id(b)===bookId);if(!current)return;
+   dialog.innerHTML='<div class="row spread"><h2>Offline Metadata Draft</h2><button type="button" class="secondary" data-close>Close</button></div><p>'+safe(current.title)+'</p><form data-draft-form>'+draftFields.map(k=>'<label>'+safe(k.charAt(0).toUpperCase()+k.slice(1))+'<input name="'+k+'" maxlength="500" value="'+safe(existing?.changes?.[k]??current[k]??'')+'"></label>').join('')+'<p role="status" data-status></p><button type="submit" data-confirm-action>Save Draft On Device</button> <button type="button" class="secondary" data-sync>Sync Draft</button> <button type="button" data-destructive-action data-discard>Discard Draft</button></form>';
+   dialog.querySelector('[data-close]').onclick=()=>{dialog.close();dialog.classList.remove('v122-modal')};
+   const form=dialog.querySelector('[data-draft-form]'),msg=dialog.querySelector('[data-status]');
+   let draft=existing||null;
+   form.onsubmit=async e=>{
+    e.preventDefault();if(!draftCurrent(owner))return;
+    const base=draft?.base||Object.fromEntries(draftFields.map(k=>[k,textField(current[k])]));
+    const changes=Object.fromEntries(draftFields.map(k=>[k,textField(form.elements[k].value).trim()]).filter(([k,v])=>v!==textField(base[k])));
+    if(!Object.keys(changes).length)return msg.textContent='No unsaved differences. Nothing to queue.';
+    if(changes.title==='')return msg.textContent='Title cannot be blank.';
+    draft={base,changes,at:Date.now()};
+    try{await writeDraft(owner,bookId,draft);msg.textContent='Saved on this device. Sync when connected.'}catch(e){msg.textContent='Could not save offline draft: '+e.message}
+   };
+   form.querySelector('[data-discard]').onclick=async()=>{
+    if(!draft||!confirm('Discard the unsynced local draft for this book?'))return;
+    try{await writeDraft(owner,bookId,null);draft=null;msg.textContent='Draft discarded. No cloud record was changed.'}catch(e){msg.textContent=e.message}
+   };
+   form.querySelector('[data-sync]').onclick=async()=>{
+    if(!draft)return msg.textContent='Save a local draft first.';
+    if(!draftCurrent(owner)||!cloudReady||cloudBusy||navigator.onLine===false||offlineCached||pendingAdds?.length)return msg.textContent='Sign in, connect and finish pending synchronization before syncing drafts.';
+    const ref=sdk.doc(cloudRefs(owner).books,bookId);
+    const sync=async entry=>sdk.runTransaction(store,async tx=>{
+     const snap=await tx.get(ref);if(!snap.exists())throw Error('This book was deleted in the cloud. No changes were made.');
+     const cloud=snap.data(),conflicts=draftConflicts(entry.base,entry.changes,cloud);
+     if(conflicts.length){const err=Error('Conflicting fields: '+conflicts.join(', '));err.conflicts=conflicts;throw err}
+     tx.update(ref,entry.changes);
+    });
+    const button=form.querySelector('[data-sync]');button.disabled=true;msg.textContent='Comparing with cloud…';
+    try{
+     try{await sync(draft)}catch(e){
+      if(!e.conflicts)throw e;
+      const snap=await sdk.getDocFromServer(ref);
+      if(!snap.exists())throw Error('Cloud book no longer exists.');
+      const cloud=snap.data(),conflicts=draftConflicts(draft.base,draft.changes,cloud);
+      if(!conflicts.length)throw Error('Cloud changed during review. Retry syncing.');
+      const details=conflicts.map(k=>k+': cloud "'+textField(cloud[k])+'" vs draft "'+textField(draft.changes[k])+'"').join('\n');
+      if(confirm('Conflicting edits detected:\n'+details+'\n\nOK: Use my draft for these fields. Cancel: keep the cloud values.')){
+       const revised={...draft,base:{...draft.base,...Object.fromEntries(conflicts.map(k=>[k,textField(cloud[k])]))}};
+       await writeDraft(owner,bookId,revised);draft=revised;
+      }else{
+       const remaining=Object.fromEntries(Object.entries(draft.changes).filter(([k])=>!conflicts.includes(k)));
+       draft={...draft,changes:remaining};
+       if(!Object.keys(remaining).length){await writeDraft(owner,bookId,null);draft=null;msg.textContent='Cloud values kept. Draft discarded.';return}
+       await writeDraft(owner,bookId,draft);
+      }
+      await sync(draft);
+     }
+     await writeDraft(owner,bookId,null);draft=null;
+     if(draftCurrent(owner)){adopt(await pullCloud());msg.textContent='Draft synchronized. Cloud data updated safely.'}
+    }catch(e){msg.textContent='Draft retained: '+(e.message||'Sync failed.')}
+    finally{if(form.isConnected)button.disabled=false}
+   };
+  }
+  refresh();
+ }
+
  function open(kind='overview'){
   let shelfSort='title',shelfView='covers';
   const account=typeof cloudUser!=='undefined'?cloudUser?.uid:null;if(!account)return alert('Sign in to review collection intelligence.');
@@ -248,7 +341,7 @@
   dlg.classList.add('v122-modal');
   dlg.innerHTML='<div class="row spread"><h2>Collection Intelligence</h2><button type="button" class="secondary" data-v122-close>Close</button></div>'+tabs()+'<div class="v122-content"></div>';
   dlg.showModal();dlg.querySelector('[data-v122-close]').onclick=()=>{dlg.close();dlg.classList.remove('v122-modal')};
-  function select(k){if(typeof cloudUser==='undefined'||cloudUser?.uid!==account){dlg.close();return}dlg.querySelectorAll('[data-v122-tab]').forEach(b=>{b.setAttribute('aria-selected',String(b.dataset.v122Tab===k));b.classList.toggle('active',b.dataset.v122Tab===k)});const el=dlg.querySelector('.v122-content');el.innerHTML=renderBody(k,own(),{shelfSort,shelfView});const sortShelf=el.querySelector('[data-v122-shelf-sort]');if(sortShelf)sortShelf.onchange=()=>{shelfSort=sortShelf.value;select('shelves')};const viewShelf=el.querySelector('[data-v122-shelf-view]');if(viewShelf)viewShelf.onchange=()=>{shelfView=viewShelf.value;select('shelves')};const batch=el.querySelector('[data-v122-batch]');if(batch)batch.onclick=openValuationBatch;const exportButton=el.querySelector('[data-v122-valuation-export]');if(exportButton)exportButton.onclick=exportMissingReplacement;el.querySelectorAll('[data-v122-edit-series]').forEach(btn=>btn.onclick=()=>{const book=own().find(b=>id(b)===btn.dataset.v122EditSeries);if(!book)return;dlg.close();dlg.classList.remove('v122-modal');if(typeof editBook==='function')editBook(book.id,{},true)});el.querySelectorAll('[data-v122-dup]').forEach(btn=>btn.onclick=()=>{const g=dups(own()).find(g=>dupGroupId(g)===btn.dataset.v122Dup);if(!g)return;setDuplicateReviewed(g,!duplicateReviews()[dupGroupId(g)]);select('duplicates')});const cleanup=el.querySelector('[data-v122-cleanup]');if(cleanup)cleanup.onclick=openSeriesCleanup;const seriesManager=el.querySelector('[data-v122-series-manager]');if(seriesManager)seriesManager.onclick=()=>{dlg.close();dlg.classList.remove('v122-modal');if(typeof openOrganization==='function')openOrganization('series')};const allRead=el.querySelector('[data-v122-read]');if(allRead)allRead.onclick=()=>{writeInbox(readInbox().map(m=>({...m,read:true})));select('notifications')};const clear=el.querySelector('[data-v122-clear]');if(clear)clear.onclick=()=>{if(!confirm('Permanently clear notification history on this device?'))return;writeInbox([]);select('notifications')};el.querySelectorAll('[data-v122-book]').forEach(btn=>btn.onclick=()=>{const book=own().find(b=>id(b)===btn.dataset.v122Book);if(!book)return;dlg.close();dlg.classList.remove('v122-modal');if(typeof editBook==='function')editBook(book.id)})}
+  function select(k){if(typeof cloudUser==='undefined'||cloudUser?.uid!==account){dlg.close();return}dlg.querySelectorAll('[data-v122-tab]').forEach(b=>{b.setAttribute('aria-selected',String(b.dataset.v122Tab===k));b.classList.toggle('active',b.dataset.v122Tab===k)});const el=dlg.querySelector('.v122-content');el.innerHTML=renderBody(k,own(),{shelfSort,shelfView});const sortShelf=el.querySelector('[data-v122-shelf-sort]');if(sortShelf)sortShelf.onchange=()=>{shelfSort=sortShelf.value;select('shelves')};const viewShelf=el.querySelector('[data-v122-shelf-view]');if(viewShelf)viewShelf.onchange=()=>{shelfView=viewShelf.value;select('shelves')};const batch=el.querySelector('[data-v122-batch]');if(batch)batch.onclick=openValuationBatch;const exportButton=el.querySelector('[data-v122-valuation-export]');if(exportButton)exportButton.onclick=exportMissingReplacement;el.querySelectorAll('[data-v122-edit-series]').forEach(btn=>btn.onclick=()=>{const book=own().find(b=>id(b)===btn.dataset.v122EditSeries);if(!book)return;dlg.close();dlg.classList.remove('v122-modal');if(typeof editBook==='function')editBook(book.id,{},true)});el.querySelectorAll('[data-v122-dup]').forEach(btn=>btn.onclick=()=>{const g=dups(own()).find(g=>dupGroupId(g)===btn.dataset.v122Dup);if(!g)return;setDuplicateReviewed(g,!duplicateReviews()[dupGroupId(g)]);select('duplicates')});const cleanup=el.querySelector('[data-v122-cleanup]');if(cleanup)cleanup.onclick=openSeriesCleanup;const seriesManager=el.querySelector('[data-v122-series-manager]');if(seriesManager)seriesManager.onclick=()=>{dlg.close();dlg.classList.remove('v122-modal');if(typeof openOrganization==='function')openOrganization('series')};const draftsButton=el.querySelector('[data-v122-open-drafts]');if(draftsButton)draftsButton.onclick=openOfflineDrafts;const allRead=el.querySelector('[data-v122-read]');if(allRead)allRead.onclick=()=>{writeInbox(readInbox().map(m=>({...m,read:true})));select('notifications')};const clear=el.querySelector('[data-v122-clear]');if(clear)clear.onclick=()=>{if(!confirm('Permanently clear notification history on this device?'))return;writeInbox([]);select('notifications')};el.querySelectorAll('[data-v122-book]').forEach(btn=>btn.onclick=()=>{const book=own().find(b=>id(b)===btn.dataset.v122Book);if(!book)return;dlg.close();dlg.classList.remove('v122-modal');if(typeof editBook==='function')editBook(book.id)})}
   dlg.querySelectorAll('[data-v122-tab]').forEach(b=>b.onclick=()=>select(b.dataset.v122Tab));select(kind);
  }
  function attach(){
@@ -260,5 +353,5 @@
  }
  const observer=new MutationObserver(()=>{if(!document.body)return;attach()});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{observer.observe(document.getElementById('app'),{childList:true,subtree:false});attach()});else{observer.observe(document.getElementById('app'),{childList:true,subtree:false});attach()}
- window.TTCCollectionIntelligence=Object.freeze({open,openSeriesCleanup,openValuationBatch,duplicates:dups,series:seriesGroups,recordNotification,canonicalISBN,missingReplacementBooks,exportMissingReplacement});
+ window.TTCCollectionIntelligence=Object.freeze({open,openSeriesCleanup,openValuationBatch,openOfflineDrafts,draftConflicts,duplicates:dups,series:seriesGroups,recordNotification,canonicalISBN,missingReplacementBooks,exportMissingReplacement});
 })();

@@ -2087,7 +2087,28 @@ function bindReplacementQuote(form,b,markDirty,lookup=requestReplacementQuote){
  return ()=>replacementEvidence({...copy(),replacementQuote:evidence});
 }
 function bookDetailFields(b){return [...fields.filter(([k])=>k!=='title'&&k!=='author'),['format','Format'],['digitalPlatform','Digital Platform'],['asin','ASIN'],['narrator','Narrator'],['borrowedSource','Borrowed From'],['returnDueDate','Return Due Date'],['status','Reading Status'],['priority','Priority'],['currentPage','Current Page'],['signedBy','Signed By'],['signatureType','Signature Type'],['signedDate','Date Signed'],['signingEvent','Signing Event'],['signatureNotes','Signature Notes'],['retailValue','Original Retail Price'],['marketValue','Market Value'],['replacementValue','Replacement Cost'],['valuationSource','Valuation Source'],['valuationDate','Valuation Date'],['valuationNotes','Valuation Notes'],['notes','My Thoughts and Feelings'],['quotes','Favorite Quotes']].filter(([k])=>b[k]!=null&&String(b[k]).trim()!=='').map(([k,l])=>'<div><dt>'+esc(l)+'</dt><dd>'+(k==='isbn'?isbnDisplay(b[k]):esc(k==='genre'?bookGenres(b).join(', '):b[k]))+'</dd></div>').join('')+linkedSets(b.id).map(s=>'<div><dt>'+esc(setKind(s)==='box'?'Boxed Set':'Series Checklist')+'</dt><dd><button type="button" class="secondary" data-open-set="'+esc(s.id)+'">'+esc(s.name)+'</button></dd></div>').join('')+(!linkedSets(b.id,'box').length&&b.boxedSet?'<div><dt>Boxed Set</dt><dd>'+esc(b.boxedSet)+'</dd></div>':'')+replacementEvidenceHtml(b)}
-function viewBook(id){const b=books.find(x=>x.id===id);if(!b)return;modal.dataset.bookDetails=id;modal.dataset.bookEditor='';modal.oninput=modal.onchange=modal.oncancel=null;modal.style.maxHeight=modal.style.top=modal.style.bottom=modal.style.margin='';modal.innerHTML='<div class="book-actions row spread"><h2>Book Details</h2><div class="row"><button id="editDetails">Edit</button><button class="secondary" onclick="closeModal()">Close</button></div></div><div class="row detail-hero">'+cover(b,true)+'<div class="detail-identity"><div class="detail-identity-label">Title:</div><h2>'+esc(b.title||'Untitled')+'</h2><div class="detail-identity-label">Author:</div><p>'+esc(b.author||'Unknown author')+'</p></div></div><div class="collection-pill-group detail-badges">'+bookCollectionPills(b)+'</div><div class="detail-rating"><h3>Personal Rating: <span class="personal-rating-number">'+quarterRating(b.rating).toFixed(2)+' / 5.00</span></h3>'+ratingStars(b.rating)+'</div><section class="community-rating"><h3>Community Rating: Not Available Yet</h3><p class="muted">Community ratings are coming soon. An average will appear after at least 5 different readers contribute a rating.</p></section><dl class="book-detail-list">'+bookDetailFields(b)+(known(b.durationMinutes)&&Number(b.durationMinutes)>0?'<div><dt>Audiobook Duration</dt><dd>'+durationText(b.durationMinutes)+'</dd></div>':'')+'</dl>'+(b.signaturePhoto?'<h3>Signature Photo</h3>'+signaturePhotoImage(b.signaturePhoto):'')+insuranceEvidenceSummary(b)+'<h3>Reading History</h3>'+((b.readings||[]).map(x=>'<p>'+esc(x.started||'Unknown start')+' → '+esc(x.finished||'In progress')+(x.note?' · '+esc(x.note):'')+'</p>').join('')||'<p class="muted">No reading dates recorded.</p>');$('#editDetails').onclick=()=>editBook(id,{},true);bindInsuranceDetails(modal,b);modal.querySelectorAll('[data-open-set]').forEach(btn=>btn.onclick=()=>editSeriesSet(btn.dataset.openSet));bookDialogLayout()}
+async function communityRatingCall(data,owner=cloudUser?.uid){
+ const f=await firebaseModule('functions');
+ if(!owner||cloudUser?.uid!==owner||auth?.currentUser?.uid!==owner)throw Error('Account changed.');
+ const result=await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),'communityRatings',{timeout:120000})(data);
+ if(cloudUser?.uid!==owner||auth?.currentUser?.uid!==owner)throw Error('Account changed.');
+ return result.data;
+}
+async function loadCommunityRating(id){
+ const panel=modal.querySelector('[data-community-rating]'),owner=cloudUser?.uid;
+ if(!panel||!owner)return;
+ const alive=()=>panel.isConnected&&modal.open&&modal.dataset.bookDetails===id&&cloudUser?.uid===owner;
+ try{
+  const data=await communityRatingCall({action:'get',bookId:id},owner);if(!alive())return;
+  if(data.status==='ready'&&Number.isSafeInteger(data.count)&&data.count>=5&&Number.isFinite(data.average)&&data.average>=0.25&&data.average<=5){
+   panel.innerHTML='<h3>Community Rating: '+data.average.toFixed(2)+' / 5.00</h3>'+ratingStars(data.average)+'<p class="muted" style="text-align:center">'+data.count+' Unique Readers</p>';
+  }else{
+   const message=data.status==='insufficient'?'An average will appear after at least 5 different readers rate this book.':data.status==='preparing'?'Community ratings are being prepared.':data.status==='unidentified'?'A title and author are needed to identify this book.':'Community rating is not available right now.';
+   panel.innerHTML='<h3>Community Rating: Not Available Yet</h3><p class="muted" style="text-align:center">'+esc(message)+'</p>';
+  }
+ }catch{if(alive())panel.innerHTML='<h3>Community Rating: Not Available Yet</h3><p class="muted" style="text-align:center">Community rating is currently unavailable.</p>'}
+}
+function viewBook(id){const b=books.find(x=>x.id===id);if(!b)return;modal.dataset.bookDetails=id;modal.dataset.bookEditor='';modal.oninput=modal.onchange=modal.oncancel=null;modal.style.maxHeight=modal.style.top=modal.style.bottom=modal.style.margin='';modal.innerHTML='<div class="book-actions row spread"><h2>Book Details</h2><div class="row"><button id="editDetails">Edit</button><button class="secondary" onclick="closeModal()">Close</button></div></div><div class="row detail-hero">'+cover(b,true)+'<div class="detail-identity"><div class="detail-identity-label">Title:</div><h2>'+esc(b.title||'Untitled')+'</h2><div class="detail-identity-label">Author:</div><p>'+esc(b.author||'Unknown author')+'</p></div></div><div class="collection-pill-group detail-badges">'+bookCollectionPills(b)+'</div><div class="detail-rating"><h3>Personal Rating: <span class="personal-rating-number">'+quarterRating(b.rating).toFixed(2)+' / 5.00</span></h3>'+ratingStars(b.rating)+'</div><section class="community-rating detail-rating" data-community-rating aria-live="polite"><h3>Community Rating</h3><p class="muted" style="text-align:center">Loading Community Rating…</p></section><dl class="book-detail-list">'+bookDetailFields(b)+(known(b.durationMinutes)&&Number(b.durationMinutes)>0?'<div><dt>Audiobook Duration</dt><dd>'+durationText(b.durationMinutes)+'</dd></div>':'')+'</dl>'+(b.signaturePhoto?'<h3>Signature Photo</h3>'+signaturePhotoImage(b.signaturePhoto):'')+insuranceEvidenceSummary(b)+'<h3>Reading History</h3>'+((b.readings||[]).map(x=>'<p>'+esc(x.started||'Unknown start')+' → '+esc(x.finished||'In progress')+(x.note?' · '+esc(x.note):'')+'</p>').join('')||'<p class="muted">No reading dates recorded.</p>');$('#editDetails').onclick=()=>editBook(id,{},true);bindInsuranceDetails(modal,b);modal.querySelectorAll('[data-open-set]').forEach(btn=>btn.onclick=()=>editSeriesSet(btn.dataset.openSet));bookDialogLayout();loadCommunityRating(id)}
 async function bookActionConfirm(title,message){const {dialog,result,finish}=openPhotoDialog(title,'<div class="book-action-message"><p></p><div class="row"><button type="button" class="secondary" data-no>No</button><button type="button" class="danger" data-yes>Yes</button></div></div>');dialog.querySelector('[data-cancel]').hidden=true;dialog.querySelector('p').textContent=message;dialog.querySelector('[data-no]').onclick=()=>finish(false);dialog.querySelector('[data-yes]').onclick=()=>finish(true);return await result===true}
 function readingRecordedPopup(){const {dialog,finish}=openPhotoDialog('Success','<div class="reading-success"><p>Reading session was successfully recorded.</p><button type="button" data-ok data-confirm-action>OK</button></div>');dialog.querySelector('[data-cancel]').hidden=true;dialog.querySelector('[data-ok]').onclick=()=>finish(true);dialog.classList.add('reading-success-dialog')}
 function withoutObsoleteNotes(book){const {wishNotes,...rest}=book;return rest}
@@ -2658,12 +2679,32 @@ function bindFeatureAvailabilityAdmin(container,{user,current,request,adminBusy=
  const initial=currentFeatureAvailability();for(const key of keys)form.elements[key].checked=initial.flags[key];sync();
  return {refresh:load,sync};
 }
+function bindCommunityReviewAdmin(container,{user,current,request}){
+ if(!container||!isBetaOwner(user))return;
+ container.innerHTML='<h4>Community Book Link Review</h4><p class="muted">Approve only books that are the same work. Approved links combine community ratings, not personal copies. Incorrect catalog links can be revoked.</p><div class="row"><button type="button" class="secondary" data-review-refresh>Refresh Book Links</button><button type="button" data-confirm-action data-community-backfill>Index Existing Ratings</button></div><p data-community-status role="status"></p><div data-review-items></div>';
+ const status=container.querySelector('[data-community-status]'),items=container.querySelector('[data-review-items]'),refresh=container.querySelector('[data-review-refresh]'),backfill=container.querySelector('[data-community-backfill]');
+ let busy=false;
+ const active=()=>container.isConnected&&current()&&isBetaOwner(auth?.currentUser);
+ const describe=b=>'<strong>'+esc(b?.title||'Unknown Title')+'</strong><br>'+esc(b?.author||'Unknown Author')+'<br><small>'+esc(b?.format||'')+(b?.isbn?' · ISBN: '+isbnDisplay(b.isbn):'')+'</small>';
+ function draw(pending,approved){
+  if(!active())return;
+  items.innerHTML='<h4>Pending Review</h4>'+(pending.length?'':'<p class="muted">No pending book links.</p>')+pending.map(x=>'<article class="card"><div>'+(!x.unavailable?describe(x.first)+'<hr>'+describe(x.second):'Book details are no longer available.')+'</div><div class="row">'+(!x.unavailable?'<button type="button" data-confirm-action data-approve>Approve Link</button>':'')+'<button type="button" class="danger" data-reject>Reject Link</button></div></article>').join('')+'<h4>Approved Catalog Links</h4>'+(approved.length?'':'<p class="muted">No approved catalog links.</p>')+approved.map(x=>'<article class="card"><div>'+describe(x.first)+'<hr>'+describe(x.second)+'</div><button type="button" class="danger" data-revoke>Revoke Catalog Link</button></article>').join('');
+  const cards=items.querySelectorAll('article');
+  pending.forEach((x,i)=>{const approve=cards[i].querySelector('[data-approve]');if(approve)approve.onclick=()=>decision({action:'review',id:x.id,revision:x.revision,decision:'approve'},'Approve this shared book identity?');cards[i].querySelector('[data-reject]').onclick=()=>decision({action:'review',id:x.id,decision:'reject'},'Reject this link for community ratings?')});
+  approved.forEach((x,i)=>{cards[pending.length+i].querySelector('[data-revoke]').onclick=()=>decision({action:'revokeEdge',id:x.id},'Revoke this catalog link?')});
+ }
+ async function load(){const [p,a]=await Promise.all([request({action:'listPending'}),request({action:'listApproved'})]);draw(p.items||[],a.items||[])}
+ async function run(fn){if(busy||!active())return;busy=true;container.querySelectorAll('button').forEach(b=>b.disabled=true);try{await fn()}catch(e){if(active())status.textContent=e.message||'Community ratings service unavailable.'}finally{busy=false;if(active())container.querySelectorAll('button').forEach(b=>b.disabled=false)}}
+ function decision(data,question){if(!active()||busy||!confirm(question))return;run(async()=>{await request(data);await load();if(active())status.textContent='Review saved.'})}
+ refresh.onclick=()=>run(async()=>{await load();if(active())status.textContent='Book links refreshed.'});
+ backfill.onclick=()=>run(async()=>{let total=0;for(let i=0;i<20&&active();i++){const result=await request({action:'backfill'});total+=result.processed||0;if(!active())return;status.textContent='Indexed '+total+' records this session.';if(result.status==='complete'){status.textContent='Existing rating index is complete.';return}}if(active())status.textContent='Indexed '+total+' records. Select Index Existing Ratings to continue.'});
+}
 function invitationPanel(){
  const user=cloudUser;
  if(!isBetaOwner(user))return;
  const card=document.createElement('section');
  card.className='card';
- card.innerHTML=`<h3>Admin Panel</h3><section data-feature-availability></section>
+ card.innerHTML=`<h3>Admin Panel</h3><section data-feature-availability></section><section data-community-review></section>
  <form data-mode><label>Registration<select name="mode"><option value="invite">Approved Testers</option><option value="closed">Closed</option><option value="open">Public Sign-Up</option></select></label><button data-confirm-action>Save Registration Mode</button></form>
  <form data-roster><label>Tester Email<input name="email" type="email" required maxlength="254" autocomplete="off"></label>
  <p class="muted">Use the email the tester will verify in the app. Approval lets them create their account directly.</p>
@@ -2681,6 +2722,7 @@ function invitationPanel(){
   return (await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),name)(data)).data;
  }
  const featureControls=bindFeatureAvailabilityAdmin(card.querySelector('[data-feature-availability]'),{user,current,request:data=>api('betaAdministration',data),adminBusy:()=>busy});
+ bindCommunityReviewAdmin(card.querySelector('[data-community-review]'),{user,current,request:data=>api('communityRatings',data)});
  function button(parent,label,action,decision=''){
   const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;if(decision)b.setAttribute(decision==='affirmative'?'data-confirm-action':'data-destructive-action','');b.onclick=action;parent.append(b);
  }

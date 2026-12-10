@@ -2,6 +2,9 @@ name: TTC v1.22.0 Runner Watchdog
 on:
   schedule:
     - cron: '*/5 * * * *'
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ttc-v122-watchdog.yml']
   workflow_dispatch:
 permissions:
   contents: read

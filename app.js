@@ -1683,6 +1683,8 @@ function replacementEvidenceHtml(b){
 async function requestReplacementQuote(request){
  const owner=cloudUser?.uid;
  if(!owner||auth?.currentUser?.uid!==owner)throw Error('Sign in to look up a replacement value. You can also enter a value manually.');
+ await requireFeatureAvailable('replacementLookup');
+ if(cloudUser?.uid!==owner||auth?.currentUser?.uid!==owner)throw Error('Account changed');
  const f=await firebaseModule('functions');
  if(cloudUser?.uid!==owner||auth?.currentUser?.uid!==owner)throw Error('Account changed');
  const result=await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),'getReplacementQuote')(request);
@@ -1691,6 +1693,7 @@ async function requestReplacementQuote(request){
 }
 function bindReplacementQuote(form,b,markDirty,lookup=requestReplacementQuote){
  const fields=form.elements,amount=fields.replacementValue;
+ const owner=cloudUser?.uid,disabledMessage='Replacement value lookup is currently turned off. You can still enter values manually and use valuation history, supporting records and reports.';
  const find=form.querySelector('#getReplacementQuote'),apply=form.querySelector('#applyReplacementQuote'),status=form.querySelector('#replacementQuoteStatus');
  const names=['isbn','condition','edition','format','signed','firstEdition','arc','title','author','replacementValue'];
  function copy(){return Object.fromEntries(names.map(name=>{const field=fields[name];return [name,field.type==='checkbox'?field.checked:field.value]}))}
@@ -1702,27 +1705,35 @@ function bindReplacementQuote(form,b,markDirty,lookup=requestReplacementQuote){
   status.replaceChildren(notice+' '+replacementOfferText(q)+' ',link);
  }
  function reset(){
-  generation++;candidate=null;candidateState='';apply.hidden=true;find.disabled=false;
-  status.textContent='';
+  generation++;candidate=null;candidateState='';apply.hidden=true;find.disabled=!featureAvailable('replacementLookup');
+  status.textContent=find.disabled?disabledMessage:'';
  }
  function applyQuote(q){
   amount.value=(q.totalCents/100).toFixed(2);evidence=q;candidate=null;apply.hidden=true;markDirty();
   showOffer(q,'Estimate filled. Save the book to keep it.');
  }
- if(evidence)showOffer(evidence,'Saved estimate.');
+ if(featureAvailable('replacementLookup')){if(evidence)showOffer(evidence,'Saved estimate.');}
+ else reset();
+ let available=featureAvailable('replacementLookup');
+ let unsubscribe=()=>{};unsubscribe=subscribeFeatureAvailability(()=>{
+  if(!form.isConnected||cloudUser?.uid!==owner){unsubscribe();return;}
+  const next=featureAvailable('replacementLookup');if(next===available)return;available=next;reset();
+  if(next&&evidence)showOffer(evidence,'Saved estimate.');
+ });
  function changed(event){if(!names.includes(event.target.name))return;reset();evidence=null}
  form.addEventListener('input',changed);form.addEventListener('change',changed);
- form.addEventListener('submit',()=>{reset();if(evidence)showOffer(evidence,'Estimate on this book.')});
+ form.addEventListener('submit',()=>{reset();if(featureAvailable('replacementLookup')&&evidence)showOffer(evidence,'Estimate on this book.')});
  apply.onclick=()=>{
-  if(candidate&&candidateState===snapshot())applyQuote(candidate);
+  if(featureAvailable('replacementLookup')&&cloudUser?.uid===owner&&candidate&&candidateState===snapshot())applyQuote(candidate);
   else reset();
  };
  find.onclick=async()=>{
-  reset();const request=replacementRequest(copy());
+  reset();if(!featureAvailable('replacementLookup')||cloudUser?.uid!==owner)return;
+  const request=replacementRequest(copy());
   if(request.message){status.textContent=request.message;return}
   if(globalThis.navigator?.onLine===false){status.textContent='You are offline. Enter a value manually or try again when connected.';return}
   const started=generation,state=snapshot();
-  const current=()=>started===generation&&state===snapshot()&&form.isConnected&&modal.open;
+  const current=()=>started===generation&&state===snapshot()&&form.isConnected&&modal.open&&cloudUser?.uid===owner&&featureAvailable('replacementLookup');
   find.disabled=true;status.textContent='Looking up a delivered price…';
   try{
    const data=await lookup(request);
@@ -1733,8 +1744,9 @@ function bindReplacementQuote(form,b,markDirty,lookup=requestReplacementQuote){
    candidate=data.quote;candidateState=state;apply.textContent='Use '+money(candidate.totalCents/100)+' estimate';apply.hidden=false;
    showOffer(candidate,'Offer found.');
   }catch(error){
-   if(current())status.textContent=error?.code==='functions/unauthenticated'||!cloudUser?.uid?'Sign in to look up a replacement value, or enter a value manually.':'Price lookup is unavailable. Your current value is still here. Try again later or enter a value manually.';
-  }finally{if(started===generation)find.disabled=false}
+   if(error?.code==='functions/failed-precondition')await refreshFeatureAvailability({force:true});
+   if(current())status.textContent=error?.code==='feature/unavailable'?disabledMessage:error?.code==='functions/unauthenticated'||!cloudUser?.uid?'Sign in to look up a replacement value, or enter a value manually.':'Price lookup is unavailable. Your current value is still here. Try again later or enter a value manually.';
+  }finally{if(started===generation)find.disabled=!featureAvailable('replacementLookup')}
  };
  return ()=>replacementEvidence({...copy(),replacementQuote:evidence});
 }
@@ -2152,24 +2164,30 @@ function registrationControls(){
    passwordFields() + '<p><button type="submit">Create Account</button></p></form>';
  $('#app').append(el);
  const form = el.querySelector('form'), status = el.querySelector('[data-registration-status]');
- const validate = bindPasswordFields(form);
+ const validate = bindPasswordFields(form);let signupBusy=false;
  form.elements.email.value = invitationEmail();
+ let registrationMode;
+ const showAvailability=()=>{
+  if(!featureAvailable('emailPassword')){form.hidden=true;status.textContent=featureUnavailableMessage('emailPassword');return}
+  if(registrationMode===undefined){form.hidden=true;status.textContent='Checking registration availability…';return}
+  if(!registrationMode){form.hidden=true;status.textContent='Unable to check registration. Reopen the app when connected.';return}
+  form.hidden=registrationMode==='closed';
+  status.textContent=registrationMode==='closed'?'Registration is closed. Existing members can sign in above.':
+   registrationMode==='approval'?'Create and verify your account to request beta access.':
+   registrationMode==='invite'?'Create and verify your account. If not already approved, your access request will be sent to the administrator.':
+   'Create and verify your account to start your library.';
+ };
+ bindFeatureAvailabilityView(el,showAvailability);showAvailability();
  readRegistration().then(mode => {
    if (!el.isConnected) return;
-   if (!mode) {
-     status.textContent = 'Unable to check registration. Reopen the app when connected.';
-     return;
-   }
-   form.hidden = mode === 'closed';
-   status.textContent = mode === 'closed' ? 'Registration is closed. Existing members can sign in above.' :
-     mode === 'approval' ? 'Create and verify your account to request beta access.' :
-     mode === 'invite' ? 'Create and verify your account. If not already approved, your access request will be sent to the administrator.' :
-     'Create and verify your account to start your library.';
+   registrationMode=mode;showAvailability();
  });
- form.onsubmit=async e=>{e.preventDefault();if(!validate())return;const email=normalizedEmail(form.elements[0].value),password=form.elements.newPassword.value,btn=form.querySelector('button');if(/@(example\.(com|net|org)|[^@]+\.(test|invalid|localhost))$/i.test(email)){status.textContent='Enter a real email address to register.';return}btn.disabled=true;enrollmentPending=true;
+ form.onsubmit=async e=>{e.preventDefault();if(signupBusy||enrollmentPending||!validate())return;const email=normalizedEmail(form.elements[0].value),password=form.elements.newPassword.value,btn=form.querySelector('button');if(/@(example\.(com|net|org)|[^@]+\.(test|invalid|localhost))$/i.test(email)){status.textContent='Enter a real email address to register.';return}signupBusy=true;btn.disabled=true;
+ try{await requireFeatureAvailable('emailPassword');if(auth.currentUser)throw Error('An account is already signed in.');if(!el.isConnected){signupBusy=false;return}}catch(error){status.textContent=error.message;signupBusy=false;validate();return}
+ enrollmentPending=true;
  try{const result=await sdk.createUserWithEmailAndPassword(auth,email,password);try{await accountEmail('verify');verificationScreen(result.user,'Verification email requested. Check your inbox and spam.',true)}catch(err){verificationScreen(result.user,'Account created, but verification email request failed: '+(err.code||err.message))}}
  catch(err){if(auth.currentUser&&!cloudReady)await signOutAccount().catch(()=>{});loginScreen(err.code==='auth/email-already-in-use'?'An account already exists. Sign in with your original method.': 'Registration could not finish: '+(err.code||err.message));}
- finally{enrollmentPending=false;validate()}};
+ finally{enrollmentPending=false;signupBusy=false;validate()}};
 }
 function profilePhotoValid(v){return typeof v==='string'&&v.length<=24000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(v)}
 function profileComplete(p){return typeof p?.firstName==='string'&&p.firstName.trim().length>0&&p.firstName.trim().length<=60&&typeof p?.lastName==='string'&&p.lastName.trim().length>0&&p.lastName.trim().length<=60}
@@ -2233,12 +2251,69 @@ async function completeLibraryStartup(user){
  if(cloudUser?.uid!==user.uid)return;
  cloudReady=true;startConnectedCache();tab=new URLSearchParams(location.search).get('section')==='sharing'?'more':'home';if(tab==='more')moreTab='sharing';status(syncLabel());render();initializeNativePush();clearInterval(refreshTimer);refreshTimer=setInterval(()=>refreshCloud(),15000);syncPendingBooks();if(legacy?.books?.length)toast('Existing local books available to import under Manage.');
 }
+function bindFeatureAvailabilityAdmin(container,{user,current,request,adminBusy=()=>false}){
+ const choices=[['emailPassword','Email / Password'],['google','Google'],['apple','Apple'],['facebook','Facebook'],['replacementLookup','Replacement Value Lookup']];
+ if(!isBetaOwner(user))return {refresh:async()=>{},sync:()=>{}};
+ container.innerHTML='<h4>Feature Availability</h4><p>These switches control sign-in and replacement-value lookup availability. Complete the required service setup before enabling Facebook or Replacement Value Lookup. Turning a feature off does not delete accounts or sign out users who are already signed in. Existing approved accounts must keep an enabled sign-in method.</p><form data-feature-form>'+choices.map(([key,label])=>'<label class="check"><input type="checkbox" name="'+key+'" disabled> '+label+'</label>').join('')+'<div class="row"><button type="submit" data-confirm-action disabled>Save Feature Settings</button><button type="button" class="secondary" data-feature-refresh>Refresh Settings</button></div><p data-feature-status role="status" aria-live="polite">Open Admin Panel to load saved feature settings.</p></form>';
+ const form=container.querySelector('[data-feature-form]'),save=form.querySelector('[type="submit"]'),refresh=form.querySelector('[data-feature-refresh]'),status=form.querySelector('[data-feature-status]');
+ const keys=choices.map(([key])=>key),read=()=>Object.fromEntries(keys.map(key=>[key,form.elements[key].checked]));
+ let base=null,loading=false,saving=false,stale=false,unsubscribe=()=>{};
+ const active=()=>container.isConnected&&current()&&isBetaOwner(auth.currentUser)&&auth.currentUser?.uid===user.uid;
+ const dirty=()=>!!base&&keys.some(key=>form.elements[key].checked!==base.flags[key]);
+ function sync(){
+  const alive=active();
+  if(!alive){if(base)for(const key of keys)form.elements[key].checked=base.flags[key];base=null;stale=false;unsubscribe();status.textContent='Account changed. Reopen Admin Panel to manage feature settings.';}
+  const blocked=!alive||loading||saving||adminBusy();
+  for(const key of keys)form.elements[key].disabled=blocked||!base;
+  save.disabled=blocked||!base||stale||!dirty();refresh.disabled=blocked;
+ }
+ function adopt(snapshot,preserveEdits){
+  const edits=preserveEdits&&base?Object.fromEntries(keys.filter(key=>form.elements[key].checked!==base.flags[key]).map(key=>[key,form.elements[key].checked])):{};
+  base={flags:{...snapshot.flags},revision:snapshot.revision};stale=false;
+  for(const key of keys)form.elements[key].checked=Object.hasOwn(edits,key)?edits[key]:base.flags[key];
+  sync();
+ }
+ async function load({preserveEdits=true}={}){
+  if(!active()||loading||saving)return;
+  loading=true;sync();status.textContent='Loading feature settings…';
+  try{
+   const data=await request({action:'getFeatureAvailability'});if(!active())return;
+   adopt(acceptFeatureAvailability(data),preserveEdits);
+   status.textContent=dirty()?'Latest saved settings loaded. Your edits are still shown; review them before saving.':'Feature settings are up to date.';
+  }catch(error){if(active())status.textContent='Feature settings could not be loaded. Your edits are still here. Select Refresh Settings to retry.';}
+  finally{loading=false;sync();}
+ }
+ unsubscribe=subscribeFeatureAvailability(snapshot=>{
+  if(!active()){sync();return;}
+  if(loading||saving||!base||snapshot.revision<=base.revision)return;
+  adopt(snapshot,true);status.textContent=dirty()?'Feature settings changed elsewhere. Your edits are still shown; review them before saving.':'Feature settings updated.';
+ });
+ form.onchange=()=>{if(!active())return;sync();status.textContent=dirty()?'Unsaved feature settings.':'No unsaved feature changes.';};
+ refresh.onclick=()=>load();
+ form.onsubmit=async event=>{
+  event.preventDefault();if(!active()||loading||saving||stale||adminBusy()||!base||!dirty())return;
+  const flags=read(),expectedRevision=base.revision;saving=true;sync();status.textContent='Saving feature settings…';
+  try{
+   const data=await request({action:'setFeatureAvailability',flags,expectedRevision});if(!active())return;
+   adopt(acceptFeatureAvailability(data),false);status.textContent='Feature settings saved.';
+  }catch(error){
+   if(!active())return;
+   if(error?.code==='functions/aborted'||error?.code==='aborted'){
+    stale=true;
+    try{const data=await request({action:'getFeatureAvailability'});if(!active())return;adopt(acceptFeatureAvailability(data),true);status.textContent=dirty()?'Feature settings changed elsewhere. Your edits are kept with the latest saved settings. Review and save again.':'Feature settings changed elsewhere. The latest saved settings already match your choices.';}
+    catch{if(active())status.textContent='Feature settings changed elsewhere. Your edits are still here. Refresh Settings before saving again.';}
+   }else status.textContent=error?.message||'Feature settings could not be saved. Your edits are still here.';
+  }finally{saving=false;sync();}
+ };
+ const initial=currentFeatureAvailability();for(const key of keys)form.elements[key].checked=initial.flags[key];sync();
+ return {refresh:load,sync};
+}
 function invitationPanel(){
  const user=cloudUser;
  if(!isBetaOwner(user))return;
  const card=document.createElement('section');
  card.className='card';
- card.innerHTML=`<h3>Admin Panel</h3>
+ card.innerHTML=`<h3>Admin Panel</h3><section data-feature-availability></section>
  <form data-mode><label>Registration<select name="mode"><option value="invite">Approved Testers</option><option value="closed">Closed</option><option value="open">Public Sign-Up</option></select></label><button data-confirm-action>Save Registration Mode</button></form>
  <form data-roster><label>Tester Email<input name="email" type="email" required maxlength="254" autocomplete="off"></label>
  <p class="muted">Use the email the tester will verify in the app. Approval lets them create their account directly.</p>
@@ -2255,6 +2330,7 @@ function invitationPanel(){
   if(!current())throw Error('Account changed.');
   return (await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),name)(data)).data;
  }
+ const featureControls=bindFeatureAvailabilityAdmin(card.querySelector('[data-feature-availability]'),{user,current,request:data=>api('betaAdministration',data),adminBusy:()=>busy});
  function button(parent,label,action){
   const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;b.onclick=action;parent.append(b);
  }
@@ -2312,11 +2388,13 @@ function invitationPanel(){
  async function run(job){
   if(busy||!current())return;busy=true;status.textContent='';
   card.querySelectorAll('button').forEach(b=>b.disabled=true);
+  featureControls.sync();
   try{const message=await job();if(current()&&message)status.textContent=message}
   catch(e){if(current())status.textContent=e.message||'Unable to complete this request.'}
   finally{busy=false;if(current()){
    card.querySelectorAll('button').forEach(b=>b.disabled=false);
    modeForm.querySelector('button').disabled=!mode;
+   featureControls.sync();
   }}
  }
  function change(action,tester){
@@ -2342,7 +2420,7 @@ function invitationPanel(){
  card.querySelector('[data-first]').onclick=()=>run(()=>fetchPage(''));
  card.querySelector('[data-members-next]').onclick=()=>run(()=>fetchMembers(memberNext));
  card.querySelector('[data-members-first]').onclick=()=>run(()=>fetchMembers(''));
- card._loadBeta=()=>run(()=>fetchPage(''));
+ card._loadBeta=()=>run(async()=>{await featureControls.refresh();await fetchPage('')});
  card.querySelector('[data-refresh]').onclick=card._loadBeta;
  modeForm.querySelector('button').disabled=true;
 }
@@ -2359,7 +2437,28 @@ function pendingApprovalScreen(user){
  $('#pendingCheck').onclick=async()=>{const btn=$('#pendingCheck'),msg=$('#pendingStatus');btn.disabled=true;try{const result=await enrollAccount(user);if(result==='accepted'){location.reload();return}msg.textContent=result==='declined'?'Your request was declined. Contact support for assistance.':result==='closed'?'Registration is closed.':'Your approval is still pending.'}catch(e){msg.textContent='Unable to check approval. Try again when connected.'}finally{btn.disabled=false}};
  $('#pendingExit').onclick=()=>signOutAccount();
 }
-function loginScreen(message=''){cloudReady=false;document.querySelector('header small').textContent='Your Personal Library';applyRememberedTheme();$('#nav').innerHTML='';$('#app').innerHTML='<h2>The Thousandth Chapter</h2><div class="card"><h3>Welcome to Your Library</h3><p>Use the same account on your iPhone and computer.</p><form id="loginForm"><div id="loginPasswordError" class="login-password-error" role="alert" hidden><strong>INCORRECT PASSWORD</strong><small>Check your email address and password.</small></div><label>Email</label><input id="loginEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required><p><label><input type="checkbox" id="showPassword"> Show password</label></p><p><button>Sign in</button> <button type="button" class="secondary" id="resetPassword">Forgot password?</button></p></form><div id="providerLogin"></div><p id="loginMessage" role="status"></p><small>Version 1.21.0</small></div>';$('#loginMessage').textContent=message;registrationControls();providerControls($('#providerLogin'),false);$('#showPassword').onchange=e=>{$('#loginPassword').type=e.target.checked?'text':'password'};$('#resetPassword').onclick=async()=>{const email=$('#loginEmail').value.trim();if(!$('#loginEmail').reportValidity())return;try{await accountEmail('reset',email);$('#loginMessage').textContent='If this email has an account, a password reset email has been requested. Check inbox and spam.'}catch(err){$('#loginMessage').textContent='Reset failed: '+(err.code||err.message)}};const passwordError=$('#loginPasswordError');const clearPasswordError=()=>{passwordError.hidden=true;clearTimeout(passwordError.dismissTimer)};$('#loginEmail').addEventListener('input',clearPasswordError);$('#loginPassword').addEventListener('input',clearPasswordError);$('#loginForm').onsubmit=async e=>{e.preventDefault();const f=e.target,btn=f.querySelector('button');clearPasswordError();$('#loginMessage').textContent='';btn.disabled=true;try{await sdk.signInWithEmailAndPassword(auth,$('#loginEmail').value.trim(),$('#loginPassword').value)}catch(err){if(['auth/wrong-password','auth/invalid-credential','auth/invalid-login-credentials','auth/user-not-found'].includes(err.code)){passwordError.hidden=false;passwordError.dismissTimer=setTimeout(clearPasswordError,6500)}else $('#loginMessage').textContent='Unable to sign in: '+(err.code||err.message);btn.disabled=false}}}
+function loginScreen(message=''){
+ cloudReady=false;document.querySelector('header small').textContent='Your Personal Library';applyRememberedTheme();$('#nav').innerHTML='';
+ $('#app').innerHTML='<h2>The Thousandth Chapter</h2><div class="card"><h3>Welcome to Your Library</h3><p>Use the same account on your iPhone and computer.</p><form id="loginForm"><div id="loginPasswordError" class="login-password-error" role="alert" hidden><strong>INCORRECT PASSWORD</strong><small>Check your email address and password.</small></div><label>Email</label><input id="loginEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required><p><label><input type="checkbox" id="showPassword"> Show password</label></p><p><button>Sign in</button> <button type="button" class="secondary" id="resetPassword">Forgot password?</button></p></form><p id="emailLoginAvailability" role="status" hidden></p><div id="providerLogin"></div><p id="loginMessage" role="status"></p><small>Version 1.21.0</small></div>';
+ $('#loginMessage').textContent=message;
+ const form=$('#loginForm'),submit=form.querySelector('button'),availability=$('#emailLoginAvailability');
+ let signingIn=false;
+ const showAvailability=()=>{const enabled=featureAvailable('emailPassword');submit.disabled=signingIn||!enabled;availability.hidden=enabled;availability.textContent=enabled?'':featureUnavailableMessage('emailPassword')};
+ bindFeatureAvailabilityView(form,showAvailability);showAvailability();
+ registrationControls();providerControls($('#providerLogin'),false);
+ $('#showPassword').onchange=e=>{$('#loginPassword').type=e.target.checked?'text':'password'};
+ $('#resetPassword').onclick=async()=>{const email=$('#loginEmail').value.trim();if(!$('#loginEmail').reportValidity())return;try{await accountEmail('reset',email);$('#loginMessage').textContent='If this email has an account, a password reset email has been requested. Check inbox and spam.'}catch(err){$('#loginMessage').textContent='Reset failed: '+(err.code||err.message)}};
+ const passwordError=$('#loginPasswordError');
+ const clearPasswordError=()=>{passwordError.hidden=true;clearTimeout(passwordError.dismissTimer)};
+ $('#loginEmail').addEventListener('input',clearPasswordError);$('#loginPassword').addEventListener('input',clearPasswordError);
+ form.onsubmit=async e=>{
+  e.preventDefault();if(signingIn)return;clearPasswordError();$('#loginMessage').textContent='';signingIn=true;showAvailability();
+  const email=$('#loginEmail').value.trim(),password=$('#loginPassword').value;
+  try{await requireFeatureAvailable('emailPassword');if(!form.isConnected||auth.currentUser)return;await sdk.signInWithEmailAndPassword(auth,email,password)}
+  catch(err){if(['auth/wrong-password','auth/invalid-credential','auth/invalid-login-credentials','auth/user-not-found'].includes(err.code)){passwordError.hidden=false;passwordError.dismissTimer=setTimeout(clearPasswordError,6500)}else if(form.isConnected)$('#loginMessage').textContent='Unable to sign in: '+(err.message||err.code)}
+  finally{signingIn=false;showAvailability()}
+ };
+}
 function cloudPanel(){const panel=document.createElement('div');panel.className='card';panel.innerHTML='<h3>Cloud Account</h3><p id="cloudStatus" role="status"></p><small id="cloudEmail"></small><p><button id="cloudRefresh" class="secondary">Refresh Cloud Library</button> <button id="cloudLogout" class="secondary">Sign Out</button></p>'+(legacy?.books?.length?'<button id="cloudImport">Import existing local books ('+legacy.books.length+')</button><p class="muted">Original device records are retained as a safety backup.</p>':'');$('#app').prepend(panel);$('#cloudEmail').textContent=cloudUser.email||'';const methods=document.createElement('div');panel.append(methods);providerControls(methods,true);status(cloudStatus);$('#cloudRefresh').onclick=()=>refreshCloud(true);$('#cloudLogout').onclick=async()=>{if(cloudBusy)return;if(confirm(pendingAdds.length?'Sign out? Unsynced books stay on this device and will sync when you sign back into this account.':'Sign out of the cloud library?'))await signOutWithPush()};if($('#cloudImport'))$('#cloudImport').onclick=importLegacy}
 // Native iOS uses bundled Firebase modules; no remote script imports or browser OAuth iframe at startup.
 async function firebaseModule(name){
@@ -2375,6 +2474,90 @@ async function firebaseModule(name){
   case 'functions':return import('https://www.gstatic.com/firebasejs/11.10.0/firebase-functions.js');
   default:throw Error('Unknown Firebase module');
  }
+}
+// Public availability settings control app entry points, not Firebase permissions.
+// Keep the last validated settings through outages; never sign out an existing session.
+function createFeatureAvailabilityRuntime({fetchSettings,load=()=>null,save=()=>{},online=()=>true,now=Date.now,ttl=60000,timeout=5000}={}){
+ const defaults={emailPassword:true,google:true,apple:true,facebook:false,replacementLookup:false};
+ const keys=Object.keys(defaults),listeners=new Set();
+ let state={flags:{...defaults},revision:0},checkedAt=0,failedAt=0,pending=null;
+ const copy=()=>({flags:{...state.flags},revision:state.revision});
+ const fresh=()=>checkedAt>0&&now()-checkedAt<ttl;
+ const ready=()=>fresh()||failedAt>0&&now()-failedAt<ttl;
+ const notify=()=>{for(const listener of [...listeners])try{listener(copy())}catch{}};
+ function valid(value){return value&&Number.isSafeInteger(value.revision)&&value.revision>=0&&value.flags&&typeof value.flags==='object'&&!Array.isArray(value.flags)&&Object.keys(value.flags).length===keys.length&&keys.every(key=>typeof value.flags[key]==='boolean')&&keys.slice(0,4).some(key=>value.flags[key]);}
+ try{const cached=load();if(valid(cached?.value)&&Number.isFinite(cached.checkedAt)&&cached.checkedAt<=now()){state={flags:{...cached.value.flags},revision:cached.value.revision};checkedAt=cached.checkedAt}}catch{}
+ function accept(value){
+  if(!valid(value))throw Error('Invalid feature availability settings.');
+  if(value.revision<state.revision)return copy();
+  const changed=keys.some(key=>state.flags[key]!==value.flags[key])||state.revision!==value.revision;
+  if(value.revision===state.revision&&changed)throw Error('Feature availability changed without a new revision.');
+  const wasReady=ready();
+  state={flags:{...value.flags},revision:value.revision};checkedAt=now();failedAt=0;
+  try{save({value:copy(),checkedAt})}catch{}
+  if(changed||!wasReady)notify();
+  return copy();
+ }
+ async function refresh({force=false,requireFresh=false}={}){
+  const unavailable=()=>Object.assign(Error('Unable to verify available sign-in methods. Connect to the internet and retry; your connected methods have not been changed.'),{code:'feature/settings-unavailable'});
+  if(!online()){if(requireFresh)throw unavailable();failedAt=now();return copy()}
+  if(!force&&!requireFresh&&ready())return copy();
+  if(!pending){
+   pending=(async()=>{
+    let timer;
+    try{accept(await Promise.race([Promise.resolve().then(fetchSettings),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Feature settings timed out.')),timeout)})]));return true}
+    catch{const wasReady=ready();failedAt=now();if(!wasReady)notify();return false}
+    finally{clearTimeout(timer);pending=null}
+   })();
+  }
+  const verified=await pending;
+  if(requireFresh&&!verified)throw unavailable();
+  return copy();
+ }
+ return {current:copy,fresh,ready,available:key=>Object.hasOwn(defaults,key)&&state.flags[key]===true,accept,refresh,subscribe(listener){listeners.add(listener);return ()=>listeners.delete(listener)}};
+}
+const featureAvailabilityCacheKey=()=> 'ttc-feature-availability-v1:'+(globalThis.TTC_TEST_CONFIG?.projectId||'thousandth-chapter-dev');
+const featureAvailabilityRuntime=createFeatureAvailabilityRuntime({
+ load:()=>JSON.parse(globalThis.localStorage?.getItem(featureAvailabilityCacheKey())||'null'),
+ save:value=>globalThis.localStorage?.setItem(featureAvailabilityCacheKey(),JSON.stringify(value)),
+ online:()=>globalThis.navigator?.onLine!==false,
+ fetchSettings:async()=>{
+  if(!sdk?.getApp)throw Error('Account services are not ready.');
+  const f=await firebaseModule('functions');
+  return (await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),'betaAdministration',{timeout:5000})({action:'getFeatureAvailability'})).data;
+ }
+});
+function currentFeatureAvailability(){return featureAvailabilityRuntime.current()}
+function featureAvailable(key){return featureAvailabilityRuntime.available(key)}
+function featureAvailabilityReady(){return featureAvailabilityRuntime.ready()}
+function acceptFeatureAvailability(value){return featureAvailabilityRuntime.accept(value)}
+function refreshFeatureAvailability(options){return featureAvailabilityRuntime.refresh(options)}
+function subscribeFeatureAvailability(listener){return featureAvailabilityRuntime.subscribe(listener)}
+const featureAvailabilityViews=new Map();
+function bindFeatureAvailabilityView(element,render){
+ for(const view of featureAvailabilityViews.keys())if(!view.isConnected)featureAvailabilityViews.delete(view);
+ featureAvailabilityViews.set(element,render);
+}
+subscribeFeatureAvailability(()=>{
+ for(const [element,render] of [...featureAvailabilityViews]){
+  if(!element.isConnected)featureAvailabilityViews.delete(element);
+  else render();
+ }
+});
+function featureUnavailableMessage(key){return ({emailPassword:'Email/password sign-in',google:'Google sign-in',apple:'Apple sign-in',facebook:'Facebook sign-in',replacementLookup:'Live replacement-value lookup'}[key]||'This feature')+' is currently turned off. '+(key==='replacementLookup'?'You can still enter and save a value manually.':'Use another available sign-in method.');}
+async function requireFeatureAvailable(key,options={force:true}){
+ await refreshFeatureAvailability(options);
+ if(!featureAvailable(key))throw Object.assign(Error(featureUnavailableMessage(key)),{code:'feature/unavailable'});
+ return currentFeatureAvailability();
+}
+let featureAvailabilityStarted=false;
+function initializeFeatureAvailability(){
+ if(featureAvailabilityStarted)return;featureAvailabilityStarted=true;
+ const refresh=()=>{if(!globalThis.document?.hidden)void refreshFeatureAvailability({force:true})};
+ refresh();
+ globalThis.window?.addEventListener?.('focus',refresh);
+ globalThis.window?.addEventListener?.('online',refresh);
+ globalThis.document?.addEventListener?.('visibilitychange',refresh);
 }
 async function iosStartupDeadline(work,label,ms=20000){
  if(!isIOSNative())return work;
@@ -2401,7 +2584,7 @@ async function signOutAccount(){
  await sdk.signOut(auth);
  if(nativeFailure)alert('Your app account is signed out, but the native sign-in session could not be confirmed clear. Close and reopen the app to finish signing out.');
 }
-async function startCloud(){try{checkAndroidAtStartup();initializeIOSUpdates()}catch(e){console.warn("Optional update initialization failed",e)};if(!globalThis.Capacitor?.isNativePlatform?.()){refreshWebUpdate();window.addEventListener('focus',refreshWebUpdate)}try{db=await iosStartupDeadline(openDB(),'Opening local library');legacy=await iosStartupDeadline(read(),'Reading local library');if(!globalThis.Capacitor?.isNativePlatform?.()&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});const [a,b,c]=await iosStartupDeadline(Promise.all([firebaseModule('app'),firebaseModule('auth'),firebaseModule('firestore')]),'Loading Firebase modules');sdk={...a,...b,...c};const config=globalThis.TTC_TEST_CONFIG;if(!config?.projectId||config.projectId==='thousandth-chapter')throw Error('Version 1.7 requires a separate test Firebase project. Production library is protected.');const firebaseApp=a.initializeApp(config);await iosStartupDeadline(clearNativeIdentitySession(),'Clearing the previous native sign-in session');auth=isIOSNative()?b.initializeAuth(firebaseApp,{persistence:[b.browserLocalPersistence,b.indexedDBLocalPersistence]}):b.getAuth(firebaseApp);store=c.getFirestore(firebaseApp);const actionParams=new URLSearchParams(location.search);if(actionParams.has('mode')&&actionParams.has('oobCode')){await authActionScreen(actionParams);return}if(actionParams.has('share')){history.replaceState(null,'',location.pathname);}if(isIOSNative()){await iosStartupDeadline(auth.authStateReady(),'Checking your sign-in session')}else await b.setPersistence(auth,b.browserLocalPersistence);b.onAuthStateChanged(auth,async user=>{clearInterval(refreshTimer);cloudReady=false;cloudBusy=false;pendingAdds=[];offlineCached=false;offlineConflicts.clear();stopPushPreferences();pushMessage='';if(connectedCache)stopConnectedCache(!user||user.uid!==cloudUser?.uid);cloudUser=user;rapidActive=false;rapid={added:0,duplicates:0,review:0};if(user?.uid){try{const prior=JSON.parse(localStorage.getItem('ttc-rapid-progress:'+user.uid)||'null');if(prior&&['added','duplicates','review'].every(k=>Number.isSafeInteger(prior[k])&&prior[k]>=0)){rapid=prior;rapidActive=true}}catch{}}librarySource='own';libraryFilters={};listMode='owned';books=[];settings=defaults();cloudBase={books:[],settings:defaults()};if(modal.open)closeModal();if(enrollmentPending)return;if(!user){loginScreen(actionParams.has('share')?'Public library links are retired. Sign in to view libraries shared directly with your account.':'');return}$('#nav').innerHTML='';showStartupStatus();let savedState=null;try{if(!user.emailVerified&&user.email){verificationScreen(user);return}savedState=await offlineRecord(user.uid).catch(()=>null);if(cloudUser?.uid!==user.uid)return;pendingAdds=savedState?.pending||[];if(navigator.onLine===false)throw Object.assign(Error('Offline'),{code:'unavailable'});const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',user.uid)));const enrollment=access.exists()?(access.data().enabled===true?'accepted':'suspended'):await enrollAccount(user);if(enrollment==='pending'){pendingApprovalScreen(user);return}if(enrollment!=='accepted'){const message={closed:'Registration is closed. Contact the administrator.',suspended:'This account is suspended. Contact the administrator.',verify:'Verify your email before continuing.',pending:'Your access request is awaiting administrator approval. Sign in again after approval.',declined:'Your access request was declined. Contact the administrator.',unavailable:'Registration is temporarily unavailable. Contact the administrator.',unlisted:'This email is not on the approved tester list. Sign in with the email you used for testing, or contact the organizer.'}[enrollment]||'Access unavailable.';await signOutAccount();loginScreen(message);return}const data=await offlineDeadline(pullCloud());if(cloudUser?.uid!==user.uid)return;const fresh=!data.hasSettings&&data.books.length===0&&(!access.exists()||access.data().joinedAt!=null);if(fresh||data.settings.onboardingComplete===false){const ref=cloudRefs().settings;await sdk.runTransaction(store,async tx=>{const current=await tx.get(ref);if(!current.exists())tx.set(ref,{libraryName:'My Personal Library',ownershipGoal:1000,goals:{},onboardingComplete:false})});if(cloudUser?.uid!==user.uid)return;const latest=await pullCloud();adopt(latest);if(!profileComplete(settings.userProfile)){profileSetupScreen(user);return}if(latest.settings.onboardingComplete===false){onboardingScreen(user);return}}else adopt(data);if(!profileComplete(settings.userProfile)){profileSetupScreen(user);return}await completeLibraryStartup(user)}catch(e){if(cloudUser?.uid!==user.uid)return;if(networkFailure(e)&&savedState?.snapshot&&savedState.snapshot.settings?.onboardingComplete!==false){pendingAdds=savedState.pending;offlineCached=true;adopt(savedState.snapshot);cloudReady=true;startConnectedCache();tab='home';status(syncLabel());render();refreshTimer=setInterval(()=>refreshCloud(),15000);return}$('#app').textContent='Unable to load cloud library: '+e.message;const btn=document.createElement('button');btn.textContent='Retry';btn.onclick=()=>location.reload();$('#app').append(btn)}});window.addEventListener('focus',()=>refreshCloud());window.addEventListener('online',()=>refreshCloud(true));window.addEventListener('offline',()=>{if(cloudReady){offlineCached=true;status(syncLabel())}});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshCloud()});}catch(e){$('#app').textContent='Unable to connect: '+e.message;const btn=document.createElement('button');btn.textContent='Retry';btn.onclick=()=>location.reload();$('#app').append(btn)}}
+async function startCloud(){try{checkAndroidAtStartup();initializeIOSUpdates()}catch(e){console.warn("Optional update initialization failed",e)};if(!globalThis.Capacitor?.isNativePlatform?.()){refreshWebUpdate();window.addEventListener('focus',refreshWebUpdate)}try{db=await iosStartupDeadline(openDB(),'Opening local library');legacy=await iosStartupDeadline(read(),'Reading local library');if(!globalThis.Capacitor?.isNativePlatform?.()&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});const [a,b,c]=await iosStartupDeadline(Promise.all([firebaseModule('app'),firebaseModule('auth'),firebaseModule('firestore')]),'Loading Firebase modules');sdk={...a,...b,...c};const config=globalThis.TTC_TEST_CONFIG;if(!config?.projectId||config.projectId==='thousandth-chapter')throw Error('Version 1.7 requires a separate test Firebase project. Production library is protected.');const firebaseApp=a.initializeApp(config);await iosStartupDeadline(clearNativeIdentitySession(),'Clearing the previous native sign-in session');auth=isIOSNative()?b.initializeAuth(firebaseApp,{persistence:[b.browserLocalPersistence,b.indexedDBLocalPersistence]}):b.getAuth(firebaseApp);store=c.getFirestore(firebaseApp);initializeFeatureAvailability();const actionParams=new URLSearchParams(location.search);if(actionParams.has('mode')&&actionParams.has('oobCode')){await authActionScreen(actionParams);return}if(actionParams.has('share')){history.replaceState(null,'',location.pathname);}if(isIOSNative()){await iosStartupDeadline(auth.authStateReady(),'Checking your sign-in session')}else await b.setPersistence(auth,b.browserLocalPersistence);b.onAuthStateChanged(auth,async user=>{clearInterval(refreshTimer);cloudReady=false;cloudBusy=false;pendingAdds=[];offlineCached=false;offlineConflicts.clear();stopPushPreferences();pushMessage='';if(connectedCache)stopConnectedCache(!user||user.uid!==cloudUser?.uid);cloudUser=user;rapidActive=false;rapid={added:0,duplicates:0,review:0};if(user?.uid){try{const prior=JSON.parse(localStorage.getItem('ttc-rapid-progress:'+user.uid)||'null');if(prior&&['added','duplicates','review'].every(k=>Number.isSafeInteger(prior[k])&&prior[k]>=0)){rapid=prior;rapidActive=true}}catch{}}librarySource='own';libraryFilters={};listMode='owned';books=[];settings=defaults();cloudBase={books:[],settings:defaults()};if(modal.open)closeModal();if(enrollmentPending)return;if(!user){loginScreen(actionParams.has('share')?'Public library links are retired. Sign in to view libraries shared directly with your account.':'');return}$('#nav').innerHTML='';showStartupStatus();let savedState=null;try{if(!user.emailVerified&&user.email){verificationScreen(user);return}savedState=await offlineRecord(user.uid).catch(()=>null);if(cloudUser?.uid!==user.uid)return;pendingAdds=savedState?.pending||[];if(navigator.onLine===false)throw Object.assign(Error('Offline'),{code:'unavailable'});const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',user.uid)));const enrollment=access.exists()?(access.data().enabled===true?'accepted':'suspended'):await enrollAccount(user);if(enrollment==='pending'){pendingApprovalScreen(user);return}if(enrollment!=='accepted'){const message={closed:'Registration is closed. Contact the administrator.',suspended:'This account is suspended. Contact the administrator.',verify:'Verify your email before continuing.',pending:'Your access request is awaiting administrator approval. Sign in again after approval.',declined:'Your access request was declined. Contact the administrator.',unavailable:'Registration is temporarily unavailable. Contact the administrator.',unlisted:'This email is not on the approved tester list. Sign in with the email you used for testing, or contact the organizer.'}[enrollment]||'Access unavailable.';await signOutAccount();loginScreen(message);return}const data=await offlineDeadline(pullCloud());if(cloudUser?.uid!==user.uid)return;const fresh=!data.hasSettings&&data.books.length===0&&(!access.exists()||access.data().joinedAt!=null);if(fresh||data.settings.onboardingComplete===false){const ref=cloudRefs().settings;await sdk.runTransaction(store,async tx=>{const current=await tx.get(ref);if(!current.exists())tx.set(ref,{libraryName:'My Personal Library',ownershipGoal:1000,goals:{},onboardingComplete:false})});if(cloudUser?.uid!==user.uid)return;const latest=await pullCloud();adopt(latest);if(!profileComplete(settings.userProfile)){profileSetupScreen(user);return}if(latest.settings.onboardingComplete===false){onboardingScreen(user);return}}else adopt(data);if(!profileComplete(settings.userProfile)){profileSetupScreen(user);return}await completeLibraryStartup(user)}catch(e){if(cloudUser?.uid!==user.uid)return;if(networkFailure(e)&&savedState?.snapshot&&savedState.snapshot.settings?.onboardingComplete!==false){pendingAdds=savedState.pending;offlineCached=true;adopt(savedState.snapshot);cloudReady=true;startConnectedCache();tab='home';status(syncLabel());render();refreshTimer=setInterval(()=>refreshCloud(),15000);return}$('#app').textContent='Unable to load cloud library: '+e.message;const btn=document.createElement('button');btn.textContent='Retry';btn.onclick=()=>location.reload();$('#app').append(btn)}});window.addEventListener('focus',()=>refreshCloud());window.addEventListener('online',()=>refreshCloud(true));window.addEventListener('offline',()=>{if(cloudReady){offlineCached=true;status(syncLabel())}});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshCloud()});}catch(e){$('#app').textContent='Unable to connect: '+e.message;const btn=document.createElement('button');btn.textContent='Retry';btn.onclick=()=>location.reload();$('#app').append(btn)}}
 
 
 const themes={Classic:['#183b28','#b58b43','#f3ead6','#183526','#f8efd9','#fff0d0'],Bohemian:['#783d67','#d88436','#fff0df','#49283c','#fffaf2','#ffffff'],Garden:['#416b59','#b36b88','#f4f7eb','#263e34','#fffdf7','#ffffff'],Romantasy:['#342544','#9b65bc','#f1e6f7','#352544','#fffaff','#ffffff'],Cottage:['#8c4d45','#c58c45','#fff0df','#472b28','#fffaf3','#ffffff'],Rainbow:['#344663','#ce667e','#f5f4ff','#253448','#ffffff','#ffffff'],Lavender:['#69528e','#b17caa','#f7efff','#36274c','#fffaff','#ffffff'],Ocean:['#17647a','#288f92','#e6f7f7','#163e50','#ffffff','#ffffff'],Berry:['#772f58','#c15b83','#fff0f4','#4c253d','#fffaff','#ffffff'],Midnight:['#25243b','#c49a55','#222335','#f4eadb','#303149','#ffffff']};
@@ -2887,9 +3070,16 @@ function providerFor(id){
  return provider;
 }
 const signInMethodNames={password:'Email/Password','google.com':'Google','apple.com':'Apple','facebook.com':'Facebook'};
+const signInMethodFeatures={password:'emailPassword','google.com':'google','apple.com':'apple','facebook.com':'facebook'};
 let unlinkBusy=false,providerSignInBusy=false;
 function signInMethodAvailable(id,native=!!globalThis.Capacitor?.isNativePlatform?.(),platform=globalThis.Capacitor?.getPlatform?.()){
- return id==='password'||['google.com','apple.com','facebook.com'].includes(id)&&(!native||['android','ios'].includes(platform));
+ return Object.hasOwn(signInMethodFeatures,id)&&featureAvailable(signInMethodFeatures[id])&&(id==='password'||!native||['android','ios'].includes(platform));
+}
+async function requireSignInMethodAvailable(id,options={force:id==='password'||!!globalThis.Capacitor?.isNativePlatform?.()}){
+ const key=signInMethodFeatures[id];
+ if(!key)throw Error('Unsupported sign-in method.');
+ await requireFeatureAvailable(key,options);
+ if(!signInMethodAvailable(id))throw Error('This sign-in method is unavailable on this device.');
 }
 function usableRemainingMethods(user,removeId,native,platform){
  return [...new Set((user?.providerData||[]).map(p=>p.providerId))].filter(id=>id!==removeId&&signInMethodAvailable(id,native,platform));
@@ -2912,6 +3102,7 @@ function nativeIdentityCredential(id,result,platform=globalThis.Capacitor?.getPl
  throw Error('Unsupported native sign-in method.');
 }
 async function requestNativeIdentity(id){
+ if(!signInMethodAvailable(id))throw Error(featureUnavailableMessage(signInMethodFeatures[id]));
  await clearNativeIdentitySession();
  const plugin=globalThis.Capacitor?.Plugins?.FirebaseAuthentication;
  if(!plugin)throw Error('Native sign-in is unavailable in this build.');
@@ -2935,20 +3126,25 @@ function accountMethodError(error){
 function accountMethodCancelled(error){return /popup-closed-by-user|cancelled-popup-request|cancell?ed/i.test(String(error?.code||'')+' '+String(error?.message||''))}
 async function androidAppleAccountOperation(user,purpose,removeProvider){
  requireSameAccount(user);
+ await requireSignInMethodAvailable('apple.com',{force:true,requireFresh:true});requireSameAccount(user);
  const plugin=globalThis.Capacitor?.Plugins?.TTCAccountAuth;
  if(!plugin)throw Error('Secure Apple account management is unavailable in this build.');
  const functions=await firebaseModule('functions');requireSameAccount(user);
  const data={provider:'apple.com',purpose};if(removeProvider)data.removeProvider=removeProvider;
  const result=await functions.httpsCallable(functions.getFunctions(sdk.getApp(),'us-central1'),'nativeAccountSession')(data);
  requireSameAccount(user);
+ if(!signInMethodAvailable('apple.com')||purpose==='unlink'&&!usableRemainingMethods(user,removeProvider).includes('apple.com'))throw Error('No usable remaining sign-in method.');
  if(result.data?.uid!==user.uid||typeof result.data?.token!=='string'||!result.data.token)throw Error('The current account could not be verified.');
  const options={uid:user.uid,token:result.data.token};if(removeProvider)options.removeProvider=removeProvider;
+ await refreshFeatureAvailability({force:true,requireFresh:true});requireSameAccount(user);
+ if(!signInMethodAvailable('apple.com')||purpose==='unlink'&&!usableRemainingMethods(user,removeProvider).includes('apple.com'))throw Error('No usable remaining sign-in method.');
  const completed=purpose==='link'?await plugin.linkApple(options):await plugin.unlinkAfterAppleVerification(options);
  if(completed?.uid!==user.uid)throw Error('The account change could not be verified. Refresh connected methods.');
  requireSameAccount(user);await user.reload();requireSameAccount(user);
 }
 async function verifyRemainingSignIn(user,id,password){
  requireSameAccount(user);
+ if(!signInMethodAvailable(id))throw Error('Choose an enabled sign-in method to keep.');
  if(id==='password'){
   const email=user.providerData.find(p=>p.providerId==='password')?.email||user.email;
   if(!email||!password)throw Error('Enter the password for your existing account.');
@@ -2962,11 +3158,13 @@ async function verifyRemainingSignIn(user,id,password){
 }
 async function disconnectSignInMethod(user,id,keep,password){
  requireSameAccount(user);
+ await refreshFeatureAvailability();requireSameAccount(user);
  if(!usableRemainingMethods(user,id).includes(keep))throw Error('No usable remaining sign-in method.');
  if(keep==='apple.com'&&globalThis.Capacitor?.isNativePlatform?.()&&globalThis.Capacitor.getPlatform()==='android'){
   await androidAppleAccountOperation(user,'unlink',id);
  }else{
   await verifyRemainingSignIn(user,keep,password);requireSameAccount(user);await user.reload();
+  await refreshFeatureAvailability({force:true,requireFresh:true});
   requireSameAccount(user);
   if(!user.providerData.some(p=>p.providerId===id)||!usableRemainingMethods(user,id).includes(keep))throw Error('Sign-in methods changed; disconnect cancelled.');
   await sdk.unlink(user,id);await user.reload();requireSameAccount(user);
@@ -2977,9 +3175,12 @@ function addUnlinkControls(el){
  const user=auth.currentUser;if(!user)return;
  const native=!!globalThis.Capacitor?.isNativePlatform?.(),platform=globalThis.Capacitor?.getPlatform?.();
  const linked=[...new Set(user.providerData.map(p=>p.providerId))].filter(id=>signInMethodNames[id]);
- const box=document.createElement('div');box.className='linked-method-management';
+ const box=document.createElement('div');box.className='linked-method-management';const updateButtons=[];
 
  const note=document.createElement('p');note.className='muted';note.textContent='Disconnect a sign-in method without deleting your account or library. At least one verified, usable sign-in method must remain.';box.append(note);
+ const preparing=!native&&!featureAvailabilityReady();
+ let preparationNote;
+ if(preparing){preparationNote=document.createElement('p');preparationNote.className='muted';preparationNote.setAttribute('role','status');preparationNote.textContent='Checking available sign-in methods…';box.append(preparationNote)}
  const confirmBox=document.createElement('div');confirmBox.className='unlink-confirm';confirmBox.hidden=true;
  for(const id of Object.keys(signInMethodNames)){
   const row=document.createElement('div');row.className='row spread linked-method-row';
@@ -2988,13 +3189,15 @@ function addUnlinkControls(el){
   const available=signInMethodAvailable(id,native,platform);
   if(!linked.includes(id)){
    button.textContent='Connect';
-   button.disabled=unlinkBusy||!available;
+   button.disabled=unlinkBusy||!available||preparing;
+   updateButtons.push(()=>{button.disabled=unlinkBusy||!signInMethodAvailable(id,native,platform)||!native&&!featureAvailabilityReady()});
    if(available)button.onclick=()=>connectSignInMethod(el,id,button);
    row.append(name,button,statusBadge(available?'Disconnected':'Unavailable'));box.append(row);continue;
   }
   if(!available)name.append(' · Unavailable');
   const alternatives=usableRemainingMethods(user,id,native,platform);
   button.disabled=unlinkBusy||!alternatives.length;
+  updateButtons.push(()=>{button.disabled=unlinkBusy||!usableRemainingMethods(user,id,native,platform).length});
   if(!alternatives.length)button.title='Keep at least one sign-in method available on this device';
   button.onclick=()=>{
    if(unlinkBusy||auth.currentUser?.uid!==user.uid)return;
@@ -3007,14 +3210,21 @@ function addUnlinkControls(el){
    form.querySelector('[data-cancel]').onclick=()=>{pw.value='';confirmBox.hidden=true;confirmBox.replaceChildren()};
    form.onsubmit=async event=>{
     event.preventDefault();if(unlinkBusy||auth.currentUser?.uid!==user.uid)return;
+    if(!native&&!featureAvailabilityReady()){
+     unlinkBusy=true;const before=currentFeatureAvailability().revision;const submit=form.querySelector('button[type=submit]');submit.disabled=true;status.textContent='Checking available sign-in methods…';
+     try{await refreshFeatureAvailability({force:true,requireFresh:true});status.textContent='Sign-in methods checked. Select Verify & Disconnect to continue.'}
+     catch(error){status.textContent=error.message}
+     finally{unlinkBusy=false;submit.disabled=false;if(currentFeatureAvailability().revision!==before){providerControls(el,true,false);toast('Available sign-in methods changed. Review the method you will keep.')}else{el._featureAvailabilityDirty=false;el._refreshMethodButtons?.()}}
+     return;
+    }
     const keep=remaining.value,secret=pw.value;pw.value='';unlinkBusy=true;const buttons=[...el.querySelectorAll('button')];const prior=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);remaining.disabled=true;
     status.textContent='Verifying your remaining sign-in method…';
     try{
      if(!usableRemainingMethods(user,id,native,platform).includes(keep))throw Error('No usable remaining sign-in method.');
      await disconnectSignInMethod(user,id,keep,secret);
      unlinkBusy=false;if(el.isConnected)providerControls(el,true);toast(signInMethodNames[id]+' disconnected');
-    }catch(e){status.textContent='Unable to disconnect: '+accountMethodError(e);buttons.forEach((b,i)=>b.disabled=prior[i]);remaining.disabled=false}
-    finally{unlinkBusy=false}
+    }catch(e){status.textContent='Unable to disconnect: '+accountMethodError(e);buttons.forEach((b,i)=>b.disabled=prior[i]);remaining.disabled=false;if(el._featureAvailabilityDirty)alert(status.textContent)}
+    finally{unlinkBusy=false;if(el._featureAvailabilityDirty&&el.isConnected)providerControls(el,true)}
    };
    confirmBox.scrollIntoView({block:'nearest',behavior:'smooth'});
   };
@@ -3022,9 +3232,20 @@ function addUnlinkControls(el){
  }
  if(linked.length<2){const only=document.createElement('p');only.className='muted';only.textContent='Link another sign-in method before disconnecting your only method.';box.append(only)}
  box.append(confirmBox);el.append(box);
+ el._refreshMethodButtons=()=>{updateButtons.forEach(update=>update());if(featureAvailabilityReady())preparationNote?.remove()};
 }
 async function connectSignInMethod(el,id,button){
- const user=auth.currentUser;if(!user||unlinkBusy||!signInMethodAvailable(id))return;
+ const user=auth.currentUser;if(!user||unlinkBusy)return;
+ if(id!=='password'&&!globalThis.Capacitor?.isNativePlatform?.()&&!featureAvailabilityReady()){
+  unlinkBusy=true;button.disabled=true;button.textContent='Checking…';
+  try{await refreshFeatureAvailability({force:true})}
+  finally{unlinkBusy=false;if(el.isConnected)providerControls(el,true,false);toast('Sign-in methods checked. Select Connect to continue.')}
+  return;
+ }
+ unlinkBusy=true;button.disabled=true;
+ try{await requireSignInMethodAvailable(id);requireSameAccount(user)}
+ catch(error){alert(accountMethodError(error));return}
+ finally{unlinkBusy=false;button.disabled=!signInMethodAvailable(id);if(el._featureAvailabilityDirty&&el.isConnected)providerControls(el,true)}
  if((id==='apple.com'||user.providerData.some(p=>p.providerId==='apple.com'))&&!confirm('Connect '+signInMethodNames[id]+' to this account? This associates your Apple identity with this account’s email and other connected sign-in methods. Your library stays with this account.'))return;
  if(id==='password'){
   const box=el.querySelector('.unlink-confirm');if(!box||!user.email||!user.emailVerified)return alert('A verified email address is needed to connect a password.');
@@ -3035,9 +3256,9 @@ async function connectSignInMethod(el,id,button){
    event.preventDefault();if(!validate()||unlinkBusy||auth.currentUser?.uid!==user.uid)return;
    unlinkBusy=true;const secret=form.elements.newPassword.value;
    form.elements.newPassword.value=form.elements.confirmPassword.value='';
-   try{requireSameAccount(user);await sdk.linkWithCredential(user,sdk.EmailAuthProvider.credential(user.email,secret));requireSameAccount(user);await user.reload();requireSameAccount(user);unlinkBusy=false;if(el.isConnected)providerControls(el,true);toast('Email/Password connected')}
+   try{await requireSignInMethodAvailable('password');requireSameAccount(user);await sdk.linkWithCredential(user,sdk.EmailAuthProvider.credential(user.email,secret));requireSameAccount(user);await user.reload();requireSameAccount(user);unlinkBusy=false;if(el.isConnected)providerControls(el,true);toast('Email/Password connected')}
    catch(error){form.querySelector('[role=status]').textContent='Unable to connect: '+accountMethodError(error);validate()}
-   finally{unlinkBusy=false}
+   finally{unlinkBusy=false;if(el._featureAvailabilityDirty&&el.isConnected)providerControls(el,true)}
   };
   return;
  }
@@ -3050,34 +3271,51 @@ async function connectSignInMethod(el,id,button){
   requireSameAccount(user);await user.reload();requireSameAccount(user);
   if(!user.providerData.some(p=>p.providerId===id))throw Error('Refresh connected methods to confirm the account change.');
   unlinkBusy=false;if(el.isConnected)providerControls(el,true);toast(signInMethodNames[id]+' connected');
- }catch(error){if(!accountMethodCancelled(error))alert(accountMethodError(error));button.disabled=false}
- finally{unlinkBusy=false}
+ }catch(error){if(!accountMethodCancelled(error))alert(accountMethodError(error));button.disabled=!signInMethodAvailable(id)}
+ finally{unlinkBusy=false;if(el._featureAvailabilityDirty&&el.isConnected)providerControls(el,true)}
 }
-function providerControls(el,link){
+function providerControls(el,link,refresh=true){
  if(!el)return;
+ el._featureAvailabilityDirty=false;
+ bindFeatureAvailabilityView(el,()=>{
+  if(link?unlinkBusy:providerSignInBusy)el._featureAvailabilityDirty=true;
+  else providerControls(el,link,false);
+ });
+ const native=!!globalThis.Capacitor?.isNativePlatform?.(),preparing=!native&&!featureAvailabilityReady();
+ if(refresh)void refreshFeatureAvailability({force:true}).then(()=>{if(preparing&&el.isConnected){if(link?unlinkBusy:providerSignInBusy)el._featureAvailabilityDirty=true;else providerControls(el,link,false)}});
  if(link){
   el.innerHTML='<h3>Linked Sign-In Methods</h3><p class="muted">Connect sign-in methods to the same account. Your library stays with this account.</p>';
   addUnlinkControls(el);return;
  }
  el.innerHTML='<h3>Other Sign-In Methods</h3><p class="muted">Already have a library? Sign in with your original method, then connect Apple or Facebook under Manage > Account &amp; Updates. New accounts follow the current registration policy.</p>';
+ const availability=document.createElement('p');availability.className='muted';availability.setAttribute('role','status');availability.dataset.providerAvailability='';availability.textContent=preparing?'Checking available sign-in methods…':'';el.append(availability);
  for(const id of ['google.com','apple.com','facebook.com']){
   const button=document.createElement('button');button.type='button';button.className='secondary provider-button';
   button.textContent='Continue With '+signInMethodNames[id];el.append(button);
-  if(!signInMethodAvailable(id)){button.append(' · Unavailable');button.disabled=true;continue}
-  button.disabled=providerSignInBusy;
+  if(!signInMethodAvailable(id)){button.append(' · Unavailable');button.disabled=true;button.title=featureUnavailableMessage(signInMethodFeatures[id]);continue}
+  button.disabled=providerSignInBusy||preparing;
   button.onclick=async()=>{
    if(providerSignInBusy||auth.currentUser)return;
    providerSignInBusy=true;const buttons=[...el.querySelectorAll('button')];buttons.forEach(item=>item.disabled=true);
+   if(!native&&!featureAvailabilityReady()){
+    availability.textContent='Refreshing available sign-in methods…';
+    await refreshFeatureAvailability({force:true});providerSignInBusy=false;
+    if(el.isConnected){providerControls(el,false,false);el.querySelector('[data-provider-availability]').textContent='Sign-in methods are ready. Select an available method to continue.'}
+    return;
+   }
    try{
+    await requireSignInMethodAvailable(id);
+    if(auth.currentUser)throw Error('Your sign-in session changed. Please refresh the account screen.');
     if(globalThis.Capacitor?.isNativePlatform?.()){
      const credential=await requestNativeIdentity(id);
+     if(!signInMethodAvailable(id))throw Error(featureUnavailableMessage(signInMethodFeatures[id]));
      if(auth.currentUser)throw Error('Your sign-in session changed. Please refresh the account screen.');
      await sdk.signInWithCredential(auth,credential);
     }else await sdk.signInWithPopup(auth,providerFor(id));
    }catch(error){if(!accountMethodCancelled(error))alert(accountMethodError(error))}
    finally{
     if(id==='apple.com'&&globalThis.Capacitor?.isNativePlatform?.())try{await clearNativeIdentitySession()}catch(error){await signOutAccount();alert('Apple sign-in could not finish clearing its temporary session. Close and reopen the app before trying again.')}
-    providerSignInBusy=false;buttons.forEach(item=>item.disabled=false);
+    providerSignInBusy=false;if(el.isConnected)providerControls(el,false);
    }
   };
  }

@@ -7,10 +7,10 @@ class GoogleAuthProvider extends OAuthProvider{constructor(){super('google.com')
 class FacebookAuthProvider extends OAuthProvider{constructor(){super('facebook.com')}static credential(accessToken){return {providerId:'facebook.com',accessToken}}}
 const same=value=>JSON.parse(JSON.stringify(value));
 function fixture(platform='web'){
- const events=[];
+ const events=[],flags={emailPassword:true,google:true,apple:true,facebook:true,replacementLookup:false};
  const user={uid:'reader',email:'reader@example.com',providerData:[{providerId:'password'},{providerId:'google.com'},{providerId:'apple.com'},{providerId:'facebook.com'}],reload:async()=>events.push('reload')};
- const context={console,auth:{currentUser:user},sdk:{OAuthProvider,GoogleAuthProvider,FacebookAuthProvider,EmailAuthProvider:{credential:(email,password)=>({providerId:'password',email,password})},reauthenticateWithCredential:async(u,c)=>events.push(['verify',u.uid,c.providerId]),reauthenticateWithPopup:async(u,p)=>events.push(['popup-verify',u.uid,p.providerId]),unlink:async(u,id)=>{events.push(['unlink',u.uid,id]);u.providerData=u.providerData.filter(p=>p.providerId!==id)},getApp:()=>({})},Capacitor:{isNativePlatform:()=>platform!=='web',getPlatform:()=>platform,Plugins:{FirebaseAuthentication:{signOut:async()=>events.push('native-clear'),getCurrentUser:async()=>({user:null}),signInWithGoogle:async options=>{events.push(['google',options]);return {credential:{providerId:'google.com',idToken:'google-id',accessToken:'google-access'}}},signInWithApple:async options=>{events.push(['apple',options]);return {credential:{providerId:'apple.com',idToken:'apple-id',nonce:'apple-nonce'}}},signInWithFacebook:async options=>{events.push(['facebook',options]);return {credential:platform==='ios'?{providerId:'facebook.com',idToken:'facebook-id',nonce:'facebook-nonce'}:{providerId:'facebook.com',accessToken:'facebook-access'}}}}}}};
- vm.createContext(context);vm.runInContext(code,context);return {context,events,user,run:value=>vm.runInContext(value,context)};
+ const context={console,featureAvailable:key=>flags[key]===true,featureAvailabilityReady:()=>true,featureUnavailableMessage:key=>key+' is currently turned off.',currentFeatureAvailability:()=>({flags:{...flags},revision:1}),requireFeatureAvailable:async key=>{if(!flags[key])throw Object.assign(Error(key+' is currently turned off.'),{code:'feature/unavailable'})},refreshFeatureAvailability:async()=>({flags:{...flags},revision:1}),auth:{currentUser:user},sdk:{OAuthProvider,GoogleAuthProvider,FacebookAuthProvider,EmailAuthProvider:{credential:(email,password)=>({providerId:'password',email,password})},reauthenticateWithCredential:async(u,c)=>events.push(['verify',u.uid,c.providerId]),reauthenticateWithPopup:async(u,p)=>events.push(['popup-verify',u.uid,p.providerId]),unlink:async(u,id)=>{events.push(['unlink',u.uid,id]);u.providerData=u.providerData.filter(p=>p.providerId!==id)},getApp:()=>({})},Capacitor:{isNativePlatform:()=>platform!=='web',getPlatform:()=>platform,Plugins:{FirebaseAuthentication:{signOut:async()=>events.push('native-clear'),getCurrentUser:async()=>({user:null}),signInWithGoogle:async options=>{events.push(['google',options]);return {credential:{providerId:'google.com',idToken:'google-id',accessToken:'google-access'}}},signInWithApple:async options=>{events.push(['apple',options]);return {credential:{providerId:'apple.com',idToken:'apple-id',nonce:'apple-nonce'}}},signInWithFacebook:async options=>{events.push(['facebook',options]);return {credential:platform==='ios'?{providerId:'facebook.com',idToken:'facebook-id',nonce:'facebook-nonce'}:{providerId:'facebook.com',accessToken:'facebook-access'}}}}}}};
+ vm.createContext(context);vm.runInContext(code,context);return {context,events,user,flags,run:value=>vm.runInContext(value,context)};
 }
 (async()=>{
  for(const platform of ['web','ios','android']){
@@ -79,6 +79,30 @@ function fixture(platform='web'){
   if(scenario==='account-change'||scenario==='consent-declined')assert.equal(links.length,0);
   if(scenario==='consent-declined')assert.equal(f.events.length,0);
  }
+ // Disabled methods cannot be connected, invoked natively, or retained as the
+ // only usable method; a settings change during reauthentication blocks unlink.
+ f=fixture('ios');f.flags.facebook=false;
+ assert.equal(f.run("signInMethodAvailable('facebook.com')"),false);
+ await assert.rejects(f.run("requestNativeIdentity('facebook.com')"),/turned off/);
+ assert.equal(f.events.length,0);
+ f=fixture('web');f.flags.google=false;
+ assert.deepEqual(same(f.run("usableRemainingMethods({providerData:[{providerId:'password'},{providerId:'google.com'}]},'password')")),[]);
+ await assert.rejects(f.run("disconnectSignInMethod(auth.currentUser,'password','google.com','')"),/No usable/);
+ assert.equal(f.events.length,0);
+ f=fixture('ios');f.context.sdk.reauthenticateWithCredential=async()=>{f.flags.google=false};
+ await assert.rejects(f.run("disconnectSignInMethod(auth.currentUser,'password','google.com','')"),/disconnect cancelled/);
+ assert(!f.events.some(e=>Array.isArray(e)&&e[0]==='unlink'));
+ f=fixture('ios');let refreshes=0;
+ f.context.refreshFeatureAvailability=async options=>{refreshes++;if(options?.requireFresh)throw Error('Settings unavailable')};
+ await assert.rejects(f.run("disconnectSignInMethod(auth.currentUser,'password','google.com','')"),/Settings unavailable/);
+ assert.equal(refreshes,2);assert(!f.events.some(e=>Array.isArray(e)&&e[0]==='unlink'));
+ f=fixture('android');f.flags.apple=false;
+ await assert.rejects(f.run("androidAppleAccountOperation(auth.currentUser,'link')"),/turned off/);
+ assert.equal(f.events.length,0);
+ f=fixture('ios');f.flags.facebook=false;
+ f.context.alert=()=>{};f.context.el={isConnected:false};f.context.button={disabled:false};
+ vm.runInContext(connectCode,f.context);await f.run("connectSignInMethod(el,'facebook.com',button)");
+ assert.equal(f.events.length,0);assert.equal(f.context.button.disabled,true);
  const native=fs.readFileSync('native/android/TTCAccountAuth.java','utf8');
  assert(!native.includes('startActivityForSignInWithProvider'));
  assert.match(native,/startActivityForLinkWithProvider/);assert.match(native,/startActivityForReauthenticateWithProvider/);

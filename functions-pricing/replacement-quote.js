@@ -1,6 +1,7 @@
 'use strict';
 
 const {createHash} = require('node:crypto');
+const {FEATURE_DOCUMENT, featureState} = require('./feature-availability-state');
 
 // Application budgets for pricing alone, independent of book search and cover lookup.
 const MAX_USER_LOOKUPS_PER_DAY = 1000;
@@ -114,15 +115,20 @@ function replacementQuoteService({db, project, apiKey, HttpsError, fetcher = fet
     if (grade != null && (!USED_GRADES.includes(grade) || condition === 'new')) {
       throw new HttpsError('invalid-argument', 'Choose a supported used-book grade.');
     }
-    const key = apiKey();
-    if (!key) throw new HttpsError('unavailable', PROVIDER_UNAVAILABLE);
     const uidHash = createHash('sha256').update(auth.uid).digest('hex');
     const approval = db.doc('approvedUsers/' + auth.uid);
     const userBudget = db.doc('replacementQuoteLimitsV1/user-' + uidHash);
     const appBudget = db.doc('replacementQuoteLimitsV1/global');
+    const featureSettings = db.doc(FEATURE_DOCUMENT);
     await db.runTransaction(async tx => {
-      const [grant, user, app] = await Promise.all([approval, userBudget, appBudget].map(ref => tx.get(ref)));
+      const [grant, settings, user, app] = await Promise.all([approval, featureSettings, userBudget, appBudget].map(ref => tx.get(ref)));
       if (grant.data()?.enabled !== true) throw new HttpsError('permission-denied', 'An approved account is required.');
+      let availability;
+      try { availability = featureState(settings.data()); }
+      catch { throw new HttpsError('unavailable', PROVIDER_UNAVAILABLE); }
+      if (!availability.flags.replacementLookup) {
+        throw new HttpsError('failed-precondition', 'Automatic book-value lookup is currently turned off. You can enter a value manually.');
+      }
       const day = new Date(now()).toISOString().slice(0, 10);
       const dailyCount = snapshot => snapshot.data()?.day === day ? snapshot.data().count : 0;
       const userCount = dailyCount(user), appCount = dailyCount(app);
@@ -132,6 +138,11 @@ function replacementQuoteService({db, project, apiKey, HttpsError, fetcher = fet
       tx.set(userBudget, {day, count: userCount + 1});
       tx.set(appBudget, {day, count: appCount + 1});
     });
+
+    let key;
+    try { key = await apiKey(); }
+    catch { throw new HttpsError('unavailable', PROVIDER_UNAVAILABLE); }
+    if (typeof key !== 'string' || !key.trim()) throw new HttpsError('unavailable', PROVIDER_UNAVAILABLE);
 
     const url = new URL('https://booksrun.com/api/v3/price/buy/' + isbn);
     url.searchParams.set('key', key);

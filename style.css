@@ -756,3 +756,17 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 .genre-menu-rows>.genre-menu-option{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 10px;text-align:left;color:var(--ttc-card-foreground,var(--ink));background:var(--card);border-bottom:1px solid var(--line);margin:0}
 .genre-menu-check{display:inline-grid;place-items:center;width:20px;height:20px;flex:none;border:1px solid var(--line);border-radius:4px;color:var(--ttc-card-foreground,var(--ink));font-weight:700}
 .genre-menu-option[aria-checked=true] .genre-menu-check{background:#19834a;color:#fff;border-color:#19834a}
+
+/* v1.22.5: keep dialog heading and actions outside the scrolling content. */
+#modal.home-options-dialog[open]:has(.profile-option-scroll){display:flex;flex-direction:column;overflow:hidden;padding:8px 10px;max-height:calc(100dvh - 32px)}
+.home-options-dialog>.row.spread{flex:none;margin:0;padding:0 0 4px}
+.home-options-dialog>.row.spread h2{margin:0;font-size:1.15rem;line-height:1.15}
+.home-options-dialog .profile-option-scroll{flex:1 1 auto;min-height:0;max-height:unset;overflow:auto;padding:0 2px}
+.home-options-dialog .home-option{gap:4px;margin:0;padding:2px 0;min-height:44px}
+.home-options-dialog .home-option .check{gap:5px;margin:0;padding:0;line-height:1.15;min-height:44px}
+.home-options-dialog .home-option button{margin:0;padding:3px 6px}
+.home-options-dialog .profile-popup-footer{position:static;flex:none;padding:5px 0 0;margin:4px 0 0;gap:6px}
+.notification-history-dialog .notification-history-scroll{overflow:auto;min-height:0;padding:8px 10px;overscroll-behavior:contain}
+.notification-history-dialog .v122-notification-actions{position:sticky;top:0;z-index:2;background:var(--paper);padding:5px 0;display:flex;flex-wrap:wrap;gap:5px;border-bottom:1px solid var(--line)}
+.notification-history-dialog .v122-notification-actions>button{margin:0}
+.notification-history-dialog .v122-notification-entry{display:flex;width:100%;flex-direction:column;align-items:flex-start;text-align:left;white-space:normal}

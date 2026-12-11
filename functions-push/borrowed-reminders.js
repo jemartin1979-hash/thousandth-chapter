@@ -1,5 +1,6 @@
 'use strict';
 const {createHash} = require('node:crypto');
+const {notificationText}=require('./alert-channels');
 
 // Schedule once at 9 a.m. in the zone where the reader entered the return date.
 function reminderTime(book) {
@@ -38,7 +39,7 @@ function borrowedReminders({db,deliverAlert,now=Date.now}) {
       const {uid,bookId,date,dueAt}=job.data();
       const book=(await db.doc('users/'+uid+'/books/'+bookId).get()).data();
       if(reminderTime(book)===dueAt && book.returnDueDate===date && now()<dueAt+15*3600000) {
-        await deliverAlert({uid,kind:'borrowedDue',eventId:bookId+'/'+date});
+        const title=notificationText(book.title);await deliverAlert({uid,kind:'borrowedDue',eventId:bookId+'/'+date,body:title?'“'+title+'” is due today.':undefined,route:{bookId}});
       }
       await db.runTransaction(async tx=>{
         const latest=await tx.get(job.ref);

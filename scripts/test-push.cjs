@@ -91,6 +91,6 @@ map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:tru
  await call('b','register',a);await assert.rejects(call('a','test',a),{code:'failed-precondition'});
  await call('a','unregister',a);await call('b','test',a);assert.equal(sent.at(-1).token,a);
  map.set('approvedUsers/b',{enabled:false});await assert.rejects(call('b','test',a),{code:'permission-denied'});await call('b','unregister',a);
- assert(sent.every(m=>!('email' in m.data)&&Object.keys(m.data).length===1));
- console.log('PASS: push approval, token ownership, test rate limit, invitation targeting, duplicate suppression, acceptance, revocation, shared-list additions and generic payloads');
+ assert(sent.every(m=>!('email' in m.data)&&m.data.recipientUid&&Object.keys(m.data).every(k=>['kind','recipientUid','connectionId','bookId','loanId','direction'].includes(k))));
+ console.log('PASS: push approval, token ownership, test rate limit, invitation targeting, duplicate suppression, acceptance, revocation, shared-list additions and scoped payloads');
 })().catch(e=>{console.error(e);process.exitCode=1});

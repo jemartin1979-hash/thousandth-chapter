@@ -26,6 +26,18 @@ function channelChoices(preferences,kind) {
     email: typeof prefs['email_'+kind] === 'boolean' ? prefs['email_'+kind] : kind==='invitation'||kind==='requiredUpdate'
   };
 }
+const notificationText=value=>typeof value==='string'?value.replace(/[\x00-\x1f\x7f]/g,' ').replace(/\s+/g,' ').trim().slice(0,360):'';
+function notificationRoute(route={}){
+ const out={};for(const k of ['connectionId','bookId','loanId'])if(typeof route[k]==='string'&&/^[A-Za-z0-9_-]{1,150}$/.test(route[k]))out[k]=route[k];
+ if(['borrowing','lending'].includes(route.direction))out.direction=route.direction;
+ return out;
+}
+async function notificationProfile(db,uid){
+ if(!uid)return '';
+ const p=(await db.doc('users/'+uid+'/preferences/library').get()).data()?.userProfile;
+ const first=notificationText(p?.firstName),last=notificationText(p?.lastName);
+ return first&&last?notificationText(first+' '+last):'';
+}
 function alertBody(kind,count) {
   if(kind==='bookAdded' && Number.isSafeInteger(count) && count>0)
     return count===1 ? 'One book was added to a list shared with you.' : count+' books were added to lists shared with you.';
@@ -34,8 +46,9 @@ function alertBody(kind,count) {
 // Only trusted backend event handlers can reach this dispatcher. Recipient addresses
 // and installed device tokens are always resolved server side.
 function alertDispatcher({db,sendPush,now}) {
-  return async function deliverAlert({uid,kind,eventId,emailEventId,platform,distribution,counts,allowEmail=true,allowPush=true}) {
+  return async function deliverAlert({uid,kind,eventId,emailEventId,platform,distribution,counts,body,route,allowEmail=true,allowPush=true}) {
     if(!Object.hasOwn(templates,kind)||!uid||!eventId) throw Error('Invalid alert event.');
+    const detail=notificationRoute(route),personal=notificationText(body);
     const key=hash(JSON.stringify([uid,kind,eventId]));
     const log=db.doc('alertDeliveriesV2/'+key);
     const prefs=db.doc('users/'+uid+'/preferences/notifications');
@@ -66,7 +79,7 @@ function alertDispatcher({db,sendPush,now}) {
           tx.set(receipt,{createdAt:now()});return true;
         });
         if(!reserved)return;
-        try{await sendPush(row,kind,alertBody(kind,counts?.push),true)}
+        try{await sendPush(row,kind,personal||alertBody(kind,counts?.push),true,detail)}
         catch(error){
           // The provider rejected this attempt, or a preflight read failed before sending.
           await db.runTransaction(async tx=>{tx.delete(receipt)});
@@ -88,6 +101,8 @@ function alertDispatcher({db,sendPush,now}) {
         if(old.exists)return;
         const record={type:'libraryAlert',uid,kind,createdAt:now(),attempt:0};
         if(counts)record.count=counts.email;
+        if(personal)record.personalizedBody=personal;
+        if(Object.keys(detail).length)record.route=detail;
         if((global.data()?.count||0)>=80||(account.data()?.count||0)>=20){
           tx.set(job,{...record,status:'limited'});return;
         }
@@ -100,4 +115,4 @@ function alertDispatcher({db,sendPush,now}) {
     for(const attempt of attempts)if(attempt.status==='rejected')throw attempt.reason;
   };
 }
-module.exports={channelChoices,alertBody,alertDispatcher};
+module.exports={channelChoices,alertBody,alertDispatcher,notificationText,notificationRoute,notificationProfile};

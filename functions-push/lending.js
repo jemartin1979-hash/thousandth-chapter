@@ -1,6 +1,7 @@
 'use strict';
 const {createHash}=require('node:crypto');
 const {reminderTime}=require('./borrowed-reminders');
+const {notificationText,notificationProfile}=require('./alert-channels');
 const hash=parts=>createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 const lockId=(owner,book)=>hash([owner,book]);
 const safeId=x=>typeof x==='string'&&x.length>0&&x.length<=1500&&!x.includes('/')&&x!=='.'&&x!=='..'&&!/^__.*__$/.test(x);
@@ -51,6 +52,12 @@ function lendingService({db,HttpsError,project,now=Date.now,documentId=()=> '__n
     if(!r||r.ownerUid!==uid||r.bookId!==d.bookId)fail('failed-precondition','Loan status unavailable.');
     return {open:!terminal.has(r.status)&&!(r.status==='requested'&&r.expiresAt<=stamp),status:r.status};
    });
+  }
+  if(d.action==='loanGet'){
+   if(!hex(d.id))fail('invalid-argument','Invalid loan.');
+   const r=(await loans.doc(d.id).get()).data();
+   if(!r||![r.ownerUid,r.borrowerUid].includes(uid))fail('permission-denied','Loan unavailable.');
+   return {loan:projectLoan(d.id,r,uid,stamp)};
   }
   if(d.action==='loanList'){
    const field=d.direction==='lending'?'ownerUid':d.direction==='borrowing'?'borrowerUid':null;
@@ -150,7 +157,17 @@ function lendingService({db,HttpsError,project,now=Date.now,documentId=()=> '__n
     const participant=r&&[r.ownerUid,r.borrowerUid].includes(j.recipient);
     const isReminder=['loanDue','loanOverdue'].includes(j.kind);
     const valid=participant&&(isReminder?r.status==='active'&&r.dueDate&&j.expected===r.dueDate+'|'+r.dueZone+'|'+r.dueRevision: j.kind==='loanRequest'?r.status==='requested'&&r.expiresAt>stamp&&j.recipient===r.ownerUid:r.revision===j.expected);
-    if(valid)await deliverAlert({uid:j.recipient,kind:j.kind,eventId:item.id});
+    if(valid){
+     const other=j.recipient===r.ownerUid?r.borrowerUid:r.ownerUid,name=await notificationProfile(db,other),title=notificationText(r.book?.title),direction=j.recipient===r.ownerUid?'lending':'borrowing';
+     const changes={approved:'approved the request for',declined:'declined the request for',active:'confirmed the handover of',returnPending:'reported the return of',returned:'confirmed the return of',cancelled:'cancelled the request for'};
+     let body;
+     if(name&&title){
+      if(j.kind==='loanRequest')body=name+' requested to borrow “'+title+'”.';
+      else if(j.kind==='loanChanged')body=name+' '+(changes[r.status]||'updated the loan for')+' “'+title+'”.';
+      else body='“'+title+'” '+(j.kind==='loanDue'?'is due today':'is overdue')+' · '+name+'.';
+     }
+     await deliverAlert({uid:j.recipient,kind:j.kind,eventId:item.id,body,route:{loanId:j.loanId,direction}});
+    }
     await item.ref.delete();
    }catch(e){error||=e}}
   if(error)throw error;

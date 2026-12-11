@@ -7,6 +7,7 @@ on:
       - candidate-v1.22.2
       - candidate-v1.22.3
       - work-v1.22.5
+      - work-v1.22.6
       - candidate-v1.22.5
   workflow_dispatch:
 jobs:
@@ -29,6 +30,7 @@ jobs:
           node --check app.js
           node --check v122-intelligence.js
           node scripts/test-v122.cjs
+          node scripts/test-open-book-health.cjs
           node functions/test-connections-122.cjs
           node functions/test-contributor-122.cjs
           node functions/test-community-catalog.cjs

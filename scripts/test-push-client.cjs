@@ -2,7 +2,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const src=fs.readFileSync('app.js','utf8');
 const segment=src.slice(src.indexOf('const nativePushKinds='),src.indexOf('function initializeNativePush('));
 let localUid='a',platform='android',sent=[],channels=[],dest=[],duringChannel;
-const ctx={isAndroidNative:()=>platform==='android',cloudReady:true,cloudUser:{uid:'a'},pushLocal:()=>({uid:localUid}),openMore:x=>dest.push(x),Capacitor:{Plugins:{LocalNotifications:{createChannel:async x=>{channels.push(x);duringChannel?.()},schedule:async x=>sent.push(x)}}}};
+const ctx={librarySource:'own',libraryFilters:{},isAndroidNative:()=>platform==='android',cloudReady:true,cloudUser:{uid:'a'},pushLocal:()=>({uid:localUid}),openMore:x=>dest.push(x),Capacitor:{Plugins:{LocalNotifications:{createChannel:async x=>{channels.push(x);duringChannel?.()},schedule:async x=>sent.push(x)}}}};
 vm.createContext(ctx);vm.runInContext(segment,ctx);
 const run=s=>vm.runInContext(s,ctx);
 (async()=>{
@@ -16,8 +16,13 @@ const run=s=>vm.runInContext(s,ctx);
  platform='android';localUid='b';await run("presentAndroidPush({notification:{data:{kind:'test'}}})");assert.equal(sent.length,2);
  localUid='a';duringChannel=()=>{ctx.cloudUser={uid:'b'};localUid='b'};
  await run("presentAndroidPush({notification:{data:{kind:'test'}}})");assert.equal(sent.length,2);
- duringChannel=null;run("openPushDestination('revoked')");run("openPushDestination('bookAdded')");assert.deepEqual(dest,['sharing','sharing']);
+ duringChannel=null;ctx.cloudUser={uid:'a'};localUid='a';run("openPushDestination('revoked')");run("openPushDestination('bookAdded')");assert.deepEqual(dest,['sharing','sharing']);
  ctx.go = page => dest.push(page);
+ dest.length=0;run("openPushDestination({kind:'bookAdded',recipientUid:'a',connectionId:'shared',bookId:'exact-book'})");
+ assert.deepEqual(dest,['library']);assert.equal(ctx.librarySource,'shared');assert.equal(ctx.libraryFilters.notificationBookId,'exact-book');
+ dest.length=0;run("openPushDestination({kind:'bookAdded',recipientUid:'wrong',connectionId:'shared',bookId:'private'})");assert.deepEqual(dest,[]);
+ await run("presentAndroidPush({notification:{data:{kind:'bookAdded',recipientUid:'a',connectionId:'shared',bookId:'exact-book'},body:'A reader added a book.'}})");
+ assert.equal(sent.at(-1).notifications[0].body,'A reader added a book.');assert.equal(sent.at(-1).notifications[0].extra.bookId,'exact-book');
  for (const kind of ['readingGoal', 'collectionGoal']) {
    dest.length = 0;
    run(`openPushDestination('${kind}')`);

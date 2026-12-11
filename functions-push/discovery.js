@@ -1,6 +1,6 @@
 'use strict';
 const {createHash}=require('node:crypto');
-const {channelChoices}=require('./alert-channels');
+const {channelChoices,notificationProfile,notificationText}=require('./alert-channels');
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const cleanISBN=s=>String(s).replace(/[^0-9X]/gi,'').toUpperCase();
 function validISBN(s){if(/^97[89]\d{10}$/.test(s))return [...s].reduce((a,c,i)=>a+Number(c)*(i%2?3:1),0)%10===0;if(/^\d{9}[\dX]$/.test(s))return [...s].reduce((a,c,i)=>a+(c==='X'?10:Number(c))*(10-i),0)%11===0;return false}
@@ -69,13 +69,14 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now}){
    const results=await Promise.all(batch.map(async a=>{
     if((await a.receipt.get()).exists)return null;
     const [w,b]=await Promise.all([a.w.ref.get(),a.d.ref.get()]);
-    return w.data()?.wishlist===true&&b.data()?.owned===true&&!b.data().borrowed&&discoveryMatch(w.data(),b.data())?a.receipt:null;
+    return w.data()?.wishlist===true&&b.data()?.owned===true&&!b.data().borrowed&&discoveryMatch(w.data(),b.data())?{receipt:a.receipt,bookId:a.d.id,title:notificationText(b.data().title)}:null;
    }));
    fresh.push(...results.filter(Boolean));
   }
   if(fresh.length&&await opted(guest)&&(await grant(owner).get()).data()?.enabled===true&&valid((await ref.get()).data())){
-   await deliverAlert({uid:guest,kind:'wishlistMatch',eventId:'discovery:'+item.id});
-   for(let i=0;i<fresh.length;i+=400){const batch=db.batch();for(const receipt of fresh.slice(i,i+400))batch.set(receipt,{createdAt:now()});await batch.commit()}
+   const name=await notificationProfile(db,owner),one=fresh.length===1?fresh[0]:null;
+   await deliverAlert({uid:guest,kind:'wishlistMatch',eventId:'discovery:'+item.id,body:name&&one?.title?'“'+one.title+'” on your wishlist is available in '+name+'’s shared library.':undefined,route:{connectionId:id,...(one?{bookId:one.bookId}:{})}});
+   for(let i=0;i<fresh.length;i+=400){const batch=db.batch();for(const receipt of fresh.slice(i,i+400))batch.set(receipt.receipt,{createdAt:now()});await batch.commit()}
   }
   await item.ref.delete();
  }

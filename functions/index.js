@@ -233,8 +233,17 @@ async function sendOptionalAlert(id,incoming){
   })]);
  if(grant.data()?.enabled!==true||prefs.data()?.['email_'+kind]!==true||!user||user.disabled||!user.email||!user.emailVerified)return finish('skipped');
  const count=current.count;
- const body=kind==='bookAdded'&&Number.isSafeInteger(count)&&count>0?
+ let body=kind==='bookAdded'&&Number.isSafeInteger(count)&&count>0?
   (count===1?'One book was added to a list shared with you.':count+' books were added to lists shared with you.'):accountAlertText[kind];
+ const route=current.route||{};
+ if(['bookAdded','wishlistMatch'].includes(kind)&&route.connectionId){
+  if(!/^[A-Za-z0-9_-]{1,150}$/.test(route.connectionId))return finish('skipped');
+  const connection=(await db.doc('libraryConnectionsV1/'+route.connectionId).get()).data();
+  if(connection?.status!=='accepted'||connection.guestUid!==uid||!(await db.doc('approvedUsers/'+connection.ownerUid).get()).data()?.enabled)return finish('skipped');
+  if(route.bookId){const book=(await db.doc('users/'+connection.ownerUid+'/books/'+route.bookId).get()).data();if(!book||!connection.collections?.some(k=>['owned','tbr','wishlist'].includes(k)&&book[k]===true))return finish('skipped')}
+ }
+ if(route.loanId){const loan=(await db.doc('libraryLoansV1/'+route.loanId).get()).data();if(!loan||![loan.ownerUid,loan.borrowerUid].includes(uid))return finish('skipped')}
+ if(typeof current.personalizedBody==='string'&&current.personalizedBody.length<=360)body=current.personalizedBody.replace(/[\x00-\x1f\x7f]/g,' ');
  const response=await fetch('https://api.resend.com/emails',{
   method:'POST',signal:AbortSignal.timeout(12000),
   headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-'+id},

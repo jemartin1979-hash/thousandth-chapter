@@ -1193,24 +1193,40 @@ async function sharedLookupCandidates(q,mode,authorInput,isbn){
  return records.sort((x,y)=>x.score-y.score||String(x.book.title).localeCompare(String(y.book.title))).slice(0,8);
 }
 async function confirmSharedLookupCandidate(candidates){
- const html='<p class="muted">This book may already be in a connected library. Confirm the correct edition or search online instead.</p><div class="shared-lookup-candidates">'+candidates.map(({book:b,source},i)=>'<div class="shared-lookup-option">'+cover(b)+'<div><strong>'+esc(b.title)+'</strong><small>'+esc(b.author||'Unknown Author')+'</small><small>'+esc(b.isbn||'ISBN Not Available')+'</small><small>'+esc(source.libraryName||'Connected Library')+'</small></div><button type="button" data-shared-yes="'+i+'" data-confirm-action>Yes, This Is My Book</button></div>').join('')+'</div><div class="shared-lookup-actions"><button type="button" class="secondary" data-shared-no>No — Search Online</button></div>';
+ const html='<p class="muted">A matching book was found in an authorized library or the TTC Catalog. Confirm the correct edition or continue searching.</p><div class="shared-lookup-candidates">'+candidates.map(({book:b,source},i)=>'<div class="shared-lookup-option">'+cover(b)+'<div><strong>'+esc(b.title)+'</strong><small>'+esc(b.author||'Unknown Author')+'</small><small>'+esc(b.isbn||'ISBN Not Available')+'</small><small>'+esc(source.libraryName||'Connected Library')+'</small></div><button type="button" data-shared-yes="'+i+'" data-confirm-action>Yes, This Is My Book</button></div>').join('')+'</div><div class="shared-lookup-actions"><button type="button" class="secondary" data-shared-no>No — Search Online</button></div>';
  const {dialog,result,finish}=openPhotoDialog('Is This Your Book?',html);
  dialog.querySelectorAll('[data-shared-yes]').forEach(b=>b.onclick=()=>finish(Number(b.dataset.sharedYes)));
  dialog.querySelector('[data-shared-no]').onclick=()=>finish(null);
  return result;
 }
-async function sharedBookPrefill(entry){
- const allowed=['title','author','isbn','genre','format','publisher','published','pages','series','boxedSet','volume','language','edition','cover'];
- const info={};for(const key of allowed)if(entry.book[key]!==undefined&&entry.book[key]!==null&&entry.book[key]!=='')info[key]=entry.book[key];
- const identity=discoveryIdentity(info);
- if(navigator.onLine===false)return info;
+const ttcCatalogFields=['title','author','isbn','genre','format','publisher','published','pages','series','boxedSet','volume','language','edition','cover'];
+function catalogFieldPresent(value){return value!==undefined&&value!==null&&String(value).trim()!==''&&value!==0}
+function catalogCoverFromProvider(value){
+ try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&((u.hostname==='covers.openlibrary.org'&&/^\/b\/(?:id|isbn)\//.test(u.pathname))||(['books.google.com','books.googleusercontent.com'].includes(u.hostname)&&u.pathname==='/books/content'))?u.href:''}catch{return ''}
+}
+async function ttcCatalogLookup(q,mode,authorInput,isbn){
+ if(typeof cloudUser==='undefined'||!cloudUser?.uid||typeof auth==='undefined'||auth.currentUser?.uid!==cloudUser.uid||typeof firebaseModule!=='function'||navigator.onLine===false)return [];
+ const uid=cloudUser.uid,terms=searchTerms(q,mode,authorInput);
  try{
-  const terms={q:info.title||info.isbn,mode:info.title?'title-author':'isbn',title:info.title||'',author:info.author||'',isbn:identity.isbn};
+  const f=await firebaseModule('functions');
+  const reply=await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),'ttcCatalogLookup',{timeout:7000})({isbn:isbn||'',title:isbn?'':terms.title||(!terms.author?q:''),author:isbn?'':terms.author||''});
+  if(cloudUser?.uid!==uid||auth.currentUser?.uid!==uid||!Array.isArray(reply.data?.books))return [];
+  return reply.data.books.slice(0,8).filter(x=>x&&typeof x.title==='string'&&x.title&&validISBN(cleanISBN(x.isbn||''))&&(!isbn||normISBN(x.isbn)===isbn)).map(book=>({book,source:{libraryName:'TTC Catalog'},score:0}));
+ }catch{return []}
+}
+async function sharedBookPrefill(entry){
+ const info={};for(const key of ttcCatalogFields)if(catalogFieldPresent(entry.book[key]))info[key]=entry.book[key];
+ if(entry.source?.libraryName==='TTC Catalog'&&info.cover&&!catalogCoverFromProvider(info.cover))delete info.cover;
+ const identity=discoveryIdentity(info);
+ if(navigator.onLine===false||!identity.isbn||ttcCatalogFields.every(key=>catalogFieldPresent(info[key])))return info;
+ try{
+  const terms={q:identity.isbn,mode:'isbn',title:info.title||'',author:info.author||'',isbn:identity.isbn};
   const responses=await Promise.allSettled(['google','openlibrary'].map(name=>fetchSearchSource(terms,{name,offset:0})));
-  const matches=responses.flatMap(r=>r.status==='fulfilled'?r.value.rows:[]).filter(candidate=>discoveryMatch(info,candidate));
-  const preferred=matches.find(candidate=>identity.isbn&&discoveryIdentity(candidate).isbn===identity.isbn)||matches[0];
-  if(preferred)for(const key of allowed)if((info[key]===undefined||info[key]===null||info[key]==='')&&preferred[key]!==undefined&&preferred[key]!==null&&preferred[key]!=='')info[key]=preferred[key];
- }catch{/* Shared bibliographic data remains usable if catalogs fail. */}
+  const matches=responses.flatMap(r=>r.status==='fulfilled'?r.value.rows:[]).filter(candidate=>discoveryIdentity(candidate).isbn===identity.isbn);
+  for(const candidate of matches)for(const key of ttcCatalogFields){
+   if(!catalogFieldPresent(info[key])&&catalogFieldPresent(candidate[key])&&(key!=='cover'||catalogCoverFromProvider(candidate[key])))info[key]=candidate[key];
+  }
+ }catch{/* Verified edition data remains usable if catalogs fail. */}
  return info;
 }
 async function lookup(q,mode='auto',authorInput=''){
@@ -1223,7 +1239,9 @@ async function lookup(q,mode='auto',authorInput=''){
  if(mode==='isbn'&&!isbn){out.textContent='Enter a valid ISBN-10 or ISBN-13 (check all digits).';return}
  if(mode==='asin'&&!isbn&&!identifier){out.textContent='Enter a 10-character ASIN.';return}
  // Prefer explicitly shared inventory over third-party catalogs; pressing No continues below.
- const candidates=await sharedLookupCandidates(q,mode,authorInput,isbn);
+ let candidates=await sharedLookupCandidates(q,mode,authorInput,isbn);
+ if(!out.isConnected||seq!==lookupSequence)return;
+ if(!candidates.length&&!identifier)candidates=await ttcCatalogLookup(q,mode,authorInput,isbn);
  if(out.isConnected&&seq===lookupSequence&&candidates.length){
   const choice=await confirmSharedLookupCandidate(candidates);
   if(!out.isConnected||seq!==lookupSequence)return;

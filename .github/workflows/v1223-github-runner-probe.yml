@@ -1,0 +1,16 @@
+name: v1.22.3 GitHub Xcode availability probe
+on:
+  push:
+    branches: [fix/v1.22.3-ipad-and-corrections]
+    paths: ['.github/workflows/v1223-github-runner-probe.yml']
+permissions: {}
+jobs:
+  probe:
+    runs-on: xcode-27
+    timeout-minutes: 3
+    steps:
+      - name: Check available Xcode and iOS SDK without compiling
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk iphonesimulator --show-sdk-version

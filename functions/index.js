@@ -330,3 +330,11 @@ exports.libraryConnections=onCall({region:'us-central1',secrets:[apiKey],maxInst
  };
  return connectionHandler({db,Filter,FieldPath,HttpsError,project:()=>process.env.GCLOUD_PROJECT,notify,recipientAccount})(request);
 });
+
+const communityCatalog=require('./community-catalog').service({
+ db,HttpsError,project:()=>process.env.GCLOUD_PROJECT,
+ ownerCheck:request=>requireOwner(request,{auth:getAuth(),db,fail:reject})
+});
+exports.ttcCatalogLookup=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:20},communityCatalog.lookup);
+exports.ttcCatalogPropose=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:20},communityCatalog.proposeOwnBook);
+exports.ttcCatalogReview=onCall({region:'us-central1',maxInstances:1,timeoutSeconds:35},communityCatalog.review);

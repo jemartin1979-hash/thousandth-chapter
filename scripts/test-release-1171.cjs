@@ -2,7 +2,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const src=fs.readFileSync('app.js','utf8');
 const get=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)+1));
 const editor=get('function editBook(','function genrePie(');
-const positions=['id="bookCollections"','class="book-core-fields"','name="format"','name="status"','Personal Rating','My Thoughts and Feelings',"fields.filter(([k])=>!['title','author','isbn','genre'].includes(k))",'Reading Journal','Date Started','Date Finished','Enter Reading Session','Reading History','Optional Valuation'].map(k=>editor.indexOf(k));assert.ok(positions.every((v,i)=>v>=0&&(!i||v>positions[i-1])));
+const positions=['id="bookCollections"','class="book-core-fields"','name="format"','Personal Rating','name="status"','My Thoughts And Feelings',"fields.filter(([k])=>!['title','author','isbn'].includes(k))",'Reading Journal','Date Started','Date Finished','Enter Reading Session','Reading History','Optional Valuation'].map(k=>editor.indexOf(k));assert.ok(positions.every((v,i)=>v>=0&&(!i||v>positions[i-1])));
 assert.ok(!editor.includes('Mark Acquired'));assert.ok(!editor.includes('name="wishNotes"'));assert.ok(!editor.includes('name="targetPrice"'));
 assert.ok(editor.indexOf('name="format"')<editor.indexOf('id="digitalBookFields"'));
 assert.match(editor,/\['eBook','Kindle eBook','Audiobook'\]\.includes/);

@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');const src=fs.readFileSync('app.js','utf8'),css=fs.readFileSync('style.css','utf8');assert.doesNotMatch(src,/name="description"/);assert.doesNotMatch(src,/book-description/);assert.match(src,/let moreTab='account'/);assert.match(src,/id="applyAlertPreferences"/);assert.match(src,/Notification settings saved successfully/);assert.match(css,/height:100%!important;min-height:84px!important/);assert.match(css,/reading-date-row input\[type=date\]/);console.log('PASS v1.20.1 source regression checks');
 assert.match(src,/loanClearHistory/);assert.match(src,/function syncBookSetDraft/);assert.match(src,/data-open-set/);assert.match(src,/data-link-known/);
 
-assert.doesNotMatch(src,/acquired:\s*today\(\)|acquired:\$\('#quickOwned'\)\.checked\?today\(\)/);assert.match(src,/clear\.setAttribute\('aria-label','Clear Date Acquired'\)/);assert.match(src,/clear\.onclick=\(\)=>\{acquiredField\.value='';dirty=true/);console.log('PASS optional acquired-date defaults and explicit clear control');
+assert.doesNotMatch(src,/acquired:\s*today\(\)|acquired:\$\('#quickOwned'\)\.checked\?today\(\)/);assert.doesNotMatch(src,/clear\.setAttribute\('aria-label','Clear Date Acquired'\)/);assert.doesNotMatch(src,/acquired-date-row/);assert.match(src,/\['acquired','Date Acquired','date'\]/);console.log('PASS optional acquired-date defaults and removal of redundant reset control');
 
 // Exercise the real checklist lookup and the shared scanner/manual editor binding.
 // Planned or unlinked checklist members are valid records, but are not new books.

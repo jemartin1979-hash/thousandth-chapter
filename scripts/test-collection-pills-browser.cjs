@@ -8,7 +8,7 @@ const fixture={id:'fixture',title:'Example',author:'Reader',rating:4.25,format:'
 // real render/bind helpers so this isolated fixture stays aligned with the app.
 const insurance=segment('const insuranceDocumentKinds=','function insuranceFilteredBooks(')+'\n'+segment('function insuranceAttachmentValid(','function validateInsuranceDocuments(')+'\n'+segment('function insuranceEvidenceSummary(','function bindInsuranceEditor(');
 const ratingHelpers=segment('function quarterRating(','function coverCrop(');
-const ratingEditorMarkup=segment('<label class="personal-rating-label">','<label>My Thoughts and Feelings</label>');
+const ratingEditorMarkup=segment('<label class="personal-rating-label">','<label>Reading Status</label>');
 const ratingEditorBinding=segment('function stars(){','let readingIndex=');
 const lendingBadge=src.match(/^const media=.*$/m)[0]+'\n'+segment('function lendableCopy(','function loanActions(');
 const code=lendingBadge+'\n'+ratingHelpers+'\n'+insurance+'\n'+themes+'\n'+segment('function readableThemeForeground(','function applyRememberedTheme(')+'\n'+segment('function collectionPill(','function showList(').split('\n').filter(l=>!l.startsWith('function showList')).join('\n')+'\n'+segment('function connectedBookRow(','function libraryMatches(')+'\n'+segment('function viewBook(','\nfunction ');

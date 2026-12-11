@@ -15,7 +15,7 @@ assert.equal(value('year',''),null);assert.equal(value('year','0000'),null);
 assert.equal(value('unknown'),'');assert.equal(value('custom','','','','circa 1840–1845'),'circa 1840–1845');
 for(const [v,m,l] of [['2024','year','2024'],['2024-03','month','March 2024'],['2024-03-15','full','March 15, 2024'],['','unknown','Select publication date'],['circa 1840–1845','custom','circa 1840–1845']]){assert.equal(parts(v).mode,m);assert.equal(ctx.publicationDateLabel(v),l)}
 assert.equal(parts('2024-02-30').mode,'custom');
-assert.match(src,/bindPublicationDate\(form\);const acquiredField/);
+assert.match(src,/bindPublicationDate\(form\);bindISBNIndicator\(form\.elements\.isbn\)/);
 assert.match(src,/field\.type='hidden'/);assert.match(src,/trigger\.getBoundingClientRect\(\)/);
 assert.match(src,/field\.dispatchEvent\(new Event\('change',\{bubbles:true\}\)\)/);
 assert.match(css,/\.publication-date-field\{position:relative;width:100%/);

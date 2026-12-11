@@ -770,3 +770,9 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 .notification-history-dialog .v122-notification-actions{position:sticky;top:0;z-index:2;background:var(--paper);padding:5px 0;display:flex;flex-wrap:wrap;gap:5px;border-bottom:1px solid var(--line)}
 .notification-history-dialog .v122-notification-actions>button{margin:0}
 .notification-history-dialog .v122-notification-entry{display:flex;width:100%;flex-direction:column;align-items:flex-start;text-align:left;white-space:normal}
+
+/* Keep the organization-dialog close action in view, without changing native window layout. */
+#modal>.org-shell-heading{position:sticky;top:0;z-index:5;background:var(--paper);margin:0 0 6px;padding:4px 0;border-bottom:1px solid var(--line)}
+#modal>.org-shell-heading h2{margin:0;font-size:1.15rem;line-height:1.15}
+#modal.home-options-dialog:has(.profile-option-scroll)>.org-shell-heading{position:static;flex:none}
+.linked-method-management .linked-method-row[data-sign-in-provider="password"]{border-top:1px solid var(--line)}

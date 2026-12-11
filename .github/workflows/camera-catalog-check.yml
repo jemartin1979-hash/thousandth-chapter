@@ -1,7 +1,7 @@
 name: Verify camera review and catalog lookup
 on:
   push:
-    branches: ['candidate-v*']
+    branches: ['candidate-v*', 'work-v1.22.5']
 permissions:
   contents: read
 jobs:

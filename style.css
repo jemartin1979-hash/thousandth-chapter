@@ -665,3 +665,18 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 .unsaved-changes-dialog .profile-leave-actions{gap:6px;display:grid}
 .unsaved-changes-dialog .profile-leave-actions button{min-height:38px;padding:7px 12px;width:100%;max-width:100%;line-height:1.2;margin:0}
 .unsaved-changes-dialog .theme-cancel{background:var(--green);color:var(--headerInk);border-color:var(--gold)}
+
+/* Approved compact Home, Edit Book and Sharing controls. */
+.home-page-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:max-content;max-width:100%;margin:8px auto 0;gap:8px}
+.home-page-actions>button{width:100%;padding:6px 10px;min-height:36px}
+.book-required-fields,.book-optional-fields{margin:0 0 8px;padding:10px;background:var(--card);border:1px solid var(--line)}
+.book-optional-fields .personal-rating-label{text-align:center;display:block;width:100%}
+.book-optional-fields #rating{justify-content:center}
+.connection-identity{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;line-height:1.15}
+.connection-heading>.connection-status{flex:none;margin-left:auto}
+.connection-status{border:1px solid currentColor}
+.connection-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:max-content;max-width:100%;gap:6px;margin:4px auto 0}
+.connection-actions>button,.connection-contributor-action>button{min-height:36px;padding:5px 8px;margin:0}
+.connection-actions>button{width:100%}
+.connection-contributor-action{display:flex;justify-content:center;margin-top:4px}
+.connection-contributor-action>button{min-width:min(100%,15em)}

@@ -3,7 +3,7 @@ const s=fs.readFileSync('app.js','utf8'),css=fs.readFileSync('style.css','utf8')
 const start=s.indexOf('function editBook(id,prefill={}'),end=s.indexOf('\nfunction syncCollections()',start);
 const editor=s.slice(start,end);
 const at=x=>{const i=editor.indexOf(x);assert.ok(i>=0,x);return i};
-const order=['id="coverPreview"','id="setCoverPhoto"','id="bookCollections"','class="book-core-fields"',"fields.filter(([k])=>['title','author','isbn','genre'].includes(k))",'name="format"','name="status"','<label class="personal-rating-label">Personal Rating: ','name="notes"','id="borrowedWrap"',"fields.filter(([k])=>!['title','author','isbn','genre'].includes(k))",'id="digitalBookFields"'];
+const order=['class="card book-required-fields"','id="coverPreview"','id="setCoverPhoto"','id="bookCollections"','class="book-core-fields"',"fields.filter(([k])=>['title','author','isbn'].includes(k))",'name="format"','class="card book-optional-fields"','<label class="personal-rating-label">Personal Rating: ','name="status"','name="notes"','id="borrowedWrap"',"fields.filter(([k])=>!['title','author','isbn'].includes(k))",'id="digitalBookFields"'];
 order.slice(1).forEach((x,i)=>assert.ok(at(order[i])<at(x),order[i]+' before '+x));
 assert.equal((editor.match(/name="format"/g)||[]).length,1);
 assert.equal((editor.match(/name="status"/g)||[]).length,1);
@@ -17,7 +17,7 @@ assert.match(s,/if\(ownedBox.checked\)borrowed.checked=false/);
 assert.match(s,/if\(borrowed.checked\)ownedBox.checked=false/);
 assert.match(css,/\.book-collections-dropdown\{width:100%/);
 const health=s.slice(s.indexOf('function healthPanel()'),s.indexOf('// Policy is fetched'));
-assert.equal((health.match(/always,false/g)||[]).length,5);
+assert.equal((health.match(/always,false/g)||[]).length,6);
 assert.match(health,/T\('isbn','Valid ISBN',always,false,b=>validISBN\(cleanISBN\(b.isbn/);
 const fieldsLine=s.match(/^const fields=\[[^\n]+/m)[0];assert.ok(fieldsLine.indexOf("['author',")<fieldsLine.indexOf("['isbn',")&&fieldsLine.indexOf("['isbn',")<fieldsLine.indexOf("['genre',"));
 assert.doesNotMatch(editor,/book-description|name="description"/,'Description has no editor field or leftover label');
@@ -35,8 +35,13 @@ vm.runInContext(s.slice(saveStart,saveEnd)+';this.saved=next;',context);
 assert.equal(context.saved.description,stored.description,'Saving other edits preserves the hidden description');
 assert.equal(context.saved.notes,'Updated private thoughts','Personal notes remain editable');
 assert.equal(stored.notes,'Keep private thoughts','The original record is not mutated');
-console.log('PASS: editor order, single set of inputs, multi-select collections and five core scoring fields including valid ISBN');
+console.log('PASS: editor order, single set of inputs, multi-select collections and six core scoring fields including valid ISBN');
 console.log('PASS: Description hidden in edit/details without empty rows or stored-data loss; personal notes preserved');
 
 const detailIdentityFixture=context.bookDetailFields({id:'book',title:'Example Title',author:'Example Author',isbn:'9780143127741',publisher:'Example Publisher'});
 assert.doesNotMatch(detailIdentityFixture,/<dt>Title<\/dt>|<dt>Author\(s\)<\/dt>/,'Identity fields shown only in the cover header');assert.match(detailIdentityFixture,/^<div><dt>ISBN<\/dt>/,'ISBN is first bibliographic detail');
+
+assert.doesNotMatch(editor,/Core Book Information|Reading Status \(Optional\)|Clear Date Acquired|Reading Status does not affect/);
+assert.match(editor,/autocapitalize','words'/);
+assert.match(health,/T\('cover','Cover Photo',always,false/);
+assert.match(health,/T\('collections','Collections',always,false/);

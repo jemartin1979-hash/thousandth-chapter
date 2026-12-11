@@ -17,12 +17,12 @@ assert.match(s,/if\(ownedBox.checked\)borrowed.checked=false/);
 assert.match(s,/if\(borrowed.checked\)ownedBox.checked=false/);
 assert.match(css,/\.book-collections-dropdown\{width:100%/);
 const health=s.slice(s.indexOf('function healthPanel()'),s.indexOf('// Policy is fetched'));
-assert.equal((health.match(/always,false/g)||[]).length,5);
-assert.match(health,/T\('isbn','Valid ISBN',always,false,b=>validISBN\(cleanISBN\(b.isbn/);
+assert.equal((health.match(/always,false/g)||[]).length,4);assert.equal((health.match(/b=>!isbnNotIssued\(b\),false/g)||[]).length,1);
+assert.match(health,/T\('isbn','Valid ISBN',b=>!isbnNotIssued\(b\),false,b=>validISBN\(cleanISBN\(b.isbn/);
 const fieldsLine=s.match(/^const fields=\[[^\n]+/m)[0];assert.ok(fieldsLine.indexOf("['author',")<fieldsLine.indexOf("['isbn',")&&fieldsLine.indexOf("['isbn',")<fieldsLine.indexOf("['genre',"));
 assert.doesNotMatch(editor,/book-description|name="description"/,'Description has no editor field or leftover label');
 const context=vm.createContext({esc:value=>String(value??''),bookGenres:()=>[],linkedSets:()=>[],replacementEvidenceHtml:()=>'',cover:()=>'',shareChoices:[],collectionPillRows:()=>''});
-vm.runInContext(fieldsLine+'\n'+s.slice(s.indexOf('function bookDetailFields('),s.indexOf('function viewBook('))+'\n'+s.slice(s.indexOf('function connectedBookRow('),s.indexOf('// Account-scoped, permission-checked connected library cache.')),context);
+vm.runInContext(fieldsLine+'\n'+s.slice(s.indexOf('function isbnNotIssued('),s.indexOf('function bindISBNIndicator('))+'\n'+s.slice(s.indexOf('function bookDetailFields('),s.indexOf('function viewBook('))+'\n'+s.slice(s.indexOf('function connectedBookRow('),s.indexOf('// Account-scoped, permission-checked connected library cache.')),context);
 const stored={id:'book',title:'Original Title',description:'Keep this stored catalog description',notes:'Keep private thoughts'};
 assert.doesNotMatch(context.bookDetailFields(stored),/Description|Keep this stored catalog description/);
 assert.match(context.bookDetailFields(stored),/My Thoughts and Feelings.*Keep private thoughts/);
@@ -45,3 +45,5 @@ assert.doesNotMatch(editor,/Core Book Information|Reading Status \(Optional\)|Cl
 assert.match(editor,/autocapitalize','words'/);
 assert.match(health,/T\('cover','Cover Photo',always,false/);
 assert.match(health,/T\('collections','Collections',always,true/);assert.match(health,/T\('published','Publication Date',always,false/);assert.match(health,/T\('format','Format'\)/);
+
+assert.match(context.bookDetailFields({id:'no-isbn',noISBN:true,isbn:''}),/No ISBN Issued/);assert.equal(context.isbnNotIssued({noISBN:true,isbn:''}),true);assert.equal(context.isbnNotIssued({noISBN:true,isbn:'123'}),false);assert.equal(context.isbnNotIssued({isbn:''}),false);

@@ -11,3 +11,16 @@ assert.equal(run('rowBooks("finished",[{id:"old",readings:[{finished:"2026-01-01
 assert.deepEqual(run('setProgress({contentsConfirmed:true,members:[{bookId:"a"},{bookId:"b"},{}]},[{id:"a",owned:true},{id:"b",owned:true,borrowed:true}])'),{held:1,total:3,complete:false});
 assert.equal(run('setProgress({contentsConfirmed:false,members:[{bookId:"a"}]},[{id:"a",owned:true}]).complete'),false);
 console.log('PASS: defaults, explicit empty selections, symmetric layout, reading chronology and physical-copy series counts');
+
+// Shared Home list reuses the native-safe split dialog rather than scrolling its header.
+const shared=src.slice(src.indexOf('async function openSharedHomeRow('),src.indexOf('function populateHomeShelves('));
+assert.match(shared,/book-actions shared-list-heading/);
+assert.match(shared,/bookDialogLayout\(\);/);
+assert.match(shared,/classList\.add\('shared-list-scroll'\)/);
+assert.match(shared,/onclick="closeModal\(\)"/);
+assert.doesNotMatch(shared,/modal\.showModal\(\)/);
+const sharedCss=fs.readFileSync('style.css','utf8');
+assert.match(sharedCss,/\.book-dialog \.book-actions\.shared-list-heading\{[^}]*flex:0 0 auto/);
+assert.match(sharedCss,/\.book-dialog \.book-scroll\.shared-list-scroll\{[^}]*min-height:0;overflow:auto/);
+assert.match(sharedCss,/\.shared-list-status:empty\{display:none\}/);
+console.log('PASS: shared list fixed header, compact scroll body and hidden empty status');

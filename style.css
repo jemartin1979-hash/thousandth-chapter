@@ -702,3 +702,12 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 
 .book-has-matches{cursor:pointer;background:var(--card);color:var(--ttc-card-foreground,var(--ink))}.book-has-matches:focus-visible{outline:2px solid var(--green);outline-offset:2px}.book-has-matches strong,.book-has-matches small{line-height:1.2}.manual-match-card p{margin:3px 0}.manual-match-row{display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid var(--line);padding:6px 0}.manual-match-row span{flex:1;min-width:0;overflow-wrap:anywhere}.manual-match-row button{flex:none;width:auto;margin:0;padding:5px 8px}
 :is(#app,dialog) button:is(.shared-book-match,.shared-author-match){--ttc-action-fill:transparent;--ttc-action-text:var(--ttc-card-foreground,var(--ink));--ttc-action-border:transparent;background:transparent!important;color:var(--ttc-card-foreground,var(--ink))!important;border:0!important;min-height:28px!important;min-width:28px!important;box-shadow:none!important}
+
+/* Shared Home lists: permanent compact heading, only the results pane scrolls. */
+.book-dialog .book-actions.shared-list-heading{display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:6px;padding:4px 8px;flex:0 0 auto;margin:0}
+.book-dialog .shared-list-heading h2{flex:1;min-width:0;margin:0;font-size:clamp(1rem,3.9vw,1.125rem);line-height:1.15;overflow-wrap:anywhere}
+.book-dialog .shared-list-heading button{flex:0 0 auto;margin:0;padding:4px 10px;min-height:44px;line-height:1.15;white-space:nowrap;width:auto}
+.book-dialog .book-scroll.shared-list-scroll{flex:1 1 auto;min-height:0;overflow:auto;padding:4px 8px 8px;scroll-padding:4px;overscroll-behavior:contain}
+.shared-list-scroll .shared-list-status{margin:0 0 4px;line-height:1.2;font-size:.875rem}
+.shared-list-scroll .shared-list-status:empty{display:none}
+.shared-list-scroll [data-shared-row]>:first-child{margin-top:0}

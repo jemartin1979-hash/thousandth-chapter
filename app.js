@@ -195,7 +195,8 @@ function homeShelfMarkup(){return homeRowSelection(settings).map((row,i)=>'<sect
 function sharedRowScope(kind){return ({recent:'recent',finished:'readHistory',reading:'readingStatus',tbr:'tbr',wishlist:'wishlist'})[kind]}
 async function openSharedHomeRow(row){
  const owner=cloudUser?.uid;if(!owner)return;if(modal.open)closeModal();
- modal.innerHTML='<div class="row spread"><h2>Shared Books</h2><button class="secondary" onclick="closeModal()">Close</button></div><p class="muted" role="status">Checking access…</p><div data-shared-row></div>';modal.showModal();
+ modal.innerHTML='<div class="row spread book-actions shared-list-heading"><h2>Shared Books</h2><button type="button" class="secondary" onclick="closeModal()">Close</button></div><p class="muted shared-list-status" role="status">Checking access…</p><div data-shared-row></div>';bookDialogLayout();
+ modal.querySelector('.book-scroll').classList.add('shared-list-scroll');
  const out=modal.querySelector('[data-shared-row]'),status=modal.querySelector('[role=status]'),cache=startConnectedCache();
  function draw(){if(!out.isConnected||!modal.open||cloudUser?.uid!==owner)return false;const data=cache?.getHome(row);if(!data){out.replaceChildren();status.textContent='This list is not currently available.';return true}
   const connection=cache.snapshot().connections.find(c=>c.id===row.source),shared=rowBooks(row.kind,data.books).map(b=>connectedBookSource({...b,sourceName:data.libraryName},connection)).filter(Boolean);

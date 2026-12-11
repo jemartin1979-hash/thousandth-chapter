@@ -26,6 +26,8 @@ const req=(uid,connectionId,bookId,requestId)=>call(uid,{action:'loanRequest',co
 const row=id=>state.get('libraryLoansV1/'+id);
 const act=(uid,id,action,extra={})=>call(uid,{action,id,revision:row(id).revision,...extra});
 const list=(uid,direction)=>call(uid,{action:'loanList',direction});
+state.set('users/owner/preferences/library',{libraryName:'Owner Library',userProfile:{firstName:'Owner',lastName:'Reader'}});
+state.set('users/reader/preferences/library',{userProfile:{firstName:'Borrowing',lastName:'Reader'}});
 const notices=[];
 (async()=>{
  assert(canLend(copy));assert(!canLend({...copy,borrowed:true}));assert(!canLend({...copy,format:'Audiobook'}));
@@ -53,7 +55,7 @@ const notices=[];
  assert.equal((await call('owner',{action:'loanBookStatus',bookId:'copy1'})).open,true);
  const requestJob=[...state.keys()].find(k=>k.startsWith('libraryLoanWorkV1/')&&state.get(k).kind==='loanRequest');
  await service.immediateEvent({data:{before:{exists:false},after:snap(requestJob)}},async x=>notices.push(x));
- assert.equal(notices[0].uid,'owner');assert.equal(notices[0].kind,'loanRequest');
+ assert.equal(notices[0].uid,'owner');assert.equal(notices[0].kind,'loanRequest');assert.match(notices[0].body,/Borrowing Reader requested to borrow “Example book”/);assert.deepEqual(notices[0].route,{loanId:id,direction:'lending'});
  await service.immediateEvent({data:{before:{exists:false},after:{...snap(requestJob),data:()=>({immediate:true})}}},async x=>notices.push(x));assert.equal(notices.length,1);
  await act('owner',id,'loanApprove');
  await assert.rejects(call('owner',{action:'loanHandover',id,revision:1}),{code:'aborted'});
@@ -63,7 +65,7 @@ const notices=[];
  await assert.rejects(act('reader',id,'loanCancel'),{code:'failed-precondition'});
  await assert.rejects(act('reader',id,'loanConfirmReturn'),{code:'permission-denied'});
  await service.flush(async x=>notices.push(x));
- assert.equal(notices.filter(x=>x.kind==='loanChanged'&&x.uid==='reader').length,2,'both rapid approval and handover alerts survive');
+ assert.equal(notices.filter(x=>x.kind==='loanChanged'&&x.uid==='reader').length,2,'both rapid approval and handover alerts survive');assert(notices.some(x=>x.uid==='reader'&&/approved the request/.test(x.body)));assert(notices.some(x=>x.uid==='reader'&&/confirmed the handover/.test(x.body)));
  stamp=Date.parse('2026-12-10T15:10:00Z');
  await service.flush(async x=>notices.push(x));assert.deepEqual(notices.filter(x=>x.kind==='loanDue').map(x=>x.uid).sort(),['owner','reader']);
  stamp=Date.parse('2026-12-11T15:10:00Z');

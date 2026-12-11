@@ -407,5 +407,5 @@
   picker.onchange=()=>select(picker.value);
   select(currentSection);
  }
- window.TTCCollectionIntelligence=Object.freeze({open,panel,mount,openNotificationHistory,openSeriesCleanup,openValuationBatch,openOfflineDrafts,draftConflicts,duplicates:dups,series:seriesGroups,seriesCandidates,recordNotification,canonicalISBN,missingReplacementBooks,exportMissingReplacement});
+ window.TTCCollectionIntelligence=Object.freeze({open,panel,mount,resetSection:()=>{currentSection='audit'},openNotificationHistory,openSeriesCleanup,openValuationBatch,openOfflineDrafts,draftConflicts,duplicates:dups,series:seriesGroups,seriesCandidates,recordNotification,canonicalISBN,missingReplacementBooks,exportMissingReplacement});
 })();

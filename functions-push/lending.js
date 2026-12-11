@@ -1,6 +1,7 @@
 'use strict';
 const {createHash}=require('node:crypto');
 const {reminderTime}=require('./borrowed-reminders');
+const {notificationText,notificationProfile}=require('./alert-channels');
 const hash=parts=>createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 const lockId=(owner,book)=>hash([owner,book]);
 const safeId=x=>typeof x==='string'&&x.length>0&&x.length<=1500&&!x.includes('/')&&x!=='.'&&x!=='..'&&!/^__.*__$/.test(x);
@@ -30,7 +31,7 @@ function lendingService({db,HttpsError,project,now=Date.now,documentId=()=> '__n
  const fail=(code,message)=>{throw new HttpsError(code,message)};
  const loans=db.collection('libraryLoansV1'),locks=db.collection('libraryLoanLocksV1'),jobs=db.collection('libraryLoanWorkV1');
  const approval=uid=>db.doc('approvedUsers/'+uid),connection=id=>db.doc('libraryConnectionsV1/'+id),book=(uid,id)=>db.doc('users/'+uid+'/books/'+id);
- const job=(tx,id,r,kind,recipient,dueAt,expected,immediate=false)=>tx.set(jobs.doc(hash([id,kind,recipient,expected])),{loanId:id,kind,recipient,dueAt,expected,...(immediate?{immediate:true}: {})});
+ const job=(tx,id,r,kind,recipient,dueAt,expected,immediate=false)=>tx.set(jobs.doc(hash([id,kind,recipient,expected])),{loanId:id,kind,recipient,dueAt,expected,...(immediate?{immediate:true,transition:r.status}: {})});
  const alert=(tx,id,r,kind,recipient,stamp)=>job(tx,id,r,kind,recipient,stamp,r.revision,true);
  const dueJobs=(tx,id,r)=>{if(!r.dueDate)return;for(const uid of [r.borrowerUid,r.ownerUid]){
    job(tx,id,r,'loanDue',uid,r.dueAt,r.dueDate+'|'+r.dueZone+'|'+r.dueRevision);
@@ -157,7 +158,15 @@ function lendingService({db,HttpsError,project,now=Date.now,documentId=()=> '__n
     // New jobs record an authorized immutable transition, not a snapshot of the latest status.
     // Do not replay old lifecycle work after a day; reminders still require the current due revision.
     const valid=participant&&(isReminder?r.status==='active'&&r.dueDate&&j.expected===r.dueDate+'|'+r.dueZone+'|'+r.dueRevision:lifecycle&& (j.immediate===true?stamp-j.dueAt<86400000&&Number.isInteger(j.expected)&&j.expected<=r.revision&&(j.kind!=='loanRequest'||j.recipient===r.ownerUid):j.kind==='loanRequest'?r.status==='requested'&&r.expiresAt>stamp&&j.recipient===r.ownerUid:r.revision===j.expected));
-    if(valid)await deliverAlert({uid:j.recipient,kind:j.kind,eventId:item.id});
+    if(valid){
+     const other=j.recipient===r.ownerUid?r.borrowerUid:r.ownerUid,name=await notificationProfile(db,other),title=notificationText(r.book?.title),direction=j.recipient===r.ownerUid?'lending':'borrowing';
+     const changes={approved:'approved the request for',declined:'declined the request for',active:'confirmed the handover of',returnPending:'reported the return of',returned:'confirmed the return of',cancelled:'cancelled the request for'};
+     // New jobs capture the original transition; old queued jobs must not describe a later transition.
+     const transition=j.transition||(j.expected===r.revision?r.status:'');
+     const bookLabel=title?'“'+title+'”':'a book';
+     const body=name?(j.kind==='loanRequest'?name+' requested to borrow '+bookLabel+'.':j.kind==='loanChanged'?name+' '+(changes[transition]||'updated the loan for')+' '+bookLabel+'.':bookLabel+' '+(j.kind==='loanDue'?'is due today':'is overdue')+' · '+name+'.'):undefined;
+     await deliverAlert({uid:j.recipient,kind:j.kind,eventId:item.id,body,route:{loanId:j.loanId,direction}});
+    }
     await item.ref.delete();
  }
  async function immediateEvent(event,deliverAlert){

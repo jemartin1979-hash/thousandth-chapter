@@ -17,7 +17,7 @@ assert.match(s,/if\(ownedBox.checked\)borrowed.checked=false/);
 assert.match(s,/if\(borrowed.checked\)ownedBox.checked=false/);
 assert.match(css,/\.book-collections-dropdown\{width:100%/);
 const health=s.slice(s.indexOf('function healthPanel()'),s.indexOf('// Policy is fetched'));
-assert.equal((health.match(/always,false/g)||[]).length,6);
+assert.equal((health.match(/always,false/g)||[]).length,5);
 assert.match(health,/T\('isbn','Valid ISBN',always,false,b=>validISBN\(cleanISBN\(b.isbn/);
 const fieldsLine=s.match(/^const fields=\[[^\n]+/m)[0];assert.ok(fieldsLine.indexOf("['author',")<fieldsLine.indexOf("['isbn',")&&fieldsLine.indexOf("['isbn',")<fieldsLine.indexOf("['genre',"));
 assert.doesNotMatch(editor,/book-description|name="description"/,'Description has no editor field or leftover label');
@@ -35,7 +35,7 @@ vm.runInContext(s.slice(saveStart,saveEnd)+';this.saved=next;',context);
 assert.equal(context.saved.description,stored.description,'Saving other edits preserves the hidden description');
 assert.equal(context.saved.notes,'Updated private thoughts','Personal notes remain editable');
 assert.equal(stored.notes,'Keep private thoughts','The original record is not mutated');
-console.log('PASS: editor order, single set of inputs, multi-select collections and six core scoring fields including valid ISBN');
+console.log('PASS: editor order, single set of inputs, multi-select collections and five core scoring fields including valid ISBN');
 console.log('PASS: Description hidden in edit/details without empty rows or stored-data loss; personal notes preserved');
 
 const detailIdentityFixture=context.bookDetailFields({id:'book',title:'Example Title',author:'Example Author',isbn:'9780143127741',publisher:'Example Publisher'});
@@ -44,4 +44,4 @@ assert.doesNotMatch(detailIdentityFixture,/<dt>Title<\/dt>|<dt>Author\(s\)<\/dt>
 assert.doesNotMatch(editor,/Core Book Information|Reading Status \(Optional\)|Clear Date Acquired|Reading Status does not affect/);
 assert.match(editor,/autocapitalize','words'/);
 assert.match(health,/T\('cover','Cover Photo',always,false/);
-assert.match(health,/T\('collections','Collections',always,false/);
+assert.match(health,/T\('collections','Collections',always,true/);assert.match(health,/T\('published','Publication Date',always,false/);assert.match(health,/T\('format','Format'\)/);

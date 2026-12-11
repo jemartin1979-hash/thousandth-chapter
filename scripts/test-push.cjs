@@ -22,10 +22,11 @@ map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:tru
  assert.equal(sent[0].token,a);assert.equal(sent[0].data.kind,'test');assert.equal(sent[0].android.priority,'high');assert.equal(sent[0].android.notification.channelId,'ttc_library_alerts');assert.equal(sent[0].apns.payload.aps.sound,'default');
  await assert.rejects(call('a','test',a),{code:'resource-exhausted'});
  await call('b','unregister',a);
- const row={status:'pending',ownerUid:'a',recipientUid:'b',createdAt:now,expiresAt:now+10000};
+ map.set('users/a/preferences/library',{userProfile:{firstName:'Alice',lastName:'Reader'}});map.set('users/b/preferences/library',{userProfile:{firstName:'Bob',lastName:'Reader'}});
+ const row={status:'pending',ownerUid:'a',recipientUid:'b',createdAt:now,expiresAt:now+10000,libraryName:'Alice’s Library'};
  map.set('libraryConnectionsV1/connection',row);
  const e={params:{id:'connection'},data:{before:{data:()=>undefined},after:{data:()=>row}}};
- await event(e);await event(e);assert.equal(sent.length,2);assert.equal(sent[1].token,b);assert.equal(sent[1].data.kind,'invitation');
+ await event(e);await event(e);assert.equal(sent.length,2);assert.equal(sent[1].token,b);assert.equal(sent[1].data.kind,'invitation');assert.match(sent[1].notification.body,/Alice Reader invited you/);assert.equal(sent[1].data.connectionId,'connection');assert.equal(sent[1].data.recipientUid,'b');
  const accepted={...row,status:'accepted',guestUid:'b',acceptedAt:now+1};map.set('libraryConnectionsV1/connection',accepted);
  await event({params:e.params,data:{before:{data:()=>row},after:{data:()=>accepted}}});assert.equal(sent[2].token,a);
  const removed={params:e.params,data:{before:{data:()=>accepted},after:{data:()=>undefined}}};
@@ -62,12 +63,12 @@ map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:tru
  await bookChange('edit-metadata',{owned:true,tbr:true,wishlist:true},{owned:true,tbr:true,wishlist:true,title:'New title',rating:5,notes:'Edited'},now+10,'shared');
  await bookChange('delete-shared',{owned:true,tbr:true,wishlist:true},undefined,now+10,'shared');
  await bookChange('recreate-shared',undefined,{owned:true,tbr:true,wishlist:true},now+10,'shared');
- await bookChange('second',undefined,{wishlist:true},now+10,'book2');
+ await bookChange('second',undefined,{wishlist:true,title:'The Second Chapter'},now+10,'book2');
  await bookChange('edit',{tbr:true},{tbr:true,title:'Changed'});
  await bookChange('old-event',undefined,{tbr:true},now);
  assert.equal(sent.length,6,'Each shared book addition dispatches immediately, even before digest');
  await flush();await flushDigests();
- assert.equal(sent.length,6);assert.equal(sent.at(-1).token,b);assert.match(sent.at(-1).notification.body,/^One book/);
+ assert.equal(sent.length,6);assert.equal(sent.at(-1).token,b);assert.match(sent.at(-1).notification.body,/Alice Reader added “The Second Chapter” to Wishlist/);assert.equal(sent.at(-1).data.bookId,'book2');
  assert.equal(queued().length,1);assert.equal(queued()[0].count,2,'Only actual new book records enter the email digest');
  assert([...map].some(([path,row])=>path.startsWith('alertPushReceiptsV2/')&&row.outcome==='provider-accepted'));
  map.set(prefs,{bookAdded:false,invitation:false});
@@ -99,6 +100,6 @@ map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:tru
  await call('b','register',a);await assert.rejects(call('a','test',a),{code:'failed-precondition'});
  await call('a','unregister',a);await call('b','test',a);assert.equal(sent.at(-1).token,a);
  map.set('approvedUsers/b',{enabled:false});await assert.rejects(call('b','test',a),{code:'permission-denied'});await call('b','unregister',a);
- assert(sent.every(m=>!('email' in m.data)&&Object.keys(m.data).length===1));
+ assert(sent.every(m=>Object.keys(m.data).every(k=>['kind','recipientUid','connectionId','bookId','loanId','direction'].includes(k))&&typeof m.data.recipientUid==='string'&&!('email' in m.data)));
  console.log('PASS: push approval, token ownership, test rate limit, invitation targeting, duplicate suppression, acceptance, revocation, shared-list additions and generic payloads');
 })().catch(e=>{console.error(e);process.exitCode=1});

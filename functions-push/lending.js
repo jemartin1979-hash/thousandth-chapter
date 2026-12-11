@@ -159,12 +159,13 @@ function lendingService({db,HttpsError,project,now=Date.now,documentId=()=> '__n
     const valid=participant&&(isReminder?r.status==='active'&&r.dueDate&&j.expected===r.dueDate+'|'+r.dueZone+'|'+r.dueRevision: j.kind==='loanRequest'?r.status==='requested'&&r.expiresAt>stamp&&j.recipient===r.ownerUid:r.revision===j.expected);
     if(valid){
      const other=j.recipient===r.ownerUid?r.borrowerUid:r.ownerUid,name=await notificationProfile(db,other),title=notificationText(r.book?.title),direction=j.recipient===r.ownerUid?'lending':'borrowing';
-     const changes={approved:'approved the request for',declined:'declined the request for',active:'confirmed the handover of',returnPending:'reported the return of',returned:'confirmed the return of',cancelled:'cancelled the request for'};
+     const changes={approved:'approved your request to borrow',declined:'declined your request to borrow',active:'confirmed the handover of',returnPending:'reported the return of',returned:'confirmed the return of',cancelled:'cancelled the request for'};
      let body;
-     if(name&&title){
-      if(j.kind==='loanRequest')body=name+' requested to borrow “'+title+'”.';
-      else if(j.kind==='loanChanged')body=name+' '+(changes[r.status]||'updated the loan for')+' “'+title+'”.';
-      else body='“'+title+'” '+(j.kind==='loanDue'?'is due today':'is overdue')+' · '+name+'.';
+     if(name){
+      const bookLabel=title?'“'+title+'”':'a book';
+      if(j.kind==='loanRequest')body=name+' requested to borrow '+bookLabel+'.';
+      else if(j.kind==='loanChanged')body=name+' '+(changes[r.status]||'updated the loan for')+' '+bookLabel+'.';
+      else body=bookLabel+' '+(j.kind==='loanDue'?'is due today':'is overdue')+' · '+name+'.';
      }
      await deliverAlert({uid:j.recipient,kind:j.kind,eventId:item.id,body,route:{loanId:j.loanId,direction}});
     }

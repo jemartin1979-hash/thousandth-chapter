@@ -23,7 +23,7 @@ async function checkViewport(browser, platform) {
     const topInset = ios ? 26 : 0;
     await page.addStyleTag({content: css.replace(/env\(safe-area-inset-top,\s*0px\)/g, topInset+'px')});
     await page.addScriptTag({content: "const $=s=>document.querySelector(s), modal=$('#modal'), playDistribution=false;"+
-      "let moreTab='health',healthScroll=false;function applyTheme(){};"+
+      "let moreTab='health',healthScroll=false,historyCalls=0;function ttcRememberNavigation(){historyCalls++}function applyTheme(){};"+
       "document.querySelector('#app .card:last-child')._loadBeta=()=>{};"+
       extract('function initializePinnedHeader(){','function initializeIOSLayout(){')+';initializePinnedHeader();'+extract('function organizeMore(){', 'const auditPresent=')+';organizeMore();'});
 
@@ -71,7 +71,7 @@ async function checkViewport(browser, platform) {
       await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
       const box=await rail.boundingBox(),header=await page.locator('body > header').boundingBox();assert.ok(box.y>=header.y+header.height-2&&box.y+box.height<=550,platform+' sticky menu beneath fixed app header');
     }
-    await page.evaluate(()=>{document.querySelector('#app').innerHTML='<h2>Manage</h2>'});
+    assert.equal(await page.evaluate(()=>historyCalls),groups.length-1,'Each changed Manage section records navigation history');await page.evaluate(()=>{document.querySelector('#app').innerHTML='<h2>Manage</h2>'});
     await page.addScriptTag({content:"const nativeUpdateVersion='fixture-version',esc=String;"+extract('function aboutPanel(){','function feedbackPanel(){')+';aboutPanel();organizeMore();'});
     await page.locator('.more-rail').getByRole('button',{name:'Menu',exact:true}).click();
     assert.equal(await page.locator('#moreTabList [data-more=beta]').count(),0,'About is available without admin rights');

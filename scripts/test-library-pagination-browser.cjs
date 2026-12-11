@@ -108,11 +108,11 @@ async function check(browser,platform){
   await firstShared().locator('summary').click();await firstShared().getByRole('button',{name:'Request to Borrow',exact:true}).click();
   assert.equal(await page.evaluate(()=>window.calls.at(-1).bookId),'loan-26','Second-page borrow action targets the visible copy');
   assert.equal(await page.evaluate(()=>window.cacheState.entries[0].rows[25].loanAvailability),'reserved','Adding display attribution preserves the cached copy’s optimistic loan state');
-  await page.locator('#author').selectOption('Author A');await page.locator('#genre').selectOption('Fiction');await page.locator('#series').selectOption('Series One');await page.locator('#year').selectOption('2020');await next().click();
+  assert.equal(await page.locator('#author').count(),0,'Author filter replaced by search');await page.locator('#search').fill('Author A');await page.locator('#search').press('Enter');await page.locator('#genre').selectOption('Fiction');await page.locator('#series').selectOption('Series One');await page.locator('#year').selectOption('2020');await next().click();
   assert.equal(await pageNumber.getAttribute('aria-label'),'Page 2 Of 2');
   await page.evaluate(()=>{window.savedShared=window.cacheState.entries[0].rows;window.cacheState.entries[0].rows=null;window.notifyCache()});
   assert.equal(await rows().count(),0,'Pending authorization does not retain shared cards');assert.equal(await page.evaluate(()=>libraryFilters.page),2,'Temporary empty snapshot retains requested page');
-  for(const [id,value] of [['author','Author A'],['genre','Fiction'],['series','Series One'],['year','2020']])assert.equal(await page.locator('#'+id).inputValue(),value,'Pending snapshot retains '+id+' filter');
+  for(const [id,value] of [['search','Author A'],['genre','Fiction'],['series','Series One'],['year','2020']])assert.equal(await page.locator('#'+id).inputValue(),value,'Pending snapshot retains '+id+' filter');
   await page.evaluate(()=>{window.cacheState.entries[0].rows=window.savedShared;window.notifyCache()});assert.equal(await pageNumber.getAttribute('aria-label'),'Page 2 Of 2');assert.equal(await rows().count(),20);
   await page.locator('#librarySource').selectOption('all');assert.equal(await pageNumber.getAttribute('aria-label'),'Page 1 Of 5');await next().click();
   const visible=await firstShared().locator('summary strong').textContent();

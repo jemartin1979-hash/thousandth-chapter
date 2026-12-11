@@ -6,6 +6,8 @@ on:
       - candidate-v1.22.1
       - candidate-v1.22.2
       - candidate-v1.22.3
+      - work-v1.22.5
+      - candidate-v1.22.5
   workflow_dispatch:
 jobs:
   candidate-checks:

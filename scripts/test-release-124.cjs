@@ -13,9 +13,11 @@ for(const [i,label,count] of [[0,'Physical Books',1],[1,'Digital Books',2]]) {
  assert(tiles[i][2].includes('<strong>'+count+'</strong>'));
 }
 assert(!html.includes('Library Valuation'));assert(!html.includes('Favorites'));
-assert(html.indexOf('Journey to')<html.indexOf('Reading Challenge')&&html.indexOf('Reading Challenge')<html.indexOf('home-tile-grid')&&html.indexOf('home-tile-grid')<html.indexOf('Recently Added')&&html.indexOf('Recently Added')<html.indexOf('Add or scan a book'));
+assert(html.indexOf('Physical Book Journey')<html.indexOf('Reading Challenge')&&html.indexOf('Reading Challenge')<html.indexOf('home-tile-grid')&&html.indexOf('home-tile-grid')<html.indexOf('Recently Added')&&html.indexOf('Recently Added')<html.indexOf('Add Book'));
 assert(css.includes('grid-template-columns:repeat(3,minmax(0,1fr))'));assert(!css.includes('last-child:nth-child(4n+1)'));
 assert(src.includes("['favorites','Favorites']"));assert(src.includes('function valueCard()'));assert(src.includes('Library Valuation'));
 console.log('PASS: 9 dashboard tiles, ownership line breaks and counts, original goal ordering, valuation and Favorites preserved outside Home');
 
 assert.match(tiles[8][2],/Advanced Reader Copies/);
+
+assert.match(html,/<\/div><div class="dash-actions home-page-actions">/,'Home actions are outside the dashboard');

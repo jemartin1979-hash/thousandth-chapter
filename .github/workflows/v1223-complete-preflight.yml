@@ -1,0 +1,44 @@
+name: v1.22.3 Complete Linux Preflight
+on:
+  push:
+    branches: [fix/v1.22.3-ipad-and-corrections]
+permissions:
+  contents: read
+concurrency:
+  group: ttc-v1223-preflight
+  cancel-in-progress: true
+jobs:
+  all-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Collect all regression and native configuration failures
+        run: node scripts/preflight-all.cjs
+      - name: Verify packaged web and native assets
+        if: always()
+        run: npm run build
+  browser-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm install --no-save playwright@1.57.0
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Run all browser scenarios independently
+        run: |
+          failed=0
+          for file in scripts/test-photo-browser.cjs scripts/test-profile-1190-browser.cjs scripts/test-compact-buttons-1191.cjs scripts/test-home-browser.cjs scripts/test-android-keyboard-browser.cjs scripts/test-pinned-header-browser.cjs scripts/test-manage-browser.cjs scripts/test-collection-pills-browser.cjs scripts/test-library-pagination-browser.cjs scripts/test-notification-actions-browser.cjs scripts/test-confirmation-colors-browser.cjs scripts/test-feature-admin-browser.cjs scripts/test-lending-browser.cjs scripts/test-insurance-browser.cjs; do
+            echo "=== $file ==="
+            if ! node "$file"; then echo "::error::FAILED $file"; failed=1; fi
+          done
+          exit "$failed"

@@ -119,7 +119,7 @@ function releaseAlerts({db, deliverAlert, fetchRelease = availableRelease, now =
       for (const distribution of eligibleChannels(installs.docs.map(s=>s.data()), release, stamp)) {
         const version = release.versions?.[distribution]||release.policy.latest;
         await deliverAlert({uid, kind:'requiredUpdate', eventId:distribution+'/'+version, emailEventId:'update/'+version,
-          platform:distribution.startsWith('android')?'android':distribution, distribution});
+          platform:distribution.startsWith('android')?'android':distribution, distribution,route:{releaseVersion:version}});
       }
       await member.ref.update({checkAfter:stamp+3600000});
     };

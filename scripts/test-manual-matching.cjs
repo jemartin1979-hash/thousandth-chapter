@@ -1,0 +1,11 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const s=fs.readFileSync('app.js','utf8'),start=s.indexOf('function matchingReference('),end=s.indexOf('function authorizedMatchingRows(',start);
+const ctx=vm.createContext({discoveryIdentity:b=>({isbn:b.isbn||''})});vm.runInContext(s.slice(start,end),ctx);
+const own={id:'a',matchingLinks:[{source:'connection',id:'b'}]},shared={sourceId:'connection',sharedRecordId:'b',title:'Different spelling'};
+assert.equal(ctx.manuallyMatched(own,shared),true);
+assert.equal(ctx.manuallyMatched(shared,own),true);
+assert.equal(ctx.manuallyMatched(own,{...shared,sourceId:'other-connection'}),false);
+assert.equal(ctx.manuallyMatched(own,{sourceId:'connection',id:'b'}),false,'Never match an unidentified old cached record');
+assert.equal(ctx.manuallyMatched({id:'a',matchingLinks:[]},shared),false);
+assert.equal(ctx.manuallyMatched({id:'a',matchingLinks:[{source:'catalog',id:'9780306406157'}]},{sourceId:'catalog',isbn:'9780306406157'}),true);
+console.log('PASS: manual links are stable scoped references, reversible and isolated from other connections');

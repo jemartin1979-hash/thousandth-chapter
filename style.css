@@ -699,3 +699,6 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 
 #lookupResults{scroll-margin-top:calc(var(--ttc-main-header-height,72px) + 8px)}
 .native-ios #lookupResults,.native-android #lookupResults{scroll-margin-top:8px}
+
+.book-has-matches{cursor:pointer;background:var(--card);color:var(--ttc-card-foreground,var(--ink))}.book-has-matches:focus-visible{outline:2px solid var(--green);outline-offset:2px}.book-has-matches strong,.book-has-matches small{line-height:1.2}.manual-match-card p{margin:3px 0}.manual-match-row{display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid var(--line);padding:6px 0}.manual-match-row span{flex:1;min-width:0;overflow-wrap:anywhere}.manual-match-row button{flex:none;width:auto;margin:0;padding:5px 8px}
+:is(#app,dialog) button:is(.shared-book-match,.shared-author-match){--ttc-action-fill:transparent;--ttc-action-text:var(--ttc-card-foreground,var(--ink));--ttc-action-border:transparent;background:transparent!important;color:var(--ttc-card-foreground,var(--ink))!important;border:0!important;min-height:28px!important;min-width:28px!important;box-shadow:none!important}

@@ -45,6 +45,8 @@ async function check(browser,platform){
   assert.equal(await page.locator('#results > .library-pagination:first-child').count(),1,'Pagination is the first results content');
   assert.equal(await page.locator('.library-result-count,.library-page-number').count(),0,'Removed result count and old page label leave no empty elements');
   assert.doesNotMatch(await page.locator('#app').textContent(),/Filters Returned/);
+  assert.equal(await page.locator('#valuation,#dateAdded,.v122-filter-presets').count(),0,'Removed filter controls do not render');
+  assert.equal(await page.locator('#search').getAttribute('autocorrect'),'off');assert.equal(await page.locator('#search').getAttribute('autocapitalize'),'off');assert.equal(await page.locator('#search').getAttribute('spellcheck'),'false');
   assert.equal(await pageNumber.getAttribute('aria-label'),'Page 1 Of 3');assert.equal(await range.textContent(),'Showing 1–25 Of 63 Books');assert.equal(await rows().count(),25);
   assert.equal(await range.getAttribute('role'),'status');assert.equal(await range.getAttribute('aria-live'),'polite');
   assert.deepEqual(await pager.locator('.library-page-numbers button').allTextContents(),['1','2','3']);

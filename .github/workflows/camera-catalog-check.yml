@@ -29,6 +29,8 @@ jobs:
         run: node scripts/test-profile-1190-browser.cjs
       - name: Verify compact action button faces and spacing
         run: node scripts/test-compact-buttons-1191.cjs
+      - name: Verify v1.22.7 carousel and ISBN layout behavior
+        run: node scripts/test-v127-browser.cjs
       - name: Verify Home tile symmetry
         run: node scripts/test-home-browser.cjs
       - name: Verify Android keyboard layout on a short phone viewport

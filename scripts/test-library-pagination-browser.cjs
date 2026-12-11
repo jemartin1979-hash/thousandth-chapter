@@ -28,7 +28,7 @@ const mock=[
  'async function requestSharedLoan(b,owner){window.calls.push({action:"borrow",id:b.id,title:b.title,bookId:b.loanBookId,owner});return true}',
  'window.scrollCalls=0;window.lastScrollTarget="";const originalScrollIntoView=Element.prototype.scrollIntoView;Element.prototype.scrollIntoView=function(options){window.scrollCalls++;window.lastScrollTarget=this.id||this.className;return originalScrollIntoView.call(this,options)};'
 ].join('\n');
-const settle=page=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+const settle=async page=>{await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));await page.waitForTimeout(650)};
 
 async function check(browser,platform){
  const page=await browser.newPage({viewport:{width:375,height:740}});

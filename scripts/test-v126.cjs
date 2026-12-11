@@ -10,6 +10,6 @@ assert.match(src,/function researchHealthBook\(/);assert.match(src,/Apply Select
 assert.doesNotMatch(src,/Use your rear camera to scan the 978 or 979 barcode/);assert.doesNotMatch(intel,/Potential duplicates are suggestions only/);
 assert.match(intel,/data:image/);assert.match(src,/function attachISBNScanIcon\(/);assert.match(src,/attempt<2/);assert.match(src,/function ttcHandleBack\(/);assert.match(android,/Press Back Again To Exit/);assert.match(android,/now - lastRootBack <= 3000/);
 assert.match(src,/function hasBookEdits\(/);assert.match(src,/function bindGoalDirtyState\(/);assert.match(css,/native-ios :is\(input,textarea,select\)/);
-assert.equal(JSON.parse(fs.readFileSync('package.json')).version,'1.22.6');
-assert.equal(JSON.parse(fs.readFileSync('update-policy.json')).latest,'1.22.6');
-console.log('PASS: v1.22.6 metadata normalization, carousel, scanner, navigation, editor-state and version regression checks');
+assert.equal(JSON.parse(fs.readFileSync('package.json')).version,'1.22.7');
+assert.equal(JSON.parse(fs.readFileSync('update-policy.json')).latest,'1.22.7');
+console.log('PASS: v1.22.7 metadata normalization, carousel, scanner, navigation, editor-state and version regression checks');

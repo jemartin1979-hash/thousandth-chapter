@@ -158,7 +158,7 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
      const book=(await db.doc('users/'+digest.ownerUid+'/books/'+digest.firstBookId).get()).data();
      if(book&&digest.collections.some(k=>connection.collections.includes(k)&&book[k]===true)){target=digest.firstBookId;title=notificationText(book.title)}
     }
-    const body=name?(title?name+' added “'+title+'” to '+(labels||'a shared list')+(library?' in '+library:'')+'.':name+' added books to '+(labels||'lists')+(library?' in '+library:'')+' shared with you.'):undefined;
+    const body=name?(title?name+' added “'+title+'” to '+(labels||'a shared list')+(library?' in '+library:'')+' shared with you.':name+' added books to '+(labels||'lists')+(library?' in '+library:'')+' shared with you.'):undefined;
     await deliverAlert({uid:digest.uid,kind:'bookAdded',eventId:item.id,counts:digest.counts,body,route:{connectionId:digest.connectionId,...(target?{bookId:target}:{})}});
    }
    // Removing dueAt retires the window while preserving its receipts against redelivery.

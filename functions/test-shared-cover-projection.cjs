@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict');
+const {projectBook}=require('./connections');
+const photo='data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+const record={title:'Book',owned:true,cover:photo,coverZoom:1.3,coverX:30,coverY:40,notes:'private',signaturePhoto:'private',rating:5,price:10,readings:[]};
+const result=projectBook(record,['owned']);
+assert.equal(result.cover,photo);assert.equal(result.coverZoom,1.3);assert.equal(result.coverX,30);assert.equal(result.coverY,40);
+for(const key of ['notes','signaturePhoto','rating','price','readings'])assert.ok(!Object.hasOwn(result,key));
+assert.equal(projectBook({...record,cover:'data:image/svg+xml;base64,AAAA'},['owned']).cover,undefined);
+assert.equal(projectBook({...record,cover:'https://user:password@example.com/image.jpg'},['owned']).cover,undefined);
+assert.equal(projectBook({...record,cover:'https://example.com/image.jpg'},['owned']).cover,'https://example.com/image.jpg');
+console.log('PASS: authorized shared cover projection, crop and private-field exclusions');

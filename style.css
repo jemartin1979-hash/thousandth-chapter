@@ -696,3 +696,6 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 .home-tile-row .dash-tile{height:clamp(85px,23.8vw,107.1px);min-height:85px;gap:1px;padding:2px 3px}
 .isbn-input-wrap{position:relative;display:block;width:100%;min-width:0}.isbn-input-wrap>input{padding-inline-end:34px!important;width:100%}.isbn-input-mark{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:20px;line-height:1;font-weight:700;pointer-events:none}.isbn-input-mark.isbn-valid{color:#217a3d}.isbn-input-mark.isbn-invalid{color:#a52c36}
 .collection-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+#lookupResults{scroll-margin-top:calc(var(--ttc-main-header-height,72px) + 8px)}
+.native-ios #lookupResults,.native-android #lookupResults{scroll-margin-top:8px}

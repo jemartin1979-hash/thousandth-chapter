@@ -5,13 +5,18 @@ const COLLECTIONS=['owned','tbr','wishlist'];
 const SHARING_SCOPES=['owned','tbr','wishlist','recent','readHistory','readingStatus'];
 const loanLockId=(owner,id)=>digest(JSON.stringify([owner,id]));
 const eligibleForLoan=(b,selected)=>selected.includes('owned')&&b?.owned===true&&b.borrowed!==true&&b.lendable===true&&typeof b.title==='string'&&b.title.trim()&&!/audio|ebook|e-book|kindle|digital/i.test(b.format||'');
-const FIELDS=['title','author','isbn','publisher','published','pages','genre','series','volume','language','edition','format','description','owned','tbr','wishlist','signed','firstEdition','arc','cover'];
+const FIELDS=['title','author','isbn','publisher','published','pages','genre','series','volume','language','edition','format','description','owned','tbr','wishlist','signed','firstEdition','arc','cover','coverZoom','coverX','coverY'];
 function projectBook(book,collections){
  const result={};
  for(const k of FIELDS){
   if(COLLECTIONS.includes(k)){if(collections.includes(k))result[k]=book[k]===true;continue}
   const value=book[k];
-  if(k==='cover'){if(typeof value==='string'&&/^https:\/\/(books\.google\.[a-z.]+|covers\.openlibrary\.org)\//i.test(value)&&value.length<=2000)result[k]=value;continue}
+  if(k==='cover'){
+   if(typeof value!=='string'||!value)continue;
+   if(value.length<=900000&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(value)){result[k]=value;continue}
+   if(value.length<=2048)try{const url=new URL(value);if(url.protocol==='https:'&&!url.username&&!url.password&&!url.port)result[k]=url.href}catch{}
+   continue;
+  }
   if(typeof value==='string')result[k]=value.slice(0,k==='description'?3000:1000);
   else if(typeof value==='boolean'||(typeof value==='number'&&Number.isFinite(value)))result[k]=value;
  }
@@ -125,7 +130,10 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
      }
      return out;
     }));
-    return {libraryName:String(prefs.data()?.libraryName||row.libraryName||'Personal Library').slice(0,100),collections:selected,books,nextCursor:snap.docs.length>30?docs[docs.length-1].id:null};
+    // Keep callable results comfortably below its response limit even for manual photos.
+    let bytes=0,count=0;
+    for(const book of books){const size=Buffer.byteLength(JSON.stringify(book),'utf8');if(count&&bytes+size>5*1024*1024)break;bytes+=size;count++}
+    return {libraryName:String(prefs.data()?.libraryName||row.libraryName||'Personal Library').slice(0,100),collections:selected,books:books.slice(0,count),nextCursor:count>0&&(count<docs.length||snap.docs.length>30)?docs[count-1].id:null};
    });
   }
   error('invalid-argument','Unknown connection action.');

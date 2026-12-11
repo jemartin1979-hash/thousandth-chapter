@@ -72,8 +72,8 @@ async function submit(physical, reading) {
 }
 function checkHome(physical, reading) {
   run("tab = 'home'; render()");
-  assert.equal(app.innerHTML.includes('Physical Book Journey'), physical);
-  assert.equal(app.innerHTML.includes(year + ' Reading Challenge'), reading);
+  assert.equal(app.innerHTML.includes('Library Milestone'), physical);
+  assert.equal(app.innerHTML.includes('Annual Reading Challenge'), reading);
   assert.ok(app.innerHTML.includes('Owned'));
   assert.equal(preferencePanel, null);
 }

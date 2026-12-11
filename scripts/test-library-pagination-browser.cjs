@@ -114,6 +114,7 @@ async function check(browser,platform){
   assert.equal(await pageNumber.getAttribute('aria-label'),'Page 2 Of 2');
   await page.evaluate(()=>{window.savedShared=window.cacheState.entries[0].rows;window.cacheState.entries[0].rows=null;window.notifyCache()});
   assert.equal(await rows().count(),0,'Pending authorization does not retain shared cards');assert.equal(await page.evaluate(()=>libraryFilters.page),2,'Temporary empty snapshot retains requested page');
+   assert.equal(await page.locator('#results .empty').textContent(),'Loading Books…','Pending access must not falsely report no search results');
   for(const [id,value] of [['search','Author A'],['genre','Fiction'],['series','Series One'],['year','2020']])assert.equal(await page.locator('#'+id).inputValue(),value,'Pending snapshot retains '+id+' filter');
   await page.evaluate(()=>{window.cacheState.entries[0].rows=window.savedShared;window.notifyCache()});assert.equal(await pageNumber.getAttribute('aria-label'),'Page 2 Of 2');assert.equal(await rows().count(),20);
   await page.locator('#librarySource').selectOption('all');assert.equal(await pageNumber.getAttribute('aria-label'),'Page 1 Of 5');await next().click();

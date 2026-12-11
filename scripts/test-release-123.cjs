@@ -6,7 +6,7 @@ const windowBuild=fs.readFileSync('scripts/build-play-aab.ps1','utf8');
 const webBuild=fs.readFileSync('scripts/build.mjs','utf8');
 const staged=new Set([...windowBuild.match(/foreach \(\$name in @\(([^)]*)\)\)/)[1].matchAll(/'([^']+)'/g)].map(m=>m[1]));
 for(const [_,file] of webBuild.match(/for\(const f of \[([^\]]+)\]/)[1].matchAll(/'([^']+)'/g))assert(staged.has(file), 'Windows Play staging omits '+file);
-function element(){return {textContent:'',innerHTML:'',children:[],style:{setProperty(){}},classList:{add(){},remove(){},toggle(){}},setAttribute(){},addEventListener(){},append(x){this.children.push(x)},querySelectorAll(){return []}}}
+function element(){return {textContent:'',innerHTML:'',children:[],dataset:{},style:{setProperty(){}},toggleAttribute(){},classList:{add(){},remove(){},toggle(){}},setAttribute(){},addEventListener(){},append(x){this.children.push(x)},querySelectorAll(){return []}}}
 async function smoke(native,platform="android") {
  const els=new Map(),get=s=>{if(!els.has(s))els.set(s,element());return els.get(s)};
  let dbAttempted=0,acknowledge;

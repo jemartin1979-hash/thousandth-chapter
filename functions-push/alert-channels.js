@@ -26,9 +26,11 @@ function channelChoices(preferences,kind) {
   };
 }
 const notificationText=value=>typeof value==='string'?value.replace(/[\x00-\x1f\x7f]/g,' ').replace(/\s+/g,' ').trim().slice(0,360):'';
+function deviceNeedsRelease(row,releaseVersion){const valid=/^\d{1,6}\.\d{1,6}\.\d{1,6}$/;if(!valid.test(row?.version||'')||!valid.test(releaseVersion||''))return false;const a=row.version.split('.').map(Number),b=releaseVersion.split('.').map(Number);for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]<b[i];return false}
 function notificationRoute(route={}){
  const out={};for(const k of ['connectionId','bookId','loanId'])if(typeof route[k]==='string'&&/^[A-Za-z0-9_-]{1,150}$/.test(route[k]))out[k]=route[k];
  if(['borrowing','lending'].includes(route.direction))out.direction=route.direction;
+ if(typeof route.releaseVersion==='string'&&/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(route.releaseVersion))out.releaseVersion=route.releaseVersion;
  return out;
 }
 async function notificationProfile(db,uid){
@@ -69,7 +71,7 @@ function alertDispatcher({db,sendPush,now}) {
     const deliverPush=async()=>{
       if(!enabled.push)return;
       const devices=await db.collection('pushDevicesV1').where('uid','==',uid).limit(30).get();
-      const eligible=devices.docs.filter(device=>{const row=device.data();return (!platform||row.platform===platform)&&(!distribution||row.distribution===distribution)&&row.expiresAt>now()});
+      const eligible=devices.docs.filter(device=>{const row=device.data();return (!platform||row.platform===platform)&&(!distribution||row.distribution===distribution)&&row.expiresAt>now()&&(kind!=='requiredUpdate'||deviceNeedsRelease(row,detail.releaseVersion))});
       if(!eligible.length){console.info('No eligible registered push device',{kind,platform:platform||'any'});return}
       await Promise.all(eligible.map(async device=>{
         const row=device.data();
@@ -117,4 +119,4 @@ function alertDispatcher({db,sendPush,now}) {
     for(const attempt of attempts)if(attempt.status==='rejected')throw attempt.reason;
   };
 }
-module.exports={channelChoices,alertBody,alertDispatcher,notificationText,notificationRoute,notificationProfile};
+module.exports={deviceNeedsRelease,channelChoices,alertBody,alertDispatcher,notificationText,notificationRoute,notificationProfile};

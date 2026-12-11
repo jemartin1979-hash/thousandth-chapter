@@ -2,7 +2,7 @@
 const {createHash}=require('node:crypto');
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const {disconnectKey}=require('./connections');
-const {alertDispatcher,channelChoices,notificationText,notificationRoute,notificationProfile}=require('./alert-channels');
+const {deviceNeedsRelease,alertDispatcher,channelChoices,notificationText,notificationRoute,notificationProfile}=require('./alert-channels');
 const TTL=30*86400000;
 const DIGEST_WINDOW=10*60*1000;
 const copy={
@@ -20,11 +20,11 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
  const preferenceRef=uid=>db.doc('users/'+uid+'/preferences/notifications');
  const valid=t=>typeof t==='string'&&t.length>=20&&t.length<=4096&&/^[A-Za-z0-9_:\-.]+$/.test(t);
  const ref=t=>root.doc(hash(t));
- const options=(kind,token,body,route,recipientUid)=>({token,notification:{title:'The Thousandth Chapter',body:body||copy[kind]},data:{kind,...notificationRoute(route),...(recipientUid?{recipientUid}:{})},android:{ttl:3600000,priority:'high',notification:{channelId:'ttc_library_alerts',sound:'default',icon:'ic_ttc_notification'}},apns:{headers:{'apns-expiration':String(Math.floor(now()/1000)+3600)},payload:{aps:{sound:'default'}}}});
+ const options=(kind,token,body,route,recipientUid)=>({token,notification:{title:'The Thousandth Chapter',body:body||copy[kind]},data:{kind,...notificationRoute(route),...(recipientUid?{recipientUid}:{})},android:{ttl:kind==='requiredUpdate'?300000:3600000,priority:'high',notification:{channelId:'ttc_library_alerts',sound:'default',icon:'ic_ttc_notification'}},apns:{headers:{'apns-expiration':String(Math.floor(now()/1000)+(kind==='requiredUpdate'?300:3600))},payload:{aps:{sound:'default'}}}});
  async function send(row,kind,body,allowRetry=false,route){
   if(!row?.token||row.expiresAt<=now()||!await approved(row.uid))return false;
   const device=ref(row.token),current=(await device.get()).data();
-  if(current?.uid!==row.uid||current?.expiresAt<=now())return false;
+  if(current?.uid!==row.uid||current?.expiresAt<=now()||(kind==='requiredUpdate'&&!deviceNeedsRelease(current,route?.releaseVersion)))return false;
   try{await messaging.send(options(kind,row.token,body,route,row.uid));return true}
   catch(e){
    if(['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(e.code)){
@@ -53,13 +53,14 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
    const stamp=now();
    const validDistributions=data.platform==='ios'?['ios']:['androidPlay','androidDev'];
    const distribution=validDistributions.includes(data.distribution)?data.distribution:(data.platform==='ios'?'ios':null);
+   const version=typeof data.version==='string'&&/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(data.version)?data.version:null,build=Number.isSafeInteger(data.build)&&data.build>=0?data.build:0,installationId=typeof data.installationId==='string'&&/^[a-zA-Z0-9-]{8,80}$/.test(data.installationId)?data.installationId:null;
    await db.runTransaction(async tx=>{
     const [old,devices,grant]=await Promise.all([tx.get(device),tx.get(root.where('uid','==',uid).limit(30)),tx.get(db.doc('approvedUsers/'+uid))]);
     if(grant.data()?.enabled!==true)fail('permission-denied','Account not approved.');
     const active=devices.docs.filter(d=>d.id!==device.id&&d.data().expiresAt>stamp);
     if(active.length>=10)fail('resource-exhausted','Too many registered devices.');
     for(const d of devices.docs)if(d.id!==device.id&&d.data().expiresAt<=stamp)tx.delete(d.ref);
-    if(old.data()?.uid!==uid||old.data()?.expiresAt<stamp+TTL-86400000||(distribution&&old.data()?.distribution!==distribution))tx.set(device,{uid,token,platform:data.platform,distribution:distribution||(old.data()?.uid===uid?old.data()?.distribution:null)||null,updatedAt:stamp,expiresAt:stamp+TTL});
+    const prior=old.data(),same=prior?.uid===uid;const installed=version||(same?prior.version:null)||null,installedBuild=version?build:(same?prior.build:0)||0,install=installationId||(same?prior.installationId:null)||null;if(!same||prior.expiresAt<stamp+TTL-86400000||(distribution&&prior.distribution!==distribution)||installed!==prior.version||installedBuild!==prior.build||install!==prior.installationId)tx.set(device,{uid,token,platform:data.platform,distribution:distribution||(same?prior.distribution:null)||null,version:installed,build:installedBuild,installationId:install,updatedAt:stamp,expiresAt:stamp+TTL});
    });
    return {status:'enabled'};
   }

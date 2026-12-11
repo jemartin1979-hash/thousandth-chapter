@@ -23,3 +23,6 @@ assert.deepEqual(eligible({web:true,ios:true}),['ios']);
   assert.deepEqual(release.ready, {web:true,ios:true});
   console.log('PASS: required releases match installed versions, policy and actual delivery channels.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+const {deviceNeedsRelease,notificationRoute}=require('../functions-push/alert-channels');
+assert.equal(deviceNeedsRelease({version:'1.22.7'},'1.22.8'),true);assert.equal(deviceNeedsRelease({version:'1.22.8'},'1.22.8'),false);assert.equal(deviceNeedsRelease({},'1.22.8'),false);assert.equal(deviceNeedsRelease({version:'1.23.0'},'1.22.8'),false);assert.deepEqual(notificationRoute({releaseVersion:'1.22.8'}),{releaseVersion:'1.22.8'});

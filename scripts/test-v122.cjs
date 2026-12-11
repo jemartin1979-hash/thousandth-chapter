@@ -48,3 +48,6 @@ assert.match(html,/v122-intelligence\.css/);
 const build=fs.readFileSync('scripts/build.mjs','utf8');
 assert.match(build,/v122-intelligence\.js/);
 console.log('PASS: v1.22 candidate intelligence classification, safety and build wiring');
+
+assert.equal(typeof window.TTCCollectionIntelligence.panel,'function');assert.equal(typeof window.TTCCollectionIntelligence.mount,'function');assert.match(js,/data-v122-picker/);assert.doesNotMatch(js,/dlg\.showModal\(\);dlg\.querySelector\('\[data-v122-close\]'\)/);
+console.log('PASS: main-window intelligence panel and selector are wired');

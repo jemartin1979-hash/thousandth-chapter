@@ -20,3 +20,7 @@ for(const total of [0,1,25,26,50,51,63]){
 }
 assert(match(own,{mode:'owned',page:3}),'Page metadata does not change filter eligibility');
 console.log('PASS: 25-book page boundaries, ranges, empty results, invalid requests and shrinking-result clamping');
+
+const currentDate=new Date();const todayLocal=[currentDate.getFullYear(),String(currentDate.getMonth()+1).padStart(2,'0'),String(currentDate.getDate()).padStart(2,'0')].join('-');
+assert(match({...own,added:todayLocal},{mode:'all',dateAdded:'today'}));assert(!match({...own,added:'2000-01-01'},{mode:'all',dateAdded:'7'}));assert(match(own,{mode:'all',dateAdded:''}));
+console.log('PASS: date-added filters preserve local date boundaries and all-time records');

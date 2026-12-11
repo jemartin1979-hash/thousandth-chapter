@@ -24,7 +24,7 @@ JOBS = [
 
 
 def check(label, expected, change=None):
-    for version in ('1.21.0', '1.21.1', '1.21.2', '1.21.3', '1.22.0', '1.22.1', '1.22.2', '1.22.3', '1.22.5'):
+    for version in ('1.21.0', '1.21.1', '1.21.2', '1.21.3', '1.22.0', '1.22.1', '1.22.2', '1.22.3', '1.22.5', '1.22.6'):
         branch = 'candidate-v' + version
         fixture = {'workflow_runs': [{**copy.deepcopy(CLIENT), 'head_branch': branch}, {**copy.deepcopy(NATIVE), 'head_branch': branch}],
                    'jobs': copy.deepcopy(JOBS)}

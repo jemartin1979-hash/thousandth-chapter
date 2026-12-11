@@ -776,3 +776,19 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 #modal>.org-shell-heading h2{margin:0;font-size:1.15rem;line-height:1.15}
 #modal.home-options-dialog:has(.profile-option-scroll)>.org-shell-heading{position:static;flex:none}
 .linked-method-management .linked-method-row[data-sign-in-provider="password"]{border-top:1px solid var(--line)}
+
+/* v1.22.6 work: compact page and inline match indicators. */
+#app>.ttc-compact-page-heading{margin:6px 0 8px;line-height:1.2}
+#app:has(#rapidProgress)>.card{padding:10px 12px;margin:6px 0}
+#app:has(#rapidProgress)>.card>h3,#app:has(#rapidProgress)>.card>p{margin:5px 0}
+#app:has(#rapidProgress) .check{margin:5px 0;gap:6px}
+#app:has(#rapidProgress) #cloudStatus{margin:4px 0 8px}
+#rapidProgress{text-align:center;line-height:1.3;overflow-wrap:normal}
+#app:has(#goalContent) .goal-card{padding:8px 10px;margin:6px 0}
+#app:has(#goalContent) .goal-card h3{margin:8px 0 5px!important}
+#app:has(#goalContent) .year-books{padding:8px;margin:8px 0}
+#app:has(#goalContent) .year-books hr{margin:5px 0}
+#app:has(#goalContent) .year-books-grid{gap:6px}
+:is(#app,dialog) button:is(.shared-book-match,.shared-author-match){font-size:inherit!important;line-height:1;display:inline-flex;align-items:center;justify-content:center;vertical-align:-.1em;padding:0!important;margin:0 0 0 .25em!important;min-width:0!important;min-height:0!important}
+:is(#app,dialog) button:is(.shared-book-match,.shared-author-match) svg{width:1em;height:1em;flex:none}
+#librarySourceStatus[hidden]{display:none!important}

@@ -2,7 +2,7 @@
 const {createHash}=require('node:crypto');
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const {disconnectKey}=require('./connections');
-const {alertDispatcher,channelChoices}=require('./alert-channels');
+const {alertDispatcher,channelChoices,notificationText,notificationRoute,notificationProfile}=require('./alert-channels');
 const TTL=30*86400000;
 const DIGEST_WINDOW=10*60*1000;
 const copy={
@@ -20,12 +20,12 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
  const preferenceRef=uid=>db.doc('users/'+uid+'/preferences/notifications');
  const valid=t=>typeof t==='string'&&t.length>=20&&t.length<=4096&&/^[A-Za-z0-9_:\-.]+$/.test(t);
  const ref=t=>root.doc(hash(t));
- const options=(kind,token,body)=>({token,notification:{title:'The Thousandth Chapter',body:body||copy[kind]},data:{kind},android:{ttl:3600000,priority:'high',notification:{channelId:'ttc_library_alerts',sound:'default',icon:'ic_ttc_notification'}},apns:{headers:{'apns-expiration':String(Math.floor(now()/1000)+3600)},payload:{aps:{sound:'default'}}}});
- async function send(row,kind,body,allowRetry=false){
+ const options=(kind,token,body,route,recipientUid)=>({token,notification:{title:'The Thousandth Chapter',body:body||copy[kind]},data:{kind,...notificationRoute(route),...(recipientUid?{recipientUid}:{})},android:{ttl:3600000,priority:'high',notification:{channelId:'ttc_library_alerts',sound:'default',icon:'ic_ttc_notification'}},apns:{headers:{'apns-expiration':String(Math.floor(now()/1000)+3600)},payload:{aps:{sound:'default'}}}});
+ async function send(row,kind,body,allowRetry=false,route){
   if(!row?.token||row.expiresAt<=now()||!await approved(row.uid))return false;
   const device=ref(row.token),current=(await device.get()).data();
   if(current?.uid!==row.uid||current?.expiresAt<=now())return false;
-  try{await messaging.send(options(kind,row.token,body));return true}
+  try{await messaging.send(options(kind,row.token,body,route,row.uid));return true}
   catch(e){
    if(['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(e.code)){
     await db.runTransaction(async tx=>{const old=(await tx.get(device)).data();if(old?.uid===row.uid&&old.updatedAt===row.updatedAt)tx.delete(device)});
@@ -78,7 +78,7 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
  async function event(event){
   if(project()!=='thousandth-chapter-dev')return;
   const before=event.data?.before.data(),after=event.data?.after.data();
-  let uid,kind,stamp;
+  let uid,kind,stamp,actor;
   if(!after&&before?.status==='accepted'){
    // Only an authenticated, transactional removal identifies the actor. Legacy deletions
    // without a marker must not send a potentially self-directed notification.
@@ -86,11 +86,11 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
    if(marker?.action==='revoke'&&marker.actorUid===before.ownerUid&&marker.recipientUid===before.guestUid){uid=before.guestUid;kind='revoked'}
    else if(marker?.action==='leave'&&marker.actorUid===before.guestUid&&marker.recipientUid===before.ownerUid){uid=before.ownerUid;kind='disconnected'}
    else return;
-   if(uid===marker.actorUid)return;stamp=before.acceptedAt;
+   if(uid===marker.actorUid)return;actor=marker.actorUid;stamp=before.acceptedAt;
   }else if(after?.status==='pending'&&after.createdAt!==before?.createdAt&&after.expiresAt>now()){
-   uid=after.recipientUid;kind='invitation';stamp=after.createdAt;
+   uid=after.recipientUid;actor=after.ownerUid;kind='invitation';stamp=after.createdAt;
   }else if(before?.status==='pending'&&after?.status==='accepted'){
-   uid=after.ownerUid;kind='accepted';stamp=after.acceptedAt;
+   uid=after.ownerUid;actor=after.guestUid;kind='accepted';stamp=after.acceptedAt;
   }else return;
   if(typeof uid!=='string'||!uid||!Number.isFinite(stamp)||!await approved(uid))return;
   const current=(await db.doc('libraryConnectionsV1/'+event.params.id).get()).data();
@@ -99,7 +99,9 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
   const eventId=event.params.id+':'+kind+':'+stamp+(['revoked','disconnected'].includes(kind)?':'+before.createdAt:'');
   // The earlier release used these receipts. Eventarc can redeliver across a rollout.
   if((await db.doc('pushEventDeliveriesV1/'+hash(eventId)).get()).exists)return;
-  await deliverAlert({uid,kind,eventId});
+  const name=await notificationProfile(db,actor),library=notificationText((after||before)?.libraryName);
+  const body=name?({invitation:name+' invited you to connect'+(library?' to '+library:'')+'.',accepted:name+' accepted your library invitation.',revoked:name+' revoked your access'+(library?' to '+library:'')+'.',disconnected:name+' disconnected from your shared library.'})[kind]:undefined;
+  await deliverAlert({uid,kind,eventId,body,route:{connectionId:event.params.id}});
  }
  async function bookEvent(event){
   if(project()!=='thousandth-chapter-dev')return;
@@ -144,7 +146,17 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
      dueAt:(bucket+1)*DIGEST_WINDOW});
     return channels.push;
    });
-   if(immediate)await deliverAlert({uid:guest,kind:'bookAdded',eventId:'book-immediate:'+event.id,allowEmail:false,counts:{push:1,email:0}});
+   if(immediate){
+    // Recheck live sharing before exposing a title or authorizing replay.
+    const [live,liveBook]=await Promise.all([snapshot.ref.get(),book.get()]);
+    const connection=live.data(),record=liveBook.data();
+    if(connection?.status!=='accepted'||connection.ownerUid!==uid||connection.guestUid!==guest||connection.acceptedAt!==snapshot.data().acceptedAt||!record||!await approved(uid))continue;
+    const scopes=added.filter(k=>connection.collections?.includes(k)&&record[k]===true);if(!scopes.length)continue;
+    const name=await notificationProfile(db,uid),title=notificationText(record.title),library=notificationText(connection.libraryName);
+    const labels=scopes.map(k=>({owned:'Owned',tbr:'To Be Read',wishlist:'Wishlist'})[k]).join(', ');
+    const body=name?name+' added '+(title?'“'+title+'”':'a book')+' to '+labels+(library?' in '+library:'')+' shared with you.':undefined;
+    await deliverAlert({uid:guest,kind:'bookAdded',eventId:'book-immediate:'+event.id,allowEmail:false,counts:{push:1,email:0},body,route:{connectionId:snapshot.id,bookId}});
+   }
   }
  }
  async function flushDigests(){

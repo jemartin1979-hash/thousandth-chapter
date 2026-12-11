@@ -110,32 +110,33 @@
   }
   return {rows:seriesCandidates(group,items,own()),limited,message:''};
  }
- function card(b){return '<button type="button" class="v122-book" data-v122-book="'+safe(id(b))+'">'+(b.cover&&/^https:\/\//i.test(b.cover)?'<img src="'+safe(b.cover)+'" loading="lazy" alt="">':'<span aria-hidden="true">▤</span>')+'<span><strong>'+safe(b.title||'Untitled')+'</strong><small>'+safe(b.author||'')+'</small></span></button>'}
+ function card(b){return '<button type="button" class="v122-book" data-v122-book="'+safe(id(b))+'">'+(b.cover&&/^(https:\/\/|data:image\/(jpeg|png|webp);base64,)/i.test(b.cover)?'<img src="'+safe(b.cover)+'" loading="lazy" alt="">':'<span aria-hidden="true">▤</span>')+'<span><strong>'+safe(b.title||'Untitled')+'</strong><small>'+safe(b.author||'')+'</small></span></button>'}
  function shelfCard(b){
-  const image=b.cover&&/^https:\/\//i.test(b.cover)?'<img src="'+safe(b.cover)+'" alt="" loading="lazy">':'<span class="v122-shelf-fallback" aria-hidden="true">▤</span>';
+  const image=b.cover&&/^(https:\/\/|data:image\/(jpeg|png|webp);base64,)/i.test(b.cover)?'<img src="'+safe(b.cover)+'" alt="" loading="lazy">':'<span class="v122-shelf-fallback" aria-hidden="true">▤</span>';
   return '<button type="button" class="v122-shelf-book" data-v122-book="'+safe(id(b))+'">'+image+'<strong>'+safe(b.title||'Untitled')+'</strong><small>'+safe(b.author||'')+'</small></button>';
  }
  function tabs(){return '<div class="v122-tabs" role="tablist">'+[['overview','Insights'],['duplicates','Duplicates'],['series','Series'],['shelves','Bookshelves'],['valuation','Valuation'],['catalog','Catalog Health'],['notifications','Notifications'],['drafts','Offline Drafts']].map(([k,v])=>'<button type="button" data-v122-tab="'+k+'">'+v+'</button>').join('')+'</div>'}
  function stat(label,value){return '<div class="v122-stat"><strong>'+safe(value)+'</strong><small>'+safe(label)+'</small></div>'}
+ function authorEntries(value){return [...new Map(String(value||'').split(',').map(x=>x.trim()).filter(Boolean).map(x=>[norm(x),x])).values()]}
  function frequency(items){const m=new Map();for(const s of items.filter(Boolean)){const key=String(s);m.set(key,(m.get(key)||0)+1)}return [...m].sort((a,b)=>b[1]-a[1])}
  function renderBody(kind,a,options={}){
   const owned=a.filter(isOwned),p=owned.filter(b=>typeof media==='function'?media(b)==='physical':!/audio|ebook/i.test(b.format||''));
   if(kind==='overview'){
-   const done=a.filter(b=>b.status==='Finished'),ratings=done.filter(b=>Number(b.rating)>0),genres=frequency(owned.map(b=>b.genre||'Uncategorized'));
+   const done=a.filter(b=>b.status==='Finished'),ratings=done.filter(b=>Number(b.rating)>0),genres=frequency(owned.flatMap(b=>typeof genreLabels==='function'?genreLabels(b):[b.genre||'Uncategorized']));
    const entries=a.flatMap(b=>(b.readings||[]).filter(r=>r&&r.finished).map(r=>({book:b,finished:String(r.finished)})));
    const byYear=frequency(entries.map(x=>x.finished.slice(0,4)).filter(x=>/^\d{4}$/.test(x)));
    const byMonth=frequency(entries.map(x=>x.finished.slice(0,7)).filter(x=>/^\d{4}-(0[1-9]|1[0-2])$/.test(x))).sort((x,y)=>x[0].localeCompare(y[0]));
    const additions=frequency(a.map(b=>String(b.added||'').slice(0,7)).filter(x=>/^\d{4}-(0[1-9]|1[0-2])$/.test(x))).sort((x,y)=>x[0].localeCompare(y[0]));
    const configured=typeof settings!=='undefined'&&Array.isArray(settings.seriesSets)?settings.seriesSets:[];
    const completed=configured.filter(set=>set?.contentsConfirmed===true&&Array.isArray(set.members)&&set.members.length>0&&set.members.every(m=>a.some(b=>b.id===m.bookId&&isOwned(b)))).length;
-   const ordered=frequency(owned.map(b=>b.author||'Unknown Author'));
+   const ordered=frequency(owned.flatMap(b=>authorEntries(b.author)));
    const first=p.filter(b=>b.firstEdition),signed=p.filter(b=>b.signed);
-   return '<div class="v122-stats">'+stat('Owned Books',owned.length)+stat('Physical Books',p.length)+stat('Digital Books',owned.length-p.length)+stat('Wishlist',a.filter(b=>b.wishlist).length)+stat('To Be Read',a.filter(b=>b.tbr).length)+stat('Signed Copies',signed.length)+stat('First Editions',first.length)+stat('Authors',new Set(owned.map(b=>norm(b.author)).filter(Boolean)).size)+stat('Finished Books',done.length)+stat('Average Rating',ratings.length?(ratings.reduce((t,b)=>t+Number(b.rating),0)/ratings.length).toFixed(2):'—')+stat('Tracked Series',seriesGroups(owned).length)+stat('Verified Complete Sets',completed)+'</div><h3>Top Genres</h3>'+bars(genres.slice(0,12))+'<h3>Most Collected Authors</h3>'+bars(ordered.slice(0,12))+'<h3>Reading By Year</h3>'+bars(byYear.slice(0,12))+'<h3>Reading Sessions By Month</h3>'+bars(byMonth.slice(-18))+'<h3>Books Added By Month</h3>'+bars(additions.slice(-18));
+   return '<div class="v122-stats">'+stat('Owned Books',owned.length)+stat('Physical Books',p.length)+stat('Digital Books',owned.length-p.length)+stat('Wishlist',a.filter(b=>b.wishlist).length)+stat('To Be Read',a.filter(b=>b.tbr).length)+stat('Signed Copies',signed.length)+stat('First Editions',first.length)+stat('Authors',new Set(owned.flatMap(b=>authorEntries(b.author)).map(norm).filter(Boolean)).size)+stat('Finished Books',done.length)+stat('Average Rating',ratings.length?(ratings.reduce((t,b)=>t+Number(b.rating),0)/ratings.length).toFixed(2):'—')+stat('Tracked Series',seriesGroups(owned).length)+stat('Verified Complete Sets',completed)+'</div><h3>Top Genres</h3>'+bars(genres.slice(0,12))+'<h3>Most Collected Authors</h3>'+bars(ordered.slice(0,12))+'<h3>Reading By Year</h3>'+bars(byYear.slice(0,12))+'<h3>Reading Sessions By Month</h3>'+bars(byMonth.slice(-18))+'<h3>Books Added By Month</h3>'+bars(additions.slice(-18));
   }
   if(kind==='duplicates'){
    const groups=dups(a),marked=duplicateReviews(),unreviewed=groups.filter(g=>!marked[dupGroupId(g)]),reviewed=groups.filter(g=>marked[dupGroupId(g)]);
    const groupMarkup=(g,i,acknowledged)=>'<section class="v122-group"><h3>'+(acknowledged?'Reviewed Copies ':'Possible Match ')+(i+1)+' · '+g.length+' Records</h3>'+g.map(card).join('')+'<p><button type="button" class="secondary" '+(acknowledged?'':'data-confirm-action')+' data-v122-dup="'+safe(dupGroupId(g))+'">'+(acknowledged?'Reopen Review':'Mark As Intentional Copies')+'</button></p></section>';
-   return '<p class="muted">Potential duplicates are suggestions only. Different formats, signed copies and multiple owned copies can be legitimate. Review each record before deciding. Marking copies intentional only changes review status on this device; books are never merged or removed.</p><h3>Needs Review · '+unreviewed.length+'</h3>'+(unreviewed.map((g,i)=>groupMarkup(g,i,false)).join('')||'<p>No unreviewed duplicate groups.</p>')+'<h3>Reviewed Intentional Copies · '+reviewed.length+'</h3>'+reviewed.map((g,i)=>groupMarkup(g,i,true)).join('');
+   return '<h3>Needs Review · '+unreviewed.length+'</h3>'+(unreviewed.map((g,i)=>groupMarkup(g,i,false)).join('')||'<p>No unreviewed duplicate groups.</p>')+'<h3>Reviewed Intentional Copies · '+reviewed.length+'</h3>'+reviewed.map((g,i)=>groupMarkup(g,i,true)).join('');
   }
   if(kind==='series'){
    const configured=typeof settings!=='undefined'&&Array.isArray(settings.seriesSets)?settings.seriesSets.filter(x=>x&&Array.isArray(x.members)&&typeof x.name==='string'):[];

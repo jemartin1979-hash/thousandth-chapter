@@ -10,7 +10,7 @@ assert.equal(ctx.seriesAuditApplicability({id:'b'},[{kind:'box',members:[{bookId
 assert.equal(ctx.seriesAuditApplicability({id:'b',series:'Example'},[]).volume,false);
 assert.equal(ctx.seriesAuditApplicability({id:'b'},[{kind:'series',members:[{bookId:'b',volume:2}]}]).volume,true);
 assert.equal(ctx.seriesAuditApplicability({id:'b',volume:0},[]).series,true);
-assert.match(s,/Five Fields Included In Your Score/);assert.match(s,/T\('published','Publication Date',always,false\)/);assert.doesNotMatch(s,/T\('description','Description'\)/);assert.match(s,/T\('format','Format'\)/);assert.match(s,/T\('collections','Collections',always,true,/);assert.match(s,/T\('isbn','Valid ISBN',always,false/);assert.match(s,/delete values.currentlyReading/);
+assert.match(s,/Five Fields Included In Your Score/);assert.match(s,/T\('published','Publication Date',always,false\)/);assert.doesNotMatch(s,/T\('description','Description'\)/);assert.match(s,/T\('format','Format'\)/);assert.match(s,/T\('collections','Collections',always,true,/);assert.match(s,/T\('isbn','Valid ISBN',b=>!isbnNotIssued\(b\),false/);assert.match(s,/delete values.currentlyReading/);
 console.log('PASS: open-book rating, quarter values, conservative series applicability and five-field score');
 
 const themeStart=s.indexOf('function readableThemeForeground('),themeEnd=s.indexOf('function applyTheme(',themeStart);

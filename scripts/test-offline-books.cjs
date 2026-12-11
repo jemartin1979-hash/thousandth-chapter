@@ -5,14 +5,14 @@ const isbn=src.slice(src.indexOf('function cleanISBN('),src.indexOf('async funct
 const media=src.slice(src.indexOf('const media='),src.indexOf('const physical='));
 const copies=x=>JSON.parse(JSON.stringify(x));
 const disk=new Map(),server=new Map(),status=[],timers=[];
-let fail=false,approved=true,storageFail=false;
+let fail=false,approved=true,storageFail=false,failOnce=false;
 const db={transaction(){const t={error:null,abort(){t.onabort?.()},objectStore(){return {get(k){const r={};queueMicrotask(()=>{r.result=disk.has(k)?copies(disk.get(k)):undefined;r.onsuccess?.();if(!storageFail)t.oncomplete?.();else{t.error=Error('Disk full');t.onerror?.()}});return r},put(v,k){if(storageFail)throw Error('Disk full');disk.set(k,copies(v))}}}};return t}};
 const snap=(k,v)=>({id:k,exists:()=>v!==undefined,data:()=>copies(v)});
 const sdk={
  collection:(_,...p)=>p.join('/'),doc:(base,...p)=>typeof base==='string'?[base,...p].join('/'):p.join('/'),
  getDocFromServer:async p=>p.startsWith('approvedUsers/')?snap(p,{enabled:approved}):snap(p,server.get(p)),
  getDocsFromServer:async p=>({docs:[...server].filter(([k])=>k.startsWith(p+'/')).map(([k,v])=>snap(k.split('/').at(-1),v))}),
- runTransaction:async(_,fn)=>{if(fail)throw Object.assign(Error('No service'),{code:'unavailable'});let writes=[];await fn({get:async k=>snap(k,server.get(k)),set:(k,v)=>writes.push([k,copies(v)]),delete:k=>writes.push([k,undefined])});for(const [k,v] of writes)v===undefined?server.delete(k):server.set(k,v)}
+ runTransaction:async(_,fn)=>{if(failOnce){failOnce=false;throw Object.assign(Error('Transient network failure'),{code:'unavailable'})}if(fail)throw Object.assign(Error('No service'),{code:'unavailable'});let writes=[];await fn({get:async k=>snap(k,server.get(k)),set:(k,v)=>writes.push([k,copies(v)]),delete:k=>writes.push([k,undefined])});for(const [k,v] of writes)v===undefined?server.delete(k):server.set(k,v)}
 };
 const ctx={db,TextEncoder,navigator:{onLine:false},books:[],settings:{},console,modal:{open:false},$:()=>null,document:{createElement(){return {}},activeElement:null},setTimeout:(f,ms)=>{if(ms===0)timers.push(f);return 1},clearTimeout(){},cleanSearchText:x=>String(x).toLowerCase().trim(),bookGenres:b=>b.genres||[],toast(){},render(){},tab:'home'};
 vm.createContext(ctx);vm.runInContext(segment+'\n'+isbn+'\n'+media+'\nupdateOfflineReview=()=>{};status=s=>log.push(s)',Object.assign(ctx,{log:status}));
@@ -58,5 +58,6 @@ function state(owner='a'){return disk.get('offline-v1:'+owner)}
  ctx.navigator.onLine=false;run('offlineCached=true');const replay=book('replay','Replay','Replay','9780141187761');await add(replay);remote(replay);ctx.navigator.onLine=true;await run('syncPendingBooks()');assert.equal(state().pending.length,0);assert.equal(run('offlineConflicts.size'),0);
  // Disk failure never acknowledges save.
  ctx.navigator.onLine=false;storageFail=true;await assert.rejects(add(book('lost','Lost','Lost','9780307277671')));storageFail=false;assert.equal(state().pending.length,0);
+ ctx.navigator.onLine=true;run('offlineCached=true;pendingAdds=[];books=clone(cloudBase.books)');const current=run('books[0]');assert.ok(current);ctx.edited={...current,notes:'Recovered Save'};failOnce=true;await run('books=books.map(b=>b.id===edited.id?edited:b);cloudSave()');assert.equal(server.get('users/a/books/'+current.id).notes,'Recovered Save');assert.equal(run('offlineCached'),false);
  console.log('PASS: persisted per-account queue, offline reopen, reconnect, duplicate review and all resolution choices, safe retry, approval and storage failure');
 })().catch(e=>{console.error(e);process.exitCode=1});

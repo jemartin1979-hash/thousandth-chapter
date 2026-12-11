@@ -1,5 +1,8 @@
 package com.thousandthchapter.library;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.widget.Toast;
+import androidx.activity.OnBackPressedCallback;
 import android.os.Build;
 import android.graphics.Rect;
 import android.view.View;
@@ -13,11 +16,16 @@ import java.util.List;
 public class MainActivity extends BridgeActivity {
     private int lastHeight = -1;
     private boolean lastKeyboard = false;
+    private long lastRootBack = 0;
+    private boolean backPending = false;
 
     @Override public void onCreate(Bundle savedInstanceState) {
         registerPlugin(TTCUpdater.class);
         registerPlugin(TTCAccountAuth.class);
         super.onCreate(savedInstanceState);
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() { handleLibraryBack(); }
+        });
         getWindow().setSoftInputMode((getWindow().getAttributes().softInputMode & ~WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST)
             | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         final View decor = getWindow().getDecorView();
@@ -34,6 +42,23 @@ public class MainActivity extends BridgeActivity {
             });
         }
         decor.post(this::publishImeGeometry);
+    }
+
+    private void handleLibraryBack() {
+        if (backPending || getBridge() == null || getBridge().getWebView() == null) return;
+        if (lastKeyboard) {
+            android.view.inputmethod.InputMethodManager ime = (android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
+            ime.hideSoftInputFromWindow(getBridge().getWebView().getWindowToken(), 0);
+            return;
+        }
+        backPending = true;
+        getBridge().getWebView().evaluateJavascript("(function(){try{return typeof window.ttcHandleBack !== 'function' || window.ttcHandleBack() !== false;}catch(e){return true;}})()", result -> {
+            backPending = false;
+            if (!"false".equals(result)) { lastRootBack = 0; return; }
+            long now = SystemClock.elapsedRealtime();
+            if (lastRootBack > 0 && now - lastRootBack <= 3000) { lastRootBack = 0; finish(); }
+            else { lastRootBack = now; Toast.makeText(this, "Press Back Again To Exit", Toast.LENGTH_SHORT).show(); }
+        });
     }
 
     private void publishImeGeometry() {

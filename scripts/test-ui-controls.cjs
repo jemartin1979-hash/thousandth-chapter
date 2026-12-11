@@ -7,8 +7,8 @@ let account=el(),health=el(),feedback=el();for(const [card,heading] of [[account
 const heading=el('h2'),app=el('main');app.children=[account,heading,health,feedback];const header=el('header'),status=el('p'),open=el('button'),check=el('button'),later=el('button'),now=el('button'),message=el('small');let notice=null;
 header.after=n=>{notice=n;n.queries={'[data-play-now]':now,'[data-play-later]':later,'[data-play-message]':message}};
 let queries={'#app':app,'header':header,'[data-play-status]':status,'[data-open-play]':open,'[data-check-play]':check};
-let calls=0,resolve,reject;
-const context={console,Date,Promise,setInterval:()=>0,clearInterval(){},modal:{open:false},document:{addEventListener(){},removeEventListener(){},getElementById:()=>notice,querySelector:s=>queries[s]||null,createElement:tag=>{const x=el(tag);Object.defineProperty(x,'innerHTML',{set(v){if(v.includes('data-more='))x.buttons=[...v.matchAll(/data-more="([^"]+)"/g)].map(([_,k],i)=>({...el('button'),dataset:{more:k},offsetLeft:i*125,offsetWidth:120}));}});return x}},$:s=>queries[s],moreTab:'health',healthScroll:false,requestAnimationFrame:f=>f(),window:{addEventListener(){},removeEventListener(){}},applyTheme(){},isAndroidNative:()=>true,updateRequired:()=>false,clearRequiredUpdate(){},loadUpdatePolicy:async()=>{},queueRequiredUpdate(){},Capacitor:{Plugins:{TTCPlayUpdater:{checkUpdate(){calls++;return new Promise((r,j)=>{resolve=r;reject=j})}}}}};
+let calls=0,resolve,reject,navigationEntries=0;
+const context={ttcRememberNavigation(){navigationEntries++},console,Date,Promise,setInterval:()=>0,clearInterval(){},modal:{open:false},document:{addEventListener(){},removeEventListener(){},getElementById:()=>notice,querySelector:s=>queries[s]||null,createElement:tag=>{const x=el(tag);Object.defineProperty(x,'innerHTML',{set(v){if(v.includes('data-more='))x.buttons=[...v.matchAll(/data-more="([^"]+)"/g)].map(([_,k],i)=>({...el('button'),dataset:{more:k},offsetLeft:i*125,offsetWidth:120}));}});return x}},$:s=>queries[s],moreTab:'health',healthScroll:false,requestAnimationFrame:f=>f(),window:{addEventListener(){},removeEventListener(){}},applyTheme(){},isAndroidNative:()=>true,updateRequired:()=>false,clearRequiredUpdate(){},loadUpdatePolicy:async()=>{},queueRequiredUpdate(){},Capacitor:{Plugins:{TTCPlayUpdater:{checkUpdate(){calls++;return new Promise((r,j)=>{resolve=r;reject=j})}}}}};
 vm.createContext(context);vm.runInContext(play.replace('const playDistribution=false','const playDistribution=true')+'\n'+more,context);
 (async()=>{
  // Startup request before entering the account screen, ending with no update.
@@ -19,7 +19,7 @@ vm.createContext(context);vm.runInContext(play.replace('const playDistribution=f
  a=vm.runInContext('findPlayUpdate()',context);assert.equal(open.hidden,true);await Promise.resolve();reject(Error('offline'));await assert.rejects(a);assert.equal(open.hidden,true);
  a=vm.runInContext('findPlayUpdate()',context);await Promise.resolve();resolve({known:false,available:false});await a;assert.equal(open.hidden,true);
  assert.match(s,/data-open-play hidden>Open Google Play/);
- nav.buttons.find(x=>x.dataset.more==='feedback').onclick();assert.equal(feedback.hidden,false);assert.equal(account.hidden,true);assert.equal(title.textContent,'Manage > Feedback & Support');
+ nav.buttons.find(x=>x.dataset.more==='feedback').onclick();assert.equal(feedback.hidden,false);assert.equal(account.hidden,true);assert.equal(title.textContent,'Manage > Feedback & Support');assert.equal(navigationEntries,2,'Manage section changes enter navigation history');
  console.log('PASS: shared update state + coalescing + banner dismissal + More heading/card order + Menu selection + tab visibility');
 })().catch(e=>{console.error(e);process.exit(1)});
 

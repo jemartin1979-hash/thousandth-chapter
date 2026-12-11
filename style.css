@@ -711,3 +711,48 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 .shared-list-scroll .shared-list-status{margin:0 0 4px;line-height:1.2;font-size:.875rem}
 .shared-list-scroll .shared-list-status:empty{display:none}
 .shared-list-scroll [data-shared-row]>:first-child{margin-top:0}
+
+/* v1.22.5: compact, theme-aware controls and consistent Home sections. */
+#libraryToolbar #status{grid-column:auto}
+.account-status-row > #cloudStatus{margin-left:0;margin-right:auto;text-align:left;align-self:center}
+.account-status-row > #cloudLogout{margin-left:auto}
+.linked-method-management .linked-method-row:first-child{border-top:1px solid var(--line)}
+.isbn-query-wrap{position:relative;min-width:0;width:100%}
+.isbn-query-wrap #query{width:100%;box-sizing:border-box}
+.isbn-query-wrap #query.isbn-query-active{padding-right:36px!important}
+.isbn-query-status{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-weight:700;font-size:20px;color:#a52c36;pointer-events:none;line-height:1}
+.isbn-query-status.isbn-valid{color:#19834a}
+.isbn-query-status[hidden]{display:none!important}
+#checkAppUpdate.update-checking::before,button[data-check-play].update-checking::before{content:''!important;display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;margin-right:5px;vertical-align:-2px;animation:ttc-check-spin .7s linear infinite}
+.clear-history-content{padding:4px 2px;text-align:left;line-height:1.25}
+.clear-history-content label.check{display:flex;align-items:center;justify-content:flex-start;gap:8px;margin:5px 0;padding:4px 0;text-align:left;font-weight:500}
+.clear-history-content input[type=radio]{width:18px!important;height:18px;flex:0 0 18px;margin:0;accent-color:var(--green)}
+.clear-history-content p{border-top:1px solid var(--line);margin:8px 0 6px;padding:8px 0 0;text-align:left;line-height:1.3}
+.clear-history-content .row{justify-content:center;margin:4px 0 0}
+.goal-card{padding:10px 12px;margin-bottom:8px}
+.goal-card>h3,.goal-card .stat{text-align:center;margin:2px 0 4px!important;line-height:1.15}
+.goal-card label{margin:6px 0 3px}
+.goal-card .row{gap:6px}
+.bar.goal-progress{border:1px solid var(--ink);box-sizing:border-box;margin:5px 0}
+.classic-dashboard .bar.goal-progress{margin:5px 0}
+.goal-stat-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;gap:3px;font-size:clamp(.68rem,2.7vw,.8rem);line-height:1.2;margin:2px 0 3px;color:var(--ttc-card-foreground,var(--ink));width:100%}
+.goal-stat-row>span:first-child{text-align:left}
+.goal-stat-row>span:last-child{text-align:right;grid-column:3}
+.goal-stat-row>.goal-pace{text-align:center;grid-column:2;font-weight:600}
+.goal-stat-row>.pace-behind{color:#a52c36}
+.goal-stat-row>.pace-positive{color:#19834a}
+.classic-dashboard{background:var(--paper);box-shadow:none;border:0;border-radius:0;padding:0;gap:8px}
+.classic-dashboard>.dash-panel,.classic-dashboard>.home-tile-grid{box-sizing:border-box;width:100%;min-width:0;margin:0;align-self:stretch;border:3px double var(--gold);border-radius:13px}
+.classic-dashboard>.dash-panel{padding:8px;line-height:1.2}
+.classic-dashboard>.home-tile-grid{background:var(--paper);padding:6px;gap:8px}
+.classic-dashboard .dash-goal .dash-content>h2{margin:0 0 2px;line-height:1.12}
+.classic-dashboard .dash-goal .dash-number{line-height:1.1}
+.classic-dashboard .dash-recent .row{gap:4px}
+.genre-options{max-height:min(42dvh,290px);display:flex;flex-direction:column;overflow:hidden}
+.genre-options[hidden]{display:none!important}
+.genre-menu-header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;padding:5px 8px;background:var(--card);border-bottom:1px solid var(--line);font-weight:600}
+.genre-menu-header>button{width:auto;margin:0;border-radius:8px;padding:6px 10px;min-height:38px;text-align:center}
+.genre-menu-rows{overflow:auto;min-height:0;overscroll-behavior:contain}
+.genre-menu-rows>.genre-menu-option{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 10px;text-align:left;color:var(--ttc-card-foreground,var(--ink));background:var(--card);border-bottom:1px solid var(--line);margin:0}
+.genre-menu-check{display:inline-grid;place-items:center;width:20px;height:20px;flex:none;border:1px solid var(--line);border-radius:4px;color:var(--ttc-card-foreground,var(--ink));font-weight:700}
+.genre-menu-option[aria-checked=true] .genre-menu-check{background:#19834a;color:#fff;border-color:#19834a}

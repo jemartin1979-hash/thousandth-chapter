@@ -95,9 +95,9 @@ function alertDispatcher({db,sendPush,now}) {
       const job=db.doc('adminEmailIssues/library-alert-'+emailKey);
       const day=new Date(now()).toISOString().slice(0,10);
       const quota=db.doc('alertEmailLimitsV2/'+day);
-      const personal=db.doc('alertEmailLimitsV2/'+day+'-'+hash(uid));
+      const personalQuota=db.doc('alertEmailLimitsV2/'+day+'-'+hash(uid));
       await db.runTransaction(async tx=>{
-        const [old,global,account]=await Promise.all([tx.get(job),tx.get(quota),tx.get(personal)]);
+        const [old,global,account]=await Promise.all([tx.get(job),tx.get(quota),tx.get(personalQuota)]);
         if(old.exists)return;
         const record={type:'libraryAlert',uid,kind,createdAt:now(),attempt:0};
         if(counts)record.count=counts.email;
@@ -107,7 +107,7 @@ function alertDispatcher({db,sendPush,now}) {
           tx.set(job,{...record,status:'limited'});return;
         }
         tx.set(quota,{count:(global.data()?.count||0)+1});
-        tx.set(personal,{count:(account.data()?.count||0)+1});
+        tx.set(personalQuota,{count:(account.data()?.count||0)+1});
         tx.set(job,{...record,status:'pending',nextAttempt:now()+600000});
       });
     };

@@ -680,3 +680,14 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 .connection-actions>button{width:100%}
 .connection-contributor-action{display:flex;justify-content:center;margin-top:4px}
 .connection-contributor-action>button{min-width:min(100%,15em)}
+
+/* Compact account and library page controls, active-theme colors. */
+.account-status-row{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:2px 0 3px}
+.account-status-row>button{width:auto;margin:0;min-height:34px;padding:5px 10px}
+.card:has(.account-status-row){padding:10px 12px}.card:has(.account-status-row) h3{margin:0 0 5px}.card:has(.account-status-row) #cloudEmail{display:block;margin:3px 0 6px}
+.linked-method-management{border:0;margin-top:0;padding-top:0}.linked-method-management .linked-method-row{grid-template-columns:minmax(0,1fr) 110px;gap:6px;padding:3px 0;margin:0}.linked-method-row>button{width:110px;min-height:34px;padding:5px 4px;margin:0}
+.card:has(.update-version-row),.card:has(.push-device-actions){padding:10px 12px}.card:has(.update-version-row) h3,.card:has(.push-device-actions) h3{margin:0 0 6px}.update-version-row button{min-height:34px;padding:5px 8px}.update-version-row{gap:4px;flex-wrap:nowrap}.update-version-row span{font-size:clamp(11px,3.5vw,14px)}.update-version-row button{font-size:clamp(11px,3.5vw,14px)}
+.update-checking::before{content:'';display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;margin-right:5px;vertical-align:-2px;animation:ttc-check-spin .7s linear infinite}@keyframes ttc-check-spin{to{transform:rotate(360deg)}}
+.push-device-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:min(100%,300px);margin:4px auto;gap:8px}.push-device-actions>button{margin:0;width:100%;min-height:34px;padding:5px 4px}.push-device-actions>button:disabled{border:1px solid var(--line)!important}
+#libraryToolbar #search,#libraryToolbar #mode{grid-column:1/-1;width:100%}#libraryToolbar>select,#libraryToolbar>#search{height:34px!important;min-height:34px!important;padding:4px 6px!important;font-size:13px!important;margin:0!important}
+.library-tool-row{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:6px 0 8px}.library-tool-row>button.library-tool-tile{height:64px!important;min-height:64px!important;padding:3px 1px!important;gap:3px;font-size:clamp(9px,2.6vw,12px)!important;line-height:1.08}.library-tool-tile svg{width:20px;height:20px}

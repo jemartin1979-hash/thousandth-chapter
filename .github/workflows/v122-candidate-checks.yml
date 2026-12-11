@@ -5,6 +5,7 @@ on:
       - candidate-v1.22.0
       - candidate-v1.22.1
       - candidate-v1.22.2
+      - fix/v1.22.3-ipad-and-corrections
   workflow_dispatch:
 jobs:
   candidate-checks:

@@ -1,7 +1,7 @@
 name: Verify camera review and catalog lookup
 on:
   push:
-    branches: ['candidate-v*']
+    branches: ['candidate-v*', 'fix/v1.22.3-ipad-and-corrections']
 permissions:
   contents: read
 jobs:

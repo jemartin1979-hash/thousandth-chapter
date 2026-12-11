@@ -14,8 +14,8 @@ vm.runInContext(part('function addTestFlightFeedbackTip(','function feedbackPane
 flag.addTestFlightFeedbackTip(container);assert.equal(tips.length,0);
 flag.iosTestFlightDistribution=true;flag.addTestFlightFeedbackTip(container);assert.equal(tips.length,1);assert.match(tips[0].textContent,/Share Beta Feedback/);
 flag.isIOSNative=()=>false;flag.addTestFlightFeedbackTip(container);assert.equal(tips.length,1);
-assert.match(fs.readFileSync('.github/workflows/ios-testflight.yml','utf8'),/^    runs-on: avrea-macos-27-8-vcpu\s*$/m);
-assert.match(fs.readFileSync('.github/workflows/native-candidate-check.yml','utf8'),/^    runs-on: avrea-macos-27-8-vcpu\s*$/m);
+assert.match(fs.readFileSync('.github/workflows/ios-testflight.yml','utf8'),/runs-on:.*avrea-macos-27-8-vcpu.*\|\| 'xcode-27'/);
+assert.match(fs.readFileSync('.github/workflows/native-candidate-check.yml','utf8'),/runs-on:.*avrea-macos-27-8-vcpu.*\|\| 'xcode-27'/);
 assert.match(fs.readFileSync('scripts/sign-ios-testflight.sh','utf8'),/python3 scripts\/check-ios-sdk.py/);
 console.log('PASS: Android keyboard viewport without double subtraction, TestFlight-only instructions and SDK gate');
 

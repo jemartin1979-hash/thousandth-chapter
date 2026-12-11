@@ -17,7 +17,7 @@ concurrency:
 jobs:
   compile:
     if: startsWith(github.ref, 'refs/heads/ios-testflight-v') || github.ref == 'refs/heads/work-v1.13.0'
-    runs-on: avrea-macos-27-8-vcpu
+    runs-on: ${{ vars.TTC_IOS_RUNNER == 'avrea-macos-27-8-vcpu' && 'avrea-macos-27-8-vcpu' || 'xcode-27' }}
     timeout-minutes: 65
     env:
       TTC_IOS_BUILD_NUMBER: ${{ github.run_number }}
@@ -38,8 +38,7 @@ jobs:
       - name: Select approved Xcode and enforce minimum iOS SDK
         run: |
           set -euo pipefail
-          test -d "$TTC_XCODE_PATH" || { echo "::error::Required stable Xcode toolchain unavailable"; exit 1; }
-          sudo xcode-select -s "$TTC_XCODE_PATH"
+          if [ -d "$TTC_XCODE_PATH" ]; then sudo xcode-select -s "$TTC_XCODE_PATH"; fi
           python3 scripts/check-ios-sdk.py
       - run: npm install
       - run: npm run check

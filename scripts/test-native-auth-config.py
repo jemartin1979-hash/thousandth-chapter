@@ -158,6 +158,10 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'import FBSDKCoreKit' in delegate
     assert delegate.index('if ApplicationDelegate.shared.application(app, open: url') < delegate.index('return ApplicationDelegateProxy.shared.application(app, open: url')
     assert 'didRegisterForRemoteNotificationsWithDeviceToken' in delegate
+    roles = result['UIApplicationSceneManifest']['UISceneConfigurations']['UIWindowSceneSessionRoleApplication']
+    assert roles[0]['UISceneDelegateClassName'] == '$(PRODUCT_MODULE_NAME).TTCSceneDelegate'
+    assert 'class TTCSceneDelegate:' in delegate and 'UIWindow(windowScene: windowScene)' in delegate
+    assert 'appWindow.makeKeyAndVisible()' in delegate
 print('PASS: required provider config, native callback/dependency setup, analytics opt-out, Apple entitlement and Filesystem privacy reason with existing push/TestFlight controls')
 
 from datetime import datetime, timezone, timedelta

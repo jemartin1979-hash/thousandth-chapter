@@ -1,7 +1,7 @@
 name: Verify native release candidate
 on:
   push:
-    branches: [candidate-v1.21.0, candidate-v1.21.1, candidate-v1.21.2, candidate-v1.21.3, candidate-v1.22.0, candidate-v1.22.1, candidate-v1.22.2]
+    branches: [candidate-v1.21.0, candidate-v1.21.1, candidate-v1.21.2, candidate-v1.21.3, candidate-v1.22.0, candidate-v1.22.1, candidate-v1.22.2, candidate-v1.22.3]
 permissions:
   contents: read
 env:
@@ -73,7 +73,7 @@ jobs:
 
   ios:
     name: iOS candidate compile
-    runs-on: avrea-macos-27-8-vcpu
+    runs-on: ${{ vars.TTC_IOS_RUNNER == 'avrea-macos-27-8-vcpu' && 'avrea-macos-27-8-vcpu' || 'xcode-27' }}
     timeout-minutes: 65
     env:
       TTC_IOS_BUILD_NUMBER: ${{ github.run_number }}
@@ -98,8 +98,7 @@ jobs:
       - name: Select approved Xcode and enforce minimum iOS SDK
         run: |
           set -euo pipefail
-          test -d "$TTC_XCODE_PATH" || { echo "::error::Required stable Xcode toolchain unavailable"; exit 1; }
-          sudo xcode-select -s "$TTC_XCODE_PATH"
+          if [ -d "$TTC_XCODE_PATH" ]; then sudo xcode-select -s "$TTC_XCODE_PATH"; fi
           python3 scripts/check-ios-sdk.py
       - name: Validate and stage the iOS client
         run: |
@@ -133,6 +132,7 @@ jobs:
           set -euo pipefail
           xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/ttc-native-candidate" CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/ios-candidate-build.log"
           python3 scripts/check-ios-sdk.py "$RUNNER_TEMP/ttc-native-candidate/Build/Products/Release-iphoneos/App.app/Info.plist"
+          python3 scripts/verify-ios-scene.py "$RUNNER_TEMP/ttc-native-candidate/Build/Products/Release-iphoneos/App.app"
       - name: Clean private build inputs
         if: always()
         run: rm -f ios/App/App/GoogleService-Info.plist

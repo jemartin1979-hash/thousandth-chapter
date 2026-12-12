@@ -4239,7 +4239,7 @@ function invitationPanel(){
   const label=note(item,plans[sub.plan],'beta-plan-label');
   if(sub.paidThroughMs)note(item,'Access through '+new Date(sub.paidThroughMs).toLocaleDateString());
   if(sub.archive==='annual')note(item,'Annual plan expired · Read-only library');
-  if(sub.archive==='monthly')note(item,'Monthly plan expired · Free limits apply');
+  if(sub.archive==='monthly')note(item,'Free limits apply · Saved collection retained');
   if(sub.storeManaged){note(item,'Managed by Apple or Google');return}
   if(member.owner||!member.enabled||!member.email)return;
   if(!sub.revision){note(item,'Plan changes unavailable');return}
@@ -4254,12 +4254,12 @@ function invitationPanel(){
    const plan=select.value;
    if(!current()||busy||plan===sub.plan||!Object.hasOwn(plans,plan))return;
    const effect={
-    free:'Web access and cloud sync will stop. Free limits will apply. Saved cloud books will be kept. Confirm the reader has synced before continuing.',
+    free:'Web access and cloud sync will stop. Up to 20 saved books will be visible on mobile. The full cloud library is retained for CSV export. Confirm the reader has synced before continuing.',
     monthly:'Complimentary for one month from now. After that, Free limits apply and web access and sync stop.',
     annual:'Complimentary for one year from now. After that, the mobile library is read-only and web access and sync stop.',
     lifetime:'Complimentary Premium access with no expiration.'
    };
-   if(!confirm('Change the plan for '+member.email+'?\n\n'+label.textContent+' → '+plans[plan]+'\n\n'+effect[plan]+'\n\nNo charge, renewal or store cancellation.')){
+   if(!confirm('Change the plan for '+member.email+'?\n\n'+label.textContent+' → '+plans[plan]+'\n\n'+effect[plan]+'\n\nReopen the app online to refresh the plan. No charge, renewal or store cancellation.')){
     select.value=sub.plan;syncMemberControls();return;
    }
    run(async()=>{

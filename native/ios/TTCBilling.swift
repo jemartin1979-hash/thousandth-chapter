@@ -13,7 +13,7 @@ final class TTCBridgeViewController: CAPBridgeViewController {
 final class TTCBilling: CAPPlugin, CAPBridgedPlugin {
     let identifier = "TTCBilling"
     let jsName = "TTCBilling"
-    let pluginMethods = ["products","purchase","restore","finish","manage"].map {
+    let pluginMethods: [CAPPluginMethod] = ["products","purchase","restore","finish","manage"].compactMap {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
     private let ids = ["ttc.premium.monthly","ttc.premium.annual","ttc.premium.lifetime"]

@@ -1,0 +1,58 @@
+name: Verify private beta upgrade and recovery
+on:
+  push:
+    branches: [verify-v1.23.0-recovery]
+permissions:
+  contents: read
+jobs:
+  roundtrip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: rehearsal
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ad5fdef10ab1e0639f49ff110377c4b472609295
+          path: old
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /app.js
+            /index.html
+            /style.css
+            /functions/subscription-access.js
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 70af94b47583dfeab7d56642e31f1209a86e9eda
+          path: current
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /app.js
+            /index.html
+            /style.css
+            /functions/subscription-access.js
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 1e277c9f7e80ccbca1fe8ddec6aaabc36ed40b7e
+          path: recovery
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /app.js
+            /index.html
+            /style.css
+            /functions/subscription-access.js
+      - name: Install isolated browser engines
+        run: |
+          cp rehearsal/scripts/roundtrip.cjs .
+          npm install --no-save playwright@1.57.0
+          npx playwright install --with-deps chromium webkit
+      - name: Rehearse upgrade and rollback with synthetic books and persistent local storage
+        run: node roundtrip.cjs

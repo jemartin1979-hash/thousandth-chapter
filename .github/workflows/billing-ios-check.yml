@@ -1,7 +1,7 @@
 name: StoreKit bridge compile
 on:
   push:
-    branches: ['work-v1.23.*', 'candidate-v1.23.*']
+    branches: ['test-storekit-v1.23.0-intel']
     paths:
       - 'native/ios/TTCBilling.swift'
       - 'native/storekit/**'
@@ -20,7 +20,7 @@ jobs:
     # The iOS 26.5 simulator can fail to save SKTestSession configuration
     # under xcodebuild (FB22237318). This job tests only local transactions.
     # The release candidate and TestFlight jobs still require Xcode 27.
-    runs-on: macos-15
+    runs-on: macos-15-intel
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     timeout-minutes: 22

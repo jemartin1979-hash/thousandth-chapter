@@ -9,11 +9,14 @@ on:
       - '.github/workflows/billing-ios-check.yml'
       - 'package-lock.json'
   workflow_dispatch:
+concurrency:
+  group: storekit-simulator-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   storekit:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -26,6 +29,8 @@ jobs:
       - name: Compile the StoreKit plugin in an unsigned Capacitor simulator shell
         run: |
           set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
           mkdir ios
           tar -xzf node_modules/@capacitor/cli/assets/ios-pods-template.tar.gz -C ios
           python3 -B scripts/install_ios_billing.py

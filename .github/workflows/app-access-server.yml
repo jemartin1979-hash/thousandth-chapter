@@ -77,7 +77,7 @@ jobs:
           functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node scripts/test-admin-plans.cjs && node scripts/test-subscription-firestore-rules.cjs && node scripts/test-beta-rules-recovery.cjs"
           functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node functions-billing/migration-emulator.cjs"
   integrated:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
@@ -100,7 +100,7 @@ jobs:
           npm ci --prefix client
           npm run build --prefix client
           npm ci --prefix functions-billing
-          npm install --prefix functions-billing --no-save firebase-tools@14 playwright@1.57.0
+          npm install --prefix functions-billing --no-save firebase-tools@14 playwright@1.62.1
           export NODE_PATH="$PWD/functions-billing/node_modules"
           functions-billing/node_modules/.bin/playwright install --with-deps chromium webkit
           functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node scripts/test-app-access-browser-emulator.cjs"

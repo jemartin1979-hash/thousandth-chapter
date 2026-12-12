@@ -28,7 +28,15 @@ def token(scope):
     now = int(time.time())
     header = {'alg':'ES256', 'kid':os.environ['API_KEY_ID'], 'typ':'JWT'}
     claims = {'iss':os.environ['API_ISSUER_ID'], 'iat':now, 'exp':now+240,
-              'aud':'appstoreconnect-v1', 'scope':[scope]}
+              'aud':'appstoreconnect-v1'}
+    # Apple accepts the optional scope claim for GET only. Keep each
+    # TestFlight read scoped; the draft writer uses a one-minute JWT.
+    if scope is None:
+        claims['exp'] = now+60
+    else:
+        if not scope.startswith('GET '):
+            raise ValueError('Expected a single GET operation.')
+        claims['scope'] = [scope]
     msg = '.'.join(b64(json.dumps(item, separators=(',', ':')).encode()) for item in (header, claims))
     # Pass the private key via an inherited pipe, separate from the signing input.
     pem = os.environ['API_KEY'].encode()

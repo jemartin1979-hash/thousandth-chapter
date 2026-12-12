@@ -12,7 +12,7 @@ concurrency:
 jobs:
   setup:
     # Only the authorized change from this reviewed starting tree can run.
-    if: github.event.before == 'ce6c4af0e5dd8d9c11e53aadb62577b179de1b60' && github.run_attempt == 1
+    if: github.event.before == '6d8437b9df9c42a727578a0ad3d6dd788149d542' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 9
     steps:
@@ -22,6 +22,7 @@ jobs:
       - name: Test exact products and draft-only behavior offline
         id: checks
         run: |
+          python3 -B scripts/test-testflight-verification.py
           python3 -B scripts/test-store-catalog.py
           python3 -B scripts/test-store-drafts.py > /dev/null
       - name: Prepare and check unpublished Apple products

@@ -25,8 +25,6 @@ class Play:
 
     def post(self,url,**kwargs):
         assert kwargs['allow_redirects'] is False
-        if url==base+'/pricing:convertRegionPrices':
-            return type('Result',(),{'status_code':200,'json':lambda _:{'regionVersion':{'version':'test'}}})()
         assert url==base+'/subscriptions'
         assert kwargs['params']['productId']==kwargs['json']['productId']
         return self.create(kwargs,'basePlans')
@@ -37,7 +35,7 @@ class Play:
 
     def create(self,kwargs,field):
         data = deepcopy(kwargs['json'])
-        assert kwargs['allow_redirects'] is False and kwargs['params']['regionsVersion.version']=='test'
+        assert kwargs['allow_redirects'] is False and kwargs['params']['regionsVersion.version']=='2022/02'
         assert data['productId'] not in self.items and 'state' not in data[field][0]
         data[field][0]['state']='DRAFT'
         self.items[data['productId']]=data

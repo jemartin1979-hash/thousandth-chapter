@@ -71,7 +71,7 @@ def apple_body(path, attributes, relationships):
 def apple_post(api, path, body):
     require(path in APPLE_CREATES and body['data']['type'] == APPLE_CREATES[path])
     req = request.Request(api['BASE']+path, method='POST', data=json.dumps(body).encode(),
-                          headers={'Authorization':'Bearer '+api['token']('POST '+path),
+                          headers={'Authorization':'Bearer '+api['token'](None),
                                    'Content-Type':'application/json','Accept':'application/json'})
     with request.build_opener(api['NoRedirect']()).open(req,timeout=35) as response:
         value = json.load(response)['data']
@@ -157,10 +157,15 @@ def apple_setup(api, post):
     groups = rows(app+'/subscriptionGroups','subscriptionGroups')
     require(not groups or len(groups)==1 and groups[0]['attributes']['referenceName']==GROUP,
             'Unexpected existing subscription group')
-    group = groups[0] if groups else add('/v1/subscriptionGroups',{'referenceName':GROUP},{'app':ref('apps',app_id)})
-    group_id = check['label'](group['id'])
-    base = '/v1/subscriptionGroups/'+group_id
     failures = []
+    try:
+        group = groups[0] if groups else add('/v1/subscriptionGroups',{'referenceName':GROUP},{'app':ref('apps',app_id)})
+        group_id = check['label'](group['id'])
+        base = '/v1/subscriptionGroups/'+group_id
+    except Exception as exc:
+        report('subscription group',exc)
+        failures.append('group')
+        group = None
     def attempt(stage, action):
         try:
             action()
@@ -168,10 +173,13 @@ def apple_setup(api, post):
         except Exception as exc:
             report(stage,exc)
             failures.append(stage)
-    attempt('group localization',lambda: localize(base,'subscriptionGroupLocalizations','subscriptionGroup',group,GROUP))
+    if group:
+        attempt('group localization',lambda: localize(base,'subscriptionGroupLocalizations','subscriptionGroup',group,GROUP))
     for sku,(period,_,cents) in PRODUCTS.items():
         title,desc = NAMES[sku]
         recurring = period!='NON_CONSUMABLE'
+        if recurring and not group:
+            continue
         kind = 'subscriptions' if recurring else 'inAppPurchases'
         path = base+'/subscriptions' if recurring else app+'/inAppPurchasesV2'
         attrs = {'productId':sku,'name':title,'familySharable':False}
@@ -271,33 +279,25 @@ def verify_play(item, sku):
 
 
 def play_setup(session):
-    # Use Google's own region version. Do not infer foreign prices, change
-    # existing plans, activate purchase options, or open a track edit.
+    # US-only drafts use explicit USD prices with the compatible 2022/02
+    # region set. No foreign-currency conversion, activation or track edits.
     failures = []
-    for sku, (_,period,cents) in PRODUCTS.items():
+    for sku, (_,period,_) in PRODUCTS.items():
         try:
-            previous = play_lookup(session,sku)
-            if previous is None:
-                print('Play get region version',sku)
-                prices = play_result(session.post(PLAY+'/pricing:convertRegionPrices',
-                    json={'price':money(cents)},timeout=30,allow_redirects=False))
-                version = prices['regionVersion']['version']
-                require(isinstance(version,str) and version)
-                params = {'regionsVersion.version':version}
-                current = play_lookup(session,sku)
-                if current is None:
-                    print('Play create draft',sku)
-                    if period=='BUY':
-                        # This API has only an upsert operation. Call it solely for a
-                        # freshly confirmed missing ID, with no activation operation.
-                        params.update(allowMissing='true',updateMask='listings,purchaseOptions')
-                        response = session.patch(PLAY+'/onetimeproducts/'+sku,params=params,
-                            json=play_body(sku),timeout=40,allow_redirects=False)
-                    else:
-                        params['productId']=sku
-                        response = session.post(PLAY+'/subscriptions',params=params,
-                            json=play_body(sku),timeout=40,allow_redirects=False)
-                    play_result(response)
+            params = {'regionsVersion.version':'2022/02'}
+            if play_lookup(session,sku) is None:
+                print('Play create draft',sku)
+                if period=='BUY':
+                    # This API has only an upsert operation. Call it solely for a
+                    # freshly confirmed missing ID, with no activation operation.
+                    params.update(allowMissing='true',updateMask='listings,purchaseOptions')
+                    response = session.patch(PLAY+'/onetimeproducts/'+sku,params=params,
+                        json=play_body(sku),timeout=40,allow_redirects=False)
+                else:
+                    params['productId']=sku
+                    response = session.post(PLAY+'/subscriptions',params=params,
+                        json=play_body(sku),timeout=40,allow_redirects=False)
+                play_result(response)
             verify_play(play_lookup(session,sku),sku)
         except Exception as exc:
             report(sku,exc)

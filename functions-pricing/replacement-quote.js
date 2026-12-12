@@ -1,5 +1,6 @@
 'use strict';
 
+const {resolveSubscriptionAccess} = require('./subscription-access');
 const {createHash} = require('node:crypto');
 const {FEATURE_DOCUMENT, featureState} = require('./feature-availability-state');
 
@@ -123,6 +124,11 @@ function replacementQuoteService({db, project, apiKey, HttpsError, fetcher = fet
     await db.runTransaction(async tx => {
       const [grant, settings, user, app] = await Promise.all([approval, featureSettings, userBudget, appBudget].map(ref => tx.get(ref)));
       if (grant.data()?.enabled !== true) throw new HttpsError('permission-denied', 'An approved account is required.');
+      const entitlement = await tx.get(db.doc('subscriptionEntitlements/' + auth.uid));
+      const access = resolveSubscriptionAccess(entitlement.data(), now());
+      if (!access.premiumFeatures.includes('insuranceCenter')) {
+        throw new HttpsError('permission-denied', 'Replacement quotes require Premium.');
+      }
       let availability;
       try { availability = featureState(settings.data()); }
       catch { throw new HttpsError('unavailable', PROVIDER_UNAVAILABLE); }

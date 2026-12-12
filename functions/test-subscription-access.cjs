@@ -65,8 +65,10 @@ test('Unknown, incomplete or revoked records grant no paid access', () => {
   }
 });
 
-test('both Firebase deployment packages use the same subscription policy', () => {
+test('all Firebase deployment packages use the same subscription policy', () => {
   const server = fs.readFileSync(path.join(__dirname, 'subscription-access.js'));
   const push = fs.readFileSync(path.join(__dirname, '../functions-push/subscription-access.js'));
+  const pricing = fs.readFileSync(path.join(__dirname, '../functions-pricing/subscription-access.js'));
   assert.deepEqual(server, push);
+  assert.deepEqual(server, pricing);
 });

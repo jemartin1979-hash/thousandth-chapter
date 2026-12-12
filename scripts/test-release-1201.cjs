@@ -12,7 +12,7 @@ const settings={seriesSets:['series','box'].map(kind=>({
   value==='missing'?{id:'planned-'+i,title:'Planned book'}:{id:'planned-'+i,bookId:value,title:'Planned book'})]
 }))};
 const saved={id:'saved-book',title:'Saved book',series:'Old text',boxedSet:'Old box text'};
-const context=vm.createContext({settings,books:[saved],esc:value=>String(value??'')});
+const context=vm.createContext({limited:false,settings,books:[saved],esc:value=>String(value??'')});
 const stateSource=src.match(/^function seriesState\([^\n]+/m)[0];
 const helpers=src.slice(src.indexOf('function setKind('),src.indexOf('function memberForBook('));
 vm.runInContext(stateSource+'\n'+helpers,context);

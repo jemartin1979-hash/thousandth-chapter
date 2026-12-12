@@ -340,7 +340,13 @@ exports.libraryConnections=onCall({region:'us-central1',secrets:[apiKey],maxInst
  return connectionHandler({db,Filter,FieldPath,HttpsError,project:()=>process.env.GCLOUD_PROJECT,notify,recipientAccount,readSubscriptionAccess})(request);
 });
 
+// Account access comes from a private record written by store verification.
+const { subscriptionAccessReader } = require('./subscription-access');
+const readSubscriptionAccess = subscriptionAccessReader(db);
+const scans = require('./free-scan-usage').freeScanUsage({ db, readAccess: readSubscriptionAccess, reject });
+
 const communityCatalog=require('./community-catalog').service({
+ readAccess:scans.access,
  db,HttpsError,project:()=>process.env.GCLOUD_PROJECT,
  ownerCheck:request=>requireOwner(request,{auth:getAuth(),db,fail:reject})
 });
@@ -348,9 +354,5 @@ exports.ttcCatalogLookup=onCall({region:'us-central1',maxInstances:3,timeoutSeco
 exports.ttcCatalogPropose=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:20},communityCatalog.proposeOwnBook);
 exports.ttcCatalogReview=onCall({region:'us-central1',maxInstances:1,timeoutSeconds:35},communityCatalog.review);
 
-// Account access comes from a private record written by store verification.
-const { subscriptionAccessReader } = require('./subscription-access');
-const readSubscriptionAccess = subscriptionAccessReader(db);
-const scans = require('./free-scan-usage').freeScanUsage({ db, readAccess: readSubscriptionAccess, reject });
 exports.getSubscriptionAccess = onCall({ region: 'us-central1' }, scans.access);
 exports.claimFreeIsbnScan = onCall({ region: 'us-central1' }, scans.claim);

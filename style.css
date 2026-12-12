@@ -874,3 +874,5 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 /* Keep the scan control and ISBN validation mark clear of the allowance. */
 .free-scan-count{display:block;box-sizing:border-box;width:100%;min-width:0;margin:3px 0 6px;font-size:.86rem;line-height:1.3;overflow-wrap:anywhere}
 .ttc-scan-heading+.free-scan-count{text-align:center}
+.library-tool-row.free-tools{grid-template-columns:repeat(2,minmax(0,1fr))}
+.library-tool-row.free-tools>button[hidden],[data-new-shelf][hidden],[data-new-collection][hidden],[data-shelf-management][hidden]{display:none!important}

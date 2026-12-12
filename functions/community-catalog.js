@@ -64,7 +64,7 @@ function mergeMissing(existing,incoming,source,provenance={}){
  }
  return {record,sources,conflicts};
 }
-function service({db,HttpsError,project,ownerCheck,fetcher=fetch,now=Date.now}){
+function service({db,HttpsError,project,ownerCheck,readAccess,fetcher=fetch,now=Date.now}){
  const fail=(code,message)=>{throw new HttpsError(code,message)};
  const editions=db.collection('ttcCatalogEditionsV1'),reviews=db.collection('ttcCatalogReviewV1');
  const assertProject=()=>{if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development catalog only.')};
@@ -72,6 +72,13 @@ function service({db,HttpsError,project,ownerCheck,fetcher=fetch,now=Date.now}){
  async function lookup(request){
   await approved(request);const d=request.data||{},isbn=isbn13(d.isbn);
   if(d.isbn&&!isbn)fail('invalid-argument','Valid ISBN required.');
+  // Title/author lookup is available on both plans. Only a successful
+  // book save claims a scan, so looking up a scan must never debit usage.
+  const access=await readAccess(request);
+  if(!access.canChangeBooks)fail('permission-denied','This library is read-only.');
+  if(isbn&&!access.premiumFeatures.includes('fullLookup')&&
+     !(access.mobileLibrary==='free'&&access.savedIsbnScans<access.limits.savedIsbnScans))
+   fail('permission-denied','No Free scans remaining.');
   if(isbn){const book=publicEdition((await editions.doc(isbn).get()).data());return {books:book?[book]:[]}}
   const title=searchKey(d.title),author=searchKey(d.author),q=title||author;if(q.length<3)return {books:[]};
   const field=title?'titleKey':'authorKey';
@@ -81,6 +88,8 @@ function service({db,HttpsError,project,ownerCheck,fetcher=fetch,now=Date.now}){
  async function proposeOwnBook(request){
   const uid=await approved(request),id=request.data?.bookId;
   if(typeof id!=='string'||!id.length||id.length>1500||id.includes('/')||id==='.'||id==='..')fail('invalid-argument','Invalid book.');
+  const access=await readAccess(request);
+  if(!access.premiumFeatures.includes('cloudBackupAndSync'))fail('permission-denied','Cloud contributions require Premium.');
   const [pref,snap]=await Promise.all([db.doc('users/'+uid+'/preferences/communityCatalog').get(),db.doc('users/'+uid+'/books/'+id).get()]);
   if(pref.data()?.enabled!==true)fail('failed-precondition','Community catalog participation is not enabled.');
   const raw=snap.data(),record=bibliographic(raw);if(!record?.title||!record.author||raw.demo===true)return {status:'ineligible'};

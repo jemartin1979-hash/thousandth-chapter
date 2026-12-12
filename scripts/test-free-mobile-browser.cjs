@@ -7,6 +7,163 @@ const html=fs.readFileSync('index.html','utf8').replace(/<script\b[^>]*>[\s\S]*?
 const source=fs.readFileSync('app.js','utf8');
 const css=fs.readFileSync('style.css','utf8');
 
+// Test actual edits and direct save attempts, including stale UI state. A plan
+// change must never discard fields that are hidden from a Free user.
+async function checkFreeFeatures(page){
+ const click=selector=>page.locator(selector).click();
+ const wait=fn=>page.waitForFunction(fn);
+ const absent=async selector=>assert.equal(await page.locator(selector).count(),0,selector);
+ const visible=async selector=>assert.ok(await page.locator(selector).isVisible(),selector);
+ await page.evaluate(async()=>{
+  if(modal.open)closeModal();
+  const user={uid:'features',emailVerified:true};cloudUser=user;auth.currentUser=user;issued=[];alerts=[];
+  await openMobileLibrary(user);
+  books=['Alpha','Beta','Gamma'].map((title,i)=>({title,author:'Alex Author',id:'item'+i,owned:true,
+   format:'Paperback',genre:'Fantasy',isbn:'',publisher:'Quill',status:'Not started',readings:[]}));
+  await cloudSave();go('library');
+ });
+ await absent('#genre,#status,#language,#feature,#year,#series,#format,#mode option[value="lendable"]');
+ assert.equal(await page.locator('#openLending:visible,#discoverWishlist:visible').count(),0);
+ await page.fill('#search','Quill');
+ assert.equal(await page.locator('#results [data-book]').count(),0);
+ await page.fill('#search','Alex Author');
+ assert.equal(await page.locator('#results [data-book]').count(),3);
+ await click('#openCollectionIntelligence');
+ await visible('[data-free-fix] button');
+ assert.equal(await page.locator('[data-free-fix]').count(),1);
+ await absent('#healthScope,#healthVerify,#healthGroups,[data-more="statistics"],[data-more="insurance"],[data-more="sharing"],#restore,#export');
+ await click('[data-free-fix] button');
+ await absent('#readingHistory,#addReading,#signatureDetails,#book-boxed-set,[data-insurance-edit],[name="replacementValue"]');
+ await page.fill('#book-price','12.34');
+ await page.fill('#started','2024-03-02');
+ await page.fill('#finished','2024-04-09');
+ await page.evaluate(()=>{const form=document.querySelector('#bookform');for(const k of ['signed','arc','firstEdition'])form.elements[k].click()});
+ await click('button[form="bookform"]');
+ await wait(()=>!cloudBusy&&!modal.dataset.bookEditor);
+ const book=await page.evaluate(()=>books.find(b=>b.id==='item0'));
+ assert.deepEqual([Number(book.price),book.signed,book.arc,book.firstEdition,book.status],[12.34,true,true,true,'Finished']);
+ assert.deepEqual(book.readings,[{started:'2024-03-02',finished:'2024-04-09'}]);
+ await page.evaluate(()=>{if(modal.open)closeModal();go('more','profile')});
+ assert.deepEqual(await page.locator('#freeTheme option').allTextContents(),['Classic','Lavender']);
+ await page.selectOption('#freeTheme','Lavender');await click('#freeStretch');await click('#freeAppearance button');
+ await wait(()=>!cloudBusy&&settings.stretchCoverPhotos===true&&settings.theme==='Lavender');
+ await click('[data-tab="goals"]');
+ await absent('#year,.goal-pace,#physicalForm');
+ for(const goal of [10,24]){
+  await page.fill('#freeAnnualGoal',String(goal));await click('#annualForm button');
+  await page.waitForFunction(n=>!cloudBusy&&settings.goals[new Date().getFullYear()]===n,goal);
+ }
+ await absent('.goal-pace');
+ await click('[data-tab="library"]');await click('#openBookshelf');
+ await absent('[data-org-kind="series"],[data-bulk-move],[data-bulk-target]');
+ await click('[data-org-kind="collections"]');
+ await page.fill('[data-new-collection] input','Favorites');await click('[data-new-collection] button');
+ await wait(()=>!cloudBusy&&document.querySelector('[data-assign]'));
+ assert.equal(await page.locator('[data-new-collection]').isVisible(),false);
+ await click('[data-assign]');await click('[data-assign-id="item0"]');await click('[data-save]');
+ await click('[data-collections] button:text-is("Rename")');
+ await page.fill('[data-rename-collection] input','Top Picks');await click('[data-rename-collection] button');
+ await wait(()=>!cloudBusy&&settings.customCollections[0].name==='Top Picks');
+ assert.deepEqual(await page.evaluate(()=>settings.customCollections[0].bookIds),['item0']);
+ await click('[data-org-kind="shelves"]');await click('[data-shelf-manage]');
+ await page.fill('[data-new-shelf] [name="name"]','Den');await click('[data-new-shelf] button');
+ await wait(()=>!cloudBusy&&shelfState()[0]==='Den');
+ assert.equal(await page.locator('[data-new-shelf]').isVisible(),false);
+ for(const i of [0,1]){
+  await click('[data-shelf-book="item'+i+'"] [data-move-one]');
+  await page.waitForFunction(i=>!cloudBusy&&books.find(b=>b.id==='item'+i).shelf==='Den',i);
+ }
+ await click('.ttc-shelf-controls summary');await page.fill('[data-rename]','Study');await click('[data-save-shelf]');
+ await wait(()=>!cloudBusy&&books.filter(b=>b.shelf==='Study').length===2);
+ assert.deepEqual(await page.evaluate(()=>shelfState()),['Study']);
+ await page.evaluate(()=>{closeModal();editBook('item2',{},true)});
+ assert.deepEqual(await page.locator('select[name="shelf"] option').allTextContents(),['Unassigned','Study']);
+ await page.evaluate(()=>{closeModal();go('add')});
+ await absent('#lookupMode option[value="asin"]');
+ for(const query of ['https://www.goodreads.com/book/show/1234','B001234567']){
+  await page.fill('#query',query);await click('#lookup button:not(.ttc-isbn-scan)');
+  assert.match(await page.locator('#lookupResults').innerText(),/Premium/);
+ }
+ await page.fill('#query','9780306406157');await click('#lookup button:not(.ttc-isbn-scan)');
+ assert.equal(await page.inputValue('#f-isbn'),'9780306406157');
+ await page.evaluate(()=>closeModal());
+ const checks=await page.evaluate(async()=>{
+  const tests=[
+   ()=>settings.customCollections.push({id:'other',name:'Other',bookIds:[]}),
+   ()=>settings.virtualShelves.push('Attic'),
+   ()=>settings.virtualShelfLayouts.push({name:'Attic'}),
+   ()=>books[2].shelf='Attic',
+   ()=>books.forEach(b=>b.shelf=''),
+   ()=>settings.goals[new Date().getFullYear()+1]=99,
+   ()=>settings.homeRows=[],
+   ()=>settings.theme='Midnight',
+   ()=>settings.seriesSets=[],
+   ()=>books[0].readings.push({started:'2024-09-09'}),
+   ()=>books[0].replacementValue=99,
+   ()=>books[0].insuranceDocuments=[{title:'Proof'}],
+   ()=>books[0].signaturePhoto='data:photo',
+   ()=>books[0].lendable=true
+  ];
+  const result=[];
+  for(const change of tests){
+   const prior=clone({books,settings}),revision=mobileAccess.revision;
+   change();
+   try{await cloudSave();result.push('allowed')}catch(e){result.push(e.message)}
+   finally{books=prior.books;settings=prior.settings}
+   if(revision!==mobileAccess.revision)throw Error('Invalid change was persisted: '+change);
+  }
+  return result;
+ });
+ assert.deepEqual(checks.map(s=>/Free|Premium|starter theme/.test(s)),Array(14).fill(true),JSON.stringify(checks));
+ await page.evaluate(async()=>{
+  const user=cloudUser;
+  const stored=await freeRecord(user.uid,r=>{
+   r.settings.homeTiles=['missingSetBooks'];
+   r.settings.homeRows=[{source:'a'.repeat(64),kind:'tbr'}];
+   r.settings.goals[new Date().getFullYear()-1]=100;
+   r.books.find(b=>b.id==='item2').shelf='Dormant';
+   const book=r.books.find(b=>b.id==='item0');
+   Object.assign(book,{signaturePhoto:'prior signature',insuranceDocuments:[{title:'Prior receipt'}],boxedSet:'Set',
+    valuationHistory:[{value:90}],replacementValue:90,readings:[{finished:'2022-05-06'},...book.readings]});
+   return r;
+  });
+  beginFreeLibrary(user.uid,stored);
+ });
+ await absent('[data-home-tile="missingSetBooks"],.goal-pace');
+ assert.equal(await page.locator('[data-home-row] h2').first().textContent(),'Recently Added');
+ assert.deepEqual(await page.evaluate(()=>shelfState()),['Study']);
+ await page.evaluate(()=>editBook('item0',{},true));
+ await page.fill('#f-title','Corrected title');await click('button[form="bookform"]');
+ await wait(()=>!cloudBusy&&!modal.dataset.bookEditor);
+ const saved=await page.evaluate(async()=>(await freeRecord(cloudUser.uid)).books.find(b=>b.id==='item0'));
+ assert.deepEqual([saved.title,saved.signaturePhoto,saved.boxedSet,saved.insuranceDocuments[0].title,
+  saved.valuationHistory[0].value,saved.replacementValue,saved.readings.length,saved.readings[0].finished],
+  ['Corrected title','prior signature','Set','Prior receipt',90,90,2,'2022-05-06']);
+ await page.evaluate(()=>{closeModal();editBook('item2',{},true)});
+ await page.fill('#started','2024-05-01');await click('button[form="bookform"]');
+ await wait(()=>!cloudBusy&&!modal.dataset.bookEditor);
+ assert.deepEqual(await page.evaluate(async()=>{
+  const state=await freeRecord(cloudUser.uid),third=state.books.find(b=>b.id==='item2');
+  return [state.settings.goals[new Date().getFullYear()-1],third.shelf,third.readings.at(-1).started];
+ }),[100,'Dormant','2024-05-01']);
+ assert.deepEqual(await page.evaluate(()=>({cloudCalls,alerts})),{cloudCalls:[],alerts:[]});
+ // Simulate a newly verified subscription. Do not call any live service.
+ await page.evaluate(async premium=>{
+  if(modal.open)closeModal();
+  TTCFirebaseModules.functions.httpsCallable=()=>async()=>({data:premium});
+  if(await openMobileLibrary(cloudUser)||freeMobile())throw Error('Premium access rejected');
+  go('add');
+ },resolveSubscriptionAccess({store:'app-store',plan:'lifetime',environment:'sandbox',revoked:false}));
+ await visible('#bulk');await absent('[data-free-scans]');
+ await click('[data-tab="library"]');await visible('#genre');await visible('#format');
+ await page.fill('#search','Quill');assert.equal(await page.locator('#results [data-book]').count(),3);
+ await click('#openBookshelf');await click('[data-shelf-manage]');
+ await visible('[data-bulk-move]');await visible('[data-new-shelf]');await visible('[data-org-kind="series"]');
+ await page.evaluate(()=>{closeModal();editBook('item1',{},true)});
+ await visible('#book-boxed-set');await visible('[data-insurance-edit]');
+ await visible('#readingHistory');
+}
+
 // Exercise the shipping auth observer, IndexedDB, camera callbacks, lookups,
 // dialogs and save paths. No real account, camera, or external services.
 async function run(engine,platform){
@@ -202,7 +359,9 @@ async function run(engine,platform){
   await page.evaluate(()=>{alerts.length=0});
   await page.fill('#f-isbn','9780140328721');await save();await expectState(20,5);
   assert.equal(await page.evaluate(()=>books[0].isbn),'9780140328721');
+  await checkFreeFeatures(page);
   assert.deepEqual(errors,[]);
+  console.log('PASS: '+platform+' Free organization, search, goals, health, dates, prices, local guards, retained data and Premium controls');
   console.log('PASS: '+platform+' Free mobile scan count, 20/5 limits, camera routes, retries, edit at both limits, offline reopen and deletion');
  }catch(e){
   console.error({platform,errors,details:await pending().catch(()=>null),body:(await page.locator('body').innerText()).slice(-700)});

@@ -1,0 +1,56 @@
+'use strict';
+
+const freeLimits = Object.freeze({
+  books: 20,
+  savedIsbnScans: 5,
+  customCollections: 1,
+  virtualBookshelves: 1,
+  activeAnnualGoals: 1,
+  suggestedHealthFixes: 1,
+});
+
+const premiumFeatures = Object.freeze([
+  'fullLookup', 'rapidScan', 'goodreadsImport', 'fullSearch', 'combinedFilters',
+  'bulkShelfMoves', 'seriesChecklists', 'boxedSetIsbnLookup', 'supportingRecords',
+  'goalHistoryAndPace', 'readingSessionHistory', 'collectionMilestones',
+  'fullHealthReview', 'duplicateReview', 'detailedStatistics', 'valuationHistory',
+  'insuranceCenter', 'sharedLists', 'connectedLibraries', 'connectedLibraryMatches',
+  'borrowingAndLending', 'customHome', 'premiumThemes', 'connectedLibraryRows',
+  'cloudBackupAndSync',
+]);
+
+// Read only server-verified entitlement records. Store verification and renewal
+// handlers must write these records. Never accept this shape from a client.
+function resolveSubscriptionAccess(entitlement, now = Date.now()) {
+  const plan = entitlement?.plan;
+  const storeVerified = ['app-store', 'google-play'].includes(entitlement?.store) &&
+    ['production', 'sandbox'].includes(entitlement?.environment);
+  const recognized = storeVerified && ['monthly', 'annual', 'lifetime'].includes(plan) &&
+    entitlement.revoked === false &&
+    (plan === 'lifetime' || (Number.isSafeInteger(entitlement.paidThroughMs) && entitlement.paidThroughMs > 0));
+
+  const active = recognized && (plan === 'lifetime' || entitlement.paidThroughMs > now);
+  const annualArchive = recognized && !active && plan === 'annual';
+  const monthlyArchive = recognized && !active && plan === 'monthly';
+
+  return {
+    tier: active ? 'premium' : 'free',
+    mobileLibrary: active ? 'premium' : annualArchive ? 'annual-read-only' : 'free',
+    limits: active || annualArchive ? null : freeLimits,
+    premiumFeatures: active ? premiumFeatures : [],
+    canChangeBooks: !annualArchive,
+    canExportFullCollectionCsv: active || annualArchive || monthlyArchive,
+    canUseWeb: active && entitlement.environment === 'production',
+    paidThroughMs: active && plan!=='lifetime' ? entitlement.paidThroughMs : null,
+  };
+}
+
+function subscriptionAccessReader(db, now = Date.now) {
+  return async (uid, transaction) => {
+    const ref = db.collection('subscriptionEntitlements').doc(uid);
+    const snapshot = transaction ? await transaction.get(ref) : await ref.get();
+    return resolveSubscriptionAccess(snapshot.data(), now());
+  };
+}
+
+module.exports = { resolveSubscriptionAccess, subscriptionAccessReader };

@@ -14,7 +14,7 @@ function page(getPhoto) {
     return inputs.get(id);
   }
   const instance = {
-    $, stopScan(){}, modal:{open:true}, form:{isConnected:true}, resetCrop(){},
+    limited:false, $, stopScan(){}, modal:{open:true}, form:{isConnected:true}, resetCrop(){},
     signaturePhotoImage:photo=>photo, alert:message=>alerts.push(message),
     editBookPhoto: async(file,form,signature)=>{edited.push({file,signature});return 'jpeg'},
     Capacitor: {
@@ -30,7 +30,7 @@ function page(getPhoto) {
   vm.createContext(instance);
   vm.runInContext("let currentCover='before',signaturePhoto='before',dirty=false,catalog=false,allowAutomaticCover=false;"+
     section('function nativeBookCamera()', 'function signaturePhotoImage(')+
-    section('let coverPending=false, signaturePending=false;', "$('#removeSignature').onclick"),instance);
+    section('let coverPending=false, signaturePending=false;', "if(!limited)$('#removeSignature').onclick"),instance);
   return {$, alerts, edited, nativeQueries, state:()=>vm.runInContext('({coverPending,signaturePending,currentCover,signaturePhoto,dirty})',instance)};
 }
 const tick = ()=>new Promise(r=>setImmediate(r));

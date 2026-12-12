@@ -22,7 +22,15 @@ function collection(name){
  });
  return {doc:key=>ref(name+'/'+key),...query()};
 }
-const db={doc:ref,collection,runTransaction:async cb=>{
+let profileReads=0;
+const db={doc:ref,collection,getAll:async(...refs)=>{
+ const options=refs.pop();
+ assert.deepEqual(options,{fieldMask:['userProfile.firstName','userProfile.lastName','userProfile.photo']});
+ assert.ok(refs.length>0 && refs.length<=50);
+ for(const r of refs)assert.match(r.path,/^users\/[^/]+\/preferences\/library$/);
+ profileReads+=refs.length;
+ return Promise.all(refs.reverse().map(r=>r.get()));
+},runTransaction:async cb=>{
  const pending=[];
  const result=await cb({get:r=>r.get(),set:(r,data,options)=>pending.push(()=>rows.set(r.path,options?.merge?{...rows.get(r.path),...data}:data)),update:(r,data)=>pending.push(()=>rows.set(r.path,{...rows.get(r.path),...data}))});
  pending.forEach(f=>f());return result;
@@ -49,7 +57,19 @@ const call=(data,auth=session)=>service({auth,data});
  const openEmail='open@example.com';
  users.set('open',{uid:'open',email:openEmail,emailVerified:true});
  rows.set('approvedUsers/open',{enabled:true});
+ const photo='data:image/jpeg;base64,AAAA';
+ rows.set('users/open/preferences/library',{userProfile:{firstName:' Jane ',lastName:' Doe ',photo,private:'hidden'},goals:{value:250}});
+ rows.set('users/tester/preferences/library',{userProfile:{firstName:'Sam',lastName:'Reader',photo:'https://untrusted.invalid/pic'}});
+ await assert.rejects(call({action:'members'},{...session,uid:'tester'}),{code:'permission-denied'});
+ await assert.rejects(call({action:'members'},{...session,token:{...session.token,email_verified:false}}),{code:'permission-denied'});
+ assert.equal(profileReads,0);
  const members=await call({action:'members'}), invites=await call({action:'list'});
+ assert.equal(profileReads,members.members.length);
+ assert.deepEqual(members.members.find(v=>v.uid==='open').profile,{firstName:'Jane',lastName:'Doe',photo});
+ assert.deepEqual(members.members.find(v=>v.uid==='tester').profile,{firstName:'Sam',lastName:'Reader',photo:''});
+ assert.equal(members.members.find(v=>v.uid===OWNER_UID).profile,null);
+ assert.doesNotMatch(JSON.stringify(members),/goals|hidden|untrusted/);
+ assert.doesNotMatch(JSON.stringify(invites),/Jane|Doe|userProfile|photo/);
  assert.equal(members.members.find(v=>v.uid==='open').email,openEmail);
  assert.equal(invites.entries.find(v=>v.email===email).status,'accepted');
  await call({action:'suspendMember',uid:'open',email:openEmail});

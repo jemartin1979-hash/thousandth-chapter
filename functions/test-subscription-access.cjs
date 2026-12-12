@@ -31,6 +31,18 @@ test('Paid plans share Premium features and allow web access', () => {
   }
 });
 
+test('account badges reflect only the currently authorized plan', () => {
+  for (const plan of ['monthly','annual','lifetime']) {
+    assert.equal(access(plan,now+1).plan,plan);
+    assert.equal(access(plan,now+1,{revoked:true}).plan,'free');
+  }
+  assert.equal(resolveSubscriptionAccess(null,now).plan,'free');
+  assert.equal(access('monthly',now).plan,'free');
+  assert.equal(access('annual',now).plan,'free');
+  assert.equal(access('lifetime',null,{store:'ttc-beta',source:'billing'}).plan,'lifetime');
+  assert.equal(access('annual',now+1,{source:'billing',inGracePeriod:true}).plan,'annual');
+});
+
 test('Sandbox access can exercise Premium on mobile and has no paid web access', () => {
   const sandbox = access('monthly', now + 1, { store: 'google-play', environment: 'sandbox' });
   assert.equal(sandbox.tier, 'premium');

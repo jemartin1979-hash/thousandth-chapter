@@ -60,6 +60,7 @@ jobs:
           node --check functions-push/index.js
           npm --prefix functions test
           node scripts/test-beta.cjs
+          node scripts/test-beta-matches.cjs
           node --test scripts/test-feature-availability.cjs
           node functions-push/test-role-122.cjs
           node scripts/test-library-coverage.cjs

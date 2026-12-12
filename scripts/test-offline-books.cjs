@@ -23,6 +23,19 @@ async function add(b){ctx.nextBook=b;await run('books=[...books,nextBook];cloudS
 function remote(b,owner='a'){server.set('users/'+owner+'/books/'+b.id,copies(b))}
 function state(owner='a'){return disk.get('offline-v1:'+owner)}
 (async()=>{
+ // Only transport failures permit an already verified session to use its own cache.
+ for(const code of ['functions/unavailable','functions/deadline-exceeded','unavailable','firestore/unavailable']){
+  assert.equal(run('networkFailure({code:'+JSON.stringify(code)+'})'),true,code);
+ }
+ for(const code of ['permission-denied','functions/permission-denied','functions/unauthenticated','functions/not-found']){
+  assert.equal(run('networkFailure({code:'+JSON.stringify(code)+'})'),false,code);
+ }
+ run('mobileAccess={owner:"a",mode:"premium",paidThroughMs:null}');
+ assert.equal(run('activeMobilePremium("a")'),true);
+ assert.equal(run('activeMobilePremium("b")'),false);
+ run('mobileAccess.paidThroughMs=Date.now()-1');
+ assert.equal(run('activeMobilePremium("a")'),false);
+ run('mobileAccess=null');
  run('cloudUser={uid:"a"};cloudReady=true;store={};sdk=mockSDK;settings=defaults();cloudBase={books:[],settings:clone(settings)}');
  await run('cacheSnapshot("a",{books:[],settings,hasSettings:true})');
  await add(book('local'));assert.equal(state().pending.length,1);assert.equal(server.size,0);

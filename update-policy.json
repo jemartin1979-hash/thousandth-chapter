@@ -1,6 +1,6 @@
 {
   "beta": true,
-  "latest": "1.22.10",
+  "latest": "1.22.11",
   "minimumSupported": {
     "web": "1.12.4",
     "androidPlay": "1.12.4",

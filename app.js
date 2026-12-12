@@ -177,7 +177,7 @@ function cover(b,large=false,{preview=false}={}){const fallback=b.demo?coverArt(
   return wrapper+'<svg class="cover '+(large?'coverlarge':'')+'" viewBox="0 0 '+f.w+' '+f.h+'"'+(stretch?' preserveAspectRatio="none"':'')+' role="img" aria-label="'+label+'"><svg width="'+f.w+'" height="'+f.h+'" overflow="hidden"><image x="'+(-f.x)+'" y="'+(-f.y)+'" width="'+f.width+'" height="'+f.height+'" preserveAspectRatio="none" href="'+esc(b.cover)+'" onerror="const outer=this.closest(&quot;.cover-wrap&quot;);outer.firstElementChild.style.display=&quot;none&quot;;outer.lastElementChild.hidden=false"/></svg></svg><div class="cover-fallback" hidden>'+fallback+'</div></div>';
  }
  return '<div class="cover-wrap" style="--cover-zoom:'+crop.zoom+';--cover-x:'+crop.x+'%;--cover-y:'+crop.y+'%"><img class="cover '+(large?'coverlarge':'')+'" src="'+esc(b.cover)+'"'+(stretch?' style="object-fit:fill"':'')+' alt="'+esc((b.title||'Book')+' cover')+'" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><div class="cover-fallback" hidden>'+fallback+'</div></div>'}
-function render(){if(typeof readOnlyArchive==='function'&&readOnlyArchive())return renderAnnualArchive();yearNow=new Date().getFullYear();applyTheme();document.querySelector('header small').textContent=settings.libraryName||"Trista's Personal Library";const tabs=[['home','⌂','Home'],['library','▤','Library'],['add','＋','Add'],['goals','☆','Goals'],['more','☰','Manage']];$('#nav').innerHTML=tabs.map(([id,i,t])=>`<button class="${tab===id?'active':''}" data-tab="${id}"><b>${dashIcon(id)}</b>${t}</button>`).join('');$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.tab));({home,library,add,goals,more}[tab]||home)();if(tab==='more'&&globalThis.Capacitor?.isNativePlatform?.()&&freeMobile()){freeManagePanel();updatePanel();feedbackPanel();aboutPanel();organizeMore();}else if(tab==='more'){cloudPanel();invitationPanel();profileAppearancePanel();bulkPanel();importPanel();coverPanel();healthPanel();updatePanel();pushPanel();connectedLibrariesPanel();feedbackPanel();aboutPanel();globalThis.TTCCollectionIntelligence?.panel?.();organizeMore();}else if(tab==='home'){const p=document.createElement('p');p.id='cloudStatus';p.className='muted sync-footer';p.hidden=true;$('#app').append(p);status(cloudStatus)}updateOfflineReview()}
+function render(){if(typeof readOnlyArchive==='function'&&readOnlyArchive())return renderAnnualArchive();yearNow=new Date().getFullYear();applyTheme();document.querySelector('header small').textContent=settings.libraryName||"Trista's Personal Library";const tabs=[['home','⌂','Home'],['library','▤','Library'],['add','＋','Add'],['goals','☆','Goals'],['more','☰','Manage']];$('#nav').innerHTML=tabs.map(([id,i,t])=>`<button class="${tab===id?'active':''}" data-tab="${id}"><b>${dashIcon(id)}</b>${t}</button>`).join('');$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.tab));({home,library,add,goals,more}[tab]||home)();if(tab==='more'&&globalThis.Capacitor?.isNativePlatform?.()&&freeMobile()){freeManagePanel();updatePanel();feedbackPanel();aboutPanel();organizeMore();}else if(tab==='more'){cloudPanel();invitationPanel();profileAppearancePanel();bulkPanel();importPanel();coverPanel();healthPanel();updatePanel();pushPanel();connectedLibrariesPanel();feedbackPanel();aboutPanel();globalThis.TTCCollectionIntelligence?.panel?.();organizeMore();}else if(tab==='home'){const p=document.createElement('p');p.id='cloudStatus';p.className='muted sync-footer';p.hidden=true;$('#app').append(p);status(cloudStatus)}updateOfflineReview();if(typeof showFreeTransfer==='function')showFreeTransfer()}
 const ttcNavigationStack=[];let ttcNavigationOwner='',ttcRestoringNavigation=false,ttcPageState=null;
 function ttcScrollRoot(){return document.getElementById('ios-scroll-shell')||document.getElementById('android-scroll-shell')||document.scrollingElement}
 function ttcSnapshot(){return {tab,moreTab,listMode,librarySource,libraryFilters:clone(libraryFilters),healthScope,healthCategory,healthField,healthPage,healthSection:globalThis.TTCCollectionIntelligence?.section?.()||'audit',year:document.getElementById('year')?.value||'',scroll:ttcScrollRoot()?.scrollTop||0}}
@@ -2942,6 +2942,187 @@ const freeBookLimitMessage='Your Free library holds 20 books. You can still edit
 const freeScanLimitMessage='All 5 free scans have been used. You can still type an ISBN or edit existing books.';
 // Expired subscriptions have a separate, owner-scoped local copy. It never
 // replaces either the original Free library or the Premium sync cache/outbox.
+// Remember fields actually changed after monthly expiry. The local view omits
+// Premium data, so replacing a cloud document with that view would lose it.
+function recordLocalChanges(state,next){
+ const previous=new Map(state.books.map(b=>[b.id,b]));
+ const changes=new Map((state.localChanges||[]).map(x=>[x.id,x]));
+ const empty=v=>v===undefined||v===null||v===''||v===false||v===0||Array.isArray(v)&&!v.length;
+ return next.books.flatMap(book=>{
+  const before=previous.get(book.id),prior=changes.get(book.id);
+  if(!before||prior?.created)return [{id:book.id,created:true}];
+  const keys=new Set(prior?.keys||[]);
+  for(const key of transferFields){
+   const a=before[key],b=book[key];
+   if(!equalCanonical(a,b)&&!(empty(a)&&empty(b))&&!(key==='status'&&!a&&b==='Not started'))keys.add(key);
+  }
+  return keys.size?[{id:book.id,keys:[...keys]}]:[];
+ });
+}
+const transferFields=[
+ 'title','author','isbn','noISBN','format','owned','wishlist','tbr','bookClub','borrowed',
+ 'borrowedSource','returnDueDate','returnDueZone','genre','genres','publisher','published',
+ 'pages','series','volume','edition','language','acquired','condition','signed','firstEdition',
+ 'arc','cover','coverX','coverY','coverZoom','catalogCoverFrame','shelf','price','priority',
+ 'currentPage','status','rating','readings','quotes','notes','digitalPlatform','asin','narrator','durationMinutes'
+];
+function transferBook(local,remote,keys){
+ const next=remote?clone(remote):{id:local.id,added:local.added||new Date().toISOString()};
+ for(const key of transferFields){
+  if(remote&&!keys.includes(key))continue;
+  if(key==='readings'){
+   const dates=local.readings?.at(-1),history=remote?.readings||[];
+   if(dates||history.length)next.readings=[...history.slice(0,-1),{...history.at(-1),started:dates?.started||'',finished:dates?.finished||''}];
+   else next.readings=[];
+  }else if(Object.hasOwn(local,key))next[key]=local[key];
+  else if(remote)delete next[key];
+ }
+ return next;
+}
+function transferChoices(record,archive,remote){
+ const byId=new Map(remote.map(book=>[book.id,book]));
+ const edits=new Map((record.localChanges||[]).map(row=>[row.id,row]));
+ return record.books.flatMap(book=>{
+  const old=byId.get(book.id),edit=edits.get(book.id);
+  if(archive&&!edit)return [];
+  if(old){
+   // An existing ID on an initial upgrade or a retried insert always wins.
+   if(!archive||!edit.keys)return [];
+   const next=transferBook(book,old,edit.keys);
+   if(equalCanonical(old,next))return [];
+   return [{next,old,selected:false,label:'Update cloud copy of “'+old.title+'” · '+edit.keys.join(', ')}];
+  }
+  const match=remote.find(row=>possibleBookDuplicate(row,book));
+  return [{next:transferBook(book),old:null,selected:!match&&!edit?.keys,
+   label:match?'Add separate copy · Possible match with “'+match.title+'”':edit?.keys?'Add missing cloud copy':'Add to cloud library'}];
+ });
+}
+function transferPreferences(prefs,local,ids){
+ const next=clone(prefs);
+ // Preserve existing names, collection membership and annual targets.
+ for(const c of collectionState(local)){
+  const all=next.customCollections||[];
+  if(all.length<250&&!all.some(row=>row.id===c.id||row.name.toLowerCase()===c.name.toLowerCase()))
+   next.customCollections=[...all,{id:c.id,name:c.name,bookIds:c.bookIds.filter(id=>ids.has(id))}];
+ }
+ for(const name of local.virtualShelves||[]){
+  const names=next.virtualShelves||[];
+  if(names.length<250&&!names.includes(name))next.virtualShelves=[...names,name];
+ }
+ for(const [year,target] of Object.entries(local.goals||{})){
+  if(/^\d{4}$/.test(year)&&Number.isInteger(target)&&target>0&&!Object.hasOwn(next.goals||{},year))
+   next.goals={...next.goals,[year]:target};
+ }
+ return next;
+}
+function requireTransfer(session){
+ requireMobileOwner(session.owner);
+ if(mobileAccess!==session||!session.transfer||!cloudReady||!activeMobilePremium(session.owner))
+  throw Error('Refresh your Premium access before transferring books.');
+ if(navigator.onLine===false||pendingAdds.length||offlineSyncOwner)
+  throw Error('Connect and finish syncing pending books before reviewing your Free library.');
+}
+async function applyFreeTransfer(session,selection,record,reviewedIds,includeSettings,progress){
+ requireTransfer(session);
+ const owner=session.owner,refs=cloudRefs(owner);
+ const current=await freeRecord(owner,undefined,session.transfer.archive);
+ if(current?.revision!==record.revision)throw Error('Your Free library changed. Review it again.');
+ for(const [index,{next,old}] of selection.entries()){
+  if(new TextEncoder().encode(JSON.stringify(next)).length>900000)throw Error('This book exceeds the cloud size limit. The local copy is safe.');
+  requireTransfer(session);
+  progress(index+1,selection.length);
+  await sdk.runTransaction(store,async tx=>{
+   requireTransfer(session);
+   const ref=sdk.doc(refs.books,next.id),snap=await tx.get(ref);
+   requireTransfer(session);
+   const remote=snap.exists()?{...snap.data(),id:snap.id}:null;
+   if(equalCanonical(remote,next))return;
+   if(!equalCanonical(remote,old))throw Error('A cloud copy changed. Review the current versions before continuing.');
+   if(!old)tx.set(ref,next);
+   else{
+    const patch={};
+    for(const k of transferFields)if(!equalCanonical(old[k],next[k]))
+     patch[k]=Object.hasOwn(next,k)?next[k]:sdk.deleteField();
+    tx.update(ref,patch);
+   }
+  });
+ }
+ if(includeSettings){
+  const ids=new Set([...reviewedIds,...selection.map(x=>x.next.id)]);
+  await sdk.runTransaction(store,async tx=>{
+   const snapshot=await tx.get(refs.settings);
+   requireTransfer(session);
+   const prefs=snapshot.exists()?snapshot.data():{};
+   const next=transferPreferences(prefs,record.settings,ids);
+   const patch=Object.fromEntries(['customCollections','virtualShelves','goals'].filter(k=>!equalCanonical(prefs[k],next[k])).map(k=>[k,next[k]]));
+   if(Object.keys(patch).length)tx.set(refs.settings,patch,{merge:true});
+  });
+ }
+ requireTransfer(session);
+ const data=await pullCloud();
+ requireTransfer(session);
+ await deviceRecord('mobile-mode-v1:'+owner,state=>{
+  requireTransfer(session);
+  if(state.mode!=='premium'||!equalCanonical(state.transfer,session.transfer))throw Error('Your plan changed. Reopen your library.');
+  delete state.transfer;return state;
+ });
+ requireTransfer(session);
+ delete session.transfer;
+ adopt(data);
+}
+function showFreeTransfer(){
+ if(!globalThis.Capacitor?.isNativePlatform?.()||!mobileAccess?.transfer||!activeMobilePremium(cloudUser?.uid)||!cloudReady)return;
+ if(tab!=='home'&&!(tab==='more'&&moreTab==='account'))return;
+ const offer=document.createElement('section');
+ offer.className='card free-transfer';
+ offer.innerHTML='<strong>Free Library On This Device</strong><button id="reviewFreeTransfer" class="secondary">Review Books</button>';
+ if(tab==='home')$('#app').prepend(offer);
+ else $('#cloudLogout')?.closest('.card')?.append(offer);
+ offer.querySelector('button').onclick=reviewFreeTransfer;
+}
+async function reviewFreeTransfer(){
+ if(cloudBusy||modal.open)return;
+ const session=mobileAccess;
+ let record,rows,reviewedIds;
+ try{
+  requireTransfer(session);
+  record=await freeRecord(session.owner,undefined,session.transfer.archive);
+  requireTransfer(session);
+  if(!record||record.revision!==session.transfer.revision)throw Error('Reopen your library to review the latest changes.');
+  checkFreeBooks(record.books);
+  const fresh=await pullCloud();
+  requireTransfer(session);
+  if(modal.open)return;
+  reviewedIds=fresh.books.map(b=>b.id);
+  rows=transferChoices(record,session.transfer.archive,fresh.books);
+ }catch(error){return alert(error.message)}
+ const d=orgShell('Review Free Library','<p>Choose which books to copy to Premium. Your originals stay on this device. Existing cloud books are never deleted.</p>'+
+  '<div data-transfer-items></div><label class="check"><input type="checkbox" data-transfer-prefs checked> Copy new collections, shelf names and reading goals</label>'+
+  '<p role="status" data-transfer-progress></p>');
+ const apply=document.createElement('button');apply.type='button';apply.dataset.confirmAction='';apply.textContent='Apply';
+ const close=d.querySelector('.org-shell-heading button');close.before(apply);
+ const list=d.querySelector('[data-transfer-items]');
+ list.innerHTML=rows.map(({next,label,selected},i)=>'<label class="check"><input type="checkbox" data-transfer-book="'+i+'" '+(selected?'checked':'')+'><span>'+esc(next.title||'Untitled')+'<small>'+esc(label)+'</small></span></label>').join('')||'<p>All matching books are already in Premium.</p>';
+ const message=d.querySelector('[data-transfer-progress]');
+ apply.onclick=async()=>{
+  if(cloudBusy||!apply.isConnected)return;
+  const selection=rows.filter((_,i)=>list.querySelector('[data-transfer-book="'+i+'"]').checked);
+  const prefs=d.querySelector('[data-transfer-prefs]').checked;
+  if(!confirm('Apply '+selection.length+' selected book changes'+(prefs?' and add new library settings':'')+'? Unselected books will stay on this device.'))return;
+  cloudBusy=true;d.oncancel=e=>e.preventDefault();
+  d.querySelectorAll('button,input').forEach(el=>el.disabled=true);
+  try{
+   await applyFreeTransfer(session,selection,record,reviewedIds,prefs,(n,total)=>{message.textContent='Saving '+n+' of '+total+'…'});
+   if(mobileAccess===session){closeModal();render();toast('Premium library updated','success')}
+  }catch(error){
+   if(mobileAccess===session&&apply.isConnected){
+    message.textContent=error.message+' Your local books are safe. Close and review again to continue.';
+    close.disabled=false;d.oncancel=null;
+   }
+  }finally{if(mobileAccess===session)cloudBusy=false}
+ };
+}
+
 function readOnlyArchive(){
  return mobileAccess?.mode==='annual-read-only'&&mobileAccess.owner===cloudUser?.uid;
 }
@@ -3131,6 +3312,13 @@ async function openMobileLibrary(user,offline=false){
  if(access?.mobileLibrary==='premium'&&access.tier==='premium'&&access.canChangeBooks===true&&
     (access.paidThroughMs===null||Number.isSafeInteger(access.paidThroughMs)&&access.paidThroughMs>Date.now())){
   const session={mode:'premium',paidThroughMs:access.paidThroughMs};
+  // The production access grant is also required by the cloud rules. Keep
+  // the local source across restarts until the user completes their review.
+  if(access.canUseWeb===true){
+   if(last?.mode==='premium'&&last.transfer)session.transfer=last.transfer;
+   if(last?.mode==='free'&&record?.books?.length&&(!archive||record.localChanges?.length))
+    session.transfer={archive,revision:record.revision};
+  }
   await deviceRecord(key,()=>session);requireMobileOwner(owner);mobileAccess={...session,owner};return false;
  }
  const annual=access?.mobileLibrary==='annual-read-only';
@@ -3171,6 +3359,7 @@ async function openMobileLibrary(user,offline=false){
   const state=current||{revision:0,receipt:scanReceipt(),used:0,...(initial||archivedLibraryState([]))};
   const recover=access.pendingScanClaimed===true&&state.staged;
   if(recover){
+   if(archive)state.localChanges=recordLocalChanges(state,state.staged);
    state.books=state.staged.books;state.settings=state.staged.settings;state.receipt=scanReceipt();
   }
   delete state.staged;
@@ -3214,7 +3403,8 @@ async function saveFreeLibrary(scanBookId){
   const saved=await freeRecord(owner,state=>{
    checkFreeRevision(state,session);
    checkFreeChanges(state,next);
-   return {...next,used,revision:state.revision+1,receipt:scanBookId?scanReceipt():state.receipt};
+   const localChanges=session.archive?recordLocalChanges(state,next):[];
+   return {...next,localChanges,used,revision:state.revision+1,receipt:scanBookId?scanReceipt():state.receipt};
   });
   if(mobileAccess!==session)return;
   session.used=saved.used;session.revision=saved.revision;cloudBase=next;

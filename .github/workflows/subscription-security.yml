@@ -23,7 +23,9 @@ jobs:
       - run: npm --prefix functions-pricing test
       - run: node --test scripts/test-web-subscription.cjs
       - run: node scripts/test-lending.cjs
-      - run: npx firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node scripts/test-subscription-firestore-rules.cjs && node scripts/test-expired-library-emulator.cjs"
+      - name: Check Firestore access and expired collection reads
+        timeout-minutes: 4
+        run: npx firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node scripts/test-subscription-firestore-rules.cjs && node scripts/test-expired-library-emulator.cjs"
       - run: npx playwright install --with-deps chromium webkit
       - name: Check Free mobile limits and Premium features in Chromium and WebKit
         run: node scripts/test-free-mobile-browser.cjs

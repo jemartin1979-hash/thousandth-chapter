@@ -879,3 +879,9 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 .archived-library{padding:9px 12px;margin:6px 0}
 .archived-library p{margin:4px 0 0;font-size:.9rem;line-height:1.25}
 #nav:has(#archiveRefresh) button{font-size:13px;font-weight:600;min-height:44px}
+.free-transfer{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:6px 0;padding:8px 10px}
+.free-transfer button{width:auto;flex:none}
+#modal [data-transfer-items] label{padding:7px 0;border-bottom:1px solid var(--line)}
+#modal [data-transfer-items] small{display:block;margin-top:2px}
+#modal:has([data-transfer-items]) .org-shell-heading{display:grid;grid-template-columns:1fr auto auto;gap:5px}
+#modal:has([data-transfer-items]) .org-shell-heading button{padding:7px 10px}

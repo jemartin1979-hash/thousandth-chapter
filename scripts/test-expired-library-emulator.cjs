@@ -8,6 +8,7 @@ const reject=(code,message)=>{throw Object.assign(Error(message),{code})};
 
 (async()=>{
  if(!process.env.FIRESTORE_EMULATOR_HOST)throw Error('Use the Firestore emulator.');
+ const timeout=setTimeout(()=>{console.error('Archive emulator test timed out.');process.exit(1)},90000);
  const app=initializeApp({projectId:'demo-ttc-subscriptions'});
  try{
   const db=getFirestore(app),uid='retained-owner',auth={uid,token:{email_verified:true}};
@@ -27,7 +28,9 @@ const reject=(code,message)=>{throw Object.assign(Error(message),{code})};
    if(i!==50)book.added=new Date((140-i)*86400000).toISOString();
    batch.set(collection.doc(id),book);
   }
+  console.log('Seeding synthetic retained books');
   await batch.commit();
+  console.log('Reading expired monthly selection');
   const first=await page({auth,data});
   assert.deepEqual(first.books.map(b=>b.id),['050',...Array.from({length:19},(_,i)=>String(134-i))]);
   assert.equal(first.next,null);
@@ -44,19 +47,25 @@ const reject=(code,message)=>{throw Object.assign(Error(message),{code})};
    assert.ok(rows.every(b=>!b.insuranceDocuments));
    return rows;
   };
+  console.log('Reading monthly CSV pages');
   const csv=await all({...data,purpose:'csv'});
   assert.ok(csv.every(b=>!b.cover));
+  console.log('Transitioning to annual expiry');
   await grant.update({plan:'annual'});
   await assert.rejects(page({auth,data}),{code:'permission-denied'});
   const annual={...data,plan:'annual'};
+  console.log('Reading annual library pages');
   const full=await all(annual);
   assert.equal(full[0].cover.length,410000);
   const start=await page({auth,data:annual});
   assert.ok(start.next&&start.books.length<64,'response size is bounded even for custom covers');
+  console.log('Checking renewal between pages');
   await grant.update({paidThroughMs:Date.now()+86400000});
   await assert.rejects(page({auth,data:{...annual,cursor:start.next}}),{code:'permission-denied'});
   assert.equal((await collection.get()).size,135);
   assert.equal((await collection.doc('000').get()).data().insuranceDocuments[0].title,'Private');
   console.log('PASS: expired monthly first 20, annual all, full CSV, paginated covers, renewal and untouched retained records');
- }finally{await deleteApp(app)}
+ }catch(error){
+  console.error('Archive emulator failure',error);throw error;
+ }finally{await deleteApp(app);clearTimeout(timeout)}
 })().catch(error=>{console.error(error);process.exitCode=1});

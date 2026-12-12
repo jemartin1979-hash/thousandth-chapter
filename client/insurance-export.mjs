@@ -50,7 +50,7 @@ export async function createInsurancePdf(report,fontBytes){
 }
 
 function base64(bytes){let s='';for(let i=0;i<bytes.length;i+=32768)s+=String.fromCharCode(...bytes.subarray(i,i+32768));return btoa(s);}
-export async function saveFile(name,data,type,{current=()=>true,native=globalThis.Capacitor?.isNativePlatform?.(),filesystem=Filesystem,share=Share}={}){
+export async function saveFile(name,data,type,{current=()=>true,native=globalThis.Capacitor?.isNativePlatform?.(),filesystem=Filesystem,share=Share,title='Insurance Inventory',dialogTitle='Save Or Share Your Inventory'}={}){
   if(!current())throw Error('Account changed. Create the report again.');
   const blob=data instanceof Blob?data:new Blob([data],{type});
   if(native){
@@ -58,7 +58,7 @@ export async function saveFile(name,data,type,{current=()=>true,native=globalThi
     const bytes=new Uint8Array(await blob.arrayBuffer());if(!current())throw Error('Account changed. Create the report again.');
     const safeName=String(name).replace(/[^a-zA-Z0-9._-]/g,'_'),path='insurance-exports/'+Date.now()+'-'+Math.random().toString(36).slice(2)+'-'+safeName;
     const written=await filesystem.writeFile({path,data:base64(bytes),directory:Directory.Cache,recursive:true});
-    try{if(!current())throw Error('Account changed. Create the report again.');await share.share({title:'Insurance Inventory',files:[written.uri],dialogTitle:'Save Or Share Your Inventory'});}
+    try{if(!current())throw Error('Account changed. Create the report again.');await share.share({title,files:[written.uri],dialogTitle});}
     finally{await filesystem.deleteFile({path,directory:Directory.Cache}).catch(()=>{});}
     return;
   }

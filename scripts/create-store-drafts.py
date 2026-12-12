@@ -231,7 +231,7 @@ def play_body(sku):
             'regionalPricingAndAvailabilityConfigs':[{**us,'availability':'AVAILABLE'}]}]
     else:
         body['basePlans'] = [{'basePlanId':'monthly' if period=='P1M' else 'annual',
-            'autoRenewingBasePlanType':{'billingPeriodDuration':period,'legacyCompatible':True},
+            'autoRenewingBasePlanType':{'billingPeriodDuration':period,'gracePeriodDuration':'P5D','legacyCompatible':True},
             'regionalConfigs':[{**us,'newSubscriberAvailability':True}]}]
     return body
 
@@ -267,6 +267,8 @@ def verify_play(item, sku):
         regions = plan['regionalPricingAndAvailabilityConfigs']
     else:
         require(plan['autoRenewingBasePlanType']['billingPeriodDuration']==period,'Play plan duration mismatch')
+        require(plan['autoRenewingBasePlanType'].get('gracePeriodDuration')=='P5D','Play plan grace duration mismatch')
+        print('Play verified five-day grace period',sku)
         regions = plan['regionalConfigs']
     us = [r['price'] for r in regions if r['regionCode']=='US']
     require(len(us)==1 and us[0]['currencyCode']=='USD' and

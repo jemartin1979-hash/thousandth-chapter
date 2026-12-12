@@ -12,7 +12,7 @@ concurrency:
 jobs:
   setup:
     # Only the authorized change from this reviewed starting tree can run.
-    if: github.event.before == 'f74ba0faa4aa7837da02a5b75a04d209f8817f55' && github.run_attempt == 1
+    if: github.event.before == '1574c0c33bf51c79e0b62a2e3c70fc9c7deb54cd' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 9
     steps:
@@ -25,17 +25,20 @@ jobs:
           python3 -B scripts/test-testflight-verification.py
           python3 -B scripts/test-store-catalog.py
           python3 -B scripts/test-store-drafts.py > /dev/null
-      - name: Prepare and check unpublished Apple products
+      - name: Install Google client
+        if: always() && steps.checks.outcome == 'success'
+        id: deps
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ttc-play"
+          "$RUNNER_TEMP/ttc-play/bin/python" -m pip install --quiet 'google-auth[requests]>=2.40,<3'
+      - name: Prepare and check unpublished Play products
+        if: always() && steps.deps.outcome == 'success'
         env:
           TTC_CREATE_UNPUBLISHED: v1.23.0-approved-us-drafts
-          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
-          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
-          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
-        run: python3 -B scripts/create-store-drafts.py Apple
-      - name: Read back App Store Connect catalog
-        if: always() && steps.checks.outcome == 'success'
+          PLAY_SERVICE_ACCOUNT: ${{ secrets.TTC_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: '"$RUNNER_TEMP/ttc-play/bin/python" -B scripts/create-store-drafts.py Play'
+      - name: Read back Google Play catalog
+        if: always() && steps.deps.outcome == 'success'
         env:
-          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
-          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
-          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
-        run: python3 -B scripts/check-store-catalog.py Apple
+          PLAY_SERVICE_ACCOUNT: ${{ secrets.TTC_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: '"$RUNNER_TEMP/ttc-play/bin/python" -B scripts/check-store-catalog.py Play'

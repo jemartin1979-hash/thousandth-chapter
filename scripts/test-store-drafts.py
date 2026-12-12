@@ -123,6 +123,21 @@ class Drafts(unittest.TestCase):
             draft['play_setup'](session)
         self.assertEqual(len(session.writes),3)
 
+    def test_grace_only_on_monthly_and_annual_with_readback(self):
+        session = Play()
+        draft['play_setup'](session)
+        self.assertNotIn('gracePeriodDuration',str(session.items[lifetime]))
+        for sku in (monthly,annual):
+            item = session.items[sku]
+            plan = item['basePlans'][0]['autoRenewingBasePlanType']
+            self.assertEqual(plan['gracePeriodDuration'],'P5D')
+            plan['gracePeriodDuration'] = 'P7D'
+            with self.assertRaisesRegex(ValueError,'grace duration mismatch'):
+                draft['verify_play'](item,sku)
+            del plan['gracePeriodDuration']
+            with self.assertRaisesRegex(ValueError,'grace duration mismatch'):
+                draft['verify_play'](item,sku)
+
     def test_log_redaction(self):
         issue=draft['safe_error']('Apple',403,b'{"errors":[{"code":"FORBIDDEN","detail":"private-value"}]}')
         self.assertNotIn('private-value',str(issue))

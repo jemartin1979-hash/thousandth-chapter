@@ -1,0 +1,68 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { initializeApp, deleteApp } = require('firebase-admin/app');
+const { getFirestore } = require('firebase-admin/firestore');
+const { ledger } = require('./ledger');
+const { InvalidPurchase } = require('./stores');
+const { subscriptionAccessReader } = require('../functions/subscription-access');
+
+(async () => {
+  if (!process.env.FIRESTORE_EMULATOR_HOST) throw Error('Firestore emulator required');
+  const app = initializeApp({ projectId:'demo-ttc-subscriptions' });
+  try {
+    const db = getFirestore(app), uid='billing-reader', other='billing-other';
+    let now = Date.now(), acknowledgements = 0;
+    const records = ledger(db,()=>now), access = subscriptionAccessReader(db,()=>now);
+    const reference = db.doc('subscriptionEntitlements/'+uid);
+    const input = { store:'google-play', token:'token-paid-0001', productId:'ttc.premium.monthly' };
+    const first = { id:input.token, plan:'monthly', paidThroughMs:now+1000, revoked:false };
+    const lookup = async () => ({...first, acknowledge:async()=>{
+      assert.equal((await reference.get()).data()?.plan,'monthly','acknowledge only after commit');
+      acknowledgements++;
+    }});
+    await assert.rejects(records.verify(uid,input,'production',lookup),InvalidPurchase);
+    assert.equal(acknowledgements,0);
+    await db.doc('approvedUsers/'+uid).set({enabled:true});
+    await db.doc('approvedUsers/'+other).set({enabled:true});
+    await records.verify(uid,input,'sandbox',async()=>first);
+    assert.equal((await access(uid)).tier,'free');
+    await records.verify(uid,input,'production',lookup);
+    assert.equal(acknowledgements,1);
+    await assert.rejects(records.verify(other,input,'production',lookup),InvalidPurchase);
+    assert.equal((await access(other)).tier,'free');
+    await Promise.all([1,2].map(()=>records.verify(uid,input,'production',async()=>first)));
+    const owned = await db.collection('billingPurchases').where('uid','==',uid).get();
+    assert.equal(owned.size,2,'one private ledger entry per environment');
+    await records.setTester(uid,true);
+    assert.equal((await access(uid)).canUseWeb,true);
+    assert.equal((await reference.get()).data().recurringStore,'google-play');
+    await records.verify(uid,input,'production',async()=>first);
+    assert.equal((await reference.get()).data().store,'ttc-beta');
+    await records.setTester(uid,false);
+    assert.equal((await reference.get()).data().plan,'monthly');
+    now += 1001;
+    assert.equal((await access(uid)).archive.plan,'monthly');
+    const renewal = { ...first, paidThroughMs:now+2000, plan:'annual' };
+    const refreshed = await records.refresh('production',async()=>renewal);
+    assert.deepEqual(refreshed,{count:1,failures:0});
+    assert.equal((await access(uid)).tier,'premium');
+    now += 2001;
+    assert.equal((await access(uid)).mobileLibrary,'annual-read-only');
+    assert.equal((await records.refresh('production',async()=>{throw Error('offline')})).failures,1);
+    assert.equal((await access(uid)).mobileLibrary,'annual-read-only');
+    const next = { ...input,token:'token-paid-0002' };
+    await records.verify(uid,next,'production',async()=>({...first,id:next.token,replaces:first.id,paidThroughMs:now+3000}));
+    await records.verify(uid,input,'production',async()=>({...first,paidThroughMs:now+99999}));
+    assert.equal((await access(uid)).paidThroughMs,now+3000,'replaced token cannot be replayed');
+    const lifetime = {store:'app-store',token:'777777',productId:'ttc.premium.lifetime'};
+    const forever = {id:lifetime.token,plan:'lifetime',paidThroughMs:null,revoked:false};
+    await records.verify(uid,lifetime,'production',async()=>forever);
+    assert.equal((await reference.get()).data().store,'app-store');
+    await records.verify(uid,lifetime,'production',async()=>({...forever,revoked:true}));
+    assert.equal((await reference.get()).data().plan,'monthly','refund restores the remaining valid plan');
+    await records.verify(uid,next,'production',async()=>({...first,id:next.token,revoked:true}));
+    assert.equal((await access(uid)).tier,'free');
+    assert.equal((await reference.get()).exists,false);
+    console.log('PASS: atomic acknowledgement, account binding, sandbox, duplicate restores, beta, renewal, replacement and revocation');
+  } finally { await deleteApp(app); }
+})().catch(e=>{console.error(e);process.exitCode=1});

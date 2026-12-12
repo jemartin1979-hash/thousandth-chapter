@@ -19,13 +19,15 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: npm install --no-save @firebase/rules-unit-testing@4 firebase-tools@14 firebase-admin@13 playwright@1.57.0
+      - run: npm --prefix functions-billing ci
+      - run: npm --prefix functions-billing test
       - run: npm --prefix functions test
       - run: npm --prefix functions-pricing test
       - run: node --test scripts/test-web-subscription.cjs
       - run: node scripts/test-lending.cjs
       - name: Check Firestore access and expired collection reads
         timeout-minutes: 4
-        run: npx firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node scripts/test-subscription-firestore-rules.cjs && node scripts/test-expired-library-emulator.cjs"
+        run: npx firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node scripts/test-subscription-firestore-rules.cjs && node scripts/test-expired-library-emulator.cjs && node functions-billing/emulator.cjs"
       - run: npx playwright install --with-deps chromium webkit
       - name: Check Free mobile limits and Premium features in Chromium and WebKit
         run: node scripts/test-free-mobile-browser.cjs

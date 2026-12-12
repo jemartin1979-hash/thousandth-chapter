@@ -25,7 +25,9 @@ function resolveSubscriptionAccess(entitlement, now = Date.now()) {
   const plan = entitlement?.plan;
   const storeVerified = ['app-store', 'google-play'].includes(entitlement?.store) &&
     ['production', 'sandbox'].includes(entitlement?.environment);
-  const recognized = storeVerified && ['monthly', 'annual', 'lifetime'].includes(plan) &&
+  const tester = entitlement?.store === 'ttc-beta' && entitlement.environment === 'production' &&
+    plan === 'lifetime' && entitlement.source === 'billing';
+  const recognized = (storeVerified || tester) && ['monthly', 'annual', 'lifetime'].includes(plan) &&
     entitlement.revoked === false &&
     (plan === 'lifetime' || (Number.isSafeInteger(entitlement.paidThroughMs) && entitlement.paidThroughMs > 0));
 

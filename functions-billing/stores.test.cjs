@@ -1,0 +1,112 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { appId, accountToken, receipt, InvalidPurchase, verifyApple, verifyPlay, catalog } = require('./stores');
+const { nextCheck, selectGrant } = require('./ledger');
+const { resolveSubscriptionAccess } = require('../functions/subscription-access');
+const now = Date.now(), uid = 'reader', account = accountToken(uid);
+const [monthly,annual,lifetime] = Object.keys(catalog);
+const apple = { store:'app-store', token:'12345', productId:monthly };
+const play = { store:'google-play', token:'abc-1234.efg_h', productId:annual };
+const transaction = { bundleId:appId, transactionId:apple.token, originalTransactionId:'123',
+  appAccountToken:account.toUpperCase(), environment:'Production', productId:monthly, purchaseDate:now-10000,
+  expiresDate:now+10000, inAppOwnershipType:'PURCHASED', type:'Auto-Renewable Subscription' };
+const google = { externalAccountIdentifiers:{obfuscatedExternalAccountId:account},
+  lineItems:[{productId:annual, expiryTime:new Date(now+10000).toISOString()}],
+  subscriptionState:'SUBSCRIPTION_STATE_ACTIVE', acknowledgementState:'ACKNOWLEDGEMENT_STATE_PENDING' };
+const purchase = { obfuscatedExternalAccountId:account, productLineItem:[{ productId:lifetime }],
+  purchaseStateContext:{purchaseState:'PURCHASED'}, acknowledgementState:'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED' };
+function appleApi(initial={}, latest={}, status=1) {
+  return {
+    api:{
+      getTransactionInfo:async id => {assert.equal(id,apple.token);return {signedTransactionInfo:'initial'}},
+      getAllSubscriptionStatuses:async id => {
+        assert.equal(id,'123');
+        return {bundleId:appId,environment:'Production',data:[{lastTransactions:[
+          {originalTransactionId:id,status,signedTransactionInfo:'latest'}]}]};
+      }
+    },
+    decode:async jws => ({ ...transaction,...(jws==='initial' ? initial : latest) }),
+  };
+}
+const checkApple = (api, input=apple) => verifyApple(api,input,uid,'production',now);
+const checkPlay = (overrides, input=play) => verifyPlay(async () => ({...google,...overrides}),input,uid,'production',now);
+
+test('Only authenticated-account store references can be submitted, without client grant fields',()=>{
+  assert.deepEqual(receipt(apple),apple);
+  assert.deepEqual(receipt(play),play);
+  for (const patch of [{plan:'lifetime'},{uid:'other'},{store:'ttc-beta'},{environment:'sandbox'},
+    {productId:'constructor'},{token:'../12345'},{productId:'made.up'}])
+    assert.throws(()=>receipt({...apple,...patch}),InvalidPurchase);
+  assert.match(account,/^[a-f0-9]{8}-[a-f0-9]{4}-8[a-f0-9]{3}-a[a-f0-9]{3}-[a-f0-9]{12}$/);
+  assert.notEqual(account,accountToken('other'));
+});
+test('Apple verifies original purchase plus newest signed transaction, including plan changes',async()=>{
+  const result = await checkApple(appleApi({expiresDate:now-1},{productId:annual,transactionId:'67890'}));
+  assert.deepEqual(result,{id:'123',plan:'annual',paidThroughMs:now+10000,revoked:false});
+  for (const patch of [{bundleId:'other'},{environment:'Sandbox'},{appAccountToken:accountToken('other')},
+    {appAccountToken:null},{inAppOwnershipType:'FAMILY_SHARED'},{productId:'unknown'},{type:'Consumable'}]) {
+    await assert.rejects(checkApple(appleApi(patch)),InvalidPurchase);
+    await assert.rejects(checkApple(appleApi({},patch)),InvalidPurchase);
+  }
+  await assert.rejects(checkApple(appleApi({transactionId:'wrong'})),InvalidPurchase);
+  await assert.rejects(checkApple(appleApi({},{originalTransactionId:'wrong'})),InvalidPurchase);
+  await assert.rejects(checkApple({...appleApi(),decode:async()=>{throw Error('bad signature')}}),/bad signature/);
+});
+test('Apple handles revocation, annual expiry and non-consumable Lifetime',async()=>{
+  assert.equal((await checkApple(appleApi({},{},5))).revoked,true);
+  const result = await checkApple(appleApi({},{productId:annual,expiresDate:now-1},2));
+  assert.equal(resolveSubscriptionAccess({...result,store:'app-store',environment:'production'},now).mobileLibrary,'annual-read-only');
+  const item={productId:lifetime,type:'Non-Consumable',expiresDate:undefined};
+  const input={...apple,productId:lifetime};
+  assert.equal((await checkApple(appleApi(item),input)).plan,'lifetime');
+  assert.equal((await checkApple(appleApi({...item,revocationDate:now}),input)).revoked,true);
+  await assert.rejects(checkApple(appleApi({...item,type:'Consumable'}),input),InvalidPurchase);
+});
+test('Play cancellation retains paid term, hold suspends, invalid or pending orders never grant',async()=>{
+  const cancelled=await checkPlay({subscriptionState:'SUBSCRIPTION_STATE_CANCELED'});
+  assert.equal(cancelled.revoked,false);
+  assert.equal(cancelled.paidThroughMs,now+10000);
+  assert.equal((await checkPlay({subscriptionState:'SUBSCRIPTION_STATE_ON_HOLD'})).revoked,true);
+  for (const patch of [{subscriptionState:'SUBSCRIPTION_STATE_PENDING'},{testPurchase:{}},
+    {externalAccountIdentifiers:{}},{lineItems:[{...google.lineItems[0],productId:monthly}]},
+    {lineItems:[{productId:annual,expiryTime:'bad'}]},{acknowledgementState:'unknown'}])
+    await assert.rejects(checkPlay(patch),InvalidPurchase);
+  const testOrder = await verifyPlay(async()=>({...google,testPurchase:{}}),play,uid,'sandbox',now);
+  assert.equal(testOrder.revoked,false);
+  await assert.rejects(verifyPlay(async()=>google,play,uid,'sandbox',now),InvalidPurchase);
+});
+test('Play uses the exact products and subscriptions endpoints, deferring acknowledgement',async()=>{
+  for (const [data,input,path] of [[purchase,{...play,productId:lifetime},'products'],[google,play,'subscriptions']]) {
+    const calls=[];
+    const result=await verifyPlay(async (url,method='GET')=>{
+      calls.push([url,method]);return {...data,acknowledgementState:'ACKNOWLEDGEMENT_STATE_PENDING'};
+    },input,uid,'production',now);
+    assert.deepEqual(calls,[[path+'v2/tokens/'+input.token,'GET']]);
+    await result.acknowledge();
+    assert.deepEqual(calls[1],[path+'/'+input.productId+'/tokens/'+input.token+':acknowledge','POST']);
+  }
+  const input={...play,productId:lifetime};
+  assert.equal((await checkPlay({...purchase,purchaseStateContext:{purchaseState:'CANCELLED'}},input)).revoked,true);
+  for(const patch of [{testPurchaseContext:{}},{obfuscatedExternalAccountId:'another'},
+    {purchaseStateContext:{purchaseState:'PENDING'}},{productLineItem:[{productId:lifetime,quantity:2}]}])
+    await assert.rejects(checkPlay({...purchase,...patch},input),InvalidPurchase);
+});
+test('Only server-issued beta Lifetime grants work across mobile and web. Existing subscribers retain management.',()=>{
+  const tester = {store:'ttc-beta', environment:'production',plan:'lifetime',revoked:false,paidThroughMs:null};
+  const recurring = {...tester,store:'google-play',plan:'monthly',paidThroughMs:now+1000};
+  const best = selectGrant([recurring,tester],now);
+  assert.equal(best.recurringStore,'google-play');
+  assert.equal(best.plan,'lifetime');
+  assert.equal(resolveSubscriptionAccess(best,now).canUseWeb,true);
+  assert.equal(resolveSubscriptionAccess(tester,now).tier,'free');
+  assert.equal(resolveSubscriptionAccess({...best,plan:'annual',paidThroughMs:now+10},now).tier,'free');
+  assert.equal(resolveSubscriptionAccess({...best,revoked:true},now).tier,'free');
+  assert.equal(selectGrant([{...tester,environment:'sandbox'},recurring],now).plan,'monthly');
+  assert.equal(nextCheck(recurring,now),now+1000);
+});
+test('Functions load with checkout disabled by default and without any secrets',async()=>{
+  const functions = require('./index');
+  await assert.rejects(functions.getBillingOptions.run({}), {code:'permission-denied'});
+  await assert.rejects(functions.verifyStorePurchase.run({}), {code:'failed-precondition'});
+});

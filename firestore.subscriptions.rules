@@ -2,6 +2,7 @@ rules_version = '2';
 service cloud.firestore {
  match /databases/{database}/documents {
   match /subscriptionEntitlements/{uid} { allow read, write: if false; }
+  match /billingPurchases/{id} { allow read, write: if false; }
   match /freeScanUsage/{uid} { allow read, write: if false; }
   function signedIn() { return request.auth != null; }
   function verified() { return signedIn() && request.auth.token.email_verified == true && request.auth.token.email is string; }
@@ -55,7 +56,8 @@ service cloud.firestore {
   function activePaidCloudAccess(uid) {
    let entitlement = /databases/$(database)/documents/subscriptionEntitlements/$(uid);
    let grant = get(entitlement).data;
-   return grant.store in ['app-store','google-play']
+   return (grant.store in ['app-store','google-play']
+     || (grant.store == 'ttc-beta' && grant.plan == 'lifetime' && grant.source == 'billing'))
     && grant.environment == 'production'
     && grant.revoked == false
     && (grant.plan == 'lifetime'

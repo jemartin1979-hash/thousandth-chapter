@@ -14,6 +14,9 @@ const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc } = requi
       monthly: active,
       annual: { ...active, plan: 'annual' },
       lifetime: { ...active, plan: 'lifetime', paidThroughMs: null },
+      tester: { ...active, store:'ttc-beta', plan:'lifetime', source:'billing', paidThroughMs:null },
+      fakeTester: { ...active, store:'ttc-beta', plan:'lifetime' },
+      wrongTesterPlan: { ...active, store:'ttc-beta', source:'billing' },
       expiredMonthly: { ...active, paidThroughMs: 1 },
       expiredAnnual: { ...active, plan: 'annual', paidThroughMs: 1 },
       sandbox: { ...active, environment: 'sandbox' },
@@ -31,7 +34,7 @@ const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc } = requi
     });
     for (const uid of Object.keys(grants)) {
       const database = env.authenticatedContext(uid, { email_verified: true, email: uid+'@example.test' }).firestore();
-      const paid = ['monthly','annual','lifetime'].includes(uid);
+      const paid = ['monthly','annual','lifetime','tester'].includes(uid);
       const ownAccess = paid ? assertSucceeds : assertFails;
       const record = doc(database, 'users', uid, 'books', 'saved');
       const entitlement = doc(database, 'subscriptionEntitlements', uid);
@@ -41,6 +44,10 @@ const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc } = requi
       await ownAccess(updateDoc(record, { title: 'Edited Book' }));
       await ownAccess(deleteDoc(record));
       const usage = doc(database, 'freeScanUsage', uid);
+      const purchase = doc(database,'billingPurchases',uid);
+      await assertFails(getDoc(purchase));
+      await assertFails(setDoc(purchase,{uid,store:'ttc-beta'}));
+      await assertFails(deleteDoc(purchase));
       await assertFails(getDoc(usage));
       await assertFails(setDoc(usage, {receipts:[]}));
       await assertFails(deleteDoc(usage));

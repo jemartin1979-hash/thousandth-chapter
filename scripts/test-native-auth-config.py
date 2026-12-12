@@ -155,6 +155,8 @@ with tempfile.TemporaryDirectory() as folder:
     assert any(row['NSPrivacyAccessedAPIType'] == 'NSPrivacyAccessedAPICategoryFileTimestamp' and 'C617.1' in row['NSPrivacyAccessedAPITypeReasons'] for row in privacy['NSPrivacyAccessedAPITypes'])
     assert 'CapacitorFirebaseAuthentication/Facebook' in (root / 'ios/App/Podfile').read_text()
     delegate = (app / 'AppDelegate.swift').read_text()
+    assert "bridge?.registerPluginInstance(TTCBilling())" in delegate
+    assert "TTCBridgeViewController" in (app / "Base.lproj/Main.storyboard").read_text()
     assert 'import FBSDKCoreKit' in delegate
     assert delegate.index('if ApplicationDelegate.shared.application(app, open: url') < delegate.index('return ApplicationDelegateProxy.shared.application(app, open: url')
     assert 'didRegisterForRemoteNotificationsWithDeviceToken' in delegate

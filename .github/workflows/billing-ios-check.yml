@@ -17,7 +17,8 @@ permissions:
   contents: read
 jobs:
   storekit:
-    runs-on: macos-26
+    # A retry can use the other standard Mac pool when the first cannot start a job.
+    runs-on: ${{ github.run_attempt == 1 && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

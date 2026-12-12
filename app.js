@@ -3149,6 +3149,8 @@ function billingGraceNotice(store,until){
 function showBillingGrace(){
  const app=$('#app'),native=globalThis.Capacitor?.isNativePlatform?.();
  if(!app)return;
+ const badge=app.querySelector('#testerPlan');
+ if(badge)updateAccountBadge(badge);
  const previous=app.querySelector('[data-billing-grace]');
  const access=native?mobileAccess:webSubscriptionAccess;
  const account=tab==='more'&&moreTab==='account'?app.querySelector('#cloudEmail'):null;
@@ -3169,18 +3171,31 @@ function showBillingGrace(){
  }
  app.prepend(box);
 }
+function updateAccountBadge(badge){
+ const owner=cloudUser?.uid,native=globalThis.Capacitor?.isNativePlatform?.();
+ const access=native?mobileAccess:webSubscriptionAccess;
+ let plan='';
+ if(owner&&auth?.currentUser?.uid===owner&&access?.owner===owner){
+  if(native&&(access.mode==='free'||access.mode==='annual-read-only'))plan='free';
+  else if(native?activeMobilePremium(owner):webSubscriptionIsCurrent(owner)){
+   // The verified plan identifies the billing period, even during grace.
+   // Older offline snapshots may have no period. Never guess from dates.
+   if(access.betaTester===true)plan='lifetime';
+   else if(Object.hasOwn(billingNames,access.plan))plan=access.plan;
+  }else if(native&&access.mode==='premium')plan='free';
+ }
+ badge.hidden=!plan;
+ badge.dataset.accountPlan=plan;
+ badge.textContent=plan==='free'?'Free Limited Account':plan?billingNames[plan]+' Account':'';
+}
 function addBillingButton(panel){
  if(!cloudUser?.uid)return;
- if(!storePurchasesEnabled){
-  if(!globalThis.Capacitor?.isNativePlatform?.()||mobileAccess?.owner!==cloudUser.uid)return;
-  const plan=document.createElement('span');
-  plan.id='testerPlan';
-  plan.textContent=activeMobilePremium(cloudUser.uid)?
-   (mobileAccess.betaTester?'Lifetime Premium · Beta Tester':'Premium'):
-   mobileAccess.mode==='annual-read-only'?'Annual · Read Only':'Free';
-  panel.append(plan);
-  return;
- }
+ const badge=document.createElement('span');
+ badge.id='testerPlan';
+ badge.setAttribute('role','status');
+ updateAccountBadge(badge);
+ panel.append(badge);
+ if(!storePurchasesEnabled)return;
  if(!billingBridge())return;
  const button=document.createElement('button');
  button.type='button';button.id='premiumPlans';button.className='secondary';
@@ -3561,7 +3576,7 @@ async function openMobileLibrary(user,offline=false){
  watchMobilePurchases(owner);
  if(access?.mobileLibrary==='premium'&&access.tier==='premium'&&access.canChangeBooks===true&&
     (access.paidThroughMs===null||Number.isSafeInteger(access.paidThroughMs)&&access.paidThroughMs>Date.now())){
-  const session={mode:'premium',betaTester:access.betaTester===true,paidThroughMs:access.paidThroughMs,graceStore:access.graceStore||null,checkedAt:Date.now()};
+  const session={mode:'premium',plan:access.plan,betaTester:access.betaTester===true,paidThroughMs:access.paidThroughMs,graceStore:access.graceStore||null,checkedAt:Date.now()};
   // The production access grant is also required by the cloud rules. Keep
   // the local source across restarts until the user completes their review.
   if(access.canUseWeb===true){
@@ -3780,8 +3795,9 @@ async function updatePremiumDeadline(session){
     (next.paidThroughMs===null||Number.isSafeInteger(next.paidThroughMs)&&next.paidThroughMs>Date.now());
   const expired=next?.tier==='free'&&next.canUseWeb===false&&['free','annual-read-only'].includes(next.mobileLibrary);
   if(!paid&&!expired)return;
-  const patch=paid?{paidThroughMs:next.paidThroughMs,graceStore:next.graceStore||null}:{paidThroughMs:0,graceStore:null};
-  if(prior===patch.paidThroughMs&&session.graceStore===patch.graceStore)return;
+  const patch=paid?{plan:next.plan,betaTester:next.betaTester===true,paidThroughMs:next.paidThroughMs,graceStore:next.graceStore||null}:
+   {plan:'free',betaTester:false,paidThroughMs:0,graceStore:null};
+  if(prior===patch.paidThroughMs&&session.graceStore===patch.graceStore&&session.plan===patch.plan&&session.betaTester===patch.betaTester)return;
   Object.assign(session,patch);
   showBillingGrace();
   const warning=modal.querySelector('.billing-plans .billing-grace');
@@ -4033,7 +4049,7 @@ async function saveUserProfile(user,profile){
 }
 function buildProfileForm(user,setup=false){
  const d=document.createElement('div');d.className='card profile-card';
- d.innerHTML='<h3>'+ (setup?'Create Your Profile':'My Profile')+'</h3><p>First and last name are required. Your photo is optional. Your name and photo are visible to people with an accepted library connection and to users you invite to view your library.</p><form class="profile-form"><div class="profile-preview"></div><div class="profile-actions"><label class="profile-photo-picker secondary">Choose Photo<input name="photoFile" type="file" accept="image/*"></label><button type="button" class="secondary" data-remove-photo data-destructive-action>Remove Photo</button></div><label>First Name <span aria-hidden="true">*</span><input name="firstName" autocomplete="given-name" maxlength="60" required></label><label>Last Name <span aria-hidden="true">*</span><input name="lastName" autocomplete="family-name" maxlength="60" required></label><p role="alert" class="profile-message"></p><div class="profile-submit-actions"><button type="submit" class="primary" data-confirm-action>'+(setup?'Continue':'Save Profile')+'</button></div></form>';
+ d.innerHTML='<h3>'+ (setup?'Create Your Profile':'My Profile')+'</h3><p>First and last name are required. Your photo is optional. Your name and photo are visible to the beta administrator, your library connections and people you invite to view your library.</p><form class="profile-form"><div class="profile-preview"></div><div class="profile-actions"><label class="profile-photo-picker secondary">Choose Photo<input name="photoFile" type="file" accept="image/*"></label><button type="button" class="secondary" data-remove-photo data-destructive-action>Remove Photo</button></div><label>First Name <span aria-hidden="true">*</span><input name="firstName" autocomplete="given-name" maxlength="60" required></label><label>Last Name <span aria-hidden="true">*</span><input name="lastName" autocomplete="family-name" maxlength="60" required></label><p role="alert" class="profile-message"></p><div class="profile-submit-actions"><button type="submit" class="primary" data-confirm-action>'+(setup?'Continue':'Save Profile')+'</button></div></form>';
  const f=d.querySelector('form'),p=profilePrefill(user,settings.userProfile),msg=f.querySelector('.profile-message'),remove=f.querySelector('[data-remove-photo]'),submit=f.querySelector('[type="submit"]');
  let photo=p.photo,photoJob=0;f.elements.firstName.value=p.firstName;f.elements.lastName.value=p.lastName;
  function preview(){f.querySelector('.profile-preview').replaceChildren(profileAvatar({firstName:f.elements.firstName.value,lastName:f.elements.lastName.value,photo}));remove.hidden=!photo}
@@ -4186,6 +4202,19 @@ function invitationPanel(){
   memberAfter=cursor;memberNext=data.next;const list=card.querySelector('[data-members]');list.replaceChildren();heading(list,'App Access');
   for(const member of data.members){
    const item=row(list,member.email||member.uid,member.owner?'Owner':member.enabled?'Approved':'Access disabled');
+   const identity=document.createElement('div'),details=document.createElement('div');
+   identity.className='beta-member-profile';
+   const profile=member.profile,name=profileName(profile);
+   if(name){
+    const label=document.createElement('strong');
+    label.textContent=name;details.append(label);
+    const avatar=profileAvatar(profile),image=avatar.querySelector('img');
+    if(image)image.onerror=()=>avatar.replaceWith(profileAvatar({...profile,photo:''}));
+    identity.append(avatar);
+    item.firstElementChild.className='beta-member-email';
+   }
+   details.append(item.firstElementChild,item.querySelector('p'));
+   identity.append(details);item.prepend(identity);
    if(!member.owner && member.email && (member.enabled || member.restorable && mode!=='closed')){
     const action=member.enabled?'suspendMember':'restoreMember',label=member.enabled?'Revoke App Access':'Restore App Access';
     button(item,label,()=>{if(!confirm(label+' for '+member.email+'?'))return;
@@ -4441,7 +4470,7 @@ async function requireWebSubscription(owner){
   webSubscriptionAccess=null;
   throw Object.assign(Error('Web access requires active paid Premium. Manage your plan in the mobile app.'),{code:'subscription-web-required'});
  }
- webSubscriptionAccess={owner,paidThroughMs:access.paidThroughMs??null,graceStore:access.graceStore||null,checkedAt:Date.now()};
+ webSubscriptionAccess={owner,plan:access.plan,betaTester:access.betaTester===true,paidThroughMs:access.paidThroughMs??null,graceStore:access.graceStore||null,checkedAt:Date.now()};
  if(typeof showBillingGrace==='function')showBillingGrace();
 }
 function webSubscriptionIsCurrent(owner,now=Date.now()){

@@ -888,7 +888,17 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 #modal:has([data-transfer-items]) .org-shell-heading button{padding:7px 10px}
 
 /* Mobile store choices share the dialog's sticky Close row. */
-#testerPlan{display:block;margin-top:5px;font-weight:600;font-size:.94em;overflow-wrap:anywhere}
+#testerPlan:not([hidden]){display:flex;align-items:center;gap:6px;width:fit-content;max-width:100%;box-sizing:border-box;margin:6px 0 2px;padding:4px 10px;border:1px solid var(--gold);border-radius:999px;background:var(--green);color:var(--headerInk);font-size:.88rem;line-height:1.25;font-weight:650;overflow-wrap:anywhere}
+#testerPlan::before{content:"";flex:none;width:.9em;height:.9em;background:currentColor;clip-path:polygon(50% 0,62% 34%,100% 37%,71% 61%,80% 99%,50% 78%,20% 99%,29% 61%,0 37%,38% 34%)}
+#testerPlan[data-account-plan="free"]{background:var(--paper);color:var(--ink);border-color:currentColor}
+#testerPlan[data-account-plan="free"]::before{clip-path:polygon(0 6%,43% 15%,43% 97%,0 88%,0 6%,100% 6%,100% 88%,57% 97%,57% 15%,100% 6%)}
+.beta-member-profile{display:flex;gap:10px;align-items:center;min-width:0}
+.beta-member-profile>div{min-width:0;overflow-wrap:anywhere;line-height:1.25}
+.beta-member-profile strong{display:block}
+.beta-member-profile .beta-member-email{font-size:.92em;font-weight:400}
+.beta-member-profile p{margin:2px 0 0;font-size:.88em}
+.beta-member-profile .profile-avatar{background:var(--green);color:var(--headerInk)}
+.beta-member-profile+button{margin-top:7px}
 #premiumPlans{display:block;margin:8px auto 0}
 .billing-plans,.billing-plans [data-plan-list],.billing-plans [data-plan-actions]{display:grid;gap:8px;min-width:0}
 .billing-plans p,.billing-plans small{margin:0;line-height:1.32}

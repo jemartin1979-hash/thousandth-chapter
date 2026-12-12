@@ -90,19 +90,48 @@ const lavender = new Function(themeSource + ';return themes.Lavender')();
               {email:'accepted@example.test',status:'accepted',platforms:['android'],emailStatus:'sent'}
             ]};
             if(data.action==='members')return {next:'',members:[
-              {uid:'owner',email:'owner@example.test',owner:true,enabled:true},
-              {uid:'enabled',email:'enabled@example.test',enabled:true},
+              {uid:'owner',email:'owner@example.test',owner:true,enabled:true,profile:{firstName:'James',lastName:'Reader',photo:''}},
+              {uid:'enabled',email:'enabled@example.test',enabled:true,profile:{firstName:'Alex',lastName:'Books',photo:'https://tracker.invalid/unsafe'}},
               {uid:'disabled',email:'disabled@example.test',enabled:false,restorable:true}
             ]};
             if(data.action==='approve')return new Promise(resolve=>{window.finishAdminApproval=()=>resolve({})});
             throw Error('Unexpected fixture action: '+data.action);
           };
           async function firebaseModule(){return {getFunctions:()=>({}),httpsCallable:()=>async data=>({data:await window.adminApi(data)})}};
+          ${source.slice(source.indexOf('function profilePhotoValid('),source.indexOf('function resizeProfilePhoto('))}
           ${invitationHelper}
           invitationPanel();window.adminPanel=document.querySelector('#app > .card');
         `});
         await page.evaluate(() => window.adminPanel._loadBeta());
         const admin=page.locator('#app > .card');
+        const people=admin.locator('[data-members] .beta-member-profile');
+        assert.equal(await people.count(),3);
+        assert.match(await people.nth(0).innerText(),/James Reader/);
+        assert.equal(await people.nth(0).locator('.profile-avatar').textContent(),'JR');
+        assert.equal(await people.nth(1).locator('img').count(),0);
+        assert.equal(await people.nth(1).locator('.profile-avatar').textContent(),'AB');
+        assert.match(await people.nth(2).innerText(),/disabled@example.test/);
+        assert.match(await people.nth(2).innerText(),/Access disabled/);
+        assert.equal(await people.nth(2).locator('.profile-avatar').count(),0);
+        await page.evaluate(async()=>{
+          const canvas=document.createElement('canvas');canvas.width=canvas.height=8;
+          const ctx=canvas.getContext('2d');ctx.fillStyle='#553383';ctx.fillRect(0,0,8,8);
+          const original=window.adminApi;
+          window.adminApi=async data=>{
+            const result=await original(data);
+            if(data.action==='members'){
+              result.members[1].profile={firstName:'Alex',lastName:'Books',photo:canvas.toDataURL('image/jpeg')};
+              result.members[1].email='longmailbox'.repeat(5)+'@example.test';
+            }
+            return result;
+          };
+          await window.adminPanel._loadBeta();
+        });
+        await people.nth(1).locator('img').evaluate(img=>img.decode());
+        assert.match(await people.nth(1).innerText(),/Alex Books/);
+        assert.match(await people.nth(1).innerText(),/longmailbox/);
+        assert.match(await people.nth(1).innerText(),/Approved/);
+        assert.ok(await people.evaluateAll(rows=>rows.every(row=>row.scrollWidth<=row.clientWidth+1 && row.getBoundingClientRect().right<=innerWidth)));
         async function assertDecisionLabels(labels,color){
           for(const label of labels){
             const buttons=admin.getByRole('button',{name:label,exact:true});

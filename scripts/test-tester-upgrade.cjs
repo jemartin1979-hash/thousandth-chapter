@@ -31,7 +31,42 @@ module.exports=async function checkTesterUpgrade(page){
   }
   return {summaries,storeCalls,unchanged:writes===commits&&JSON.stringify([...mem])===before};
  },{tester,free});
- const full=[735,'Lifetime Premium · Beta Tester',false,false,'Private 734'];
- assert.deepEqual(state,{summaries:[full,[0,'Free',false,false,null],full],storeCalls:0,unchanged:true});
+ const full=[735,'Lifetime Premium Account',false,false,'Private 734'];
+ assert.deepEqual(state,{summaries:[full,[0,'Free Limited Account',false,false,null],full],storeCalls:0,unchanged:true});
+ const plans=['monthly','annual','lifetime'].map(plan=>resolveSubscriptionAccess({source:'billing',
+  store:'google-play',environment:'production',plan,paidThroughMs:Date.now()+86400000,revoked:false}));
+ const labels=['Monthly Premium Account','Annual Premium Account','Lifetime Premium Account'];
+ const badges=await page.evaluate(async plans=>{
+  const native=Capacitor.isNativePlatform;
+  const read=()=>{
+   const badges=document.querySelectorAll('#testerPlan');
+   if(badges.length!==1)throw Error('Expected one account badge');
+   const badge=badges[0],rect=badge.getBoundingClientRect();
+   if(!rect.height||rect.left<0||rect.right>innerWidth+1||badge.scrollWidth>badge.clientWidth+1)
+    throw Error('Account label exceeds the phone width');
+   return badge.textContent;
+  };
+  const mobile=[],offline=[],web=[];
+  try{
+   for(const access of plans){
+    const uid='plan-'+access.plan;
+    await signInPlan(uid,access);
+    auth.currentUser.providerData=[{providerId:'password'}];
+    go('more','account');mobile.push(read());
+    mobileAccess=null;await openMobileLibrary(cloudUser,true);
+    go('more','account');offline.push(read());
+    Capacitor.isNativePlatform=()=>false;
+    await requireWebSubscription(uid);
+    go('more','account');web.push(read());
+    const signedIn=auth.currentUser;
+    auth.currentUser={uid:'another-account'};showBillingGrace();
+    if(!document.querySelector('#testerPlan').hidden)throw Error('Stale account badge was retained');
+    auth.currentUser=signedIn;Capacitor.isNativePlatform=native;
+   }
+   return {mobile,offline,web};
+  }finally{Capacitor.isNativePlatform=native}
+ },plans);
+ assert.deepEqual(badges,{mobile:labels,offline:labels,web:labels});
+ console.log('PASS: exact account plan labels on mobile, offline and web, with no stale account badge');
  console.log('PASS: 735-book tester upgrade, Free account isolation, no writes or store calls');
 };

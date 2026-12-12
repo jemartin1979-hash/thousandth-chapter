@@ -8,7 +8,10 @@ final class CatalogTests: XCTestCase {
     // SKTestSession is shared. Keep the three purchase scenarios in a single serial test.
     @MainActor
     func testLocalPurchasesAndRestores() async throws {
-        let url = try XCTUnwrap(Bundle.module.url(forResource: "Premium", withExtension: "storekit"))
+        guard Bundle.main.bundleIdentifier == "com.thethousandthchapter.localstoretests" else {
+            return XCTFail("Local StoreKit requires the simulator app host")
+        }
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Premium", withExtension: "storekit"))
         let session = try SKTestSession(contentsOf: url)
         session.resetToDefaultState()
         session.clearTransactions()

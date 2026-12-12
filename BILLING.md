@@ -57,7 +57,7 @@ The app checks for recovery during grace and before saving a mobile edit that cr
 
 ## Local iPhone simulator checks
 
-The StoreKit bridge workflow compiles the Capacitor app and runs a separate Xcode test package under `native/storekit`. The app and test package share the product, price consistency and receipt code. Only the test bundle contains `Premium.storekit`. The simulator uses local transactions without billing an Apple account. These checks cover price changes, verified transactions, account tokens and restoring finished purchases. They do not exercise App Store server verification or grant Firebase access.
+The StoreKit bridge workflow compiles the Capacitor app and runs an isolated iPhone app under `native/storekit`. TTC and the simulator host share the product, price consistency and receipt code. Only the simulator host contains `Premium.storekit`. The simulator uses local transactions without billing an Apple account. These checks cover price changes, verified transactions, account tokens and restoring finished purchases. They do not exercise App Store server verification or grant Firebase access.
 
 ## Device acceptance before release
 

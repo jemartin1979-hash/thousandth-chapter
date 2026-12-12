@@ -1,0 +1,44 @@
+name: TTCStoreKit
+options:
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+    SUPPORTED_PLATFORMS: iphonesimulator
+targets:
+  TTCStoreKit:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/TTCStoreKit
+      - path: SimulatorHost.swift
+      - path: Tests/TTCStoreKitTests/Premium.storekit
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.thethousandthchapter.localstoretests
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+  CatalogTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/TTCStoreKitTests/CatalogTests.swift
+    dependencies:
+      - target: TTCStoreKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.thethousandthchapter.localstoretests.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/TTCStoreKit.app/TTCStoreKit"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+schemes:
+  TTCStoreKit:
+    build:
+      targets:
+        TTCStoreKit: all
+        CatalogTests: [test]
+    test:
+      targets:
+        - CatalogTests

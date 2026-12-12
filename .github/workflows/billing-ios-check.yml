@@ -44,7 +44,7 @@ jobs:
           xcodebuild -quiet -workspace App.xcworkspace -scheme App -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             IPHONEOS_DEPLOYMENT_TARGET=15.0 CODE_SIGNING_ALLOWED=NO build
-      - name: Exercise local StoreKit purchases and restores in an iPhone simulator
+      - name: Exercise local StoreKit in a dedicated simulator app
         working-directory: native/storekit
         run: |
           set -euo pipefail
@@ -53,5 +53,11 @@ jobs:
           runtimes = json.load(sys.stdin)["devices"]
           print(next(d["udid"] for k in sorted(runtimes, reverse=True) if ".iOS-" in k
                      for d in runtimes[k] if d["name"].startswith("iPhone")))')
-          xcodebuild -scheme TTCStoreKit -destination "platform=iOS Simulator,id=$device" \
-            -parallel-testing-enabled NO -configuration Debug test
+          xcrun simctl bootstatus "$device" -b
+          if ! command -v xcodegen >/dev/null; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          fi
+          xcodegen generate --spec project.yml
+          xcodebuild -project TTCStoreKit.xcodeproj -scheme TTCStoreKit \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            -configuration Debug -collect-test-diagnostics never test

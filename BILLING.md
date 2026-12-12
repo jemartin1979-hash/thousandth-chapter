@@ -12,7 +12,7 @@ Use the existing iOS bundle and Google Play package `com.thethousandthchapter.ap
 | `ttc.premium.annual` | $39.99/year | Auto-renewable, one year | One annual auto-renewing base plan |
 | `ttc.premium.lifetime` | $99.99 once | Non-consumable | One-time product, never consumed |
 
-The first setup pass created all three Apple products. Complete the existing records in App Store Connect. The monthly and annual subscriptions belong in the same `TTC Premium` group and need their durations. Check group localization, product names, descriptions, and US prices. Lifetime is a non-consumable purchase. Leave availability, sales, and review submission off.
+The monthly and annual Apple drafts share level 1 of the `TTC Premium` group with one-month and one-year terms. Verify U.S. prices, English descriptions and group localization on the existing records. Lifetime is a non-consumable purchase. Leave availability, sales, and review submission off.
 
 Google Play requires a merchant account before it allows subscription or one-time product setup. The account owner handles that separately. Check for existing IDs before creating any missing products. Leave the `monthly` and `annual` base plans and the `lifetime` purchase option in draft.
 
@@ -43,7 +43,9 @@ A server-derived account UUID accompanies each purchase. A client sends the prov
 
 A Google order is acknowledged after the transaction commits. Apple finishes after a verified server response. Restore Purchases never starts checkout. Unfinished orders are retried on launch and foregrounding. A successful restore offers a deliberate reopen so a background transaction cannot close an editor. Network failures preserve the last verified term without extending it.
 
-The scheduled worker polls every five minutes, up to 100 due orders per run. It rechecks active subscriptions every four hours or at expiration, Lifetime every six hours and expired subscriptions for up to 45 days. Refunds and renewals can take until the next successful check to appear. Monitor due-order backlog and verification failures. Store notifications are not configured. Access ends at the verified paid-through date. Do not enable Apple billing grace periods without adding signed renewal-info handling.
+The scheduled worker polls every five minutes, up to 100 due orders per run. It rechecks active subscriptions every four hours or at expiration, Lifetime every six hours and expired subscriptions for up to 45 days. Refunds and renewals can take until the next successful check to appear. Monitor due-order backlog and verification failures. Store notifications are not configured. Grace is limited to a verified store deadline. Apple sandbox uses three days for paid-to-paid renewals only. Apple production is unchanged. Set both Play subscription drafts to five days. Lifetime has no grace period.
+
+Apple grace requires a matching signed renewal and transaction. Play supplies an updated expiry during grace. The private Apple record separates paid expiry from the grace deadline. The access document exposes the effective cutoff in `paidThroughMs` for existing app and database checks. The server rechecks grace every five minutes. Recovery replaces the temporary cutoff with the store's verified expiry. Never calculate a new term from the payment date. After grace ends, the store can start a new billing cycle on recovery.
 
 ## Device acceptance before release
 

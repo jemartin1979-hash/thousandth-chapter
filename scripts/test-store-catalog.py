@@ -89,7 +89,7 @@ class Catalog(unittest.TestCase):
     def test_play(self):
         fixture = Session({
             'subscriptions':[{'packageName':package,'productId':annual,'basePlans':[{
-                'state':'ACTIVE','autoRenewingBasePlanType':{'billingPeriodDuration':'P1Y'},
+                'state':'ACTIVE','autoRenewingBasePlanType':{'billingPeriodDuration':'P1Y','gracePeriodDuration':'P5D'},
                 'regionalConfigs':[{'regionCode':'US','newSubscriberAvailability':True,
                                     'price':{'currencyCode':'USD','units':'39','nanos':990000000}}]}]}],
             'oneTimeProducts':[{'packageName':package,'productId':lifetime,'purchaseOptions':[{
@@ -100,6 +100,7 @@ class Catalog(unittest.TestCase):
             check['inventory']('Play',check['play_inventory'](fixture))
         self.assertEqual(len(fixture.paths),2)
         self.assertIn('39.99 USD',report.getvalue())
+        self.assertIn('grace P5D verified',report.getvalue())
         self.assertIn('US price mismatch',report.getvalue())
         self.assertIn('Play missing '+monthly,report.getvalue())
 

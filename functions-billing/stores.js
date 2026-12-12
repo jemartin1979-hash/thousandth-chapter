@@ -49,10 +49,11 @@ function appleStore(config, mode) {
   const api = new AppStoreServerAPIClient(key, keyId, issuerId, appId, environment);
   const verifier = new SignedDataVerifier(roots.map(s => Buffer.from(s,'base64')), true,
     environment, appId, appAppleId);
-  return { api, decode: jws => verifier.verifyAndDecodeTransaction(jws) };
+  return { api, decode: jws => verifier.verifyAndDecodeTransaction(jws),
+    decodeRenewal: jws => verifier.verifyAndDecodeRenewalInfo(jws) };
 }
 
-async function verifyApple({ api, decode }, input, uid, mode, now) {
+async function verifyApple({ api, decode, decodeRenewal }, input, uid, mode, now) {
   const environment = mode === 'production' ? Environment.PRODUCTION : Environment.SANDBOX;
   async function verifySigned(jws) {
     check(typeof jws === 'string' && jws.length > 0);
@@ -83,9 +84,18 @@ async function verifyApple({ api, decode }, input, uid, mode, now) {
   const plan = catalog[t.productId];
   check(t.originalTransactionId === id && t.type === Type.AUTO_RENEWABLE_SUBSCRIPTION &&
     plan !== 'lifetime' && Number.isSafeInteger(t.expiresDate) && t.expiresDate > t.purchaseDate);
-  // TTC offers access through the verified paid period. Never infer time from auto-renewal intent.
-  return { id, plan, paidThroughMs:t.expiresDate, revoked:t.revocationDate != null ||
-    current.status === Status.REVOKED || t.isUpgraded === true ||
+  const revoked = t.revocationDate != null || current.status === Status.REVOKED || t.isUpgraded === true;
+  if (!revoked && current.status === Status.BILLING_GRACE_PERIOD) {
+    // Grace is controlled by Apple. Never derive a new term by adding time to a late payment.
+    check(typeof current.signedRenewalInfo === 'string' && current.signedRenewalInfo.length > 0);
+    const renewal = await decodeRenewal(current.signedRenewalInfo);
+    check(renewal.originalTransactionId === id && renewal.productId === t.productId &&
+      renewal.environment === environment && renewal.isInBillingRetryPeriod === true &&
+      (renewal.appAccountToken == null || renewal.appAccountToken.toLowerCase() === accountToken(uid)) &&
+      Number.isSafeInteger(renewal.gracePeriodExpiresDate) && renewal.gracePeriodExpiresDate > t.expiresDate);
+    return { id, plan, paidThroughMs:t.expiresDate, revoked:false, graceUntilMs:renewal.gracePeriodExpiresDate };
+  }
+  return { id, plan, paidThroughMs:t.expiresDate, revoked:revoked ||
     (current.status !== Status.ACTIVE && t.expiresDate > now) };
 }
 
@@ -127,7 +137,11 @@ async function verifyPlay(request, input, uid, mode, now) {
   check(['ACKNOWLEDGEMENT_STATE_PENDING','ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED'].includes(data.acknowledgementState));
   const ack = !revoked && (lifetime || paidThroughMs > now) &&
     data.acknowledgementState === 'ACKNOWLEDGEMENT_STATE_PENDING';
+  // Play returns an updated expiryTime during grace. Keep that exact deadline,
+  // including accelerated test terms. Recovery replaces it with the store's new expiry.
+  const grace = !lifetime && data.subscriptionState === 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD';
   return { id:token, plan, paidThroughMs, revoked,
+    ...(grace ? {graceUntilMs:paidThroughMs} : {}),
     replaces: !lifetime && !revoked && data.linkedPurchaseToken || null,
     acknowledge:ack ? () => request((lifetime ? 'products' : 'subscriptions') + '/' +
       productId + '/tokens/' + encodeURIComponent(token) + ':acknowledge', 'POST') : null };

@@ -3,17 +3,21 @@
 const { hash, InvalidPurchase } = require('./stores');
 const minute = 60000, day = 1440 * minute;
 const key = (mode, store, id) => hash([mode, store, id].join(':'));
-const active = (row, now) => row && !row.revoked && (row.plan === 'lifetime' || row.paidThroughMs > now);
+// The private ledger retains the verified deadlines. The existing access document
+// exposes the effective cutoff to Firestore, web and offline mobile checks.
+const cutoff = row => row.graceUntilMs ?? row.paidThroughMs;
+const active = (row, now) => row && !row.revoked && (row.plan === 'lifetime' || cutoff(row) > now);
 
 function selectGrant(rows, now) {
   // Prefer Lifetime, then the longest remaining term. If all have expired,
   // preserve the most recent plan's specific archive and CSV rights.
   const candidates = rows.filter(r => r.environment === 'production' && !r.revoked && !r.superseded);
-  const rank = r => r.plan === 'lifetime' ? Infinity : r.paidThroughMs;
+  const rank = r => r.plan === 'lifetime' ? Infinity : cutoff(r);
   candidates.sort((a,b) => rank(b) - rank(a) || b.checkedAt - a.checkedAt);
   const winner = candidates[0];
   if (!winner) return null;
-  const { store, plan, paidThroughMs } = winner;
+  const { store, plan } = winner;
+  const paidThroughMs = cutoff(winner);
   const recurring = candidates.find(r => r.plan !== 'lifetime' && active(r, now));
   return { source:'billing', environment:'production', store, plan, paidThroughMs, revoked:false,
     recurringStore:recurring?.store || null };
@@ -24,10 +28,11 @@ function nextCheck(row, now) {
   // Paused or suspended recurring subscriptions may return to good standing.
   if (row.revoked && row.plan === 'lifetime') return null;
   if (row.plan === 'lifetime') return now + 6 * 60 * minute;
+  if (row.graceUntilMs > now) return Math.min(row.graceUntilMs, now + 5 * minute);
   if (row.paidThroughMs > now) return Math.min(row.paidThroughMs, now + 4 * 60 * minute);
   // Allow for delayed renewals, then stop querying expired tokens.
-  if (now - row.paidThroughMs > 45 * day) return null;
-  return now + (now - row.paidThroughMs < day ? 15 * minute : day);
+  if (now - cutoff(row) > 45 * day) return null;
+  return now + (now - cutoff(row) < day ? 15 * minute : day);
 }
 
 function ledger(db, clock = Date.now) {
@@ -61,6 +66,7 @@ function ledger(db, clock = Date.now) {
       }
       const { plan, paidThroughMs, revoked, input } = entry;
       const row = { uid, environment, store, checkedAt, plan, paidThroughMs, revoked, input:input || null };
+      if (entry.graceUntilMs != null) row.graceUntilMs = entry.graceUntilMs;
       row.nextCheckMs = tester || environment !== 'production' ? null : nextCheck(row, now);
       if (entry.acknowledge) row.nextCheckMs = Math.min(row.nextCheckMs ?? Infinity,now + 2 * minute);
       tx.set(doc,row);

@@ -172,7 +172,11 @@ def play_inventory(session):
                         raise ValueError('Invalid USD price')
                     cents = int(price.get('units', 0)) * 100 + nanos // 10000000
                 if recurring:
-                    period = plan.get('autoRenewingBasePlanType', {}).get('billingPeriodDuration','OTHER')
+                    terms = plan.get('autoRenewingBasePlanType', {})
+                    period = terms.get('billingPeriodDuration','OTHER')
+                    grace = label(terms.get('gracePeriodDuration') or 'unset')
+                    print('Play subscription',label(item['productId']),'grace',grace,
+                          'verified' if grace == 'P5D' else 'check requested five days')
                     available = us.get('newSubscriberAvailability') is True
                 else:
                     period = 'BUY' if 'buyOption' in plan else 'OTHER'

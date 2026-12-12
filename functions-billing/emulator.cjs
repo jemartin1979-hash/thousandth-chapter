@@ -70,6 +70,24 @@ const { subscriptionAccessReader } = require('../functions/subscription-access')
     await records.verify(uid,next,'production',async()=>({...first,id:next.token,revoked:true}));
     assert.equal((await access(uid)).tier,'free');
     assert.equal((await reference.get()).exists,false);
+    const overdue = {store:'app-store',token:'888888',productId:'ttc.premium.annual'};
+    const grace = {id:'888888',plan:'annual',paidThroughMs:now-1,graceUntilMs:now+720000,revoked:false};
+    const sub = db.doc('subscriptionEntitlements/'+other);
+    await records.verify(other,overdue,'production',async()=>grace);
+    assert.equal((await sub.get()).data().paidThroughMs,grace.graceUntilMs);
+    assert.equal((await access(other)).canUseWeb,true);
+    now += 300000;
+    const paid = {id:'888888',plan:'annual',paidThroughMs:grace.paidThroughMs+365*86400000,revoked:false};
+    await records.refresh('production',async input=>input.token===overdue.token ? paid : Promise.reject(Error('offline')));
+    assert.equal((await sub.get()).data().paidThroughMs,paid.paidThroughMs);
+    const history = await db.collection('billingPurchases').where('uid','==',other).get();
+    assert.equal(history.size,1);
+    assert.equal(history.docs[0].data().graceUntilMs,undefined);
+    now = grace.graceUntilMs;
+    assert.equal((await access(other)).tier,'premium');
+    now = paid.paidThroughMs;
+    assert.equal((await access(other)).mobileLibrary,'annual-read-only');
+    console.log('PASS: verified grace cutoff, recovery on the original term, and normal expiry');
     console.log('PASS: atomic acknowledgement, account binding, sandbox, duplicate restores, beta, renewal, replacement and revocation');
   } finally { await deleteApp(app); }
 })().catch(e=>{console.error(e);process.exitCode=1});

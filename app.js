@@ -3265,7 +3265,10 @@ async function openPremiumPlans(){
   }
   button(actions,'Restore Purchases',()=>process(()=>store.restore({interactive:true}))).id='restorePurchases';
   if(plan)return;
-  if(options.sandbox)message('Store testing only. Test purchases leave your live plan unchanged.');
+  const testNotice=platform==='google-play'?
+   'Use a Google Play license tester account. Choose a test card. If you see a real payment method, cancel the purchase.':
+   'Use TestFlight or an Apple sandbox account. Cancel if the purchase sheet does not indicate a test purchase.';
+  if(options.sandbox)message('Store testing only. '+testNotice);
   if(!Object.keys(options.products||{}).length){message('New purchases are currently unavailable.');return}
   const {prices}=await offlineDeadline(store.products(),20000);
   if(!current())return;
@@ -3278,6 +3281,8 @@ async function openPremiumPlans(){
     if(!current())return {cancelled:true};
     if(!latest.enabled||latest.accountToken!==options.accountToken||latest.products?.[id]!==key||
        latest.sandbox!==options.sandbox||latest.plan)throw Error('Plan changed.');
+    if(latest.sandbox&&!confirm(testNotice+' Continue to '+storeName+'?'))return {cancelled:true};
+    requireMobileOwner(owner);
     return store.purchase({productId:id,accountToken:latest.accountToken,price});
    }),true);
    const label=document.createElement('span'),cost=document.createElement('span');

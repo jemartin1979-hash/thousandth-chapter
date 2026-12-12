@@ -57,7 +57,15 @@ module.exports = async function testMobileBilling(page) {
  await click('#restorePurchases');await status('Test purchase verified');
  assert.equal(await page.evaluate(()=>freeMobile()&&interactive),true);
  assert.equal(await page.locator('#openPremium').count(),0);
- await page.evaluate(()=>{billingOptions.sandbox=false});
+ await page.evaluate(async()=>{
+  closeModal();
+  window.confirm=text=>{window.testNotice=text;return false};
+  await openPremiumPlans();
+ });
+ await click('[data-plan="monthly"]');await status('canceled');
+ assert.match(await page.evaluate(()=>window.testNotice),store==='google-play'?/test card/:/sandbox account/);
+ assert.equal(await page.evaluate(()=>mockOrders.length),3,'declining the test prompt must never open checkout');
+ await page.evaluate(()=>{billingOptions.sandbox=false;window.confirm=()=>true});
  await click('#restorePurchases');await wait(()=>document.querySelector('#openPremium'));
  assert.deepEqual(await page.evaluate(()=>verifiedOrders.at(-1)),{store,productId:monthly,token:store==='app-store'?'7777777':'play-test-order'});
  assert.equal(await page.evaluate(()=>finished.length),store==='app-store'?2:0);

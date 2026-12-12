@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { appId, accountToken, receipt, InvalidPurchase, verifyApple, verifyPlay, catalog } = require('./stores');
+const { billingEnabled, appId, accountToken, receipt, InvalidPurchase, verifyApple, verifyPlay, catalog } = require('./stores');
 const { nextCheck, selectGrant } = require('./ledger');
 const { resolveSubscriptionAccess } = require('../functions/subscription-access');
 const now = Date.now(), uid = 'reader', account = accountToken(uid);
@@ -124,4 +124,13 @@ test('Only owner-selected testers can claim beta Lifetime, including eligible le
     assert.equal(selectedTester(uid,email,{...roster,...patch},invitation),false);
   assert.throws(()=>testerCheck({},{email,uid,emailVerified:false}),/verified/);
   assert.throws(()=>testerCheck({},{email,uid,emailVerified:true,disabled:true}),/verified/);
+});
+
+test('Sandbox checkout and verification require an explicit test UID, separate from beta status',()=>{
+  for (const list of [undefined, '', '*', 'reader2', 'other, read', 'reader@example.test'])
+    assert.equal(billingEnabled('sandbox',uid,list),false);
+  assert.equal(billingEnabled('sandbox',uid,'other, reader, next'),true);
+  assert.equal(billingEnabled('off',uid,uid),false);
+  assert.equal(billingEnabled('other',uid,uid),false);
+  assert.equal(billingEnabled('production',uid,''),true);
 });

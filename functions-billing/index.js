@@ -5,7 +5,7 @@ const { getFirestore } = require('firebase-admin/firestore');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { defineSecret, defineString } = require('firebase-functions/params');
-const { accountToken, catalog, receipt, InvalidPurchase, appleStore, playStore,
+const { billingEnabled, accountToken, catalog, receipt, InvalidPurchase, appleStore, playStore,
   verifyApple, verifyPlay } = require('./stores');
 const { ledger, active } = require('./ledger');
 
@@ -13,6 +13,7 @@ initializeApp();
 const db = getFirestore(), records = ledger(db);
 const apple = defineSecret('TTC_APPLE_BILLING');
 const environment = defineString('TTC_BILLING_MODE', { default:'off' });
+const sandboxAccounts = defineString('TTC_BILLING_SANDBOX_UIDS', { default:'' });
 const privacy = defineString('TTC_BILLING_PRIVACY_URL', { default:'' });
 const terms = defineString('TTC_BILLING_TERMS_URL', { default:'' });
 function publicPage(param) {
@@ -44,7 +45,7 @@ exports.getBillingOptions = onCall(options,async req => {
   const uid = await reader(req);
   const current = (await db.doc('subscriptionEntitlements/'+uid).get()).data();
   const entitled = current?.environment === 'production' && active(current,Date.now());
-  const enabled = ['production','sandbox'].includes(environment.value());
+  const enabled = billingEnabled(environment.value(),uid,sandboxAccounts.value());
   const privacyUrl = publicPage(privacy), termsUrl = publicPage(terms);
   const checkout = enabled && (environment.value() === 'sandbox' || !!(privacyUrl && termsUrl));
   return { enabled, privacyUrl, termsUrl, sandbox:environment.value() === 'sandbox', accountToken:accountToken(uid),
@@ -54,6 +55,8 @@ exports.getBillingOptions = onCall(options,async req => {
 });
 exports.verifyStorePurchase = onCall({ ...options,secrets:[apple] }, async req => {
   const env = mode(), uid = await reader(req);
+  if (!billingEnabled(env,uid,sandboxAccounts.value()))
+    throw new HttpsError('permission-denied','Store testing is unavailable for this account.');
   try {
     return await records.verify(uid,receipt(req.data),env,providers());
   } catch (error) {

@@ -75,6 +75,30 @@ class Catalog(unittest.TestCase):
                 check['play_inventory'](Session({'subscriptions':payload}))
         self.assertEqual(check['play_inventory'](Session({})),[])
 
+    def test_no_content_checks_every_product_without_guessing(self):
+        class NoContent:
+            def __init__(self, status):
+                self.status = status
+                self.lookups = []
+
+            def get(self, url, **kwargs):
+                self_test.assertIs(kwargs['allow_redirects'], False)
+                if url.endswith(('/subscriptions','/oneTimeProducts')):
+                    return type('Empty', (), {'status_code':204})()
+                self.lookups.append(url)
+                return type('Result', (), {'status_code':self.status,
+                            'json':lambda _: {'error':{'status':'NOT_FOUND'}}})()
+
+        self_test = self
+        with contextlib.redirect_stdout(StringIO()):
+            session = NoContent(404)
+            self.assertEqual(check['play_inventory'](session),[])
+            self.assertEqual(session.lookups,[check['PLAY']+'/'+kind+'/'+sku for kind,sku in [
+                ('subscriptions',monthly),('subscriptions',annual),('oneTimeProducts',lifetime)]])
+            for status in (204,403,500):
+                with self.assertRaises(check['HTTPError']):
+                    check['play_inventory'](NoContent(status))
+
     def test_native_and_backend_product_names_agree(self):
         for path in ('native/android/TTCBilling.java','native/ios/TTCBilling.swift','functions-billing/stores.js'):
             for product in check['EXPECTED']:

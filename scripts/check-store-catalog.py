@@ -70,6 +70,34 @@ def apple_inventory(get, complete):
 def play_rows(session, kind):
     params = {'pageSize': 50}
     response = session.get(PLAY + '/' + kind, params=params, timeout=25, allow_redirects=False)
+    if response.status_code == 204:
+        # A no-content list isn't enough to infer whether any intended SKU exists.
+        # Check each configured ID independently and require a definite response.
+        print(f'Play {kind} returned no content. Checking the requested IDs directly.')
+        failure = None
+        for sku, (_, period, _) in EXPECTED.items():
+            if (period == 'BUY') != (kind == 'oneTimeProducts'):
+                continue
+            single = session.get(PLAY + '/' + kind + '/' + sku, timeout=25, allow_redirects=False)
+            print(f'Play lookup {sku} HTTP {int(single.status_code)}')
+            if single.status_code == 404:
+                error = single.json().get('error', {})
+                if error.get('status') == 'NOT_FOUND' or any(
+                        x.get('reason') in {'notFound','subscriptionNotFound','productNotFound'}
+                        for x in error.get('errors', [])):
+                    continue
+                failure = ValueError('Unconfirmed absence')
+                continue
+            if single.status_code != 200:
+                failure = HTTPError('', single.status_code, '', None, None)
+                continue
+            product = single.json()
+            if product.get('productId') != sku or product.get('packageName') != PACKAGE:
+                raise ValueError('Unexpected product or package')
+            yield product
+        if failure:
+            raise failure
+        return
     if response.status_code != 200:
         raise HTTPError('', response.status_code, '', None, None)
     data = response.json()
@@ -86,9 +114,15 @@ def play_rows(session, kind):
 
 def play_inventory(session):
     records = []
+    failure = None
     for recurring in (True, False):
         kind = 'subscriptions' if recurring else 'oneTimeProducts'
-        for item in play_rows(session, kind):
+        try:
+            items = list(play_rows(session, kind))
+        except (HTTPError,ValueError) as exc:
+            failure = exc
+            continue
+        for item in items:
             options = []
             for plan in item.get('basePlans' if recurring else 'purchaseOptions', []):
                 regions = plan.get('regionalConfigs' if recurring else 'regionalPricingAndAvailabilityConfigs', [])
@@ -109,6 +143,8 @@ def play_inventory(session):
                 options.append((period, plan['state'], cents, 'base plan' if recurring else 'one-time',
                                 'US enabled' if available else 'US unavailable'))
             records.append((item['productId'], options))
+    if failure:
+        raise failure
     return records
 
 

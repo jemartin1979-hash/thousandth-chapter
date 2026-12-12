@@ -13,6 +13,13 @@ const catalog = Object.freeze({
 });
 const hash = value => createHash('sha256').update(value).digest('hex');
 
+// Selection as a beta reader does not make the store account a license tester.
+function billingEnabled(mode, uid, sandboxAccounts) {
+  if (mode === 'production') return true;
+  if (mode !== 'sandbox' || !uid || typeof sandboxAccounts !== 'string') return false;
+  return sandboxAccounts.split(',').some(value => value.trim() === uid);
+}
+
 function accountToken(uid) {
   // A stable, opaque UUIDv8. Neither native store receives an email or Firebase UID.
   const h = hash('ttc:billing:v1:' + uid);
@@ -126,5 +133,5 @@ async function verifyPlay(request, input, uid, mode, now) {
       productId + '/tokens/' + encodeURIComponent(token) + ':acknowledge', 'POST') : null };
 }
 
-module.exports = { accountToken, appId, catalog, hash, receipt, InvalidPurchase, appleStore, playStore,
+module.exports = { billingEnabled, accountToken, appId, catalog, hash, receipt, InvalidPurchase, appleStore, playStore,
   verifyApple, verifyPlay };

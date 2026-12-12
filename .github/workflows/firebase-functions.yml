@@ -77,8 +77,8 @@ jobs:
           npm --prefix functions-pricing test
           node -e "require('./functions-pricing')"
   # A single inventory of existing beta libraries. This exact push cannot deploy.
-  roster-inventory:
-    if: github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == '42f2ad308619743e344d86a689481355c2df9b1d'
+  verify-beta-grants:
+    if: github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'e117343634166ca6a3feb1f549ef55e62dca915c'
     runs-on: ubuntu-latest
     timeout-minutes: 6
     permissions:
@@ -91,6 +91,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Read the exact candidate access policy
+        uses: actions/checkout@v4
+        with:
+          ref: 02d21378e19063687ed48c6b3b22d9171f121795
+          persist-credentials: false
+          path: verified-policy
+          sparse-checkout: functions/subscription-access.js
+          sparse-checkout-cone-mode: false
       - name: Check count logic without any account access
         env:
           WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
@@ -105,26 +113,15 @@ jobs:
           workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
           service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@v3
-      - name: Check existing dev role and compare the six current approvals
+      - name: Verify the six grants with read-only account access
+        env:
+          EXPECTED_COHORT: 1cf3f6051e91a5b0a9a5806c9a931a438f196f4b6ebef61ba264551345e5e5fd
         run: |
           python3 scripts/check-beta-rules.py
-          python3 - <<'PY'
-          import json, os, subprocess, urllib.request
-          project = 'thousandth-chapter-dev'
-          token = subprocess.check_output(['gcloud','auth','print-access-token'],text=True).strip()
-          perms = ['firebaseauth.users.get','datastore.entities.get','datastore.entities.list','datastore.entities.create','datastore.entities.update','firebaserules.rulesets.create','firebaserules.releases.update']
-          req=urllib.request.Request('https://cloudresourcemanager.googleapis.com/v1/projects/'+project+':testIamPermissions',
-            json.dumps({'permissions':perms}).encode(),{'Authorization':'Bearer '+token,'Content-Type':'application/json'})
-          with urllib.request.urlopen(req,timeout=20) as response:
-            granted=json.load(response).get('permissions',[])
-          print('Available for verified roster check',sorted(granted))
-          if 'firebaseauth.users.get' in granted:
-            with open(os.environ['GITHUB_ENV'],'a') as f:print('CHECK_AUTH=yes',file=f)
-          PY
-      - name: Read approved matches without book fields or user identifiers in logs
-        run: NODE_PATH="$PWD/functions-push/node_modules" node scripts/inspect-beta-matches.cjs
+          echo '39974f98aa50f21658def71c0b7a871859eb515709d37b47f03c267d505680ad  verified-policy/functions/subscription-access.js' | sha256sum -c -
+          NODE_PATH="$PWD/functions-push/node_modules" node scripts/verify-beta-grants.cjs
   deploy:
-    if: github.event.before != '42f2ad308619743e344d86a689481355c2df9b1d' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
+    if: github.event.before != 'e117343634166ca6a3feb1f549ef55e62dca915c' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 60

@@ -9,15 +9,15 @@ function fingerprint(docs){
     throw Error('The approved cohort has changed');
   return createHash('sha256').update(JSON.stringify(docs.map(s=>[s.id,s.createTime.toMillis()]).sort())).digest('hex');
 }
-async function inspect(db,auth){
+async function inspect(db,auth,{checkHistory=true}={}){
   const approvals=await db.collection('approvedUsers').where('enabled','==',true).select('email').limit(7).get();
   const stats={cohort:fingerprint(approvals.docs),approved:6,owner:0,claimed:0,accepted:0,review:0,existing:0,verified:0,authChecked:!!auth};
   for (const doc of approvals.docs) {
     const uid=doc.id, user=auth ? await auth.getUser(uid).catch(e=>{if(e.code!=='auth/user-not-found')throw e;return null}) : null;
     const listed=doc.data().email?.trim().toLowerCase();
     const email=auth?user?.email?.trim().toLowerCase():listed;
-    if ((await db.doc('subscriptionEntitlements/'+uid).get()).exists ||
-        !(await db.collection('billingPurchases').where('uid','==',uid).select().limit(1).get()).empty) {stats.existing++;continue}
+    if (checkHistory && ((await db.doc('subscriptionEntitlements/'+uid).get()).exists ||
+        !(await db.collection('billingPurchases').where('uid','==',uid).select().limit(1).get()).empty)) {stats.existing++;continue}
     if(!email || email.includes('/') || (auth && (user?.uid!==uid || user.disabled || !user.emailVerified || (listed && email!==listed)))) {stats.review++;continue}
     if(uid===OWNER_UID){
       if(!OWNERS_EMAIL(email)){stats.review++;continue}

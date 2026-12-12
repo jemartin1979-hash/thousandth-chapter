@@ -78,9 +78,9 @@ jobs:
           node -e "require('./functions-pricing')"
   # A single inventory of existing beta libraries. This exact push cannot deploy.
   verify-beta-grants:
-    if: github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == '9557da18f50f2b0a6cc6b63124f94bc35b7a7b35'
+    if: github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == '6dfb62e4bd57c932434115b36e8f82401611381e'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
@@ -125,7 +125,7 @@ jobs:
           NODE_PATH="$PWD/functions-push/node_modules" node scripts/verify-beta-grants.cjs
           python3 -B scripts/verify-recovery-copy.py
   deploy:
-    if: github.event.before != '9557da18f50f2b0a6cc6b63124f94bc35b7a7b35' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
+    if: github.event.before != '6dfb62e4bd57c932434115b36e8f82401611381e' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 60

@@ -8,6 +8,7 @@ import hashlib
 import json
 import subprocess
 import sys
+import time
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
@@ -30,7 +31,13 @@ def read(url, public=False):
         with urlopen(req, timeout=45) as response:
             return response.status, json.load(response)
     except HTTPError as exc:
-        return exc.code, {}
+        try:
+            data = json.load(exc).get("error", {})
+        except Exception:
+            data = {}
+        message = str(data.get("message", "")).lower()
+        reason = next((item for item in ("cloning", "being created", "being restored", "permission", "not ready", "index", "read time", "rules") if item in message), "other")
+        return exc.code, {"reason": reason}
 
 
 def collection(db, path):
@@ -41,7 +48,7 @@ def collection(db, path):
     for _ in range(1200):
         code, page = read(ROOT + db + "/documents/" + quote(path, safe="/") + "?" + urlencode(params))
         if code != 200:
-            raise ValueError(f"Record comparison unavailable, HTTP {code}")
+            raise ValueError(f"Record comparison unavailable ({'source' if db == SOURCE else 'copy'}), HTTP {code}, " + str(page.get("reason")))
         for row in page.get("documents", []):
             key = row["name"].split("/")[-1]
             if key in hashes:
@@ -82,10 +89,20 @@ def verify():
         print("Daily backup states:", states)
     else:
         print("Backup inventory HTTP", code)
+    # Only try the private database when Firestore can read a known config path.
+    # Cloning a database is asynchronous and can return a failed precondition.
+    for attempt in range(31):
+        code, response = read(ROOT + CLONE + "/documents/appConfig?pageSize=1")
+        if code == 200:
+            break
+        if attempt == 30 or code not in (400, 404, 409, 429, 500, 503):
+            raise ValueError(f"Copy not ready, HTTP {code}, " + str(response.get("reason")))
+        print("Waiting for the recovery database", code, response.get("reason"), flush=True)
+        time.sleep(15)
     for path in ("appConfig/registration", "approvedUsers", "subscriptionEntitlements"):
-        code, _ = read(ROOT + CLONE + "/documents/" + path, public=True)
+        code, response = read(ROOT + CLONE + "/documents/" + path, public=True)
         if code not in (401, 403):
-            raise ValueError(f"Private copy anonymous denial unconfirmed, HTTP {code}")
+            raise ValueError(f"Private copy anonymous denial unconfirmed, HTTP {code}, " + str(response.get("reason")))
     print("Anonymous access denied on copy, including otherwise public registration config")
     code, release = read(RULES + "/releases/cloud.firestore/" + CLONE)
     if code == 200:
@@ -107,7 +124,7 @@ def verify():
     elif code == 404:
         print("No client rules release on named recovery database")
     else:
-        print("Named rules lookup HTTP", code)
+        raise ValueError(f"Named rules lookup HTTP {code}")
     total = 0
     def compare(path, label):
         nonlocal total

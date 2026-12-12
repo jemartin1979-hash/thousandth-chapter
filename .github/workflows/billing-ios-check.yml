@@ -4,6 +4,7 @@ on:
     branches: ['work-v1.23.*', 'candidate-v1.23.*']
     paths:
       - 'native/ios/TTCBilling.swift'
+      - 'native/storekit/**'
       - 'scripts/install_ios_billing.py'
       - 'scripts/configure-ios-testflight.py'
       - '.github/workflows/billing-ios-check.yml'
@@ -42,3 +43,14 @@ jobs:
           xcodebuild -quiet -workspace App.xcworkspace -scheme App -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             IPHONEOS_DEPLOYMENT_TARGET=15.0 CODE_SIGNING_ALLOWED=NO build
+      - name: Exercise local StoreKit purchases and restores in an iPhone simulator
+        working-directory: native/storekit
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for k in sorted(runtimes, reverse=True) if ".iOS-" in k
+                     for d in runtimes[k] if d["name"].startswith("iPhone")))')
+          xcodebuild -scheme TTCStoreKit -destination "platform=iOS Simulator,id=$device" \
+            -parallel-testing-enabled NO -configuration Debug test

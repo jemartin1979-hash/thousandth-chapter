@@ -10,7 +10,9 @@ def install_billing(app):
         'customClass="TTCBridgeViewController" customModule="App" customModuleProvider="target"'))
     delegate = app / 'AppDelegate.swift'
     with delegate.open('a') as swift:
-        swift.write('\n' + (Path(__file__).resolve().parents[1] / 'native/ios/TTCBilling.swift').read_text())
+        native = Path(__file__).resolve().parents[1] / 'native'
+        for source in ('storekit/Sources/TTCStoreKit/Catalog.swift', 'ios/TTCBilling.swift'):
+            swift.write('\n' + (native / source).read_text())
 
 if __name__ == '__main__':
     install_billing(Path('ios/App/App'))

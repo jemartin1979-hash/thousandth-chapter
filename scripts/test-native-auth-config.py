@@ -156,6 +156,8 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'CapacitorFirebaseAuthentication/Facebook' in (root / 'ios/App/Podfile').read_text()
     delegate = (app / 'AppDelegate.swift').read_text()
     assert "bridge?.registerPluginInstance(TTCBilling())" in delegate
+    assert "enum TTCCatalog" in delegate and "TTCCatalog.purchase(" in delegate
+    assert "SKTestSession" not in delegate and not list(app.rglob('*.storekit'))
     assert "TTCBridgeViewController" in (app / "Base.lproj/Main.storyboard").read_text()
     assert 'import FBSDKCoreKit' in delegate
     assert delegate.index('if ApplicationDelegate.shared.application(app, open: url') < delegate.index('return ApplicationDelegateProxy.shared.application(app, open: url')

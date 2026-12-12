@@ -16,7 +16,7 @@ final class TTCBilling: CAPPlugin, CAPBridgedPlugin {
     let pluginMethods: [CAPPluginMethod] = ["products","purchase","restore","finish","manage"].compactMap {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
-    private let ids = ["ttc.premium.monthly","ttc.premium.annual","ttc.premium.lifetime"]
+    private let ids = TTCCatalog.ids
     private var updates: Task<Void, Never>?
     @MainActor private var purchasing = false
 
@@ -31,23 +31,11 @@ final class TTCBilling: CAPPlugin, CAPBridgedPlugin {
     }
     deinit { updates?.cancel() }
 
-    private func allowed(_ product: Product) -> Bool {
-        if product.id == ids[2] { return product.type == .nonConsumable }
-        guard product.type == .autoRenewable, let period = product.subscription?.subscriptionPeriod,
-              period.value == 1 else { return false }
-        return (product.id == ids[0] && period.unit == .month) ||
-               (product.id == ids[1] && period.unit == .year)
-    }
-
-    private func receipt(_ t: StoreKit.Transaction) -> [String:String] {
-        ["store":"app-store", "productId":t.productID, "token":String(t.id)]
-    }
-
     @objc func products(_ call: CAPPluginCall) {
         Task {
             do {
                 var prices: [String:String] = [:]
-                for product in try await Product.products(for: ids) where allowed(product) {
+                for product in try await TTCCatalog.products() {
                     prices[product.id] = product.displayPrice
                 }
                 call.resolve(["prices":prices])
@@ -64,17 +52,18 @@ final class TTCBilling: CAPPlugin, CAPBridgedPlugin {
             purchasing = true
             defer { purchasing = false }
             do {
-                guard let product = try await Product.products(for: [id]).first,
-                      allowed(product), product.id == id, product.displayPrice == call.getString("price") else {
+                guard let price = call.getString("price"),
+                      let product = try await Product.products(for: [id]).first else {
                     call.reject("Refresh pricing"); return
                 }
-                switch try await product.purchase(options: [.appAccountToken(token)]) {
-                case .success(.verified(let t)): call.resolve(["receipts":[receipt(t)]])
+                switch try await TTCCatalog.purchase(product, expectedID: id, price: price, account: token) {
+                case .success(.verified(let t)): call.resolve(["receipts":[TTCCatalog.receipt(t)]])
                 case .pending: call.resolve(["pending":true])
                 case .userCancelled: call.resolve(["cancelled":true])
                 default: call.reject("Unverified purchase")
                 }
-            } catch { call.reject("Purchase unavailable") }
+            } catch TTCCatalog.CatalogError.changed { call.reject("Refresh pricing") }
+            catch { call.reject("Purchase unavailable") }
         }
     }
 
@@ -87,14 +76,14 @@ final class TTCBilling: CAPPlugin, CAPBridgedPlugin {
                 catch { call.reject("Cannot sync purchases"); return }
                 for await result in StoreKit.Transaction.currentEntitlements {
                     if case .verified(let t) = result, ids.contains(t.productID) {
-                        found[t.id] = receipt(t)
+                        found[t.id] = TTCCatalog.receipt(t)
                     }
                 }
             }
             // Silent startup recovery never prompts the user to sign in to the App Store.
             for await result in StoreKit.Transaction.unfinished {
                 if case .verified(let t) = result, ids.contains(t.productID) {
-                    found[t.id] = receipt(t)
+                    found[t.id] = TTCCatalog.receipt(t)
                 }
             }
             call.resolve(["receipts":Array(found.values)])

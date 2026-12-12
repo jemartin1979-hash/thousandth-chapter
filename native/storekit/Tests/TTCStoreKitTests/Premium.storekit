@@ -1,0 +1,83 @@
+{
+  "identifier": "F012C299",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "99.99",
+      "familyShareable": false,
+      "internalID": "90000003",
+      "localizations": [
+        {
+          "description": "Unlimited books, cloud sync and library sharing.",
+          "displayName": "Lifetime Premium",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ttc.premium.lifetime",
+      "referenceName": "Lifetime Premium",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_storefront": "USA"
+  },
+  "subscriptionGroups": [
+    {
+      "id": "29000001",
+      "name": "TTC Premium",
+      "localizations": [],
+      "subscriptions": [
+        {
+          "displayPrice": "3.99",
+          "familyShareable": false,
+          "internalID": "90000001",
+          "localizations": [
+            {
+              "description": "Unlimited books, cloud sync and library sharing.",
+              "displayName": "Monthly Premium",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "ttc.premium.monthly",
+          "referenceName": "Monthly Premium",
+          "type": "RecurringSubscription",
+          "adHocOffers": [],
+          "codeOffers": [],
+          "groupNumber": 1,
+          "introductoryOffer": null,
+          "recurringSubscriptionPeriod": "P1M",
+          "subscriptionGroupID": "29000001",
+          "winBackOffers": []
+        },
+        {
+          "displayPrice": "39.99",
+          "familyShareable": false,
+          "internalID": "90000002",
+          "localizations": [
+            {
+              "description": "Unlimited books, cloud sync and library sharing.",
+              "displayName": "Annual Premium",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "ttc.premium.annual",
+          "referenceName": "Annual Premium",
+          "type": "RecurringSubscription",
+          "adHocOffers": [],
+          "codeOffers": [],
+          "groupNumber": 1,
+          "introductoryOffer": null,
+          "recurringSubscriptionPeriod": "P1Y",
+          "subscriptionGroupID": "29000001",
+          "winBackOffers": []
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

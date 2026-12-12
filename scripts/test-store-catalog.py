@@ -159,7 +159,7 @@ class Catalog(unittest.TestCase):
                     check['play_inventory'](NoContent(status))
 
     def test_native_and_backend_product_names_agree(self):
-        for path in ('native/android/TTCBilling.java','native/ios/TTCBilling.swift','functions-billing/stores.js'):
+        for path in ('native/android/TTCBilling.java','native/storekit/Sources/TTCStoreKit/Catalog.swift','functions-billing/stores.js'):
             for product in check['EXPECTED']:
                 self.assertIn(product, (ROOT/path).read_text())
 

@@ -337,7 +337,7 @@ exports.libraryConnections=onCall({region:'us-central1',secrets:[apiKey],maxInst
   const text='A member of The Thousandth Chapter ('+ownerEmail+') has invited you to connect with their library. Sign in with the account that received this email, open More → Sharing, and accept or decline the invitation. No library can be viewed from this email alone. The invitation expires after seven days. '+link+'\nIf you were not expecting this, you can ignore it.';
   try{const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-connection-'+attempt},body:JSON.stringify({from:'The Thousandth Chapter <notifications@thethousandthchapter.com>',to:[email],subject:'You have a library connection invitation — The Thousandth Chapter',text}),signal:AbortSignal.timeout(12000)});if(res.ok&&typeof (await res.json()).id==='string')return 'sent';return res.status>=500?'sending':'failed'}catch{return 'sending'}
  };
- return connectionHandler({db,Filter,FieldPath,HttpsError,project:()=>process.env.GCLOUD_PROJECT,notify,recipientAccount})(request);
+ return connectionHandler({db,Filter,FieldPath,HttpsError,project:()=>process.env.GCLOUD_PROJECT,notify,recipientAccount,readSubscriptionAccess})(request);
 });
 
 const communityCatalog=require('./community-catalog').service({
@@ -349,9 +349,9 @@ exports.ttcCatalogPropose=onCall({region:'us-central1',maxInstances:3,timeoutSec
 exports.ttcCatalogReview=onCall({region:'us-central1',maxInstances:1,timeoutSeconds:35},communityCatalog.review);
 
 // Account access comes from a private record written by store verification.
-const { resolveSubscriptionAccess } = require('./subscription-access');
+const { subscriptionAccessReader } = require('./subscription-access');
+const readSubscriptionAccess = subscriptionAccessReader(db);
 exports.getSubscriptionAccess = onCall({ region: 'us-central1' }, async request => {
   if (!request.auth?.uid) reject('unauthenticated', 'Sign in to check your subscription.');
-  const snapshot = await db.collection('subscriptionEntitlements').doc(request.auth.uid).get();
-  return resolveSubscriptionAccess(snapshot.data());
+  return readSubscriptionAccess(request.auth.uid);
 });

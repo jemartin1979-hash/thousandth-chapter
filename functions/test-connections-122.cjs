@@ -15,10 +15,11 @@ const db={
   const writes=[];
   const tx={
    get:async r=>({data:()=>records.get(r.path)}),
-   update:(r,value)=>writes.push([r.path,value])
+   update:(r,value)=>writes.push([r.path,value]),
+   delete:r=>writes.push([r.path,null])
   };
   const result=await work(tx);
-  for(const [p,v] of writes)records.set(p,{...records.get(p),...v});
+  for(const [p,v] of writes){if(v===null)records.delete(p);else records.set(p,{...records.get(p),...v});}
   return result;
  }
 };
@@ -40,5 +41,19 @@ const request=(uid,collections=['tbr','wishlist'])=>({auth:{uid,token:{email:uid
  records.set(path,{...records.get(path),status:'accepted'});
  records.set('approvedUsers/reader',{enabled:false});
  await assert.rejects(handler(request('owner',['owned'])),{code:'permission-denied'});
- console.log('PASS: owner-only shared-list updates, scope validation and rejected grant preservation');
+ records.set('approvedUsers/reader',{enabled:true});
+ const {subscriptionAccessReader}=require('./subscription-access');
+ const premiumHandler=connectionHandler({db,HttpsError,project:()=> 'thousandth-chapter-dev',readSubscriptionAccess:subscriptionAccessReader(db,()=>1000)});
+ const paid={plan:'annual',store:'app-store',environment:'production',revoked:false,paidThroughMs:1001};
+ await assert.rejects(premiumHandler(request('owner')),/requires Premium/);
+ records.set('subscriptionEntitlements/owner',paid);
+ await assert.rejects(premiumHandler(request('owner')),/Recipient access/);
+ records.set('subscriptionEntitlements/reader',paid);
+ assert.equal((await premiumHandler(request('owner'))).status,'updated');
+ records.set('subscriptionEntitlements/owner',{...paid,paidThroughMs:1000});
+ await assert.rejects(premiumHandler(request('owner')),/requires Premium/);
+ const revoke=request('owner');revoke.data.action='revoke';
+ assert.equal((await premiumHandler(revoke)).status,'revoked');
+ assert.equal(records.has(path),false);
+ console.log('PASS: shared-list scope, Premium access for both accounts, expiry, and revocation after expiry');
 })().catch(e=>{console.error(e);process.exitCode=1});

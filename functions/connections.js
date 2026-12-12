@@ -23,7 +23,7 @@ function projectBook(book,collections){
  }
  return result;
 }
-function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipientAccount,now=()=>Date.now()}){
+function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipientAccount,readSubscriptionAccess,now=()=>Date.now()}){
  const error=(code,message)=>{throw new HttpsError(code,message)};
  const root=db.collection('libraryConnectionsV1');
  const validId=id=>typeof id==='string'&&/^[a-f0-9]{64}$/.test(id);
@@ -31,6 +31,10 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
  const validEmail=email=>email.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
  const approval=uid=>db.doc('approvedUsers/'+uid);
  const isApproved=async(tx,uid)=>(await tx.get(approval(uid))).data()?.enabled===true;
+ const hasPremium=async(uid,tx)=>!readSubscriptionAccess||
+  (await readSubscriptionAccess(uid,tx)).premiumFeatures.includes('connectedLibraries');
+ const canConnect=async(tx,uid)=>await isApproved(tx,uid)&&await hasPremium(uid,tx);
+ const cleanupActions=new Set(['decline','revoke','leave']);
  const visible=(row,uid,emailHash)=>row.ownerUid===uid||(row.status==='pending'&&row.recipientHash===emailHash&&(!row.recipientUid||row.recipientUid===uid))||(row.status==='accepted'&&row.guestUid===uid);
  const publicConnection=(id,row,uid)=>({id,direction:row.ownerUid===uid?'outgoing':'incoming',status:row.status,libraryName:row.libraryName,ownerEmail:row.ownerEmail,recipientEmail:row.ownerUid===uid?row.recipientEmail:undefined,collections:row.collections,expiresAt:row.status==='pending'?row.expiresAt:0,emailStatus:row.ownerUid===uid?row.delivery?.status||'not-sent':null});
  // Reserve the shared transactional-mail budget before contacting the provider.
@@ -40,7 +44,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
   const attempt=randomUUID(),day=new Date(stamp).toISOString().slice(0,10);
   const reserved=await db.runTransaction(async tx=>{
    const row=(await tx.get(ref)).data();
-   if(!row||row.ownerUid!==uid||row.status!=='pending'||row.expiresAt<=stamp||!await isApproved(tx,uid))error('permission-denied','Invitation unavailable.');
+   if(!row||row.ownerUid!==uid||row.status!=='pending'||row.expiresAt<=stamp||!await canConnect(tx,uid))error('permission-denied','Invitation unavailable.');
    if(row.recipientUid){
     const choices=(await tx.get(db.doc('users/'+row.recipientUid+'/preferences/notifications'))).data();
     if(choices?.email_invitation===false){
@@ -51,7 +55,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
    const global=db.doc('invitationEmailLimits/global-'+day),actor=db.doc('libraryConnectionMailLimits/user-'+digest(uid)+'-'+day),recipient=db.doc('invitationEmailLimits/recipient-'+row.recipientHash);
    const [g,a,r]=await Promise.all([tx.get(global),tx.get(actor),tx.get(recipient)]);
    if((g.data()?.count||0)>=80||(a.data()?.count||0)>=10||(r.data()?.lastAt||0)+600000>stamp)return null;
-   if(row.recipientUid&&!await isApproved(tx,row.recipientUid))return null;
+   if(row.recipientUid&&!await canConnect(tx,row.recipientUid))return null;
    tx.set(global,{count:(g.data()?.count||0)+1,day},{merge:true});tx.set(actor,{count:(a.data()?.count||0)+1,day});tx.set(recipient,{lastAt:stamp});
    tx.update(ref,{delivery:{status:'sending',attempt,requestedAt:stamp}});
    return {email:row.recipientEmail,ownerEmail:row.ownerEmail,recipientUid:row.recipientUid};
@@ -68,6 +72,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
   const auth=request.auth,data=request.data||{},uid=auth?.uid,email=emailAddress(auth?.token?.email);
   if(!uid||auth.token.email_verified!==true||!validEmail(email))error('permission-denied','Sign in with a verified account.');
   if((await approval(uid).get()).data()?.enabled!==true)error('permission-denied','This account cannot use Connected Libraries.');
+  if(!cleanupActions.has(data.action)&&!await hasPremium(uid))error('permission-denied','Connected Libraries requires Premium.');
   const emailHash=digest(email),stamp=now();
   if(data.action==='invite'){
    const recipient=emailAddress(data.email),collections=COLLECTIONS.filter(k=>Array.isArray(data.collections)&&data.collections.includes(k));
@@ -77,8 +82,8 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
    const id=digest(uid+'|'+digest(recipient)),ref=root.doc(id),quota=db.doc('libraryConnectionLimits/'+digest(uid)+'-'+new Date(stamp).toISOString().slice(0,10));
    await db.runTransaction(async tx=>{
     const [grant,prior,budget,existing,prefs]=await Promise.all([tx.get(approval(uid)),tx.get(ref),tx.get(quota),tx.get(root.where('ownerUid','==',uid).limit(51)),tx.get(db.doc('users/'+uid+'/preferences/library'))]);
-    if(recipientUid&&!await isApproved(tx,recipientUid))error('failed-precondition','The address must belong to a verified, approved member.');
-    if(grant.data()?.enabled!==true)error('permission-denied','Account not approved.');
+    if(recipientUid&&!await canConnect(tx,recipientUid))error('failed-precondition','The address must belong to a verified, approved member.');
+    if(grant.data()?.enabled!==true||!await hasPremium(uid,tx))error('permission-denied','Connected Libraries requires an approved Premium account.');
     const old=prior.data();
     if(old&&(old.status==='accepted'||(old.status==='pending'&&old.expiresAt>stamp)))error('already-exists','A connection or active invitation already exists.');
     if((budget.data()?.count||0)>=10)error('resource-exhausted','Daily connection invitation limit reached.');
@@ -107,7 +112,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
     if(data.action==='leave'&&row.status==='accepted'&&row.guestUid===uid){tx.delete(ref);return {status:'removed'}}
     if(row.status!=='pending'||row.recipientHash!==emailHash||row.ownerUid===uid||row.expiresAt<=stamp)error('permission-denied','Invitation unavailable or expired.');
     if(data.action==='decline'){tx.delete(ref);return {status:'declined'}}
-    if(data.action!=='accept'||!await isApproved(tx,row.ownerUid))error('permission-denied','Connection unavailable.');
+    if(data.action!=='accept'||!await hasPremium(uid,tx)||!await canConnect(tx,row.ownerUid))error('permission-denied','Connection unavailable.');
     tx.update(ref,{status:'accepted',guestUid:uid,acceptedAt:stamp});return {status:'accepted'};
    });
   }
@@ -116,8 +121,8 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
    const next=COLLECTIONS.filter(k=>data.collections.includes(k));
    return db.runTransaction(async tx=>{
     const row=(await tx.get(ref)).data();
-    if(!row||row.ownerUid!==uid||row.status!=='accepted'||!row.guestUid||!await isApproved(tx,uid))error('permission-denied','Only the library owner can edit an accepted connection.');
-    if(!await isApproved(tx,row.guestUid))error('permission-denied','Recipient access is no longer valid.');
+    if(!row||row.ownerUid!==uid||row.status!=='accepted'||!row.guestUid||!await canConnect(tx,uid))error('permission-denied','Only the library owner can edit an accepted connection.');
+    if(!await canConnect(tx,row.guestUid))error('permission-denied','Recipient access is no longer valid.');
     tx.update(ref,{collections:next,scopeUpdatedAt:stamp});
     return {status:'updated',collections:next};
    });
@@ -142,7 +147,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
    }
    return db.runTransaction(async tx=>{
     const connection=(await tx.get(ref)).data();
-    if(!connection||connection.status!=='accepted'||connection.guestUid!==uid||connection.role!=='contributor'||!await isApproved(tx,uid)||!await isApproved(tx,connection.ownerUid))error('permission-denied','Contributor access is not active.');
+    if(!connection||connection.status!=='accepted'||connection.guestUid!==uid||connection.role!=='contributor'||!await canConnect(tx,uid)||!await canConnect(tx,connection.ownerUid))error('permission-denied','Contributor access is not active.');
     const selected=COLLECTIONS.filter(k=>Array.isArray(connection.collections)&&connection.collections.includes(k));
     if(!selected.length)error('permission-denied','No shared collections are available.');
     const target=db.doc('users/'+connection.ownerUid+'/books/'+data.bookId),snapshot=await tx.get(target);
@@ -162,7 +167,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
    const cursor=data.cursor;if(cursor!=null&&(typeof cursor!=='string'||!cursor.length||cursor.length>1500||cursor.includes('/')||cursor==='.'||cursor==='..'))error('invalid-argument','Invalid page.');
    return db.runTransaction(async tx=>{
     const row=(await tx.get(ref)).data();
-    if(!row||row.status!=='accepted'||row.guestUid!==uid||!await isApproved(tx,uid)||!await isApproved(tx,row.ownerUid))error('permission-denied','Connection unavailable.');
+    if(!row||row.status!=='accepted'||row.guestUid!==uid||!await canConnect(tx,uid)||!await canConnect(tx,row.ownerUid))error('permission-denied','Connection unavailable.');
     const selected=COLLECTIONS.filter(k=>Array.isArray(row.collections)&&row.collections.includes(k));
     if(!selected.length)error('permission-denied','No collections are currently shared.');
     const filters=selected.map(k=>Filter.where(k,'==',true));

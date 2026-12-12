@@ -44,4 +44,12 @@ function resolveSubscriptionAccess(entitlement, now = Date.now()) {
   };
 }
 
-module.exports = { resolveSubscriptionAccess };
+function subscriptionAccessReader(db, now = Date.now) {
+  return async (uid, transaction) => {
+    const ref = db.collection('subscriptionEntitlements').doc(uid);
+    const snapshot = transaction ? await transaction.get(ref) : await ref.get();
+    return resolveSubscriptionAccess(snapshot.data(), now());
+  };
+}
+
+module.exports = { resolveSubscriptionAccess, subscriptionAccessReader };

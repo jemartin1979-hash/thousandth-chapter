@@ -120,8 +120,53 @@ jobs:
           export NODE_PATH="$PWD/functions-billing/node_modules"
           functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node scripts/test-subscription-firestore-rules.cjs && node scripts/test-beta-rules-recovery.cjs"
           functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node functions-billing/migration-emulator.cjs"
+  # Postflight for the exact functions release completed before the rules validation denial.
+  # This push cannot deploy or alter any cloud resource. Retain the normal deploy path for future releases.
+  confirm-access:
+    if: github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'bfab9650f7568802349644d04a44e4b47ac26ed1'
+    needs: [verify, beta-migration]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Confirm unchanged deployed sources
+        run: |
+          test "$(git rev-parse HEAD^)" = 'bfab9650f7568802349644d04a44e4b47ac26ed1'
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/firebase-functions.yml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --prefix functions-push
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Confirm the reviewed subscription rules and all existing beta libraries
+        env:
+          EXPECTED_COHORT: 1cf3f6051e91a5b0a9a5806c9a931a438f196f4b6ebef61ba264551345e5e5fd
+        run: |
+          export NODE_PATH="$PWD/functions-push/node_modules"
+          python3 -B - <<'PY'
+          import runpy
+          checks = runpy.run_path("scripts/check-beta-rules.py")
+          checks["check_files"]()
+          if checks["classify"](checks["live_rules"]()) != checks["TARGET"]:
+              raise SystemExit("Subscription policy is not yet active")
+          checks["check_callables"]()
+          PY
+          node scripts/verify-beta-grants.cjs
+          node scripts/inspect-library-coverage.cjs --require-active
+          python3 -B scripts/verify-recovery-copy.py
   deploy:
-    if: github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
+    if: github.event.before != 'bfab9650f7568802349644d04a44e4b47ac26ed1' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
     needs: [verify, beta-migration]
     runs-on: ubuntu-latest
     timeout-minutes: 60

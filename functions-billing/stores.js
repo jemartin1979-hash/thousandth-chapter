@@ -95,7 +95,9 @@ async function verifyApple({ api, decode, decodeRenewal }, input, uid, mode, now
       Number.isSafeInteger(renewal.gracePeriodExpiresDate) && renewal.gracePeriodExpiresDate > t.expiresDate);
     return { id, plan, paidThroughMs:t.expiresDate, revoked:false, graceUntilMs:renewal.gracePeriodExpiresDate };
   }
-  return { id, plan, paidThroughMs:t.expiresDate, revoked:revoked ||
+  return { id, plan, paidThroughMs:t.expiresDate,
+    ...(!revoked && current.status === Status.BILLING_RETRY ? {billingRetry:true} : {}),
+    revoked:revoked ||
     (current.status !== Status.ACTIVE && t.expiresDate > now) };
 }
 
@@ -142,6 +144,7 @@ async function verifyPlay(request, input, uid, mode, now) {
   const grace = !lifetime && data.subscriptionState === 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD';
   return { id:token, plan, paidThroughMs, revoked,
     ...(grace ? {graceUntilMs:paidThroughMs} : {}),
+    ...(!lifetime && data.subscriptionState === 'SUBSCRIPTION_STATE_ON_HOLD' ? {billingRetry:true} : {}),
     replaces: !lifetime && !revoked && data.linkedPurchaseToken || null,
     acknowledge:ack ? () => request((lifetime ? 'products' : 'subscriptions') + '/' +
       productId + '/tokens/' + encodeURIComponent(token) + ':acknowledge', 'POST') : null };

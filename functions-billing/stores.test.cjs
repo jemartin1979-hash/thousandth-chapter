@@ -199,3 +199,30 @@ test('Play day-five recovery uses original renewal dates for both plans, with no
     assert.equal(accessAt(await lookup('ON_HOLD',end),'google-play',pay).tier,'free');
   }
 });
+
+test('Store retry after grace stays scheduled past day 45 without extending Premium',async()=>{
+  const day50=now+50*dayMs;
+  const retry=await checkApple(appleApi({},{expiresDate:now-1},3));
+  const hold=await checkPlay({subscriptionState:'SUBSCRIPTION_STATE_ON_HOLD',
+    lineItems:[{productId:annual,expiryTime:new Date(now-1).toISOString()}]});
+  for(const [store,row,mode] of [['app-store',retry,'free'],['google-play',hold,'annual-read-only']]){
+    assert.equal(row.billingRetry,true);
+    assert.equal(nextCheck(row,now),now+15*60000);
+    assert.equal(nextCheck(row,day50),day50+3600000);
+    assert.equal(nextCheck({...row,superseded:true},day50),null);
+    const access=accessAt(row,store,day50);
+    assert.equal(access.mobileLibrary,mode);
+    assert.equal(access.tier,'free');
+    assert.equal(access.canUseWeb,false);
+    assert.equal(access.graceStore,undefined);
+    assert.equal(access.canExportFullCollectionCsv,true);
+  }
+  const expiredApple=await checkApple(appleApi({},{expiresDate:now-1},2));
+  const expiredPlay=await checkPlay({subscriptionState:'SUBSCRIPTION_STATE_EXPIRED',
+    lineItems:[{productId:annual,expiryTime:new Date(now-1).toISOString()}]});
+  for(const expired of [expiredApple,expiredPlay]){
+    assert.equal(expired.billingRetry,undefined);
+    assert.equal(nextCheck(expired,day50),null);
+  }
+  assert.throws(()=>receipt({...play,billingRetry:true}),InvalidPurchase);
+});

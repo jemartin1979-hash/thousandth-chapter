@@ -31,6 +31,9 @@ function nextCheck(row, now) {
   if (row.revoked && row.plan === 'lifetime') return null;
   if (row.plan === 'lifetime') return now + 6 * 60 * minute;
   if (row.graceUntilMs > now) return Math.min(row.graceUntilMs, now + 5 * minute);
+  // A store can still recover a payment after the normal expired-record window.
+  // This scheduling flag stays in the private ledger and never authorizes access.
+  if (row.billingRetry === true) return now + (now - cutoff(row) < day ? 15 : 60) * minute;
   if (row.paidThroughMs > now) return Math.min(row.paidThroughMs, now + 4 * 60 * minute);
   // Allow for delayed renewals, then stop querying expired tokens.
   if (now - cutoff(row) > 45 * day) return null;
@@ -69,6 +72,7 @@ function ledger(db, clock = Date.now) {
       const { plan, paidThroughMs, revoked, input } = entry;
       const row = { uid, environment, store, checkedAt, plan, paidThroughMs, revoked, input:input || null };
       if (entry.graceUntilMs != null) row.graceUntilMs = entry.graceUntilMs;
+      if (entry.billingRetry === true) row.billingRetry = true;
       row.nextCheckMs = tester || environment !== 'production' ? null : nextCheck(row, now);
       if (entry.acknowledge) row.nextCheckMs = Math.min(row.nextCheckMs ?? Infinity,now + 2 * minute);
       tx.set(doc,row);

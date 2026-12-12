@@ -106,6 +106,22 @@ const { subscriptionAccessReader } = require('../functions/subscription-access')
     now = paid.paidThroughMs;
     assert.equal((await access(other)).mobileLibrary,'annual-read-only');
     console.log('PASS: verified grace cutoff, recovery on the original term, and normal expiry');
+    // The store still reports payment attempts on day 50. Keep checking even
+    // though the reader has only archive rights during the hold.
+    now+=50*86400000;
+    await records.verify(other,overdue,'production',async()=>({...paid,billingRetry:true}));
+    const waiting=await history.docs[0].ref.get();
+    assert.equal(waiting.data().nextCheckMs,now+3600000);
+    assert.equal(waiting.data().billingRetry,true);
+    assert.equal((await sub.get()).data().billingRetry,undefined);
+    assert.equal((await access(other)).mobileLibrary,'annual-read-only');
+    now+=3600000;
+    const recovered={...paid,paidThroughMs:now+365*86400000};
+    await records.refresh('production',async input=>input.token===overdue.token?recovered:Promise.reject(Error('offline')));
+    assert.equal((await history.docs[0].ref.get()).data().billingRetry,undefined);
+    assert.equal((await access(other)).paidThroughMs,recovered.paidThroughMs);
+    assert.equal((await access(other)).tier,'premium');
+    console.log('PASS: day-50 store retry preserves archive rights until verified recovery');
     console.log('PASS: atomic acknowledgement, account binding, sandbox, duplicate restores, beta, renewal, replacement and revocation');
   } finally { await deleteApp(app); }
 })().catch(e=>{console.error(e);process.exitCode=1});

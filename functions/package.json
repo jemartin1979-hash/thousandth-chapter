@@ -6,7 +6,7 @@
     "node": "22"
   },
   "scripts": {
-    "test": "node test.cjs && node test-optional-alerts.cjs && node test-shared-cover-projection.cjs"
+    "test": "node test.cjs && node test-optional-alerts.cjs && node test-shared-cover-projection.cjs && node test-community-catalog.cjs && node test-connections-122.cjs && node test-contributor-122.cjs && node --test test-subscription-access.cjs test-free-scan-usage.cjs test-expired-library.cjs"
   },
   "dependencies": {
     "firebase-admin": "^13.0.0",

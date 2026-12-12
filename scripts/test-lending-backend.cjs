@@ -5,7 +5,7 @@ const {connectionHandler}=require('../functions/connections');
 class HttpsError extends Error{constructor(code,message){super(message);this.code=code}}
 let stamp=Date.parse('2026-12-08T15:00:00Z');
 const conn='a'.repeat(64),conn2='b'.repeat(64),copy={title:'Example book',author:'Author',isbn:'9780306406157',owned:true,lendable:true,format:'Hardcover',notes:'private',signaturePhoto:'private'};
-const rel={ownerUid:'owner',guestUid:'reader',ownerEmail:'owner@example.org',recipientEmail:'reader@example.org',libraryName:'Owner Library',status:'accepted',collections:['owned']};
+const rel={borrowingAllowed:true,ownerUid:'owner',guestUid:'reader',ownerEmail:'owner@example.org',recipientEmail:'reader@example.org',libraryName:'Owner Library',status:'accepted',collections:['owned']};
 const state=new Map([['approvedUsers/owner',{enabled:true}],['approvedUsers/reader',{enabled:true}],['approvedUsers/other',{enabled:true}],['libraryConnectionsV1/'+conn,rel],['libraryConnectionsV1/'+conn2,{...rel,guestUid:'other'}],['users/owner/books/copy1',copy],['users/owner/books/digital',{...copy,format:'eBook'}],['users/owner/books/closed',{...copy,lendable:false}],['users/owner/books/borrowed',{...copy,borrowed:true}],['users/owner/preferences/library',{libraryName:'Owner Library'}]]);
 const clone=x=>x===undefined?undefined:structuredClone(x);
 function doc(path){return {path,id:path.split('/').at(-1),get:async()=>snap(path),delete:async()=>state.delete(path)}}
@@ -31,6 +31,12 @@ state.set('users/reader/preferences/library',{userProfile:{firstName:'Borrowing'
 const notices=[];
 (async()=>{
  assert(canLend(copy));assert(!canLend({...copy,borrowed:true}));assert(!canLend({...copy,format:'Audiobook'}));
+ const freeUser=lendingService({db,HttpsError,project:()=> 'thousandth-chapter-dev',now:()=>stamp,
+  readSubscriptionAccess:async()=>({premiumFeatures:[]})});
+ state.set('libraryConnectionsV1/'+conn,{...rel,borrowingAllowed:undefined});
+ await assert.rejects(req('reader',conn,'copy1','request-reader-optin'),/not enabled borrowing/);
+ state.set('libraryConnectionsV1/'+conn,rel);
+ await assert.rejects(freeUser.callable({auth:token('reader'),data:{action:'loanRequest',connectionId:conn,bookId:'copy1',requestId:'request-reader-free'}}),/Premium/);
  await assert.rejects(req('other',conn,'copy1','request-other-001'),{code:'permission-denied'});
  await assert.rejects(req('reader',conn,'digital','request-digital-01'),{code:'failed-precondition'});
  await assert.rejects(req('reader',conn,'closed','request-closed-01'),{code:'failed-precondition'});
@@ -75,7 +81,11 @@ const notices=[];
  await act('reader',id,'loanReturnRequest');await act('owner',id,'loanConfirmReturn');
  assert.equal(row(id).status,'returned');assert(!state.has('libraryLoanLocksV1/'+lockId('owner','copy1')));
  assert.equal((await list('reader','borrowing')).loans[0].status,'returned');
- await call('reader',{action:'loanClearHistory',direction:'borrowing'});assert.equal((await list('reader','borrowing')).loans.length,0);assert.equal((await list('owner','lending')).loans[0].status,'returned');assert.equal(row(id).status,'returned');
+ assert.equal((await freeUser.callable({auth:token('reader'),data:{action:'loanList',direction:'borrowing'}})).loans.length,0);
+ await assert.rejects(freeUser.callable({auth:token('reader'),data:{action:'loanGet',id}}),/Premium/);
+ await assert.rejects(freeUser.callable({auth:token('reader'),data:{action:'loanClearHistory',direction:'borrowing'}}),/Premium/);
+ await call('reader',{action:'loanClearHistory',direction:'borrowing'});
+ await assert.rejects(call('reader',{action:'loanGet',id}),/unavailable/);assert.equal((await list('reader','borrowing')).loans.length,0);assert.equal((await list('owner','lending')).loans[0].status,'returned');assert.equal(row(id).status,'returned');
  await service.flush(async x=>notices.push(x));assert.equal(notices.filter(x=>x.kind==='loanChanged'&&x.uid==='owner').length,1,'return request survives confirmation');assert.equal(notices.filter(x=>x.kind==='loanChanged'&&x.uid==='reader').length,3,'return confirmation reaches borrower');
  const r2=await req('other',conn2,'copy1','request-other-003');await act('owner',r2.id,'loanDecline');
  await service.flush(async x=>notices.push(x));assert.equal(notices.filter(x=>x.kind==='loanRequest'&&x.uid==='owner').length,2,'rapid decline preserves request alert');assert.equal(notices.filter(x=>x.kind==='loanChanged'&&x.uid==='other').length,1);

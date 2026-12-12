@@ -18,6 +18,7 @@ class HttpsError extends Error {
 
 function setup(offers = {}, overrides = {}) {
   const docs = new Map([['approvedUsers/tester', {enabled: true}],
+    ['subscriptionEntitlements/tester', {store:'google-play', environment:'production', plan:'lifetime', revoked:false}],
     [FEATURE_DOCUMENT, {flags: {...DEFAULT_FLAGS, replacementLookup: true}, revision: 1}]]);
   const calls = [];
   const db = {
@@ -103,6 +104,24 @@ test('only authenticated, verified, enabled users in the configured project can 
   await assert.rejects(handle({data, auth}), {code: 'permission-denied'});
   assert.equal(calls.length, 0);
   await assert.rejects(setup({}, {project: () => 'other'}).query({}), {code: 'failed-precondition'});
+});
+
+test('Free, expired, unverified and revoked plans cannot spend budget or read a pricing key', async () => {
+  const active = {store:'app-store', environment:'production', plan:'monthly', revoked:false, paidThroughMs:Date.parse(quotedAt)+10000};
+  for (const plan of [undefined, {...active, paidThroughMs:Date.parse(quotedAt)}, {...active, plan:'annual', paidThroughMs:1},
+      {...active, revoked:true}, {...active, store:'unverified'}]) {
+    let secrets = 0;
+    const {query, docs, calls} = setup({}, {apiKey: () => { secrets++; return key; }});
+    docs.set('subscriptionEntitlements/tester', plan);
+    await assert.rejects(query({}), {code:'permission-denied'});
+    assert.equal(secrets, 0);
+    assert.equal(calls.length, 0);
+    assert.equal([...docs.keys()].some(path => path.startsWith('replacementQuoteLimitsV1/')), false);
+  }
+  const {query, docs, calls} = setup();
+  docs.set('subscriptionEntitlements/tester', active);
+  await query({});
+  assert.equal(calls.length, 1);
 });
 
 test('user and shared pricing budgets reserve before lookup and reset by UTC day', async () => {

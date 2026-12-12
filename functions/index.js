@@ -3,7 +3,7 @@ const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { defineSecret } = require('firebase-functions/params');
 const { initializeApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { getFirestore, FieldValue, FieldPath } = require('firebase-admin/firestore');
 const { randomUUID, createHash } = require('node:crypto');
 initializeApp();
 const {requireOwner,testerByEmail} = require('./beta-owner');
@@ -12,7 +12,7 @@ const apiKey = defineSecret('RESEND_API_KEY');
 const db = getFirestore();
 const DAY = 86400000, COOLDOWN = 600000, MAX_USER = 10, MAX_GLOBAL = 80;
 const hash = s => createHash('sha256').update(s).digest('hex');
-const reject = (code, text) => { throw new HttpsError(code, text); };
+const reject = (code, text, details) => { throw new HttpsError(code, text, details); };
 exports.sendInvitation = onCall({region:'us-central1', secrets:[apiKey], maxInstances:2, timeoutSeconds:30}, async request => {
   if (process.env.GCLOUD_PROJECT !== 'thousandth-chapter-dev') reject('failed-precondition','Development project only.');
   const auth = request.auth;
@@ -328,5 +328,25 @@ exports.libraryConnections=onCall({region:'us-central1',secrets:[apiKey],maxInst
   const text='A member of The Thousandth Chapter ('+ownerEmail+') has invited you to connect with their library. Sign in with the account that received this email, open More → Sharing, and accept or decline the invitation. No library can be viewed from this email alone. The invitation expires after seven days. '+link+'\nIf you were not expecting this, you can ignore it.';
   try{const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-connection-'+attempt},body:JSON.stringify({from:'The Thousandth Chapter <notifications@thethousandthchapter.com>',to:[email],subject:'You have a library connection invitation — The Thousandth Chapter',text}),signal:AbortSignal.timeout(12000)});if(res.ok&&typeof (await res.json()).id==='string')return 'sent';return res.status>=500?'sending':'failed'}catch{return 'sending'}
  };
- return connectionHandler({db,Filter,FieldPath,HttpsError,project:()=>process.env.GCLOUD_PROJECT,notify,recipientAccount})(request);
+ return connectionHandler({db,Filter,FieldPath,HttpsError,project:()=>process.env.GCLOUD_PROJECT,notify,recipientAccount,readSubscriptionAccess})(request);
 });
+
+// Account access comes from a private record written by store verification.
+const { subscriptionAccessReader } = require('./subscription-access');
+const readSubscriptionAccess = subscriptionAccessReader(db);
+const scans = require('./free-scan-usage').freeScanUsage({ db, readAccess: readSubscriptionAccess, reject });
+
+const communityCatalog=require('./community-catalog').service({
+ readAccess:scans.access,
+ db,HttpsError,project:()=>process.env.GCLOUD_PROJECT,
+ ownerCheck:request=>requireOwner(request,{auth:getAuth(),db,fail:reject})
+});
+exports.ttcCatalogLookup=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:20},communityCatalog.lookup);
+exports.ttcCatalogPropose=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:20},communityCatalog.proposeOwnBook);
+exports.ttcCatalogReview=onCall({region:'us-central1',maxInstances:1,timeoutSeconds:35},communityCatalog.review);
+
+exports.getSubscriptionAccess = onCall({ region: 'us-central1' }, scans.access);
+exports.claimFreeIsbnScan = onCall({ region: 'us-central1' }, scans.claim);
+
+exports.getExpiredLibraryPage = onCall({region:'us-central1', maxInstances:3, timeoutSeconds:60},
+  require('./expired-library').expiredLibrary({db, FieldPath, readAccess:readSubscriptionAccess, reject}));

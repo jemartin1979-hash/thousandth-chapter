@@ -177,12 +177,21 @@ def play_inventory(session):
                     grace = label(terms.get('gracePeriodDuration') or 'unset')
                     print('Play subscription',label(item['productId']),'grace',grace,
                           'verified' if grace == 'P5D' else 'check requested five days')
-                    available = us.get('newSubscriberAvailability') is True
+                    option = 'base plan ' + label(plan.get('basePlanId') or 'unknown')
+                    configured = [r for r in regions if r.get('newSubscriberAvailability') is True]
                 else:
                     period = 'BUY' if 'buyOption' in plan else 'OTHER'
-                    available = us.get('availability') == 'AVAILABLE'
-                options.append((period, plan['state'], cents, 'base plan' if recurring else 'one-time',
-                                'US enabled' if available else 'US unavailable'))
+                    option = 'purchase option ' + label(plan.get('purchaseOptionId') or 'unknown')
+                    if period == 'BUY':
+                        option += ' (multiple quantities)' if plan['buyOption'].get('multiQuantityEnabled') else ' (single quantity)'
+                    configured = [r for r in regions if r.get('availability') == 'AVAILABLE']
+                # A regional flag can be true on a draft. Only the plan state tells
+                # us whether this is an activated option.
+                coverage = 'US configured' if us in configured else 'US excluded'
+                coverage += f' | regions configured {len(configured)}'
+                if plan['state'] == 'DRAFT':
+                    coverage += ' | inactive draft'
+                options.append((period, plan['state'], cents, option, coverage))
             records.append((item['productId'], options))
     if failure:
         raise failure

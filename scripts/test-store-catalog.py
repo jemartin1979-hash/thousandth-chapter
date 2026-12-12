@@ -103,6 +103,30 @@ class Catalog(unittest.TestCase):
         self.assertIn('grace P5D verified',report.getvalue())
         self.assertIn('US price mismatch',report.getvalue())
         self.assertIn('Play missing '+monthly,report.getvalue())
+        self.assertEqual(report.getvalue().count('inactive draft'), 1)
+
+    def test_draft_coverage_is_separate_from_activation(self):
+        fixture = Session({
+            'subscriptions':[{'packageName':package, 'productId':monthly, 'basePlans':[{
+                'basePlanId':'monthly', 'state':'DRAFT',
+                'autoRenewingBasePlanType':{'billingPeriodDuration':'P1M','gracePeriodDuration':'P5D'},
+                'regionalConfigs':[{'regionCode':'CA','newSubscriberAvailability':False},
+                    {'regionCode':'US','newSubscriberAvailability':True,
+                     'price':{'currencyCode':'USD','units':'3','nanos':990000000}}]}]}],
+            'oneTimeProducts':[{'packageName':package, 'productId':lifetime, 'purchaseOptions':[{
+                'purchaseOptionId':'lifetime', 'state':'DRAFT', 'buyOption':{'multiQuantityEnabled':False},
+                'regionalPricingAndAvailabilityConfigs':[{'regionCode':'CA','availability':'NO_LONGER_AVAILABLE'},
+                    {'regionCode':'US','availability':'AVAILABLE',
+                     'price':{'currencyCode':'USD','units':'99','nanos':990000000}}]}]}],
+        })
+        with contextlib.redirect_stdout(StringIO()) as report:
+            check['inventory']('Play',check['play_inventory'](fixture))
+        output = report.getvalue()
+        self.assertEqual(output.count('US configured | regions configured 1 | inactive draft'), 2)
+        self.assertIn('base plan monthly', output)
+        self.assertIn('grace P5D verified', output)
+        self.assertIn('purchase option lifetime (single quantity)', output)
+        self.assertNotIn('US enabled', output)
 
     def test_incomplete_or_unexpected_is_not_empty(self):
         for payload in [{'nextPageToken':'more'},{'error':{}},{'subscriptions':[{'packageName':'other'}]}]:

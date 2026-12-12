@@ -63,6 +63,7 @@ elif phase == 'android':
     assert PACKAGE in gradle.read_text()
     with gradle.open('a', encoding='utf-8') as f:
         f.write("\ndependencies { implementation 'com.google.android.play:app-update:2.1.0' }\n")
+        f.write("\ndependencies { implementation 'com.android.billingclient:billing:8.3.0' }\n")
     replace_once(gradle, r'(?m)^\s*versionCode\s+\d+\s*$', f'\n        versionCode {code}')
     replace_once(gradle, r'(?m)^\s*versionName\s+["\'][^"\']+["\']\s*$', f'\n        versionName "{version}"')
     replace_once(Path('android/variables.gradle'), r'(?m)(\bminSdkVersion\s*=\s*)\d+', r'\g<1>24')
@@ -72,11 +73,11 @@ elif phase == 'android':
     replace_once(Path('android/gradle/wrapper/gradle-wrapper.properties'), r'gradle-[0-9.]+-(all|bin)\.zip', r'gradle-8.11.1-\1.zip')
     dest = root/'src/main/java/com/thethousandthchapter/app'
     dest.mkdir(parents=True, exist_ok=True)
-    for name in ('MainActivity.java', 'TTCUpdater.java', 'TTCPlayUpdater.java', 'TTCAccountAuth.java'):
+    for name in ('MainActivity.java', 'TTCUpdater.java', 'TTCPlayUpdater.java', 'TTCBilling.java', 'TTCAccountAuth.java'):
         s = (Path('native/android')/name).read_text().replace('com.thousandthchapter.library', PACKAGE)
         if name == 'MainActivity.java':
             assert 'registerPlugin(TTCUpdater.class);' in s
-            s = s.replace('registerPlugin(TTCUpdater.class);', 'registerPlugin(TTCUpdater.class);\n        registerPlugin(TTCPlayUpdater.class);')
+            s = s.replace('registerPlugin(TTCUpdater.class);', 'registerPlugin(TTCUpdater.class);\n        registerPlugin(TTCPlayUpdater.class);\n        registerPlugin(TTCBilling.class);')
         if name == 'TTCUpdater.java':
             marker = '    @PluginMethod\n    public void openDownload'
             assert marker in s

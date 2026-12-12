@@ -1,0 +1,39 @@
+name: StoreKit bridge compile
+on:
+  push:
+    branches: ['work-v1.23.*', 'candidate-v1.23.*']
+    paths:
+      - 'native/ios/TTCBilling.swift'
+      - 'scripts/install_ios_billing.py'
+      - 'scripts/configure-ios-testflight.py'
+      - '.github/workflows/billing-ios-check.yml'
+      - 'package-lock.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  storekit:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Compile the StoreKit plugin in an unsigned Capacitor simulator shell
+        run: |
+          set -euo pipefail
+          mkdir ios
+          tar -xzf node_modules/@capacitor/cli/assets/ios-pods-template.tar.gz -C ios
+          python3 -B scripts/install_ios_billing.py
+          cd ios/App
+          mkdir -p App/public
+          echo '{}' > App/capacitor.config.json
+          echo '<widget/>' > App/config.xml
+          pod install
+          xcodebuild -quiet -workspace App.xcworkspace -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 CODE_SIGNING_ALLOWED=NO build

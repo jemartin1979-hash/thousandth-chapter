@@ -1,7 +1,7 @@
 name: Compile Android sources with synthetic configuration
 on:
   push:
-    branches: [candidate-v1.21.0, candidate-v1.21.1, candidate-v1.21.2, candidate-v1.21.3]
+    branches: [candidate-v1.21.0, candidate-v1.21.1, candidate-v1.21.2, candidate-v1.21.3, 'work-v1.23.*']
 permissions:
   contents: read
 jobs:
@@ -28,7 +28,7 @@ jobs:
       - name: Verify separation from actual release validation
         run: |
           set -euo pipefail
-          test "$GITHUB_REF_NAME" = "candidate-v$(node -p "require('./package.json').version")"
+          [[ "$GITHUB_REF_NAME" == work-v1.23.* ]] || test "$GITHUB_REF_NAME" = "candidate-v$(node -p "require('./package.json').version")"
           echo "::notice::Synthetic configuration only: source compilation does not authorize release or verify any identity provider."
           python3 -B scripts/test-native-candidate-gate.py
       - name: Install and validate the complete application source

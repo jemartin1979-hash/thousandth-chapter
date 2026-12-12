@@ -1,0 +1,47 @@
+# Premium billing for v1.23.0
+
+Checkout ships disabled. This branch creates no products, charges, tester grants or deployments. Keep the existing production rules in place until approved users have the intended entitlements and the migration has been tested.
+
+## Store setup
+
+Use the existing iOS bundle and Google Play package `com.thethousandthchapter.app`. The identifiers below are proposed and must match both stores before enabling sales. The app displays localized prices from the store. All three plans unlock the same Premium features.
+
+| Product ID | Planned US price | Apple | Google Play |
+| --- | --- | --- | --- |
+| `ttc.premium.monthly` | $3.99/month | Auto-renewable, one month | One monthly auto-renewing base plan |
+| `ttc.premium.annual` | $39.99/year | Auto-renewable, one year | One annual auto-renewing base plan |
+| `ttc.premium.lifetime` | $99.99 once | Non-consumable | One-time product, never consumed |
+
+Use one Apple subscription group. The first version offers regular prices with no trials or introductory offers. Leave family sharing off. Active subscribers see management and restore actions to avoid selling a second subscription. If the subscription originated on another platform, the app names the store where it can be managed. Granting tester Lifetime does not cancel an existing store subscription.
+
+## Server configuration
+
+The separate billing codebase uses Node 22 and `firebase.billing.json`. It exposes two authenticated callables in us-central1 and a scheduled verifier. It also needs the main, push and pricing packages with the same subscription policy and the reviewed `firestore.subscriptions.rules`. Keep private purchase records outside the user library. Use an isolated Firebase project and store test accounts for purchase testing.
+
+- Set `TTC_BILLING_MODE` to `off` (default), `sandbox` or `production`. Sandbox accepts only Apple Sandbox and Play test orders. It verifies the order and exercises finish or acknowledgement without writing production access. Test Premium library access with separate test grants. Keep the renewal worker running for existing customers even when sales are paused. To pause new checkout while continuing restores and renewal checks, clear a production policy URL and redeploy.
+- Set `TTC_BILLING_PRIVACY_URL` and `TTC_BILLING_TERMS_URL` to the published HTTPS pages under thethousandthchapter.com. Confirm both open from the native apps. New production purchases stay hidden until both are configured.
+- Store `TTC_APPLE_BILLING` in Firebase Secret Manager as JSON. Its keys are `key` (App Store Connect In-App Purchase private key in PEM format), `keyId`, `issuerId`, `appAppleId` (numeric Apple app ID) and `roots` (array of base64 DER [Apple root certificates](https://www.apple.com/certificateauthority/)). Bind it to verification and scheduled refresh only. Do not put signing material in app assets or the repository. Use the [Apple server library](https://github.com/apple/app-store-server-library-node) for signed transaction verification with certificate checks.
+- Enable Android Publisher API access for the billing runtime service account. Grant it the permissions required to read purchases and acknowledge subscriptions and one-time products for this app in Play Console. The code uses application default credentials. Check the [Play integration guidance](https://developer.android.com/google/play/billing/integrate) for purchase lifecycle testing.
+- Run `npm --prefix functions-billing ci` and `npm --prefix functions-billing test`. Use the subscription workflow to run the Firestore emulator, actual app screens with mocked store calls, and the remaining regression suite. The Android source job uses synthetic configuration. The simulator job compiles the plugin in the Capacitor shell. The normal signed release checks remain separate.
+
+## Selected beta testers
+
+A verified, approved TTC account can receive a server-issued Lifetime grant. Confirm the selected tester and UID against the owner-approved beta roster or legacy accepted invitation before issuing the grant. Approval for ordinary sign-in never grants Lifetime. Review a dry run with `node functions-billing/tester.cjs PROJECT_ID UID grant`. Add `--apply` only for a confirmed grant. The same operator command accepts `revoke` to remove the beta grant while preserving store purchases. This utility uses administrator credentials and has no client endpoint.
+
+Tester Lifetime includes web and mobile access as an explicit exception to the paid web rule. Reopening the library loads the new plan and preserves the mobile transfer review. Provision and verify existing testers before enforcing the new cloud rules.
+
+## Verification and recovery
+
+A server-derived account UUID accompanies each purchase. A client sends the provider, product ID and transaction ID or token. The server checks the authenticated UID against the provider response and derives the plan and duration there. Apple subscription checks use the newest signed transaction for the original transaction ID. Play checks the package-scoped purchase API and retires replaced tokens. The private ledger binds each order to one UID. The projection in `subscriptionEntitlements` contains no receipt.
+
+A Google order is acknowledged after the transaction commits. Apple finishes after a verified server response. Restore Purchases never starts checkout. Unfinished orders are retried on launch and foregrounding. A successful restore offers a deliberate reopen so a background transaction cannot close an editor. Network failures preserve the last verified term without extending it.
+
+The scheduled worker polls every five minutes, up to 100 due orders per run. It rechecks active subscriptions every four hours or at expiration, Lifetime every six hours and expired subscriptions for up to 45 days. Refunds and renewals can take until the next successful check to appear. Monitor due-order backlog and verification failures. Store notifications are not configured. Access ends at the verified paid-through date. Do not enable Apple billing grace periods without adding signed renewal-info handling.
+
+## Device acceptance before release
+
+1. In the isolated environment, check all localized prices, store account changes, canceled checkout and a pending approval. Verify no customer data appears in logs.
+2. Exercise one purchase of each type with test accounts on physical iPhone, iPad and Android devices. Disconnect after checkout, relaunch, restore twice and confirm a different TTC account cannot claim the purchase.
+3. Verify renewals, refunds, expiration, subscription management and successful acknowledgement in each store. Confirm a sandbox purchase never grants a production entitlement.
+4. Use test grants to verify cross-device access, explicit local transfer, Monthly return to 20 editable books, Annual read-only access, full CSV export, five saved ISBN scans and edits at both Free limits.
+5. Confirm selected beta accounts receive Lifetime and keep their existing cloud libraries. Sign in with an ordinary approved account and verify Free restrictions. Complete the full native release checks before distribution.

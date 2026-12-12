@@ -13,6 +13,12 @@ initializeApp();
 const db = getFirestore(), records = ledger(db);
 const apple = defineSecret('TTC_APPLE_BILLING');
 const environment = defineString('TTC_BILLING_MODE', { default:'off' });
+const privacy = defineString('TTC_BILLING_PRIVACY_URL', { default:'' });
+const terms = defineString('TTC_BILLING_TERMS_URL', { default:'' });
+function publicPage(param) {
+  const url = param.value();
+  return /^https:\/\/(?:www\.)?thethousandthchapter\.com\/[^\s]+$/.test(url) ? url : null;
+}
 const options = { region:'us-central1', timeoutSeconds:60, maxInstances:10 };
 function mode() {
   const value = environment.value();
@@ -39,8 +45,10 @@ exports.getBillingOptions = onCall(options,async req => {
   const current = (await db.doc('subscriptionEntitlements/'+uid).get()).data();
   const entitled = current?.environment === 'production' && active(current,Date.now());
   const enabled = ['production','sandbox'].includes(environment.value());
-  return { enabled, sandbox:environment.value() === 'sandbox', accountToken:accountToken(uid),
-    products:enabled && !entitled ? catalog : {}, plan:entitled ? current.plan : null,
+  const privacyUrl = publicPage(privacy), termsUrl = publicPage(terms);
+  const checkout = enabled && (environment.value() === 'sandbox' || !!(privacyUrl && termsUrl));
+  return { enabled, privacyUrl, termsUrl, sandbox:environment.value() === 'sandbox', accountToken:accountToken(uid),
+    products:checkout && !entitled ? catalog : {}, plan:entitled ? current.plan : null,
     store:entitled ? current.store : null, recurringStore:entitled ?
       current.recurringStore || (current.plan !== 'lifetime' ? current.store : null) : null };
 });

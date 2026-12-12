@@ -885,3 +885,16 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 #modal [data-transfer-items] small{display:block;margin-top:2px}
 #modal:has([data-transfer-items]) .org-shell-heading{display:grid;grid-template-columns:1fr auto auto;gap:5px}
 #modal:has([data-transfer-items]) .org-shell-heading button{padding:7px 10px}
+
+/* Mobile store choices share the dialog's sticky Close row. */
+#premiumPlans{display:block;margin:8px auto 0}
+.billing-plans,.billing-plans [data-plan-list],.billing-plans [data-plan-actions]{display:grid;gap:8px;min-width:0}
+.billing-plans p,.billing-plans small{margin:0;line-height:1.32}
+.billing-plans :empty{display:none}
+#modal .billing-plans button{width:100%;min-width:0;min-height:44px!important;height:auto!important;margin:0!important;white-space:normal;overflow-wrap:anywhere}
+#modal .billing-plans [data-plan]{display:flex;justify-content:space-between;align-items:center;gap:6px;text-align:left;padding:7px 10px!important}
+.billing-plans [data-plan] span:last-child{text-align:right;font-weight:500}
+#modal .billing-plans [data-plan-actions]{position:sticky;bottom:0;z-index:2;background:var(--paper);padding:4px 0}
+.billing-plans a{color:inherit;display:inline-block;padding:5px 12px 5px 0}
+.billing-plans [data-plan-summary]{font-weight:600}
+.billing-plans [data-plan-status]{font-size:.95em}

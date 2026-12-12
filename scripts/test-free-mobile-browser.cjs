@@ -363,6 +363,8 @@ async function run(engine,platform){
   await boot();
   await require('./test-archive-mobile.cjs')(page);
   await require('./test-mobile-transfer.cjs')(page);
+  await boot();
+  await require('./test-mobile-billing.cjs')(page);
   console.log('PASS: '+platform+' Free upgrades, duplicate review, interrupted uploads, conflict detection and monthly renewal');
   console.log('PASS: '+platform+' monthly local edits, annual read-only, offline archive, full CSV, interrupted downloads and account switches');
   assert.deepEqual(errors,[]);

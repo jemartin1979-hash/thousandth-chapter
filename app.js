@@ -3123,6 +3123,189 @@ async function reviewFreeTransfer(){
  };
 }
 
+// Store callbacks are references only. All account access still comes from
+// getSubscriptionAccess on the signed-in reader's next library open.
+const billingNames={monthly:'Monthly Premium',annual:'Annual Premium',lifetime:'Lifetime Premium'};
+let billingBusy=false,billingListener=false,billingRecoveredFor='';
+function billingBridge(){
+ if(!globalThis.Capacitor?.isNativePlatform?.())return null;
+ return globalThis.Capacitor.Plugins?.TTCBilling||null;
+}
+function addBillingButton(panel){
+ if(!billingBridge()||!cloudUser?.uid)return;
+ const button=document.createElement('button');
+ button.type='button';button.id='premiumPlans';button.className='secondary';
+ button.textContent=activeMobilePremium(cloudUser.uid)?'Manage Premium':billingRecoveredFor===cloudUser.uid?'Open Premium':'View Premium Plans';
+ button.onclick=openPremiumPlans;
+ panel.append(button);
+}
+async function verifyMobilePurchases(owner,store,result){
+ requireMobileOwner(owner);
+ if(result?.cancelled)return 'cancelled';
+ if(!result?.receipts?.length)return result?.pending?'pending':'empty';
+ let active=false,sandbox=false,failed=false;
+ for(const item of result.receipts){
+  requireMobileOwner(owner);
+  try{
+   const {store:provider,productId,token}=item;
+   const reply=await mobileSubscriptionCall(owner,'verifyStorePurchase',{store:provider,productId,token});
+   if(reply?.verified!==true)throw Error('Unverified purchase.');
+   if(provider==='app-store')await store.finish({token});
+   requireMobileOwner(owner);
+   if(reply.sandbox===true)sandbox=true;
+   else if(reply.active===true)active=true;
+  }catch{failed=true}
+ }
+ requireMobileOwner(owner);
+ if(active)return 'active';
+ if(failed)throw Error('Verification unavailable.');
+ return sandbox?'sandbox':'inactive';
+}
+function watchMobilePurchases(owner){
+ const store=billingBridge();
+ if(!store)return;
+ if(!billingListener){
+  billingListener=true;
+  const recover=()=>{if(!document.hidden&&cloudUser?.uid)void recoverMobilePurchases(cloudUser.uid)};
+  document.addEventListener('visibilitychange',recover);
+  window.addEventListener('online',recover);
+  if(store.addListener)Promise.resolve(store.addListener('purchaseUpdated',recover)).catch(()=>{});
+ }
+ void recoverMobilePurchases(owner);
+}
+async function recoverMobilePurchases(owner){
+ const store=billingBridge();
+ if(!store||billingBusy||navigator.onLine===false)return;
+ billingBusy=true;
+ try{
+  requireMobileOwner(owner);
+  const result=await offlineDeadline(store.restore({interactive:false}),20000);
+  if(await verifyMobilePurchases(owner,store,result)==='active'&&!activeMobilePremium(owner)){
+   // A payment may finish while the editor is open. Never force a reload.
+   billingRecoveredFor=owner;
+   const button=$('#premiumPlans');
+   if(button)button.textContent='Open Premium';
+  }
+ }catch{/* An unfinished order stays available for the next restore. */}
+ finally{billingBusy=false}
+}
+async function openPremiumPlans(){
+ const owner=cloudUser?.uid,store=billingBridge();
+ if(!store||!owner)return;
+ const platform=isIOSNative()?'app-store':'google-play';
+ const storeName=platform==='app-store'?'App Store':'Google Play';
+ const dialog=orgShell('Premium','<section class="billing-plans">'+
+  '<p data-plan-summary></p><p data-plan-status role="status">Checking your plan…</p>'+
+  '<div data-plan-list></div><div data-plan-actions></div></section>');
+ const area=dialog.querySelector('.billing-plans'),summary=area.querySelector('[data-plan-summary]'),
+  status=area.querySelector('[data-plan-status]'),list=area.querySelector('[data-plan-list]'),
+  actions=area.querySelector('[data-plan-actions]');
+ const current=()=>dialog.open&&area.isConnected&&cloudUser?.uid===owner&&auth.currentUser?.uid===owner;
+ function button(container,label,handler,affirm=false){
+  const b=document.createElement('button');b.type='button';b.textContent=label;
+  if(affirm)b.setAttribute('data-confirm-action','');else b.className='secondary';
+  b.onclick=handler;container.append(b);return b;
+ }
+ function refreshPlan(){
+  list.replaceChildren();actions.replaceChildren();
+  status.textContent='Premium is active. Reopen your library to load your plan and review any books saved on this device.';
+  button(actions,'Open Premium',()=>{if(current()&&!cloudBusy)location.reload()}).id='openPremium';
+ }
+ function message(text){if(current())status.textContent=text}
+ async function process(start){
+  if(!current())return;
+  if(billingBusy){message('Finishing a store check. Try again in a moment.');return}
+  billingBusy=true;
+  const controls=[...area.querySelectorAll('button')];
+  controls.forEach(b=>b.disabled=true);
+  try{
+   message('Checking with '+storeName+'…');
+   const result=await start();
+   requireMobileOwner(owner);
+   message('Verifying your purchase…');
+   const state=await verifyMobilePurchases(owner,store,result);
+   if(state==='active'){
+    billingRecoveredFor=owner;
+    if(current())refreshPlan();
+    return;
+   }
+   message(({cancelled:'Purchase canceled.',pending:'Payment is pending. Premium will be available after the store confirms payment.',
+    empty:'No purchases were found for this store account.',inactive:'This purchase is no longer active.',
+    sandbox:'Test purchase verified. Your live library and plan are unchanged.'})[state]);
+  }catch{
+   message('Unable to confirm your purchase. Check your TTC and store accounts, then use Restore Purchases before buying again.');
+  }finally{
+   billingBusy=false;
+   controls.forEach(b=>b.disabled=false);
+  }
+ }
+ try{
+  const options=await mobileSubscriptionCall(owner,'getBillingOptions',{});
+  if(!current())return;
+  const plan=billingNames[options?.plan];
+  const beta=options?.store==='ttc-beta';
+  summary.textContent=plan?(beta?'Lifetime Premium · Beta Tester':plan):
+   'Premium includes unlimited books and ISBN scans, cloud sync, web access, sharing and lending.';
+  status.textContent='';
+  if(plan&&!activeMobilePremium(owner)){refreshPlan();return}
+  if(options.recurringStore){
+   if(options.recurringStore===platform){
+    button(actions,'Manage Subscription',async()=>{
+     if(!current())return;
+     try{await store.manage()}catch{message('Open '+storeName+' to manage your subscription.')}
+    }).id='manageSubscription';
+   }else{
+    status.textContent='Manage your subscription in '+(options.recurringStore==='app-store'?'the App Store':'Google Play')+' on the device where you purchased it.';
+   }
+   if(options.plan==='lifetime')summary.textContent+=' · Check your existing subscription to avoid another renewal.';
+  }
+  if(!options.enabled){
+   if(!plan)message('Purchases are currently unavailable. Your library is unchanged.');
+   return;
+  }
+  button(actions,'Restore Purchases',()=>process(()=>store.restore({interactive:true}))).id='restorePurchases';
+  if(plan)return;
+  if(options.sandbox)message('Store testing only. Test purchases leave your live plan unchanged.');
+  if(!Object.keys(options.products||{}).length){message('New purchases are currently unavailable.');return}
+  const {prices}=await offlineDeadline(store.products(),20000);
+  if(!current())return;
+  for(const [id,key] of Object.entries(options.products||{})){
+   const price=prices?.[id];
+   if(!Object.hasOwn(billingNames,key)||typeof price!=='string'||!price.trim())continue;
+   const period={monthly:' / Month',annual:' / Year',lifetime:' Once'}[key];
+   const choose=button(list,billingNames[key]+' · '+price+period,()=>process(async()=>{
+    const latest=await mobileSubscriptionCall(owner,'getBillingOptions',{});
+    if(!current())return {cancelled:true};
+    if(!latest.enabled||latest.accountToken!==options.accountToken||latest.products?.[id]!==key||
+       latest.sandbox!==options.sandbox||latest.plan)throw Error('Plan changed.');
+    return store.purchase({productId:id,accountToken:latest.accountToken,price});
+   }),true);
+   const label=document.createElement('span'),cost=document.createElement('span');
+   label.textContent=billingNames[key];cost.textContent=price+period;
+   choose.replaceChildren(label,cost);
+   choose.dataset.plan=key;
+  }
+  if(!list.children.length){message('Plans are currently unavailable in '+storeName+'.');return}
+  const note=document.createElement('small');
+  note.textContent='Monthly and Annual renew automatically until canceled in '+storeName+
+    '. Lifetime is a one-time purchase. Use the same TTC account on each device.';
+  list.append(note);
+  const expiry=document.createElement('small');
+  expiry.textContent='After Monthly ends, you can edit up to 20 books. After Annual ends, your full library is read-only. Both include full CSV export.';
+  list.append(expiry);
+  const links=document.createElement('small');
+  for(const [label,url] of [['Privacy Policy',options.privacyUrl],['Terms Of Use',options.termsUrl]]){
+   if(!url||!/^https:\/\/(?:www\.)?thethousandthchapter\.com\//.test(url))continue;
+   const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener noreferrer';
+   link.textContent=label;links.append(link);
+  }
+  if(links.children.length)list.append(links);
+ }catch{
+  message('Unable to load store details. Connect to the internet and try again.');
+  if(current())button(actions,'Try Again',openPremiumPlans);
+ }
+}
+
 function readOnlyArchive(){
  return mobileAccess?.mode==='annual-read-only'&&mobileAccess.owner===cloudUser?.uid;
 }
@@ -3176,6 +3359,7 @@ function renderAnnualArchive(){
  banner.className='card archived-library';banner.setAttribute('role','status');
  banner.innerHTML='<strong>Read-Only Library · '+books.length.toLocaleString()+' Books</strong>'+
   '<p>Annual Premium has ended. You can view and export every book. Renew to add, edit or delete books.</p>';
+ addBillingButton(banner);
  $('#libraryToolbar').before(banner);
  $('#nav').innerHTML='<button id="fullArchiveCsv" type="button">Export Full CSV</button>'+
   '<button id="archiveRefresh" type="button">Check Plan</button><button id="cloudLogout" type="button">Sign Out</button>';
@@ -3271,7 +3455,8 @@ function freeLibraryStatus(){
 async function mobileSubscriptionCall(owner,name,data){
  const functions=await firebaseModule('functions');
  requireMobileOwner(owner);
- const result=await offlineDeadline(functions.httpsCallable(functions.getFunctions(sdk.getApp(),'us-central1'),name)(data));
+ const result=await offlineDeadline(functions.httpsCallable(functions.getFunctions(sdk.getApp(),'us-central1'),name)(data),
+  name==='verifyStorePurchase'?60000:12000);
  requireMobileOwner(owner);
  return result.data;
 }
@@ -3309,6 +3494,7 @@ async function openMobileLibrary(user,offline=false){
   throw Error('Connect to confirm your mobile plan.');
  }
  let access=await mobileSubscriptionCall(owner,'getSubscriptionAccess',record?.receipt?{pendingScan:record.receipt}:{});
+ watchMobilePurchases(owner);
  if(access?.mobileLibrary==='premium'&&access.tier==='premium'&&access.canChangeBooks===true&&
     (access.paidThroughMs===null||Number.isSafeInteger(access.paidThroughMs)&&access.paidThroughMs>Date.now())){
   const session={mode:'premium',paidThroughMs:access.paidThroughMs};
@@ -3981,7 +4167,7 @@ function loginScreen(message=''){
 function freeManagePanel(){
  const panel=document.createElement('div');panel.className='card';
  panel.innerHTML='<h3>Free Account</h3><div class="account-status-row"><span id="cloudStatus" role="status"></span><button id="cloudLogout" class="secondary">Sign Out</button></div><small>'+esc(cloudUser.email||'')+'</small>';
- $('#app').prepend(panel);status(freeLibraryStatus());
+ $('#app').prepend(panel);status(freeLibraryStatus());addBillingButton(panel);
  $('#cloudLogout').onclick=async()=>{if(!cloudBusy&&confirm('Sign out? Your Free library will stay on this device.'))await signOutAccount()};
  $('#restore').previousElementSibling.remove();$('#restore').remove();$('#export').remove();
  if(mobileAccess.archive?.plan==='monthly'){
@@ -4011,7 +4197,7 @@ function freeManagePanel(){
   if(await commit())toast('Appearance saved','success');else settings=old;
  };
 }
-function cloudPanel(){const panel=document.createElement('div');panel.className='card';panel.innerHTML='<h3>Cloud Account</h3><div class="account-status-row"><span id="cloudStatus" class="connection-status status-neutral" role="status"></span><button id="cloudLogout" class="secondary">Sign Out</button></div><small id="cloudEmail"></small>'+(legacy?.books?.length?'<button id="cloudImport" data-confirm-action>Import existing local books ('+legacy.books.length+')</button><p class="muted">Original device records are retained as a safety backup.</p>':'');$('#app').prepend(panel);$('#cloudEmail').textContent=cloudUser.email||'';const methods=document.createElement('div');panel.append(methods);providerControls(methods,true);status(cloudStatus);const account=cloudUser?.uid;const active=auth?.currentUser;if(account&&active?.uid===account&&typeof sdk.reload==='function')void sdk.reload(active).then(()=>{if(panel.isConnected&&cloudUser?.uid===account&&auth?.currentUser?.uid===account)providerControls(methods,true,false)}).catch(error=>console.warn('Linked sign-in methods will retry on account refresh',error));$('#cloudLogout').onclick=async()=>{if(cloudBusy)return;if(confirm(pendingAdds.length?'Sign out? Unsynced books stay on this device and will sync when you sign back into this account.':'Sign out of the cloud library?'))await signOutWithPush()};if($('#cloudImport'))$('#cloudImport').onclick=importLegacy}
+function cloudPanel(){const panel=document.createElement('div');panel.className='card';panel.innerHTML='<h3>Cloud Account</h3><div class="account-status-row"><span id="cloudStatus" class="connection-status status-neutral" role="status"></span><button id="cloudLogout" class="secondary">Sign Out</button></div><small id="cloudEmail"></small>'+(legacy?.books?.length?'<button id="cloudImport" data-confirm-action>Import existing local books ('+legacy.books.length+')</button><p class="muted">Original device records are retained as a safety backup.</p>':'');$('#app').prepend(panel);$('#cloudEmail').textContent=cloudUser.email||'';if(typeof addBillingButton==='function')addBillingButton(panel);const methods=document.createElement('div');panel.append(methods);providerControls(methods,true);status(cloudStatus);const account=cloudUser?.uid;const active=auth?.currentUser;if(account&&active?.uid===account&&typeof sdk.reload==='function')void sdk.reload(active).then(()=>{if(panel.isConnected&&cloudUser?.uid===account&&auth?.currentUser?.uid===account)providerControls(methods,true,false)}).catch(error=>console.warn('Linked sign-in methods will retry on account refresh',error));$('#cloudLogout').onclick=async()=>{if(cloudBusy)return;if(confirm(pendingAdds.length?'Sign out? Unsynced books stay on this device and will sync when you sign back into this account.':'Sign out of the cloud library?'))await signOutWithPush()};if($('#cloudImport'))$('#cloudImport').onclick=importLegacy}
 // Native iOS uses bundled Firebase modules; no remote script imports or browser OAuth iframe at startup.
 async function firebaseModule(name){
  if(isIOSNative()||globalThis.TTCFirebaseModules){

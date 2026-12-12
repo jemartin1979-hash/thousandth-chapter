@@ -2,6 +2,12 @@
 
 Checkout ships disabled. The catalog setup is separate from the app. Saving a draft does not enable checkout, grant access, or deploy a build. Keep the existing production rules in place until approved users have the intended entitlements and the migration has been tested.
 
+## Purchase-disabled tester build
+
+The v1.23.0 beta shows the current plan and blocks new purchases in the app and both native bridges. Leave store products inactive. Verify the approved owner and testers against their current Firebase Authentication identities before granting Lifetime. Check that every existing approved library has active cloud access before deploying subscription restrictions. Recheck the 20-book and five saved scan limits on a separate Free account and confirm that switching accounts leaves local and cloud libraries isolated.
+
+The StoreKit simulator uses its own test host and runtime. Changing that simulator does not change the SDK used for the device build. Signed builds, store distribution and on-device acceptance are separate steps.
+
 ## Store setup
 
 Use the existing iOS bundle and Google Play package `com.thethousandthchapter.app`. The owner approved the following identifiers and US prices for unpublished drafts. Verify them in both stores before purchase testing. The app displays localized prices from the store. All three plans unlock the same Premium features.

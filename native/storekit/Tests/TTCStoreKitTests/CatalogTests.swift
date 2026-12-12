@@ -20,7 +20,9 @@ final class CatalogTests: XCTestCase {
         defer { session.clearTransactions(); session.resetToDefaultState() }
 
         let products = try await TTCCatalog.products()
-        XCTAssertEqual(Set(products.map(\.id)), Set(TTCCatalog.ids))
+        guard Set(products.map(\.id)) == Set(TTCCatalog.ids) else {
+            return XCTFail("The isolated StoreKit catalog did not load all three expected products")
+        }
         let cents = [TTCCatalog.monthly: 399, TTCCatalog.annual: 3999, TTCCatalog.lifetime: 9999]
         let account = UUID()
         for product in products {
@@ -38,6 +40,7 @@ final class CatalogTests: XCTestCase {
                 XCTFail("Local StoreKit purchase did not verify for \(product.id)")
                 continue
             }
+            XCTAssertEqual(transaction.environment, .xcode)
             XCTAssertEqual(transaction.appAccountToken, account)
             XCTAssertEqual(TTCCatalog.receipt(transaction), ["store":"app-store",
                 "productId":product.id, "token":String(transaction.id)])

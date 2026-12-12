@@ -17,8 +17,12 @@ permissions:
   contents: read
 jobs:
   storekit:
-    # A retry can use the other standard Mac pool when the first cannot start a job.
-    runs-on: ${{ github.run_attempt == 1 && 'macos-26-intel' || 'macos-26' }}
+    # The iOS 26.5 simulator can fail to save SKTestSession configuration
+    # under xcodebuild (FB22237318). This job tests only local transactions.
+    # The release candidate and TestFlight jobs still require Xcode 27.
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
@@ -51,9 +55,9 @@ jobs:
           device=$(xcrun simctl list devices available --json | python3 -c '
           import json, sys
           runtimes = json.load(sys.stdin)["devices"]
-          print(next(d["udid"] for k in sorted(runtimes, reverse=True) if ".iOS-" in k
+          print(next(d["udid"] for k in sorted(runtimes, reverse=True) if ".iOS-18-" in k
                      for d in runtimes[k] if d["name"].startswith("iPhone")))')
-          xcrun simctl boot "$device" || xcrun simctl bootstatus "$device"
+          xcrun simctl bootstatus "$device" -b
           ruby generate.rb
           xcodebuild -project TTCStoreKit.xcodeproj -scheme TTCStoreKit \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \

@@ -2554,7 +2554,7 @@ function offlineRecord(owner,mutate){
  });
 }
 function mergePending(rows,pending){const map=new Map(rows.map(b=>[b.id,b]));for(const b of pending)if(!map.has(b.id))map.set(b.id,b);return [...map.values()].sort((a,b)=>String(a.added||'').localeCompare(String(b.added||'')))}
-function syncLabel(){const n=pendingAdds.length;return n?n+' book'+(n===1?'':'s')+' saved on this device · '+(offlineConflicts.size?'duplicate review needed':'waiting to sync'):offlineCached?'Offline · your saved library is available':'Cloud synced'}
+function syncLabel(){const n=pendingAdds.length;return n?n+' book'+(n===1?'':'s')+' saved on this device · '+(offlineConflicts.size?'duplicate review needed':'waiting to sync'):offlineCached?(navigator.onLine===false?'Offline · your saved library is available':'Cloud sync unavailable · your saved library is available'):'Cloud synced'}
 function networkFailure(e){return ['unavailable','deadline-exceeded','auth/network-request-failed','offline-timeout'].includes(e?.code)||e?.code==='firestore/unavailable'}
 function offlineDeadline(work,ms=12000){let timer;return Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>{const e=Error('Connection timed out');e.code='offline-timeout';reject(e)},ms)})]).finally(()=>clearTimeout(timer))}
 async function cacheSnapshot(owner,data){try{const state=await offlineRecord(owner,r=>({...r,snapshot:clone(data)}));if(cloudUser?.uid===owner)pendingAdds=state.pending;return state}catch(e){console.warn('Offline cache unavailable',e);return null}}
@@ -2653,7 +2653,8 @@ async function refreshCloud(force=false){
  await syncPendingBooks();
  if(!cloudReady||cloudBusy||offlineSyncOwner||!cloudUser||modal.open&&!modal.dataset.bookDetails)return;
  const profileEditor=document.querySelector('[data-profile-editor]');if(profileEditor&&!profileEditor.hidden&&profileEditor._hasUnsaved?.())return;
- const active=document.activeElement;if(active?.matches('input,textarea,select')||!force&&profileComplete(settings.userProfile)&&(tab==='more'||tab==='add'))return;
+ const recoveringOnAccount=offlineCached&&tab==='more'&&moreTab==='account';
+ const active=document.activeElement;if(active?.matches('input,textarea,select')||!force&&!recoveringOnAccount&&profileComplete(settings.userProfile)&&(tab==='more'||tab==='add'))return;
  const owner=cloudUser.uid;cloudBusy=true;
  try{const data=await offlineDeadline(pullCloud());if(cloudUser?.uid!==owner||modal.open&&!modal.dataset.bookDetails)return;offlineCached=false;if(!profileComplete(data.settings.userProfile)){adopt(data);profileSetupScreen(cloudUser);return}const merged=mergePending(data.books,pendingAdds);if(!equal(merged,cloudBase.books)||!equal(data.settings,cloudBase.settings)){const detail=modal.open&&modal.dataset.bookDetails,prior=detail&&books.find(b=>b.id===detail),scroller=modal.querySelector('.book-scroll'),scroll=scroller?.scrollTop||0;adopt(data);render();if(detail&&modal.open&&modal.dataset.bookDetails===detail){const current=books.find(b=>b.id===detail);if(!current)closeModal();else if(!equalCanonical(prior,current)){viewBook(detail);modal.querySelector('.book-scroll').scrollTop=scroll}}}status(syncLabel())}catch(e){if(cloudUser?.uid===owner){offlineCached=networkFailure(e);status(networkFailure(e)?syncLabel():'Cloud sync unavailable · local books retained')}}finally{if(cloudUser?.uid===owner)cloudBusy=false}
 }
@@ -3914,6 +3915,7 @@ async function connectSignInMethod(el,id,button){
   requireSameAccount(user);await user.reload();requireSameAccount(user);
   if(!user.providerData.some(p=>p.providerId===id))throw Error('Refresh connected methods to confirm the account change.');
   unlinkBusy=false;if(el.isConnected)providerControls(el,true);toast(signInMethodNames[id]+' connected');
+  if(offlineCached)void refreshCloud();
  }catch(error){if(!accountMethodCancelled(error))alert(accountMethodError(error));button.disabled=!signInMethodAvailable(id)}
  finally{unlinkBusy=false;if(el._featureAvailabilityDirty&&el.isConnected)providerControls(el,true)}
 }

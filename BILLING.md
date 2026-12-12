@@ -49,6 +49,16 @@ The scheduled worker polls every five minutes, up to 100 due orders per run. It 
 
 Apple grace requires a matching signed renewal and transaction. Play supplies an updated expiry during grace. The private Apple record separates paid expiry from the grace deadline. The access document exposes the effective cutoff in `paidThroughMs` for existing app and database checks. The server rechecks grace every five minutes. Recovery replaces the temporary cutoff with the store's verified expiry. Never calculate a new term from the payment date. After grace ends, the store can start a new billing cycle on recovery.
 
+## Payment recovery in the app
+
+During a verified billing grace period, Home and Account & Updates identify the store that needs attention. Apple provides a final deadline in the reader's local time. Google Play can move its access cutoff during retries, so its notice directs the reader to Google Play. The access deadline remains authoritative. The notice itself has no effect on permissions.
+
+The app checks for recovery during grace and before saving a mobile edit that crosses a renewal boundary. Only a fresh server confirmation can extend access. A failed check leaves the open edit available for retry. The store management action appears on the platform that billed the subscription. Restoring a purchase during grace keeps that action available.
+
+## Local iPhone simulator checks
+
+The StoreKit bridge workflow compiles the Capacitor app and runs a separate Xcode test package under `native/storekit`. The app and test package share the product, price consistency and receipt code. Only the test bundle contains `Premium.storekit`. The simulator uses local transactions without billing an Apple account. These checks cover price changes, verified transactions, account tokens and restoring finished purchases. They do not exercise App Store server verification or grant Firebase access.
+
 ## Device acceptance before release
 
 1. In the isolated environment, check all localized prices, store account changes, canceled checkout and a pending approval. Verify no customer data appears in logs.

@@ -177,7 +177,7 @@ function cover(b,large=false,{preview=false}={}){const fallback=b.demo?coverArt(
   return wrapper+'<svg class="cover '+(large?'coverlarge':'')+'" viewBox="0 0 '+f.w+' '+f.h+'"'+(stretch?' preserveAspectRatio="none"':'')+' role="img" aria-label="'+label+'"><svg width="'+f.w+'" height="'+f.h+'" overflow="hidden"><image x="'+(-f.x)+'" y="'+(-f.y)+'" width="'+f.width+'" height="'+f.height+'" preserveAspectRatio="none" href="'+esc(b.cover)+'" onerror="const outer=this.closest(&quot;.cover-wrap&quot;);outer.firstElementChild.style.display=&quot;none&quot;;outer.lastElementChild.hidden=false"/></svg></svg><div class="cover-fallback" hidden>'+fallback+'</div></div>';
  }
  return '<div class="cover-wrap" style="--cover-zoom:'+crop.zoom+';--cover-x:'+crop.x+'%;--cover-y:'+crop.y+'%"><img class="cover '+(large?'coverlarge':'')+'" src="'+esc(b.cover)+'"'+(stretch?' style="object-fit:fill"':'')+' alt="'+esc((b.title||'Book')+' cover')+'" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><div class="cover-fallback" hidden>'+fallback+'</div></div>'}
-function render(){if(typeof readOnlyArchive==='function'&&readOnlyArchive())return renderAnnualArchive();yearNow=new Date().getFullYear();applyTheme();document.querySelector('header small').textContent=settings.libraryName||"Trista's Personal Library";const tabs=[['home','⌂','Home'],['library','▤','Library'],['add','＋','Add'],['goals','☆','Goals'],['more','☰','Manage']];$('#nav').innerHTML=tabs.map(([id,i,t])=>`<button class="${tab===id?'active':''}" data-tab="${id}"><b>${dashIcon(id)}</b>${t}</button>`).join('');$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.tab));({home,library,add,goals,more}[tab]||home)();if(tab==='more'&&globalThis.Capacitor?.isNativePlatform?.()&&freeMobile()){freeManagePanel();updatePanel();feedbackPanel();aboutPanel();organizeMore();}else if(tab==='more'){cloudPanel();invitationPanel();profileAppearancePanel();bulkPanel();importPanel();coverPanel();healthPanel();updatePanel();pushPanel();connectedLibrariesPanel();feedbackPanel();aboutPanel();globalThis.TTCCollectionIntelligence?.panel?.();organizeMore();}else if(tab==='home'){const p=document.createElement('p');p.id='cloudStatus';p.className='muted sync-footer';p.hidden=true;$('#app').append(p);status(cloudStatus)}updateOfflineReview();if(typeof showFreeTransfer==='function')showFreeTransfer()}
+function render(){if(typeof readOnlyArchive==='function'&&readOnlyArchive())return renderAnnualArchive();yearNow=new Date().getFullYear();applyTheme();document.querySelector('header small').textContent=settings.libraryName||"Trista's Personal Library";const tabs=[['home','⌂','Home'],['library','▤','Library'],['add','＋','Add'],['goals','☆','Goals'],['more','☰','Manage']];$('#nav').innerHTML=tabs.map(([id,i,t])=>`<button class="${tab===id?'active':''}" data-tab="${id}"><b>${dashIcon(id)}</b>${t}</button>`).join('');$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.tab));({home,library,add,goals,more}[tab]||home)();if(tab==='more'&&globalThis.Capacitor?.isNativePlatform?.()&&freeMobile()){freeManagePanel();updatePanel();feedbackPanel();aboutPanel();organizeMore();}else if(tab==='more'){cloudPanel();invitationPanel();profileAppearancePanel();bulkPanel();importPanel();coverPanel();healthPanel();updatePanel();pushPanel();connectedLibrariesPanel();feedbackPanel();aboutPanel();globalThis.TTCCollectionIntelligence?.panel?.();organizeMore();}else if(tab==='home'){const p=document.createElement('p');p.id='cloudStatus';p.className='muted sync-footer';p.hidden=true;$('#app').append(p);status(cloudStatus)}updateOfflineReview();if(typeof showFreeTransfer==='function')showFreeTransfer();if(typeof showBillingGrace==='function')showBillingGrace()}
 const ttcNavigationStack=[];let ttcNavigationOwner='',ttcRestoringNavigation=false,ttcPageState=null;
 function ttcScrollRoot(){return document.getElementById('ios-scroll-shell')||document.getElementById('android-scroll-shell')||document.scrollingElement}
 function ttcSnapshot(){return {tab,moreTab,listMode,librarySource,libraryFilters:clone(libraryFilters),healthScope,healthCategory,healthField,healthPage,healthSection:globalThis.TTCCollectionIntelligence?.section?.()||'audit',year:document.getElementById('year')?.value||'',scroll:ttcScrollRoot()?.scrollTop||0}}
@@ -3131,6 +3131,41 @@ function billingBridge(){
  if(!globalThis.Capacitor?.isNativePlatform?.())return null;
  return globalThis.Capacitor.Plugins?.TTCBilling||null;
 }
+function billingGraceNotice(store,until){
+ if(!['app-store','google-play'].includes(store)||!Number.isSafeInteger(until)||until<=Date.now()||until>8640000000000000)return null;
+ const box=document.createElement('aside'),title=document.createElement('strong'),text=document.createElement('span');
+ box.className='billing-grace';box.setAttribute('role','status');
+ title.textContent='Payment Needed';
+ // Play moves its reported cutoff during retries. Only Apple gives a final grace deadline.
+ const where=store==='app-store'?'the App Store before '+new Date(until).toLocaleString(undefined,{
+  month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'
+ }):'Google Play';
+ text.textContent='Your renewal payment failed. Update your payment method in '+where+' to keep Premium active.';
+ box.append(title,text);return box;
+}
+function showBillingGrace(){
+ const app=$('#app'),native=globalThis.Capacitor?.isNativePlatform?.();
+ if(!app)return;
+ const previous=app.querySelector('[data-billing-grace]');
+ const access=native?mobileAccess:webSubscriptionAccess;
+ const account=tab==='more'&&moreTab==='account'?app.querySelector('#cloudEmail'):null;
+ if(!access?.graceStore||access.owner!==cloudUser?.uid||access.owner!==auth?.currentUser?.uid||
+    native&&access.mode!=='premium'||tab!=='home'&&!account){previous?.remove();return}
+ const key=[access.graceStore,access.paidThroughMs,tab].join('|');
+ if(previous?.dataset.billingGrace===key&&previous._owner===access.owner&&access.paidThroughMs>Date.now())return;
+ previous?.remove();
+ const box=billingGraceNotice(access.graceStore,access.paidThroughMs);
+ if(!box)return;
+ box.dataset.billingGrace=key;box._owner=access.owner;
+ if(account){account.after(box);return}
+ if(billingBridge()){
+  const manage=document.createElement('button');
+  manage.type='button';manage.className='secondary';manage.textContent='Manage Premium';
+  manage.onclick=()=>{if(cloudUser?.uid===access.owner)void openPremiumPlans()};
+  box.append(manage);
+ }
+ app.prepend(box);
+}
 function addBillingButton(panel){
  if(!billingBridge()||!cloudUser?.uid)return;
  const button=document.createElement('button');
@@ -3226,7 +3261,11 @@ async function openPremiumPlans(){
    const state=await verifyMobilePurchases(owner,store,result);
    if(state==='active'){
     billingRecoveredFor=owner;
-    if(current())refreshPlan();
+    if(activeMobilePremium(owner)&&mobileAccess.graceStore){
+     await updatePremiumDeadline(mobileAccess);
+     if(current())message(mobileAccess?.graceStore?'Your store still reports a payment issue.':
+       activeMobilePremium(owner)?'Premium is active.':'Reopen your library to check your plan.');
+    }else if(current())refreshPlan();
     return;
    }
    message(({cancelled:'Purchase canceled.',pending:'Payment is pending. Premium will be available after the store confirms payment.',
@@ -3247,7 +3286,10 @@ async function openPremiumPlans(){
   summary.textContent=plan?(beta?'Lifetime Premium · Beta Tester':plan):
    'Premium includes unlimited books and ISBN scans, cloud sync, web access, sharing and lending.';
   status.textContent='';
-  if(plan&&!activeMobilePremium(owner)){refreshPlan();return}
+  const notice=plan&&options.plan!=='lifetime'&&options.store===options.recurringStore?
+   billingGraceNotice(options.store,options.graceUntilMs):null;
+  if(notice)summary.after(notice);
+  if(plan&&!activeMobilePremium(owner)&&!notice){refreshPlan();return}
   if(options.recurringStore){
    if(options.recurringStore===platform){
     button(actions,'Manage Subscription',async()=>{
@@ -3258,6 +3300,9 @@ async function openPremiumPlans(){
     status.textContent='Manage your subscription in '+(options.recurringStore==='app-store'?'the App Store':'Google Play')+' on the device where you purchased it.';
    }
    if(options.plan==='lifetime')summary.textContent+=' · Check your existing subscription to avoid another renewal.';
+  }
+  if(notice&&!activeMobilePremium(owner)){
+   button(actions,'Open Premium',()=>{if(current()&&!cloudBusy)location.reload()}).id='openPremium';
   }
   if(!options.enabled){
    if(!plan)message('Purchases are currently unavailable. Your library is unchanged.');
@@ -3502,7 +3547,7 @@ async function openMobileLibrary(user,offline=false){
  watchMobilePurchases(owner);
  if(access?.mobileLibrary==='premium'&&access.tier==='premium'&&access.canChangeBooks===true&&
     (access.paidThroughMs===null||Number.isSafeInteger(access.paidThroughMs)&&access.paidThroughMs>Date.now())){
-  const session={mode:'premium',paidThroughMs:access.paidThroughMs};
+  const session={mode:'premium',paidThroughMs:access.paidThroughMs,graceStore:access.graceStore||null,checkedAt:Date.now()};
   // The production access grant is also required by the cloud rules. Keep
   // the local source across restarts until the user completes their review.
   if(access.canUseWeb===true){
@@ -3707,18 +3752,54 @@ async function syncPendingBooks(){
 }
 async function pullCloud(){const owner=cloudUser.uid,refs=cloudRefs(owner);const [a,b]=await Promise.all([sdk.getDocsFromServer(refs.books),sdk.getDocFromServer(refs.settings)]);const data={books:a.docs.map(d=>({...d.data(),id:d.id})).sort((x,y)=>String(x.added||'').localeCompare(String(y.added||''))),settings:{...defaults(),...(b.exists()?b.data():{})},hasSettings:b.exists()};if(cloudReady&&cloudUser?.uid===owner)await cacheSnapshot(owner,data);return data}
 function adopt(data){books=clone(mergePending(data.books,pendingAdds));settings=clone(data.settings);cloudBase={books:clone(books),settings:clone(settings)}}
-// Active subscriptions already have a server-confirmed paid-through time.
-// At that boundary, re-enter the normal approval and plan checks. Never
-// discard an editor draft or start a sync with an expired credential.
+// Reading a fresh entitlement never replaces an open book or a local transfer.
+// The save path and the foreground timer can hit the same renewal boundary.
+async function updatePremiumDeadline(session){
+ if(session.renewing)return session.renewing;
+ if(navigator.onLine===false)return;
+ session.checkedAt=Date.now();
+ session.renewing=(async()=>{
+  const next=await mobileSubscriptionCall(session.owner,'getSubscriptionAccess',{});
+  if(session!==mobileAccess)return;
+  const prior=session.paidThroughMs;
+  const paid=next?.mobileLibrary==='premium'&&next.tier==='premium'&&next.canChangeBooks===true&&next.canUseWeb===true&&
+    (next.paidThroughMs===null||Number.isSafeInteger(next.paidThroughMs)&&next.paidThroughMs>Date.now());
+  const expired=next?.tier==='free'&&next.canUseWeb===false&&['free','annual-read-only'].includes(next.mobileLibrary);
+  if(!paid&&!expired)return;
+  const patch=paid?{paidThroughMs:next.paidThroughMs,graceStore:next.graceStore||null}:{paidThroughMs:0,graceStore:null};
+  if(prior===patch.paidThroughMs&&session.graceStore===patch.graceStore)return;
+  Object.assign(session,patch);
+  showBillingGrace();
+  const warning=modal.querySelector('.billing-plans .billing-grace');
+  if(warning){
+   const refreshed=billingGraceNotice(patch.graceStore,patch.paidThroughMs);
+   if(refreshed)warning.replaceWith(refreshed);
+   else if(expired)warning.textContent='Premium has ended. Reopen your library to check your plan.';
+   else warning.remove();
+  }
+  await deviceRecord('mobile-mode-v1:'+session.owner,saved=>{
+   requireMobileOwner(session.owner);
+   if(session!==mobileAccess||saved?.mode!=='premium'||saved.paidThroughMs!==prior)
+    throw Error('Plan changed during refresh.');
+   return {...saved,...patch,checkedAt:session.checkedAt};
+  });
+ })().catch(()=>{/* Do not extend a deadline on a failed check. */});
+ try{await session.renewing}finally{session.renewing=null}
+}
 async function refreshMobileSubscription(force=false,reopen=()=>location.reload()){
  const session=mobileAccess;
  if(!session||session.owner!==cloudUser?.uid||auth?.currentUser?.uid!==session.owner)return false;
+ if(session.mode==='premium'&&session.graceStore&&!session.checking&&
+    (force||Date.now()-(session.checkedAt||0)>=60000)){
+  await updatePremiumDeadline(session);
+  if(session!==mobileAccess||session.owner!==cloudUser?.uid||session.owner!==auth?.currentUser?.uid)return true;
+ }
  const expired=session.mode==='premium'&&!activeMobilePremium(session.owner);
  if(!expired&&!session.archive)return false;
  const editing=()=>cloudBusy||modal.open||offlineSyncOwner||document.querySelector('[data-profile-editor]')?._hasUnsaved?.()||
   document.activeElement?.matches('input,textarea,select')||document.querySelector('#fullArchiveCsv:disabled')||
   typeof notificationDraft!=='undefined'&&Object.keys(notificationDraft||{}).length>0;
- if(session.checking||editing())return true;
+ if(session.checking||session.renewing||editing())return true;
  if(expired){
   session.checking=true;reopen();return true;
  }
@@ -3776,7 +3857,15 @@ function firestoreTargetConflict(error){
 async function cloudSave(scanBookId=null){
  if(typeof readOnlyArchive==='function'&&readOnlyArchive())throw Error('Your annual library is read-only.');
  if(freeMobile())return saveFreeLibrary(scanBookId);
- if(!cloudReady||!cloudUser)throw Error('Sign in before saving');if(cloudBusy)throw Error('Sync in progress; please try again');const owner=cloudUser.uid;cloudBusy=true;try{const refs=cloudRefs(owner), before=new Map(cloudBase.books.map(b=>[b.id,b])), after=new Map(books.map(b=>[b.id,b])), changes=[...new Set([...before.keys(),...after.keys()])].filter(id=>!equal(before.get(id),after.get(id))), settingChanged=!equalCanonical(settings,cloudBase.settings),basePreferences=clone(cloudBase.settings),editedPreferences=clone(settings);let mergedPreferences=editedPreferences;if(changes.length>400)throw Error('Too many changes at once; import in smaller batches');for(const id of changes){if(after.has(id)&&new TextEncoder().encode(JSON.stringify(after.get(id))).length>900000)throw Error('Book photo data is too large; use smaller photographs')}if(changes.length&&!settingChanged&&changes.every(id=>!before.has(id)&&after.has(id))){await queueBookAdditions(owner,changes.map(id=>after.get(id)));return}if(pendingAdds.length||offlineSyncOwner)throw Error('New books are waiting to sync. Editing existing records requires a connection and completed sync');status('Saving to cloud…');const recover=async({restartWatch=false}={})=>{if(cloudUser?.uid!==owner||auth?.currentUser&&auth.currentUser.uid!==owner)throw Error('Account changed.');if(auth?.currentUser?.getIdToken)await offlineDeadline(auth.currentUser.getIdToken(true));if(restartWatch&&typeof sdk.disableNetwork==='function'&&typeof sdk.enableNetwork==='function'){
+ if(!cloudReady||!cloudUser)throw Error('Sign in before saving');if(cloudBusy)throw Error('Sync in progress; please try again');const owner=cloudUser.uid;cloudBusy=true;try{
+ if(globalThis.Capacitor?.isNativePlatform?.()&&mobileAccess?.mode==='premium'&&
+    mobileAccess.owner===owner&&!activeMobilePremium(owner)){
+  const session=mobileAccess;
+  await updatePremiumDeadline(session);
+  requireMobileOwner(owner);
+  if(mobileAccess!==session||!activeMobilePremium(owner))throw Error('Premium access could not be confirmed. Your edit is still open.');
+ }
+ const refs=cloudRefs(owner), before=new Map(cloudBase.books.map(b=>[b.id,b])), after=new Map(books.map(b=>[b.id,b])), changes=[...new Set([...before.keys(),...after.keys()])].filter(id=>!equal(before.get(id),after.get(id))), settingChanged=!equalCanonical(settings,cloudBase.settings),basePreferences=clone(cloudBase.settings),editedPreferences=clone(settings);let mergedPreferences=editedPreferences;if(changes.length>400)throw Error('Too many changes at once; import in smaller batches');for(const id of changes){if(after.has(id)&&new TextEncoder().encode(JSON.stringify(after.get(id))).length>900000)throw Error('Book photo data is too large; use smaller photographs')}if(changes.length&&!settingChanged&&changes.every(id=>!before.has(id)&&after.has(id))){await queueBookAdditions(owner,changes.map(id=>after.get(id)));return}if(pendingAdds.length||offlineSyncOwner)throw Error('New books are waiting to sync. Editing existing records requires a connection and completed sync');status('Saving to cloud…');const recover=async({restartWatch=false}={})=>{if(cloudUser?.uid!==owner||auth?.currentUser&&auth.currentUser.uid!==owner)throw Error('Account changed.');if(auth?.currentUser?.getIdToken)await offlineDeadline(auth.currentUser.getIdToken(true));if(restartWatch&&typeof sdk.disableNetwork==='function'&&typeof sdk.enableNetwork==='function'){
  try{await offlineDeadline(sdk.disableNetwork(store))}
  finally{await offlineDeadline(sdk.enableNetwork(store))}
 }else if(typeof sdk.enableNetwork==='function')await offlineDeadline(sdk.enableNetwork(store));const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',owner)));if(cloudUser?.uid!==owner||auth?.currentUser&&auth.currentUser.uid!==owner)throw Error('Account changed.');if(!access.exists()||access.data()?.enabled!==true)throw Object.assign(Error('Account is not approved'),{code:'permission-denied'});offlineCached=false};let retried=false;const saveTransaction=()=>sdk.runTransaction(store,async tx=>{if(cloudUser?.uid!==owner||auth?.currentUser&&auth.currentUser.uid!==owner)throw Error('Account changed.');const rows=await Promise.all(changes.map(id=>tx.get(sdk.doc(refs.books,id))));const pref=settingChanged?await tx.get(refs.settings):null;rows.forEach((snap,i)=>{const id=changes[i], current=snap.exists()?{...snap.data(),id}:undefined;if(!equalCanonical(current,before.get(id))&&!(retried&&equalCanonical(current,after.get(id))))throw Error('This book changed on another device. Refresh before editing again')});if(pref)mergedPreferences=mergePreferenceChanges(basePreferences,editedPreferences,{...defaults(),...(pref.exists()?pref.data():{})});changes.forEach(id=>{const ref=sdk.doc(refs.books,id);if(after.has(id))tx.set(ref,clone(after.get(id)));else tx.delete(ref)});if(settingChanged)tx.set(refs.settings,clone(mergedPreferences))});try{
@@ -4338,7 +4427,8 @@ async function requireWebSubscription(owner){
   webSubscriptionAccess=null;
   throw Object.assign(Error('Web access requires active paid Premium. Manage your plan in the mobile app.'),{code:'subscription-web-required'});
  }
- webSubscriptionAccess={owner,paidThroughMs:access.paidThroughMs??null,checkedAt:Date.now()};
+ webSubscriptionAccess={owner,paidThroughMs:access.paidThroughMs??null,graceStore:access.graceStore||null,checkedAt:Date.now()};
+ if(typeof showBillingGrace==='function')showBillingGrace();
 }
 function webSubscriptionIsCurrent(owner,now=Date.now()){
  return webSubscriptionAccess?.owner===owner&&(webSubscriptionAccess.paidThroughMs===null||webSubscriptionAccess.paidThroughMs>now);

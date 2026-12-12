@@ -105,5 +105,6 @@ module.exports = async function testMobileBilling(page) {
   finally{auth.currentUser=user}
  });
  assert.equal(switched,true);
+ await require('./test-billing-grace.cjs')(page,store);
  console.log('PASS: '+store+' localized plans, cancellation, pending payment, retry, restore, management and tester access');
 };

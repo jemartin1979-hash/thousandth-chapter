@@ -20,6 +20,8 @@ function selectGrant(rows, now) {
   const paidThroughMs = cutoff(winner);
   const recurring = candidates.find(r => r.plan !== 'lifetime' && active(r, now));
   return { source:'billing', environment:'production', store, plan, paidThroughMs, revoked:false,
+    // This marker describes the existing access deadline. It can never extend it.
+    ...(winner.graceUntilMs > now && plan !== 'lifetime' ? {inGracePeriod:true} : {}),
     recurringStore:recurring?.store || null };
 }
 

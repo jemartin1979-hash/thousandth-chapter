@@ -44,12 +44,17 @@ function providers() {
 exports.getBillingOptions = onCall(options,async req => {
   const uid = await reader(req);
   const current = (await db.doc('subscriptionEntitlements/'+uid).get()).data();
-  const entitled = current?.environment === 'production' && active(current,Date.now());
+  const now = Date.now();
+  const entitled = current?.environment === 'production' && active(current,now);
+  const grace = entitled && current.source === 'billing' && current.inGracePeriod === true &&
+    ['monthly','annual'].includes(current.plan) && ['google-play','app-store'].includes(current.store) &&
+    Number.isSafeInteger(current.paidThroughMs) && current.paidThroughMs > now;
   const enabled = billingEnabled(environment.value(),uid,sandboxAccounts.value());
   const privacyUrl = publicPage(privacy), termsUrl = publicPage(terms);
   const checkout = enabled && (environment.value() === 'sandbox' || !!(privacyUrl && termsUrl));
   return { enabled, privacyUrl, termsUrl, sandbox:environment.value() === 'sandbox', accountToken:accountToken(uid),
     products:checkout && !entitled ? catalog : {}, plan:entitled ? current.plan : null,
+    graceUntilMs:grace ? current.paidThroughMs : null,
     store:entitled ? current.store : null, recurringStore:entitled ?
       current.recurringStore || (current.plan !== 'lifetime' ? current.store : null) : null };
 });

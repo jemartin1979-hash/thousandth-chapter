@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { initializeApp, deleteApp } = require('firebase-admin/app');
+const { getApp, deleteApp } = require('firebase-admin/app');
 const { getFirestore } = require('firebase-admin/firestore');
 const { testerCheck } = require('./tester.cjs');
 const { OWNER_UID } = require('../functions-push/beta-owner');
@@ -10,7 +10,14 @@ const { subscriptionAccessReader } = require('../functions/subscription-access')
 
 (async () => {
   if (!process.env.FIRESTORE_EMULATOR_HOST) throw Error('Firestore emulator required');
-  const app = initializeApp({ projectId:'demo-ttc-subscriptions' });
+  // Run the real callable in the isolated emulator, with local fixture policy URLs.
+  process.env.FIREBASE_CONFIG=JSON.stringify({projectId:'demo-ttc-subscriptions'});
+  process.env.TTC_BILLING_MODE='production';
+  process.env.TTC_BILLING_PRIVACY_URL='https://thethousandthchapter.com/privacy';
+  process.env.TTC_BILLING_TERMS_URL='https://thethousandthchapter.com/terms';
+  const {getBillingOptions}=require('./index');
+  const options=uid=>getBillingOptions.run({auth:{uid,token:{email_verified:true}},data:{}});
+  const app = getApp();
   try {
     const db = getFirestore(app), uid='billing-reader', other='billing-other';
     let now = Date.now(), acknowledgements = 0;
@@ -26,6 +33,7 @@ const { subscriptionAccessReader } = require('../functions/subscription-access')
     assert.equal(acknowledgements,0);
     await db.doc('approvedUsers/'+uid).set({enabled:true});
     await db.doc('approvedUsers/'+other).set({enabled:true});
+    assert.equal(Object.keys((await options(other)).products).length,3);
     await records.verify(uid,input,'sandbox',async()=>first);
     assert.equal((await access(uid)).tier,'free');
     await records.verify(uid,input,'production',lookup);
@@ -76,10 +84,20 @@ const { subscriptionAccessReader } = require('../functions/subscription-access')
     await records.verify(other,overdue,'production',async()=>grace);
     assert.equal((await sub.get()).data().paidThroughMs,grace.graceUntilMs);
     assert.equal((await access(other)).canUseWeb,true);
+    assert.equal((await access(other)).graceStore,'app-store');
+    assert.equal((await sub.get()).data().inGracePeriod,true);
+    const during=await options(other);
+    assert.equal(during.graceUntilMs,grace.graceUntilMs);
+    assert.equal(during.recurringStore,'app-store');
+    assert.deepEqual(during.products,{},'a reader in grace cannot start another purchase');
+    assert.equal((await options(uid)).graceUntilMs,null,'a notice is never shared between readers');
     now += 300000;
     const paid = {id:'888888',plan:'annual',paidThroughMs:grace.paidThroughMs+365*86400000,revoked:false};
     await records.refresh('production',async input=>input.token===overdue.token ? paid : Promise.reject(Error('offline')));
     assert.equal((await sub.get()).data().paidThroughMs,paid.paidThroughMs);
+    assert.equal((await sub.get()).data().inGracePeriod,undefined);
+    assert.equal((await options(other)).graceUntilMs,null);
+    assert.equal((await access(other)).graceStore,undefined);
     const history = await db.collection('billingPurchases').where('uid','==',other).get();
     assert.equal(history.size,1);
     assert.equal(history.docs[0].data().graceUntilMs,undefined);

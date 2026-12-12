@@ -53,6 +53,25 @@ test('Monthly returns to Free and Annual retains a read-only archive at expirati
   }
 });
 
+test('A payment notice describes active recurring access and cannot extend it', () => {
+  const issue = {source:'billing',inGracePeriod:true};
+  for (const store of ['app-store','google-play']) {
+    const current = {...issue,store};
+    for (const kind of ['monthly','annual']) {
+      const due = access(kind,now+1,current);
+      assert.equal(due.graceStore,store);
+      assert.equal(due.paidThroughMs,now+1);
+      assert.equal(due.canUseWeb,true);
+      assert.equal(access(kind,now,current).graceStore,undefined);
+      assert.equal(access(kind,now,current).tier,'free');
+      assert.equal(access(kind,now+1,{...current,environment:'sandbox'}).graceStore,undefined);
+      assert.equal(access(kind,now+1,{...current,revoked:true}).graceStore,undefined);
+      assert.equal(access(kind,now+1,{...current,inGracePeriod:false}).graceStore,undefined);
+    }
+    assert.equal(access('lifetime',null,current).graceStore,undefined);
+  }
+});
+
 test('Unknown, incomplete or revoked records grant no paid access', () => {
   for (const record of [
     access('monthly'), access('annual', '1800000000001'), access('unknown', now + 1),

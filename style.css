@@ -736,8 +736,9 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 
 /* v1.22.5: compact, theme-aware controls and consistent Home sections. */
 #libraryToolbar #status{grid-column:auto}
-.account-status-row > #cloudStatus{margin-left:0;margin-right:auto;text-align:left;align-self:center}
-.account-status-row > #cloudLogout{margin-left:auto}
+.account-status-row > #cloudStatus{margin-left:0;margin-right:auto;text-align:left;align-self:center;flex:0 1 auto;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.account-status-row > #cloudLogout{margin-left:auto;flex:none;white-space:nowrap}
+#cloudEmail{overflow-wrap:anywhere}
 .linked-method-management .linked-method-row:first-child{border-top:1px solid var(--line)}
 .isbn-query-wrap{position:relative;min-width:0;width:100%}
 .isbn-query-wrap #query{width:100%;box-sizing:border-box}
@@ -898,3 +899,10 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 .billing-plans a{color:inherit;display:inline-block;padding:5px 12px 5px 0}
 .billing-plans [data-plan-summary]{font-weight:600}
 .billing-plans [data-plan-status]{font-size:.95em}
+
+/* Keep renewal notices separate from connectivity and book-save messages. */
+.billing-grace{display:grid;gap:4px;min-width:0;padding:9px 12px;background:var(--card);color:var(--ink);border:1px solid var(--gold);border-inline-start:4px solid var(--gold);border-radius:10px;font-size:.92rem;line-height:1.3;overflow-wrap:anywhere}
+.billing-grace strong{font-size:1rem}
+#app>.billing-grace{margin:0 0 9px}
+#cloudEmail+.billing-grace{margin:6px 0}
+#app .billing-grace button{margin:3px 0 0;width:100%;min-height:44px!important;white-space:normal}

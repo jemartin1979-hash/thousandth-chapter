@@ -186,12 +186,15 @@ test('Play day-five recovery uses original renewal dates for both plans, with no
       lineItems:[{productId,expiryTime:new Date(expiry).toISOString()}]}),{...play,productId},uid,'production',pay);
     const grace=await lookup('IN_GRACE_PERIOD',end);
     assert.equal(accessAt(grace,'google-play',pay).tier,'premium');
+    assert.equal(accessAt(grace,'google-play',pay).graceStore,'google-play');
+    assert.equal(accessAt(grace,'google-play',end).graceStore,undefined);
     assert.equal(nextCheck(grace,pay),end);
     assert.equal(accessAt(grace,'google-play',end).tier,'free');
     assert.equal(accessAt(grace,'google-play',end).mobileLibrary,productId===annual?'annual-read-only':'free');
     const recovered=await lookup('ACTIVE',Date.parse(renewal));
     assert.equal(recovered.graceUntilMs,undefined);
     assert.equal(accessAt(recovered,'google-play',pay).paidThroughMs,Date.parse(renewal));
+    assert.equal(accessAt(recovered,'google-play',pay).graceStore,undefined);
     assert.equal(accessAt(recovered,'google-play',Date.parse(renewal)).tier,'free');
     assert.equal(accessAt(await lookup('ON_HOLD',end),'google-play',pay).tier,'free');
   }

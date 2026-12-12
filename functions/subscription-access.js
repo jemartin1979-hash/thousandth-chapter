@@ -47,6 +47,8 @@ function resolveSubscriptionAccess(entitlement, now = Date.now()) {
     canExportFullCollectionCsv: active || annualArchive || monthlyArchive,
     canUseWeb: active && entitlement.environment === 'production',
     paidThroughMs: active && plan!=='lifetime' ? entitlement.paidThroughMs : null,
+    ...(active && plan !== 'lifetime' && entitlement.environment === 'production' &&
+      entitlement.source === 'billing' && entitlement.inGracePeriod === true ? {graceStore:entitlement.store} : {}),
   };
 }
 

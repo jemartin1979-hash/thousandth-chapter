@@ -126,32 +126,11 @@ def apple_setup(api, post):
         require(any(all(x['attributes'].get(k)==v for k,v in attrs.items()) for x in rows(path,kind)),
                 'Localization did not match')
 
-    def read_price(item_id, parent, recurring):
-        if recurring:
-            relation = 'subscriptionPricePoint'
-            path = parent+'/prices'
-        else:
-            relation = 'inAppPurchasePricePoint'
-            try:
-                schedule = get(parent+'/iapPriceSchedule',{'include':'baseTerritory'})['data']
-            except error.HTTPError as exc:
-                if exc.code == 404:
-                    return None
-                raise
-            if not schedule:
-                return None
-            path = '/v1/inAppPurchasePriceSchedules/'+check['label'](schedule['id'])+'/manualPrices'
-        result = get(path,{'filter[territory]':'USA','include':relation,'limit':200})
-        prices = api['complete_resources'](result,'subscriptionPrices' if recurring else 'inAppPurchasePrices',200)
-        if not prices:
-            return None
-        require(len(prices)==1,'Multiple existing US prices')
-        point = prices[0]['relationships'][relation]['data']['id']
-        value = next(x for x in result['included'] if x['type']==relation+'s' and x['id']==point)
-        return Decimal(value['attributes']['customerPrice'])*100
+    def read_price(parent, recurring):
+        return check['apple_us_price'](get, api['complete_resources'], parent, recurring)
 
     def set_price(item_id, parent, recurring, cents):
-        previous = read_price(item_id,parent,recurring)
+        previous = read_price(parent,recurring)
         if previous is None:
             kind = 'subscriptionPricePoints' if recurring else 'inAppPurchasePricePoints'
             candidates = rows(parent+'/pricePoints',kind,8000,**{'filter[territory]':'USA'})
@@ -159,7 +138,7 @@ def apple_setup(api, post):
             require(len(exact)==1,'Expected exactly one matching Apple US price point')
             print('Apple set initial US price', cents, 'cents')
             post(*apple_price_request(item_id,exact[0],recurring))
-        require(read_price(item_id,parent,recurring)==cents,'US price unavailable or did not match')
+        require(read_price(parent,recurring)==cents,'US price unavailable or did not match')
         print('Apple verified US price',cents,'cents')
 
     apps = rows('/v1/apps','apps',**{'filter[bundleId]':PACKAGE})

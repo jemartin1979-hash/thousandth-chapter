@@ -1,4 +1,5 @@
 """Read-only inventory for TTC. No edits, transactions, testers or order data."""
+from decimal import Decimal
 import os
 from pathlib import Path
 import re
@@ -35,13 +36,47 @@ def inventory(provider, records):
         for kind, state, cents, group, available in options:
             expected = EXPECTED.get(product)
             correct_type = expected and kind == expected[0 if provider == 'Apple' else 1]
-            match = ('unmapped ID' if not expected else 'type mismatch' if not correct_type
+            match = ('unmapped ID' if not expected else 'billing period missing' if kind == 'UNSET'
+                     else 'type mismatch' if not correct_type
+                     else 'US price missing' if cents is None
                      else 'US price mismatch' if cents is not None and cents != expected[2] else 'ID and type match')
-            price = 'not checked' if cents is None else f'{cents / 100:.2f} USD'
+            price = 'unset' if cents is None else f'{cents / 100:.2f} USD'
             print(f'{provider} product {product} | {label(kind)} | {label(state)} | '
                   f'{match} | US price {price} | {available} | {group}')
     for product in sorted(EXPECTED.keys() - seen):
         print(f'{provider} missing {product}')
+
+
+def apple_us_price(get, complete, parent, recurring):
+    """Read the initial US price of a draft, without selecting among competing schedules."""
+    if recurring:
+        relation = 'subscriptionPricePoint'
+        path = parent + '/prices'
+    else:
+        relation = 'inAppPurchasePricePoint'
+        try:
+            schedule = get(parent + '/iapPriceSchedule', {'include': 'baseTerritory'})['data']
+        except HTTPError as exc:
+            if exc.code == 404:
+                return None
+            raise
+        if schedule is None:
+            return None
+        path = '/v1/inAppPurchasePriceSchedules/' + label(schedule['id']) + '/manualPrices'
+    result = get(path, {'filter[territory]': 'USA', 'include': relation, 'limit': 200})
+    prices = complete(result, 'subscriptionPrices' if recurring else 'inAppPurchasePrices', 200)
+    if not prices:
+        return None
+    if len(prices) != 1:
+        raise ValueError('Multiple existing US prices')
+    point = prices[0]['relationships'][relation]['data']['id']
+    matches = [row for row in result['included'] if row['type'] == relation + 's' and row['id'] == point]
+    if len(matches) != 1:
+        raise ValueError('Expected exactly one Apple price point')
+    cents = Decimal(str(matches[0]['attributes']['customerPrice'])) * 100
+    if not cents.is_finite() or cents < 0 or cents != cents.to_integral_value():
+        raise ValueError('Invalid Apple USD price')
+    return int(cents)
 
 
 def apple_inventory(get, complete):
@@ -59,11 +94,13 @@ def apple_inventory(get, complete):
         path = '/v1/subscriptionGroups/' + label(group['id']) + '/subscriptions'
         for row in rows(path, 'subscriptions'):
             a = row['attributes']
+            price = apple_us_price(get, complete, '/v1/subscriptions/' + label(row['id']), True)
             records.append((a['productId'], [(a.get('subscriptionPeriod') or 'UNSET',
-                              a['state'], None, f'group {index}', 'subscription')]))
+                              a['state'], price, f'group {index}', 'subscription')]))
     for row in rows(app + '/inAppPurchasesV2', 'inAppPurchases'):
         a = row['attributes']
-        records.append((a['productId'], [(a['inAppPurchaseType'], a['state'], None, 'one-time', 'purchase')]))
+        price = apple_us_price(get, complete, '/v2/inAppPurchases/' + label(row['id']), False)
+        records.append((a['productId'], [(a['inAppPurchaseType'], a['state'], price, 'one-time', 'purchase')]))
     return records
 
 

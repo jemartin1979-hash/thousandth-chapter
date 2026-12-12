@@ -40,6 +40,17 @@ class Catalog(unittest.TestCase):
             '/v1/apps/1/subscriptionGroups':response('subscriptionGroups'),
             '/v1/subscriptionGroups/1/subscriptions':response('subscriptions',productId=monthly,
                 subscriptionPeriod='ONE_MONTH',state='READY_TO_SUBMIT'),
+            '/v1/subscriptions/1/prices': {
+                'data': [{'id':'p','type':'subscriptionPrices','relationships':{
+                    'subscriptionPricePoint':{'data':{'id':'tier'}}}}],
+                'links':{}, 'included':[{'type':'subscriptionPricePoints','id':'tier',
+                                         'attributes':{'customerPrice':'3.99'}}]},
+            '/v2/inAppPurchases/1/iapPriceSchedule':{'data':{'id':'schedule'}},
+            '/v1/inAppPurchasePriceSchedules/schedule/manualPrices': {
+                'data':[{'id':'ip','type':'inAppPurchasePrices','relationships':{
+                    'inAppPurchasePricePoint':{'data':{'id':'one-off'}}}}],
+                'links':{}, 'included':[{'type':'inAppPurchasePricePoints','id':'one-off',
+                                         'attributes':{'customerPrice':'99.99'}}]},
             '/v1/apps/1/inAppPurchasesV2':response('inAppPurchases', productId=lifetime,
                 inAppPurchaseType='NON_CONSUMABLE',state='MISSING_METADATA'),
         }
@@ -48,9 +59,32 @@ class Catalog(unittest.TestCase):
             check['inventory']('Apple',records)
         self.assertEqual(report.getvalue().count('ID and type match'),2)
         self.assertIn('Apple missing '+annual,report.getvalue())
+        self.assertIn('3.99 USD',report.getvalue())
+        self.assertIn('99.99 USD',report.getvalue())
+        responses['/v1/subscriptions/1/prices']['links']['next']='unread'
+        with self.assertRaises(ValueError):
+            check['apple_inventory'](lambda path,params:responses[path], complete)
+        responses['/v1/subscriptions/1/prices']['links'].clear()
         responses['/v1/apps']['links']['next']='unexpected'
         with self.assertRaises(ValueError):
             check['apple_inventory'](lambda path,params:responses[path], complete)
+
+    def test_incomplete_apple_drafts_and_denied_reads(self):
+        def denied(path, params):
+            raise check['HTTPError']('',403,'',None,None)
+        with self.assertRaises(check['HTTPError']):
+            check['apple_us_price'](denied,complete,'/v2/inAppPurchases/1',False)
+        def empty(path, params):
+            self.assertEqual(params['filter[territory]'],'USA')
+            return {'data':[], 'links':{}}
+        self.assertIsNone(check['apple_us_price'](empty,complete,'/v1/subscriptions/1',True))
+        with contextlib.redirect_stdout(StringIO()) as report:
+            check['inventory']('Apple',[
+                (monthly,[('UNSET','MISSING_METADATA',None,'one','subscription')]),
+                (lifetime,[('NON_CONSUMABLE','MISSING_METADATA',None,'one-time','purchase')])])
+        self.assertIn('billing period missing',report.getvalue())
+        self.assertIn('US price missing',report.getvalue())
+        self.assertNotIn('ID and type match',report.getvalue())
 
     def test_play(self):
         fixture = Session({

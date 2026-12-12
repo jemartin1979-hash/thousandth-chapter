@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 70af94b47583dfeab7d56642e31f1209a86e9eda
+          ref: 945eb9d0aafb5beacf619e26fc7ee080e40a5fd8
           path: current
           sparse-checkout-cone-mode: false
           sparse-checkout: |

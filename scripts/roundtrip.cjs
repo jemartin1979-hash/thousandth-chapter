@@ -70,6 +70,7 @@ async function exercise(engine,platform){
     functions:{getFunctions:()=>({}),httpsCallable:(_,name)=>async()=>{
      if(name==='getSubscriptionAccess'){
       if(scenario==='plan-down')fail('functions/unavailable');
+      if(scenario==='plan-denied')fail('functions/permission-denied');
       return {data:tester};
      }
      if(/purchase|billing|delete|revoke/i.test(name))events.push(name);
@@ -100,9 +101,14 @@ async function exercise(engine,platform){
    await boot('current',failure);
    const info=await page.evaluate(async()=>({ready:cloudReady,count:books.length,local:(await offlineRecord('a')).snapshot.books.length,events:events.slice(),message:document.querySelector('#app').innerText.slice(0,100)}));
    console.log(platform,failure,JSON.stringify(info));assert.equal(info.local,736);assert.deepEqual(info.events,[]);assert.deepEqual(await persisted(),records);
-   if(failure!=='plan-down')await check(736);
+   await check(736);
   }
  }
+ await boot('current','plan-denied');
+ assert.equal(await page.evaluate(()=>cloudReady),false);
+ assert.deepEqual(await persisted(),records);
+ assert.deepEqual(await page.evaluate(async()=>(await offlineRecord('a')).snapshot.books.length),736);
+ assert.deepEqual(await page.evaluate(()=>events),[]);
  await boot('current');await check(736);
  await page.evaluate(async b=>{online=false;books.push(b);await cloudSave()},book(736));
  await boot('recovery');await check(737);records[key+'id736']=book(736);

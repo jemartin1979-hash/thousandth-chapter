@@ -37,10 +37,16 @@ function resolveSubscriptionAccess(entitlement, now = Date.now()) {
   // A sandbox receipt never confers access to a retained production library.
   const expired = recognized && !active && entitlement.environment === 'production';
   const annualArchive = expired && plan === 'annual';
-  const monthlyArchive = expired && plan === 'monthly';
+  // The existing mobile 'monthly' archive is the limited Free view. Only an
+  // explicit owner downgrade can request it, never a store refund or revocation.
+  const retainedFree = entitlement?.source === 'billing' && entitlement.environment === 'production' &&
+    entitlement.store === 'ttc-beta' && entitlement.ownerAssigned === true && entitlement.revoked === true &&
+    ['monthly','annual','lifetime'].includes(plan) && Number.isSafeInteger(entitlement.freeSinceMs) &&
+    entitlement.freeSinceMs > 0 && entitlement.freeSinceMs <= now;
+  const monthlyArchive = retainedFree || (expired && plan === 'monthly');
 
   return {
-    archive: expired ? {plan, endedAtMs: entitlement.paidThroughMs} : null,
+    archive: retainedFree ? {plan:'monthly', endedAtMs:entitlement.freeSinceMs} : expired ? {plan, endedAtMs: entitlement.paidThroughMs} : null,
     tier: active ? 'premium' : 'free',
     plan: active ? plan : 'free',
     ...(active && tester ? {betaTester:true} : {}),

@@ -95,7 +95,8 @@ async function setMemberPlan({db, auth, fail, timestamp}, data) {
       fail('failed-precondition','A store purchase or conflicting grant needs review. No change was made.');
     const revoked = plan === 'free';
     const next = {environment:'production', store:'ttc-beta', ownerAssigned:true, revoked,
-      plan:revoked ? prior.plan : plan, paidThroughMs:revoked ? prior.paidThroughMs : termEnd(plan, now)};
+      plan:revoked ? prior.plan : plan, paidThroughMs:revoked ? prior.paidThroughMs : termEnd(plan, now),
+      ...(revoked ? {freeSinceMs:now} : {})};
     tx.set(receipt, {...next, uid, checkedAt:now, input:null, nextCheckMs:null});
     tx.set(grant, {...next, source:'billing', recurringStore:null});
     tx.create(log, {uid, owner:OWNER_UID, changedAt:timestamp(), previous:current.plan,

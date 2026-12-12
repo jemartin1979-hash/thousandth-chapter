@@ -29,5 +29,7 @@ jobs:
         run: node scripts/test-free-mobile-browser.cjs
       - name: Check fractional carousel movement
         run: node scripts/test-home-glide-browser.cjs
+      - name: Check carousel pause, resume and ISBN scanner layout
+        run: node scripts/test-v127-browser.cjs
       - name: Check book details, edition tags and ratings
         run: node scripts/test-collection-pills-browser.cjs

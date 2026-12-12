@@ -40,6 +40,10 @@ const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc } = requi
       await ownAccess(setDoc(doc(database, 'users', uid, 'books', 'new'), { title: 'New Book' }));
       await ownAccess(updateDoc(record, { title: 'Edited Book' }));
       await ownAccess(deleteDoc(record));
+      const usage = doc(database, 'freeScanUsage', uid);
+      await assertFails(getDoc(usage));
+      await assertFails(setDoc(usage, {receipts:[]}));
+      await assertFails(deleteDoc(usage));
       await assertFails(getDoc(entitlement));
       await assertFails(setDoc(entitlement, active));
       await assertFails(getDoc(doc(database, 'users', uid==='monthly'?'annual':'monthly', 'books', 'new')));

@@ -12,7 +12,7 @@ const apiKey = defineSecret('RESEND_API_KEY');
 const db = getFirestore();
 const DAY = 86400000, COOLDOWN = 600000, MAX_USER = 10, MAX_GLOBAL = 80;
 const hash = s => createHash('sha256').update(s).digest('hex');
-const reject = (code, text) => { throw new HttpsError(code, text); };
+const reject = (code, text, details) => { throw new HttpsError(code, text, details); };
 exports.sendInvitation = onCall({region:'us-central1', secrets:[apiKey], maxInstances:2, timeoutSeconds:30}, async request => {
   if (process.env.GCLOUD_PROJECT !== 'thousandth-chapter-dev') reject('failed-precondition','Development project only.');
   const auth = request.auth;
@@ -351,7 +351,6 @@ exports.ttcCatalogReview=onCall({region:'us-central1',maxInstances:1,timeoutSeco
 // Account access comes from a private record written by store verification.
 const { subscriptionAccessReader } = require('./subscription-access');
 const readSubscriptionAccess = subscriptionAccessReader(db);
-exports.getSubscriptionAccess = onCall({ region: 'us-central1' }, async request => {
-  if (!request.auth?.uid) reject('unauthenticated', 'Sign in to check your subscription.');
-  return readSubscriptionAccess(request.auth.uid);
-});
+const scans = require('./free-scan-usage').freeScanUsage({ db, readAccess: readSubscriptionAccess, reject });
+exports.getSubscriptionAccess = onCall({ region: 'us-central1' }, scans.access);
+exports.claimFreeIsbnScan = onCall({ region: 'us-central1' }, scans.claim);

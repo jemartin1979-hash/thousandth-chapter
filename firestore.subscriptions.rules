@@ -2,6 +2,7 @@ rules_version = '2';
 service cloud.firestore {
  match /databases/{database}/documents {
   match /subscriptionEntitlements/{uid} { allow read, write: if false; }
+  match /freeScanUsage/{uid} { allow read, write: if false; }
   function signedIn() { return request.auth != null; }
   function verified() { return signedIn() && request.auth.token.email_verified == true && request.auth.token.email is string; }
   function own(uid) { return signedIn() && request.auth.uid == uid; }

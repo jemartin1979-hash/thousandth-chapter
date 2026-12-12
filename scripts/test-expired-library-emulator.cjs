@@ -16,10 +16,14 @@ const reject=(code,message)=>{throw Object.assign(Error(message),{code})};
   const grant=db.doc('subscriptionEntitlements/'+uid);
   const plan={store:'app-store',environment:'production',plan:'monthly',paidThroughMs:100,revoked:false};
   const data={endedAtMs:100,plan:'monthly',purpose:'view'};
-  const batch=db.batch();
+  let batch=db.batch();
   const collection=db.collection('users/'+uid+'/books');
   batch.set(grant,plan);batch.set(db.doc('approvedUsers/'+uid),{enabled:true});
   batch.set(db.doc('users/unrelated/books/z'),{title:'Other owner'});
+  console.log('Seeding synthetic account and grant');
+  await batch.commit();
+  batch=db.batch();
+  console.log('Seeding synthetic retained books in bounded batches');
   // Reverse dates relative to document order, plus a legacy missing date.
   for(let i=0;i<135;i++){
    const id=String(i).padStart(3,'0');
@@ -27,8 +31,11 @@ const reject=(code,message)=>{throw Object.assign(Error(message),{code})};
     cover:i<15?'x'.repeat(410000):'cover',price:i};
    if(i!==50)book.added=new Date((140-i)*86400000).toISOString();
    batch.set(collection.doc(id),book);
+   // Keep each write small even when the data set spans multiple large covers.
+   if(i<15&&i%2===1){
+    await batch.commit();batch=db.batch();
+   }
   }
-  console.log('Seeding synthetic retained books');
   await batch.commit();
   console.log('Reading expired monthly selection');
   const first=await page({auth,data});

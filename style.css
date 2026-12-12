@@ -876,3 +876,6 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 .ttc-scan-heading+.free-scan-count{text-align:center}
 .library-tool-row.free-tools{grid-template-columns:repeat(2,minmax(0,1fr))}
 .library-tool-row.free-tools>button[hidden],[data-new-shelf][hidden],[data-new-collection][hidden],[data-shelf-management][hidden]{display:none!important}
+.archived-library{padding:9px 12px;margin:6px 0}
+.archived-library p{margin:4px 0 0;font-size:.9rem;line-height:1.25}
+#nav:has(#archiveRefresh) button{font-size:13px;font-weight:600;min-height:44px}

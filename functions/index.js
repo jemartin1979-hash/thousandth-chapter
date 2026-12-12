@@ -3,7 +3,7 @@ const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { defineSecret } = require('firebase-functions/params');
 const { initializeApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { getFirestore, FieldValue, FieldPath } = require('firebase-admin/firestore');
 const { randomUUID, createHash } = require('node:crypto');
 initializeApp();
 const {requireOwner,testerByEmail} = require('./beta-owner');
@@ -356,3 +356,6 @@ exports.ttcCatalogReview=onCall({region:'us-central1',maxInstances:1,timeoutSeco
 
 exports.getSubscriptionAccess = onCall({ region: 'us-central1' }, scans.access);
 exports.claimFreeIsbnScan = onCall({ region: 'us-central1' }, scans.claim);
+
+exports.getExpiredLibraryPage = onCall({region:'us-central1', maxInstances:3, timeoutSeconds:60},
+  require('./expired-library').expiredLibrary({db, FieldPath, readAccess:readSubscriptionAccess, reject}));

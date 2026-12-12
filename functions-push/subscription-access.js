@@ -30,10 +30,13 @@ function resolveSubscriptionAccess(entitlement, now = Date.now()) {
     (plan === 'lifetime' || (Number.isSafeInteger(entitlement.paidThroughMs) && entitlement.paidThroughMs > 0));
 
   const active = recognized && (plan === 'lifetime' || entitlement.paidThroughMs > now);
-  const annualArchive = recognized && !active && plan === 'annual';
-  const monthlyArchive = recognized && !active && plan === 'monthly';
+  // A sandbox receipt never confers access to a retained production library.
+  const expired = recognized && !active && entitlement.environment === 'production';
+  const annualArchive = expired && plan === 'annual';
+  const monthlyArchive = expired && plan === 'monthly';
 
   return {
+    archive: expired ? {plan, endedAtMs: entitlement.paidThroughMs} : null,
     tier: active ? 'premium' : 'free',
     mobileLibrary: active ? 'premium' : annualArchive ? 'annual-read-only' : 'free',
     limits: active || annualArchive ? null : freeLimits,

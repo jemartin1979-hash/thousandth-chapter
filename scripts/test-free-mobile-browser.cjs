@@ -360,6 +360,9 @@ async function run(engine,platform){
   await page.fill('#f-isbn','9780140328721');await save();await expectState(20,5);
   assert.equal(await page.evaluate(()=>books[0].isbn),'9780140328721');
   await checkFreeFeatures(page);
+  await boot();
+  await require('./test-archive-mobile.cjs')(page);
+  console.log('PASS: '+platform+' monthly local edits, annual read-only, offline archive, full CSV, interrupted downloads and account switches');
   assert.deepEqual(errors,[]);
   console.log('PASS: '+platform+' Free organization, search, goals, health, dates, prices, local guards, retained data and Premium controls');
   console.log('PASS: '+platform+' Free mobile scan count, 20/5 limits, camera routes, retries, edit at both limits, offline reopen and deletion');

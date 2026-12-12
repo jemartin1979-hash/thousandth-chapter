@@ -8,6 +8,7 @@ class HttpsError extends Error{constructor(code,msg){super(msg);this.code=code}}
 const context={exports:{},process:{env:{GCLOUD_PROJECT:'thousandth-chapter-dev'}},fetch:async(url,opts)=>{sent.push(JSON.parse(opts.body));return {ok:true,json:async()=>({id:'test-id'})}},AbortSignal,require:n=>({
  './community-catalog':require('./community-catalog'),
  './subscription-access':require('./subscription-access'),
+ './expired-library':require('./expired-library'),
  './free-scan-usage':require('./free-scan-usage'),
  './beta-owner':require('./beta-owner'),
  './beta-email':require('./beta-email'),
@@ -27,6 +28,7 @@ const ownerSession={uid:require('./beta-owner').OWNER_UID,token:{auth_time:18000
 (async()=>{
  const session={uid:'free-scan-reader',token:{email_verified:true}};
  rows.set('approvedUsers/'+session.uid,{enabled:true});
+ await assert.rejects(context.exports.getExpiredLibraryPage({auth:session,data:{purpose:'view',endedAtMs:1,plan:'annual'}}),{code:'permission-denied'});
  const receipt='a'.repeat(32);
  const read=()=>context.exports.getSubscriptionAccess({auth:session,data:{pendingScan:receipt}});
  assert.equal((await read()).savedIsbnScans,0);

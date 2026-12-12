@@ -21,6 +21,8 @@ on:
       - scripts/update-invitation-source.py
       - scripts/check-beta-rules.py
       - scripts/test-beta-rules-rollout.py
+      - scripts/test-beta-rules-recovery.cjs
+      - scripts/test-subscription-firestore-rules.cjs
       - scripts/verify-beta-grants.cjs
       - firebase.subscriptions.json
       - scripts/deploy-isolated-function.sh
@@ -109,7 +111,7 @@ jobs:
         run: |
           npm install --prefix functions-billing --no-save firebase-tools@14 @firebase/rules-unit-testing@4 firebase@11
           export NODE_PATH="$PWD/functions-billing/node_modules"
-          functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node scripts/test-subscription-firestore-rules.cjs"
+          functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node scripts/test-subscription-firestore-rules.cjs && node scripts/test-beta-rules-recovery.cjs"
           functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node functions-billing/migration-emulator.cjs"
   deploy:
     if: github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'

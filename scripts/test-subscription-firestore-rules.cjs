@@ -15,6 +15,11 @@ const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc } = requi
       annual: { ...active, plan: 'annual' },
       lifetime: { ...active, plan: 'lifetime', paidThroughMs: null },
       tester: { ...active, store:'ttc-beta', plan:'lifetime', source:'billing', paidThroughMs:null },
+      compMonth: { ...active, store:'ttc-beta', source:'billing', ownerAssigned:true },
+      compYear: { ...active, store:'ttc-beta', source:'billing', ownerAssigned:true, plan:'annual' },
+      compExpired: { ...active, store:'ttc-beta', source:'billing', ownerAssigned:true, plan:'annual', paidThroughMs:1 },
+      compRevoked: { ...active, store:'ttc-beta', source:'billing', ownerAssigned:true, revoked:true },
+      compForged: { ...active, store:'ttc-beta', ownerAssigned:true },
       fakeTester: { ...active, store:'ttc-beta', plan:'lifetime' },
       wrongTesterPlan: { ...active, store:'ttc-beta', source:'billing' },
       expiredMonthly: { ...active, paidThroughMs: 1 },
@@ -34,7 +39,7 @@ const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc } = requi
     });
     for (const uid of Object.keys(grants)) {
       const database = env.authenticatedContext(uid, { email_verified: true, email: uid+'@example.test' }).firestore();
-      const paid = ['monthly','annual','lifetime','tester'].includes(uid);
+      const paid = ['monthly','annual','lifetime','tester','compMonth','compYear'].includes(uid);
       const ownAccess = paid ? assertSucceeds : assertFails;
       const record = doc(database, 'users', uid, 'books', 'saved');
       const entitlement = doc(database, 'subscriptionEntitlements', uid);
@@ -45,6 +50,10 @@ const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc } = requi
       await ownAccess(deleteDoc(record));
       const usage = doc(database, 'freeScanUsage', uid);
       const purchase = doc(database,'billingPurchases',uid);
+      const log = doc(database,'ownerPlanHistory',uid);
+      await assertFails(getDoc(log));
+      await assertFails(setDoc(log,{uid}));
+      await assertFails(setDoc(entitlement, grants.compMonth));
       await assertFails(getDoc(purchase));
       await assertFails(setDoc(purchase,{uid,store:'ttc-beta'}));
       await assertFails(deleteDoc(purchase));

@@ -56,7 +56,7 @@ exports.getBillingOptions = onCall(options,async req => {
     products:checkout && !entitled ? catalog : {}, plan:entitled ? current.plan : null,
     graceUntilMs:grace ? current.paidThroughMs : null,
     store:entitled ? current.store : null, recurringStore:entitled ?
-      current.recurringStore || (current.plan !== 'lifetime' ? current.store : null) : null };
+      current.recurringStore || (current.plan !== 'lifetime' && current.store !== 'ttc-beta' ? current.store : null) : null };
 });
 exports.verifyStorePurchase = onCall({ ...options,secrets:[apple] }, async req => {
   const env = mode(), uid = await reader(req);

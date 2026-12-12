@@ -18,8 +18,9 @@ function selectGrant(rows, now) {
   if (!winner) return null;
   const { store, plan } = winner;
   const paidThroughMs = cutoff(winner);
-  const recurring = candidates.find(r => r.plan !== 'lifetime' && active(r, now));
+  const recurring = candidates.find(r => r.store !== 'ttc-beta' && r.plan !== 'lifetime' && active(r, now));
   return { source:'billing', environment:'production', store, plan, paidThroughMs, revoked:false,
+    ...(store === 'ttc-beta' && winner.ownerAssigned === true ? {ownerAssigned:true} : {}),
     // This marker describes the existing access deadline. It can never extend it.
     ...(winner.graceUntilMs > now && plan !== 'lifetime' ? {inGracePeriod:true} : {}),
     recurringStore:recurring?.store || null };

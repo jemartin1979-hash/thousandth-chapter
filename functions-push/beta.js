@@ -3,6 +3,7 @@ const {OWNER_UID,OWNERS_EMAIL,requireOwner,testerByEmail}=require('./beta-owner'
 const {randomUUID,createHash}=require('node:crypto');
 const {featureAvailabilityService}=require('./feature-availability');
 const {publicProfile}=require('./connections');
+const {readPlans, memberPlan, countPlans, setMemberPlan} = require('./admin-plans');
 const modes = ['closed', 'invite', 'open'];
 const emailPattern = /^[a-z0-9.!#$%&'*+=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,63}$/i;
 
@@ -24,6 +25,8 @@ function betaService({auth, db, fail, timestamp, documentId}) {
       return featureAvailabilityService({auth, db, fail, timestamp}).read();
     }
     await requireOwner(request, {auth, db, fail});
+    if (action === 'planCounts') return countPlans({db, documentId});
+    if (action === 'setMemberPlan') return setMemberPlan({db, auth, fail, timestamp}, data);
     if (action === 'setFeatureAvailability') return featureAvailabilityService({auth, db, fail, timestamp}).save(data);
     const jobId='beta-approval-'+createHash('sha256').update(randomUUID()).digest('hex');
     const mail=(tx,email)=>tx.set(db.doc('adminEmailIssues/'+jobId),{type:'betaApproval',email,approvedBy:OWNER_UID,status:'pending',createdAt:Date.now(),attempt:0,nextAttempt:Date.now()+600000});
@@ -61,14 +64,19 @@ function betaService({auth, db, fail, timestamp, documentId}) {
       const addresses = new Map(lookup.users.map(u => [u.uid,u.email]));
       // Only the verified owner can reach this branch. Fetch the displayed
       // page by approved UID and never send preferences or book details.
-      const profiles = docs.length ? await db.getAll(
+      const [profileResult, planResult] = await Promise.allSettled([
+        docs.length ? db.getAll(
         ...docs.map(doc=>db.doc('users/'+doc.id+'/preferences/library')),
         {fieldMask:['userProfile.firstName','userProfile.lastName','userProfile.photo']}
-      ) : [];
+        ) : [],
+        readPlans(db, docs)
+      ]);
+      const profiles = profileResult.value || [], now = Date.now();
       const byPath = new Map(profiles.map(snap=>[snap.ref.path,publicProfile(snap.data()?.userProfile)]));
-      return {members:docs.map(doc => {
-        const member=doc.data();
-        return {uid:doc.id,email:member.email || addresses.get(doc.id) || '',enabled:member.enabled===true,
+      return {profilesUnavailable:profileResult.status === 'rejected', members:docs.map(doc => {
+        const member=doc.data(), email=member.email || addresses.get(doc.id) || '';
+        return {uid:doc.id,email,enabled:member.enabled===true,
+          subscription:planResult.value ? memberPlan(doc,email,planResult.value(doc.id),now) : null,
           profile:byPath.get('users/'+doc.id+'/preferences/library')||null,
           owner:doc.id===OWNER_UID,restorable:member.enabled===false && member.betaRevokedBy===OWNER_UID};
       }), next:page.size>50 ? docs.at(-1).id : ''};

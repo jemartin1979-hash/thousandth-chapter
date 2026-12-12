@@ -27,7 +27,9 @@ function resolveSubscriptionAccess(entitlement, now = Date.now()) {
     ['production', 'sandbox'].includes(entitlement?.environment);
   const tester = entitlement?.store === 'ttc-beta' && entitlement.environment === 'production' &&
     plan === 'lifetime' && entitlement.source === 'billing';
-  const recognized = (storeVerified || tester) && ['monthly', 'annual', 'lifetime'].includes(plan) &&
+  const complimentary = entitlement?.store === 'ttc-beta' && entitlement.environment === 'production' &&
+    entitlement.source === 'billing' && entitlement.ownerAssigned === true && ['monthly','annual'].includes(plan);
+  const recognized = (storeVerified || tester || complimentary) && ['monthly', 'annual', 'lifetime'].includes(plan) &&
     entitlement.revoked === false &&
     (plan === 'lifetime' || (Number.isSafeInteger(entitlement.paidThroughMs) && entitlement.paidThroughMs > 0));
 

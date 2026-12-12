@@ -76,6 +76,13 @@ class Rollout(unittest.TestCase):
             calls = self.simulate([legacy, "unknown"], failure, stop=True)
             self.assertFalse(any("deploy" in c for c in calls))
 
+    def test_access_controls_upgrade(self):
+        previous = Path(rules.PREVIOUS).read_text()
+        self.assertEqual(rules.classify(previous), rules.PREVIOUS)
+        self.assertIn("npx", [cmd[0] for cmd in self.simulate([previous, previous, target])])
+        calls = self.simulate([previous, legacy, legacy], stop=True)
+        self.assertFalse(any("deploy" in c for c in calls))
+
     def test_publish_rules_only_and_confirm(self):
         calls = self.simulate([legacy, legacy, target])
         self.assertEqual([cmd[0] for cmd in calls], ["probe","node","node","npx","node"])

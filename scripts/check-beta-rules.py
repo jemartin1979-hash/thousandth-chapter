@@ -10,11 +10,13 @@ from urllib.request import Request, urlopen
 
 PROJECT = "thousandth-chapter-dev"
 LEGACY = "firestore.v1.10.1.rules"
+PREVIOUS = "firestore.v1.23.0.rules"
 TARGET = "firestore.subscriptions.rules"
 CONFIG = "firebase.subscriptions.json"
 HASHES = {
     LEGACY: "b5c22843d218214dc31f5fabb4c84c52794ee8abc65a5e3080790f426b69c8ff",
-    TARGET: "24a350050b5b86b89c00e2ef33c14af07c0a1cb0c95396cb5826271e8716a03b",
+    PREVIOUS: "24a350050b5b86b89c00e2ef33c14af07c0a1cb0c95396cb5826271e8716a03b",
+    TARGET: "63bf60e0a38c9d0d58898f5910d2fa339303422c194f2d105e131e873090c080",
 }
 
 
@@ -95,12 +97,13 @@ def rollout():
             os.environ.get("GITHUB_EVENT_NAME") != "push"):
         raise SystemExit("Only a release branch push can apply subscription rules.")
     check_files()
-    if classify(live_rules()) == TARGET:
+    initial = classify(live_rules())
+    if initial == TARGET:
         return
     check_callables()
     subprocess.run(["node", "scripts/verify-beta-grants.cjs"], check=True)
     subprocess.run(["node", "scripts/inspect-library-coverage.cjs", "--require-active"], check=True)
-    if classify(live_rules()) == LEGACY:
+    if classify(live_rules()) == initial:
         subprocess.run(["npx", "--yes", "firebase-tools@14", "deploy", "--non-interactive",
                         "--project", PROJECT, "--config", CONFIG, "--only", "firestore:rules"], check=True)
     if classify(live_rules()) != TARGET:

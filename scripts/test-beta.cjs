@@ -24,6 +24,7 @@ function collection(name){
 }
 let profileReads=0;
 const db={doc:ref,collection,getAll:async(...refs)=>{
+ if(refs.every(r=>r.path?.startsWith('subscriptionEntitlements/')))return Promise.all(refs.reverse().map(r=>r.get()));
  const options=refs.pop();
  assert.deepEqual(options,{fieldMask:['userProfile.firstName','userProfile.lastName','userProfile.photo']});
  assert.ok(refs.length>0 && refs.length<=50);
@@ -63,8 +64,12 @@ const call=(data,auth=session)=>service({auth,data});
  await assert.rejects(call({action:'members'},{...session,uid:'tester'}),{code:'permission-denied'});
  await assert.rejects(call({action:'members'},{...session,token:{...session.token,email_verified:false}}),{code:'permission-denied'});
  assert.equal(profileReads,0);
+ rows.set('subscriptionEntitlements/tester',{source:'billing',store:'ttc-beta',environment:'production',plan:'lifetime',revoked:false,paidThroughMs:null});
  const members=await call({action:'members'}), invites=await call({action:'list'});
  assert.equal(profileReads,members.members.length);
+ assert.equal(members.members.find(v=>v.uid==='open').subscription.plan,'free');
+ assert.equal(members.members.find(v=>v.uid==='tester').subscription.plan,'lifetime');
+ assert.equal(members.members.find(v=>v.uid===OWNER_UID).subscription.revision,null);
  assert.deepEqual(members.members.find(v=>v.uid==='open').profile,{firstName:'Jane',lastName:'Doe',photo});
  assert.deepEqual(members.members.find(v=>v.uid==='tester').profile,{firstName:'Sam',lastName:'Reader',photo:''});
  assert.equal(members.members.find(v=>v.uid===OWNER_UID).profile,null);

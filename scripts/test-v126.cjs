@@ -5,7 +5,7 @@ const genres=vm.runInNewContext(part('function normalizedGenre(','function showG
 assert.deepEqual(Array.from(genres({genreManual:true,genre:'Romance, Fantasy, Romance'})),['Romance','Fantasy']);
 assert.deepEqual(Array.from(genres({genre:'Fiction, historical, Fiction, romance, contemporary, nyt:combined=2021-05-30, New York Times bestseller'})),['Historical Fiction','Contemporary Romance']);
 assert.deepEqual(Array.from(genres({genres:['Adventure','Romance','New York Times bestseller']})),['Adventure','Romance']);
-assert.match(src,/slice\(0,20\)/);assert.match(src,/Math\.min\(50,stamp-last\)\*\.015/);assert.match(src,/prefers-reduced-motion/);
+assert.match(src,/slice\(0,20\)/);assert.match(src,/Math\.min\(50,stamp-last\)\*25\/1000/);assert.match(src,/prefers-reduced-motion/);
 assert.match(src,/function researchHealthBook\(/);assert.match(src,/Are You Sure You Want To Make This Change/);assert.match(src,/healthEvidence\(b\)/);assert.match(src,/undetermined/);
 assert.doesNotMatch(src,/Use your rear camera to scan the 978 or 979 barcode/);assert.doesNotMatch(intel,/Potential duplicates are suggestions only/);
 assert.match(intel,/data:image/);assert.match(src,/function attachISBNScanIcon\(/);assert.match(src,/attempt<2/);assert.match(src,/function ttcHandleBack\(/);assert.match(android,/Press Back Again To Exit/);assert.match(android,/now - lastRootBack <= 3000/);

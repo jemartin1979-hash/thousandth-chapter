@@ -120,11 +120,9 @@ jobs:
           export NODE_PATH="$PWD/functions-billing/node_modules"
           functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node scripts/test-subscription-firestore-rules.cjs && node scripts/test-beta-rules-recovery.cjs"
           functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node functions-billing/migration-emulator.cjs"
-  # Postflight for the exact functions release completed before the rules validation denial.
-  # This push cannot deploy or alter any cloud resource. Retain the normal deploy path for future releases.
-  confirm-access:
-    if: github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'bfab9650f7568802349644d04a44e4b47ac26ed1'
-    needs: [verify, beta-migration]
+  # Read-only comparison for the existing release, excluding any deployment on this push.
+  check-admin-profile-read:
+    if: github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'a248b9491abd502239090f045cf404200a084147'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -137,7 +135,7 @@ jobs:
           fetch-depth: 2
       - name: Confirm unchanged deployed sources
         run: |
-          test "$(git rev-parse HEAD^)" = 'bfab9650f7568802349644d04a44e4b47ac26ed1'
+          test "$(git rev-parse HEAD^)" = 'a248b9491abd502239090f045cf404200a084147'
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/firebase-functions.yml
       - uses: actions/setup-node@v4
         with:
@@ -149,24 +147,55 @@ jobs:
           workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
           service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@v3
-      - name: Confirm the reviewed subscription rules and all existing beta libraries
-        env:
-          EXPECTED_COHORT: 1cf3f6051e91a5b0a9a5806c9a931a438f196f4b6ebef61ba264551345e5e5fd
+      - name: Check member field selections without logging account details
         run: |
           export NODE_PATH="$PWD/functions-push/node_modules"
+          node <<'JS'
+          const {initializeApp,deleteApp} = require('firebase-admin/app');
+          const {getFirestore,FieldPath} = require('firebase-admin/firestore');
+          const {publicProfile} = require('./functions-push/connections');
+          const app = initializeApp({projectId:'thousandth-chapter-dev'});
+          async function compare() {
+            const db=getFirestore(app);
+            const active=await db.collection('approvedUsers').where('enabled','==',true).select().limit(51).get();
+            if (!active.size || active.size>50) throw Error('Size');
+            const refs=active.docs.map(d=>db.doc('users/'+d.id+'/preferences/library'));
+            const keys=['firstName','lastName','photo'];
+            const output=[];
+            for(const [mode,fieldMask] of [
+              ['released', keys.map(k=>'userProfile.'+k)],
+              ['segments', keys.map(k=>new FieldPath('userProfile',k))],
+              ['map', ['userProfile']]
+            ]){
+              const snapshots = await db.getAll(...refs,{fieldMask});
+              const byPath = new Map(snapshots.map(snap=>[snap.ref.path,publicProfile(snap.data()?.userProfile)]));
+              const selected = refs.map(ref=>byPath.get(ref.path));
+              console.log('Owner profile check',mode,JSON.stringify({approved:refs.length,rows:snapshots.length,
+                saved:snapshots.filter(s=>s.data()?.userProfile).length,names:selected.filter(Boolean).length,
+                photos:selected.filter(p=>p?.photo).length}));
+              output.push(JSON.stringify(selected));
+            }
+            console.log('Equivalent selections',output[0]===output[2],output[1]===output[2]);
+          }
+          compare().catch(()=>{console.error('Profile selection check unavailable');process.exitCode=1}).finally(()=>deleteApp(app));
+          JS
           python3 -B - <<'PY'
-          import runpy
-          checks = runpy.run_path("scripts/check-beta-rules.py")
-          checks["check_files"]()
-          if checks["classify"](checks["live_rules"]()) != checks["TARGET"]:
-              raise SystemExit("Subscription policy is not yet active")
-          checks["check_callables"]()
+          import io, runpy, zipfile
+          from pathlib import Path
+          lib = runpy.run_path('scripts/update-invitation-source.py')
+          try:
+              unit = lib["LOCATION"] + "/functions/betaAdministration"
+              print("Admin function status", lib["api"]("GET", unit).get("state"))
+              source = lib["api"]("POST", unit + ":generateDownloadUrl", {})
+              with zipfile.ZipFile(io.BytesIO(lib["storage"]("GET", source["downloadUrl"]))) as archive:
+                  names = {n.removeprefix("./"): n for n in archive.namelist()}
+                  for file in ("index.js","beta.js","connections.js"):
+                      print("Admin function source matches", file, file in names and archive.read(names[file]) == Path("functions-push",file).read_bytes())
+          except Exception:
+              print("Cloud source comparison unavailable")
           PY
-          node scripts/verify-beta-grants.cjs
-          node scripts/inspect-library-coverage.cjs --require-active
-          python3 -B scripts/verify-recovery-copy.py
   deploy:
-    if: github.event.before != 'bfab9650f7568802349644d04a44e4b47ac26ed1' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
+    if: github.event.before != 'a248b9491abd502239090f045cf404200a084147' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
     needs: [verify, beta-migration]
     runs-on: ubuntu-latest
     timeout-minutes: 60

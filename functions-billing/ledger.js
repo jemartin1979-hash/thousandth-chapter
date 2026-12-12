@@ -32,7 +32,7 @@ function nextCheck(row, now) {
 
 function ledger(db, clock = Date.now) {
   const purchases = db.collection('billingPurchases');
-  async function save(uid, entry, tester = false, background = false) {
+  async function save(uid, entry, tester = false, background = false, checkTester = null) {
     const { environment, store, id, replaces, checkedAt } = entry;
     const doc = purchases.doc(key(environment,store,id));
     const projection = db.doc('subscriptionEntitlements/' + uid);
@@ -41,6 +41,7 @@ function ledger(db, clock = Date.now) {
         tx.get(doc), tx.get(db.doc('approvedUsers/' + uid)), tx.get(projection),
         tx.get(purchases.where('uid','==',uid)),
       ]);
+      if (checkTester) await checkTester(tx);
       const old = previous.data();
       if ((!background && approval.data()?.enabled !== true) || (old && old.uid !== uid))
         throw new InvalidPurchase();
@@ -89,10 +90,10 @@ function ledger(db, clock = Date.now) {
     return { verified:true, sandbox:mode === 'sandbox', active:!!active(grant,clock()), plan:verified.plan };
   }
 
-  async function setTester(uid, enabled) {
-    if (!uid || typeof enabled !== 'boolean') throw new InvalidPurchase();
+  async function setTester(uid, enabled, checkTester) {
+    if (!uid || typeof enabled !== 'boolean' || (enabled && typeof checkTester !== 'function')) throw new InvalidPurchase();
     return save(uid,{ id:uid, store:'ttc-beta', environment:'production', plan:'lifetime',
-      revoked:!enabled, paidThroughMs:null, checkedAt:clock() },true);
+      revoked:!enabled, paidThroughMs:null, checkedAt:clock() },true,!enabled,checkTester);
   }
 
   async function refresh(mode, lookup) {

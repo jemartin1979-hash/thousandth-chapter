@@ -110,3 +110,18 @@ test('Functions load with checkout disabled by default and without any secrets',
   await assert.rejects(functions.getBillingOptions.run({}), {code:'permission-denied'});
   await assert.rejects(functions.verifyStorePurchase.run({}), {code:'failed-precondition'});
 });
+test('Only owner-selected testers can claim beta Lifetime, including eligible legacy invitations',()=>{
+  const { selectedTester, testerCheck } = require('./tester.cjs');
+  const { OWNER_UID } = require('../functions-push/beta-owner');
+  const email='selected@example.test';
+  const roster={email,approvedBy:OWNER_UID,status:'claimed',claimedUid:uid};
+  const invitation={email,createdBy:OWNER_UID,status:'accepted',acceptedUid:uid};
+  assert.equal(selectedTester(uid,email,roster),true);
+  assert.equal(selectedTester(uid,email,null,invitation),true);
+  assert.equal(selectedTester(uid,email,null,null),false);
+  assert.equal(selectedTester(uid,email,null,{...invitation,createdBy:'friend'}),false);
+  for (const patch of [{claimedUid:'other'},{approvedBy:'other'},{status:'removed'},{status:'approved'},{email:'old@example.test'}])
+    assert.equal(selectedTester(uid,email,{...roster,...patch},invitation),false);
+  assert.throws(()=>testerCheck({},{email,uid,emailVerified:false}),/verified/);
+  assert.throws(()=>testerCheck({},{email,uid,emailVerified:true,disabled:true}),/verified/);
+});

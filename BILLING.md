@@ -26,7 +26,7 @@ The separate billing codebase uses Node 22 and `firebase.billing.json`. It expos
 
 ## Selected beta testers
 
-A verified, approved TTC account can receive a server-issued Lifetime grant. Confirm the selected tester and UID against the owner-approved beta roster or legacy accepted invitation before issuing the grant. Approval for ordinary sign-in never grants Lifetime. Review a dry run with `node functions-billing/tester.cjs PROJECT_ID UID grant`. Add `--apply` only for a confirmed grant. The same operator command accepts `revoke` to remove the beta grant while preserving store purchases. This utility uses administrator credentials and has no client endpoint.
+A verified, approved TTC account can receive a server-issued Lifetime grant. The operator command verifies the UID and email against the claimed owner-approved beta roster or a legacy accepted owner invitation. A removed or mismatched roster entry takes precedence over an old invitation. Approval for ordinary sign-in never grants Lifetime. Review a dry run with `node functions-billing/tester.cjs PROJECT_ID UID grant`. Add `--apply` only for a confirmed grant. The same operator command accepts `revoke` to remove the beta grant while preserving store purchases. This utility uses administrator credentials and has no client endpoint.
 
 Tester Lifetime includes web and mobile access as an explicit exception to the paid web rule. Reopening the library loads the new plan and preserves the mobile transfer review. Provision and verify existing testers before enforcing the new cloud rules.
 

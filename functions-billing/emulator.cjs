@@ -2,6 +2,8 @@
 const assert = require('node:assert/strict');
 const { initializeApp, deleteApp } = require('firebase-admin/app');
 const { getFirestore } = require('firebase-admin/firestore');
+const { testerCheck } = require('./tester.cjs');
+const { OWNER_UID } = require('../functions-push/beta-owner');
 const { ledger } = require('./ledger');
 const { InvalidPurchase } = require('./stores');
 const { subscriptionAccessReader } = require('../functions/subscription-access');
@@ -33,7 +35,12 @@ const { subscriptionAccessReader } = require('../functions/subscription-access')
     await Promise.all([1,2].map(()=>records.verify(uid,input,'production',async()=>first)));
     const owned = await db.collection('billingPurchases').where('uid','==',uid).get();
     assert.equal(owned.size,2,'one private ledger entry per environment');
-    await records.setTester(uid,true);
+    const email = 'billing-reader@example.test';
+    const eligible = testerCheck(db,{uid,email,emailVerified:true});
+    await assert.rejects(records.setTester(uid,true),InvalidPurchase);
+    await assert.rejects(records.setTester(uid,true,eligible),/No matching/);
+    await db.doc('betaTesterRoster/'+email).set({email,approvedBy:OWNER_UID,claimedUid:uid,status:'claimed'});
+    await records.setTester(uid,true,eligible);
     assert.equal((await access(uid)).canUseWeb,true);
     assert.equal((await reference.get()).data().recurringStore,'google-play');
     await records.verify(uid,input,'production',async()=>first);

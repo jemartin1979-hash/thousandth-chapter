@@ -1,0 +1,85 @@
+"""Exercise the inventory script without signing or making requests."""
+import contextlib
+from io import StringIO
+import os
+from pathlib import Path
+import runpy
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+check = runpy.run_path(str(ROOT/'scripts/check-store-catalog.py'))
+os.environ.update(RELEASE_VERSION='fixture', IOS_BUILD_NUMBER='fixture')
+complete = runpy.run_path(str(ROOT/'scripts/check-testflight.py'))['complete_resources']
+package = check['PACKAGE']
+monthly, annual, lifetime = check['EXPECTED']
+
+
+def response(kind, **attributes):
+    return {'data':[{'id':'1', 'type':kind, 'attributes':attributes}], 'links':{}}
+
+
+class Session:
+    def __init__(self, payload):
+        self.payload = payload
+        self.paths = []
+
+    def get(self, url, **params):
+        assert params['allow_redirects'] is False
+        assert url in [check['PLAY']+'/'+key for key in ('subscriptions','oneTimeProducts')]
+        self.paths.append(url)
+        name = url.split('/')[-1]
+        value = self.payload.get(name,{})
+        data = {name:value} if isinstance(value,list) else value
+        return type('Response', (), {'status_code':200, 'json':lambda _:data})()
+
+
+class Catalog(unittest.TestCase):
+    def test_apple(self):
+        responses = {
+            '/v1/apps':response('apps',bundleId=package),
+            '/v1/apps/1/subscriptionGroups':response('subscriptionGroups'),
+            '/v1/subscriptionGroups/1/subscriptions':response('subscriptions',productId=monthly,
+                subscriptionPeriod='ONE_MONTH',state='READY_TO_SUBMIT'),
+            '/v1/apps/1/inAppPurchasesV2':response('inAppPurchases', productId=lifetime,
+                inAppPurchaseType='NON_CONSUMABLE',state='MISSING_METADATA'),
+        }
+        with contextlib.redirect_stdout(StringIO()) as report:
+            records = check['apple_inventory'](lambda path,params:responses[path], complete)
+            check['inventory']('Apple',records)
+        self.assertEqual(report.getvalue().count('ID and type match'),2)
+        self.assertIn('Apple missing '+annual,report.getvalue())
+        responses['/v1/apps']['links']['next']='unexpected'
+        with self.assertRaises(ValueError):
+            check['apple_inventory'](lambda path,params:responses[path], complete)
+
+    def test_play(self):
+        fixture = Session({
+            'subscriptions':[{'packageName':package,'productId':annual,'basePlans':[{
+                'state':'ACTIVE','autoRenewingBasePlanType':{'billingPeriodDuration':'P1Y'},
+                'regionalConfigs':[{'regionCode':'US','newSubscriberAvailability':True,
+                                    'price':{'currencyCode':'USD','units':'39','nanos':990000000}}]}]}],
+            'oneTimeProducts':[{'packageName':package,'productId':lifetime,'purchaseOptions':[{
+                'state':'DRAFT','buyOption':{},'regionalPricingAndAvailabilityConfigs':[
+                    {'regionCode':'US','availability':'AVAILABLE','price':{'currencyCode':'USD','units':'100'}}]}]}],
+        })
+        with contextlib.redirect_stdout(StringIO()) as report:
+            check['inventory']('Play',check['play_inventory'](fixture))
+        self.assertEqual(len(fixture.paths),2)
+        self.assertIn('39.99 USD',report.getvalue())
+        self.assertIn('US price mismatch',report.getvalue())
+        self.assertIn('Play missing '+monthly,report.getvalue())
+
+    def test_incomplete_or_unexpected_is_not_empty(self):
+        for payload in [{'nextPageToken':'more'},{'error':{}},{'subscriptions':[{'packageName':'other'}]}]:
+            with self.assertRaises(ValueError):
+                check['play_inventory'](Session({'subscriptions':payload}))
+        self.assertEqual(check['play_inventory'](Session({})),[])
+
+    def test_native_and_backend_product_names_agree(self):
+        for path in ('native/android/TTCBilling.java','native/ios/TTCBilling.swift','functions-billing/stores.js'):
+            for product in check['EXPECTED']:
+                self.assertIn(product, (ROOT/path).read_text())
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,39 @@
+name: Inspect TTC store catalogs
+on:
+  push:
+    branches: ['work-v1.23.0']
+    paths:
+      - 'scripts/check-store-catalog.py'
+      - 'scripts/test-store-catalog.py'
+      - '.github/workflows/store-catalog-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate catalog parsing offline
+        id: fixtures
+        run: python3 -B scripts/test-store-catalog.py
+      - name: Read App Store Connect catalog
+        env:
+          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
+        run: python3 -B scripts/check-store-catalog.py Apple
+      - name: Install Google authentication library
+        if: always() && steps.fixtures.outcome == 'success'
+        id: dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ttc-play-read"
+          "$RUNNER_TEMP/ttc-play-read/bin/python" -m pip install --quiet 'google-auth[requests]>=2.40,<3'
+      - name: Read Google Play catalog
+        if: always() && steps.dependencies.outcome == 'success'
+        env:
+          PLAY_SERVICE_ACCOUNT: ${{ secrets.TTC_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: '"$RUNNER_TEMP/ttc-play-read/bin/python" -B scripts/check-store-catalog.py Play'

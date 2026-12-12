@@ -1,0 +1,141 @@
+"""Read-only inventory for TTC. No edits, transactions, testers or order data."""
+import os
+from pathlib import Path
+import re
+import runpy
+import sys
+from urllib.error import HTTPError
+
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = 'com.thethousandthchapter.app'
+PLAY = 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications/' + PACKAGE
+EXPECTED = {
+    'ttc.premium.monthly': ('ONE_MONTH', 'P1M', 399),
+    'ttc.premium.annual': ('ONE_YEAR', 'P1Y', 3999),
+    'ttc.premium.lifetime': ('NON_CONSUMABLE', 'BUY', 9999),
+}
+
+
+def label(value):
+    if not isinstance(value, str) or not re.fullmatch(r'[a-zA-Z0-9_.-]{1,160}', value):
+        raise ValueError('Invalid product attribute')
+    return value
+
+
+def inventory(provider, records):
+    print(f'{provider} catalog returned {len(records)} products')
+    seen = set()
+    for product, options in records:
+        product = label(product)
+        if product in seen:
+            raise ValueError('Ambiguous product')
+        seen.add(product)
+        if not options:
+            print(f'{provider} product {product} has no purchase options')
+        for kind, state, cents, group, available in options:
+            expected = EXPECTED.get(product)
+            correct_type = expected and kind == expected[0 if provider == 'Apple' else 1]
+            match = ('unmapped ID' if not expected else 'type mismatch' if not correct_type
+                     else 'US price mismatch' if cents is not None and cents != expected[2] else 'ID and type match')
+            price = 'not checked' if cents is None else f'{cents / 100:.2f} USD'
+            print(f'{provider} product {product} | {label(kind)} | {label(state)} | '
+                  f'{match} | US price {price} | {available} | {group}')
+    for product in sorted(EXPECTED.keys() - seen):
+        print(f'{provider} missing {product}')
+
+
+def apple_inventory(get, complete):
+    def rows(path, resource, **params):
+        return complete(get(path, {**params, 'limit': 200}), resource, 200)
+
+    apps = rows('/v1/apps', 'apps', **{'filter[bundleId]': PACKAGE})
+    if len(apps) != 1 or apps[0]['attributes']['bundleId'] != PACKAGE:
+        raise ValueError('Expected one matching app')
+    app = '/v1/apps/' + label(apps[0]['id'])
+    groups = rows(app + '/subscriptionGroups', 'subscriptionGroups')
+    print(f'Apple matching bundle confirmed, {len(groups)} subscription groups')
+    records = []
+    for index, group in enumerate(groups, 1):
+        path = '/v1/subscriptionGroups/' + label(group['id']) + '/subscriptions'
+        for row in rows(path, 'subscriptions'):
+            a = row['attributes']
+            records.append((a['productId'], [(a.get('subscriptionPeriod') or 'UNSET',
+                              a['state'], None, f'group {index}', 'subscription')]))
+    for row in rows(app + '/inAppPurchasesV2', 'inAppPurchases'):
+        a = row['attributes']
+        records.append((a['productId'], [(a['inAppPurchaseType'], a['state'], None, 'one-time', 'purchase')]))
+    return records
+
+
+def play_rows(session, kind):
+    params = {'pageSize': 50}
+    response = session.get(PLAY + '/' + kind, params=params, timeout=25, allow_redirects=False)
+    if response.status_code != 200:
+        raise HTTPError('', response.status_code, '', None, None)
+    data = response.json()
+    if not isinstance(data, dict) or data.get('nextPageToken') or set(data) - {kind, 'nextPageToken'}:
+        raise ValueError('Unexpected or incomplete Play catalog')
+    rows = data.get(kind, [])
+    if not isinstance(rows, list):
+        raise ValueError('Invalid Play catalog')
+    for item in rows:
+        if item['packageName'] != PACKAGE:
+            raise ValueError('Unexpected app')
+        yield item
+
+
+def play_inventory(session):
+    records = []
+    for recurring in (True, False):
+        kind = 'subscriptions' if recurring else 'oneTimeProducts'
+        for item in play_rows(session, kind):
+            options = []
+            for plan in item.get('basePlans' if recurring else 'purchaseOptions', []):
+                regions = plan.get('regionalConfigs' if recurring else 'regionalPricingAndAvailabilityConfigs', [])
+                us = next((r for r in regions if r.get('regionCode') == 'US'), {})
+                price = us.get('price') or {}
+                cents = None
+                if price.get('currencyCode') == 'USD':
+                    nanos = int(price.get('nanos', 0))
+                    if nanos % 10000000:
+                        raise ValueError('Invalid USD price')
+                    cents = int(price.get('units', 0)) * 100 + nanos // 10000000
+                if recurring:
+                    period = plan.get('autoRenewingBasePlanType', {}).get('billingPeriodDuration','OTHER')
+                    available = us.get('newSubscriberAvailability') is True
+                else:
+                    period = 'BUY' if 'buyOption' in plan else 'OTHER'
+                    available = us.get('availability') == 'AVAILABLE'
+                options.append((period, plan['state'], cents, 'base plan' if recurring else 'one-time',
+                                'US enabled' if available else 'US unavailable'))
+            records.append((item['productId'], options))
+    return records
+
+
+def main(provider):
+    if provider == 'Apple':
+        # Share the existing memory-only ES256 signer, which scopes its JWT to one GET.
+        os.environ.setdefault('RELEASE_VERSION', 'catalog')
+        os.environ.setdefault('IOS_BUILD_NUMBER', 'catalog')
+        api = runpy.run_path(str(ROOT / 'scripts/check-testflight.py'))
+        if api['BUNDLE'] != PACKAGE:
+            raise ValueError('Bundle mismatch')
+        inventory(provider, apple_inventory(api['get'], api['complete_resources']))
+    elif provider == 'Play':
+        api = runpy.run_path(str(ROOT / 'scripts/upload-play-internal.py'))
+        if api['PACKAGE'] != PACKAGE:
+            raise ValueError('Package mismatch')
+        with api['authorized_session']() as session:
+            inventory(provider, play_inventory(session))
+    else:
+        raise ValueError('Unknown provider')
+
+
+if __name__ == '__main__':
+    try:
+        main(sys.argv[1])
+    except HTTPError as exc:
+        sys.exit(f'Catalog check incomplete. Provider returned HTTP {int(exc.code)}. Product status is unknown.')
+    except Exception as exc:
+        # Never print server bodies, signing inputs, request URLs or account details.
+        sys.exit('Catalog check incomplete (' + type(exc).__name__ + '). Product status is unknown.')

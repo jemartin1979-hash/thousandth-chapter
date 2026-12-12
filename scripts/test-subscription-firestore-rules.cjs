@@ -1,0 +1,53 @@
+const fs = require('node:fs');
+const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
+const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc } = require('firebase/firestore');
+
+(async () => {
+  const env = await initializeTestEnvironment({
+    projectId: 'demo-ttc-subscriptions',
+    firestore: { rules: fs.readFileSync('firestore.subscriptions.rules', 'utf8') },
+  });
+  try {
+    const active = { store: 'app-store', environment: 'production', plan: 'monthly', revoked: false, paidThroughMs: Date.now()+3600000 };
+    const grants = {
+      free: null,
+      monthly: active,
+      annual: { ...active, plan: 'annual' },
+      lifetime: { ...active, plan: 'lifetime', paidThroughMs: null },
+      expiredMonthly: { ...active, paidThroughMs: 1 },
+      expiredAnnual: { ...active, plan: 'annual', paidThroughMs: 1 },
+      sandbox: { ...active, environment: 'sandbox' },
+      revoked: { ...active, revoked: true },
+      suspended: active,
+      malformed: { ...active, paidThroughMs: String(active.paidThroughMs) },
+    };
+    await env.withSecurityRulesDisabled(async ctx => {
+      const database = ctx.firestore();
+      for (const [uid, entitlement] of Object.entries(grants)) {
+        await setDoc(doc(database, 'approvedUsers', uid), { enabled: uid!=='suspended' });
+        await setDoc(doc(database, 'users', uid, 'books', 'saved'), { title: 'Saved Book' });
+        if (entitlement) await setDoc(doc(database, 'subscriptionEntitlements', uid), entitlement);
+      }
+    });
+    for (const uid of Object.keys(grants)) {
+      const database = env.authenticatedContext(uid, { email_verified: true, email: uid+'@example.test' }).firestore();
+      const paid = ['monthly','annual','lifetime'].includes(uid);
+      const ownAccess = paid ? assertSucceeds : assertFails;
+      const record = doc(database, 'users', uid, 'books', 'saved');
+      const entitlement = doc(database, 'subscriptionEntitlements', uid);
+      await ownAccess(getDoc(record));
+      await ownAccess(getDocs(collection(database, 'users', uid, 'books')));
+      await ownAccess(setDoc(doc(database, 'users', uid, 'books', 'new'), { title: 'New Book' }));
+      await ownAccess(updateDoc(record, { title: 'Edited Book' }));
+      await ownAccess(deleteDoc(record));
+      await assertFails(getDoc(entitlement));
+      await assertFails(setDoc(entitlement, active));
+      await assertFails(getDoc(doc(database, 'users', uid==='monthly'?'annual':'monthly', 'books', 'new')));
+    }
+    const anonymous = env.unauthenticatedContext().firestore();
+    await assertFails(getDoc(doc(anonymous, 'users', 'monthly', 'books', 'new')));
+    console.log('PASS: active paid cloud access only; expiration, sandbox, revoked, suspended, cross-account and entitlement writes denied');
+  } finally {
+    await env.cleanup();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

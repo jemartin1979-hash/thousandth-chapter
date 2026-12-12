@@ -41,6 +41,7 @@ function resolveSubscriptionAccess(entitlement, now = Date.now()) {
     canChangeBooks: !annualArchive,
     canExportFullCollectionCsv: active || annualArchive || monthlyArchive,
     canUseWeb: active && entitlement.environment === 'production',
+    paidThroughMs: active && plan!=='lifetime' ? entitlement.paidThroughMs : null,
   };
 }
 

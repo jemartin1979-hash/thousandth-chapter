@@ -63,7 +63,9 @@ function fixture(platform='web'){
  const connectCode=source.slice(source.indexOf('async function connectSignInMethod('),source.indexOf('function providerControls('));
  for(const scenario of ['success','conflict','account-change','consent-declined']){
   f=fixture('ios');f.user.providerData=[{providerId:'password'}];
-  const alerts=[],links=[];f.context.alert=value=>alerts.push(value);f.context.confirm=()=>scenario!=='consent-declined';f.context.toast=()=>{};
+  const alerts=[],links=[];let libraryRefreshes=0;
+  f.context.offlineCached=true;f.context.refreshCloud=async()=>{libraryRefreshes++};
+  f.context.alert=value=>alerts.push(value);f.context.confirm=()=>scenario!=='consent-declined';f.context.toast=()=>{};
   f.context.el={isConnected:false};f.context.button={disabled:false};
   f.context.sdk.linkWithCredential=async(user,credential)=>{
    links.push([user.uid,credential.providerId]);
@@ -74,7 +76,8 @@ function fixture(platform='web'){
   if(scenario==='account-change')f.context.Capacitor.Plugins.FirebaseAuthentication.signInWithApple=async()=>{f.context.auth.currentUser={uid:'other'};return {credential:{providerId:'apple.com',idToken:'id',nonce:'nonce'}}};
   vm.runInContext(connectCode,f.context);
   await f.run("connectSignInMethod(el,'apple.com',button)");
-  if(scenario==='success'){assert.deepEqual(links,[['reader','apple.com']]);assert.equal(alerts.length,0)}
+  if(scenario==='success'){assert.deepEqual(links,[['reader','apple.com']]);assert.equal(alerts.length,0);assert.equal(libraryRefreshes,1)}
+  if(scenario!=='success')assert.equal(libraryRefreshes,0);
   if(scenario==='conflict'){assert.equal(links.length,1);assert.match(alerts[0],/not been merged/);assert.equal(f.user.providerData.length,1)}
   if(scenario==='account-change'||scenario==='consent-declined')assert.equal(links.length,0);
   if(scenario==='consent-declined')assert.equal(f.events.length,0);

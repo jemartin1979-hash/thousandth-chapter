@@ -221,13 +221,26 @@ function startHomeGlide(shelf){
  if(distance<=shelf.clientWidth+1){shelf.replaceChildren(...cards);return}
  cards.forEach(c=>{const copy=c.cloneNode(true);copy.tabIndex=-1;copy.onclick=()=>c.click();second.append(copy)});track.append(second);
  let paused=false,frame=0,last=0,position=0,expected=0;
- function step(stamp){if(!shelf.isConnected){dispose();return}if(!paused&&!document.hidden){if(Math.abs(shelf.scrollLeft-expected)>2){position=shelf.scrollLeft%distance;stop()}if(!paused&&last)position=(position+Math.min(50,stamp-last)*25/1000)%distance;if(!paused){expected=Math.floor(position);shelf.scrollLeft=expected;}}last=stamp;frame=requestAnimationFrame(step)}
- function stop(){if(paused)return;paused=true;shelf.classList.remove('ttc-gliding')}
- function resume(e){if(!paused||e&&shelf.contains(e.target)||document.hidden)return;position=shelf.scrollLeft%distance;expected=Math.floor(position);shelf.scrollLeft=expected;paused=false;last=0;shelf.classList.add('ttc-gliding')}
+ function paint(){
+  shelf.scrollLeft=Math.floor(position);
+  expected=shelf.scrollLeft;
+  // Native scrollers can round to whole pixels. Apply the remaining distance visually.
+  track.style.transform='translate3d('+(expected-position)+'px,0,0)';
+ }
+ function step(stamp){
+  if(!shelf.isConnected){dispose();return}
+  if(!paused&&!document.hidden){
+   if(Math.abs(shelf.scrollLeft-expected)>2){position=shelf.scrollLeft%distance;stop()}
+   if(!paused&&last){position=(position+Math.min(50,stamp-last)*25/1000)%distance;paint()}
+  }
+  last=stamp;frame=requestAnimationFrame(step)
+ }
+ function stop(){if(paused)return;paused=true;track.style.transform='';shelf.classList.remove('ttc-gliding')}
+ function resume(e){if(!paused||e&&shelf.contains(e.target)||document.hidden)return;position=shelf.scrollLeft%distance;paint();paused=false;last=0;shelf.classList.add('ttc-gliding')}
  function visibility(){last=0;if(!document.hidden)resume()}
  for(const type of ['pointerdown','touchstart','wheel','focusin'])shelf.addEventListener(type,stop,{passive:true});document.addEventListener('pointerdown',resume,true);document.addEventListener('visibilitychange',visibility);
  const observer=new MutationObserver(()=>{if(!shelf.isConnected||!track.isConnected)dispose()});
- function dispose(){cancelAnimationFrame(frame);observer.disconnect();document.removeEventListener('pointerdown',resume,true);document.removeEventListener('visibilitychange',visibility);for(const type of ['pointerdown','touchstart','wheel','focusin'])shelf.removeEventListener(type,stop);shelf.classList.remove('ttc-gliding');delete shelf._ttcStopGlide}
+ function dispose(){cancelAnimationFrame(frame);track.style.transform='';observer.disconnect();document.removeEventListener('pointerdown',resume,true);document.removeEventListener('visibilitychange',visibility);for(const type of ['pointerdown','touchstart','wheel','focusin'])shelf.removeEventListener(type,stop);shelf.classList.remove('ttc-gliding');delete shelf._ttcStopGlide}
  shelf._ttcStopGlide=dispose;observer.observe(document.body,{childList:true,subtree:true});shelf.classList.add('ttc-gliding');frame=requestAnimationFrame(step)
 }
 function populateHomeShelves(){

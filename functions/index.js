@@ -347,3 +347,11 @@ const communityCatalog=require('./community-catalog').service({
 exports.ttcCatalogLookup=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:20},communityCatalog.lookup);
 exports.ttcCatalogPropose=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:20},communityCatalog.proposeOwnBook);
 exports.ttcCatalogReview=onCall({region:'us-central1',maxInstances:1,timeoutSeconds:35},communityCatalog.review);
+
+// Account access comes from a private record written by store verification.
+const { resolveSubscriptionAccess } = require('./subscription-access');
+exports.getSubscriptionAccess = onCall({ region: 'us-central1' }, async request => {
+  if (!request.auth?.uid) reject('unauthenticated', 'Sign in to check your subscription.');
+  const snapshot = await db.collection('subscriptionEntitlements').doc(request.auth.uid).get();
+  return resolveSubscriptionAccess(snapshot.data());
+});

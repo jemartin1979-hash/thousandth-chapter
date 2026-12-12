@@ -1,0 +1,91 @@
+"""Exercise the release safeguards without connecting to Firebase."""
+import importlib.util
+import io
+import os
+import subprocess
+import unittest
+from unittest.mock import patch
+from pathlib import Path
+from urllib.error import HTTPError
+
+spec = importlib.util.spec_from_file_location("rules", "scripts/check-beta-rules.py")
+rules = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rules)
+legacy, target = (Path(path).read_text() for path in (rules.LEGACY, rules.TARGET))
+release = dict(GITHUB_REPOSITORY="jemartin1979-hash/thousandth-chapter",
+               GITHUB_REF="refs/heads/backend-release", GITHUB_EVENT_NAME="push")
+
+
+@patch.dict(os.environ, release, clear=True)
+class Rollout(unittest.TestCase):
+    def test_reviewed_sources(self):
+        rules.check_files()
+        self.assertEqual(rules.classify(legacy.replace("\n","\r\n")), rules.LEGACY)
+        self.assertEqual(rules.classify(target), rules.TARGET)
+        with self.assertRaises(SystemExit):
+            rules.classify(target.replace("activePaidCloudAccess(uid);", "true;"))
+
+    def test_authentication_required(self):
+        def deny(req, timeout):
+            self.assertEqual(req.data, b'{"data":{}}')
+            if req.full_url.endswith("/getExpiredLibraryPage"):
+                raise HTTPError(req.full_url, 403, "", {},
+                                io.BytesIO(b'{"error":{"status":"PERMISSION_DENIED"}}'))
+            raise HTTPError(req.full_url, 401, "", {},
+                            io.BytesIO(b'{"error":{"status":"UNAUTHENTICATED"}}'))
+        with patch.object(rules, "urlopen", side_effect=deny) as request:
+            rules.check_callables()
+            self.assertEqual(request.call_count, 3)
+        with patch.object(rules, "urlopen"):
+            with self.assertRaises(SystemExit):
+                rules.check_callables()
+
+    def test_preflight_is_read_only(self):
+        with patch.object(rules, "live_rules", side_effect=[legacy, target]), \
+             patch.object(rules.subprocess, "run") as run:
+            rules.preflight()
+            rules.preflight()
+            run.assert_called_once_with(["node", "scripts/verify-beta-grants.cjs"], check=True)
+
+    def test_branch(self):
+        for key in release:
+            with patch.dict(os.environ, {key: "other"}), self.assertRaises(SystemExit):
+                rules.rollout()
+
+    def simulate(self, states, failure=None, stop=False):
+        calls = []
+        def command(cmd, check):
+            self.assertTrue(check)
+            calls.append(cmd)
+            if failure in cmd:
+                raise subprocess.CalledProcessError(1, cmd)
+        with patch.object(rules, "live_rules", side_effect=states), \
+             patch.object(rules, "check_callables", side_effect=lambda: calls.append(["probe"])), \
+             patch.object(rules.subprocess, "run", side_effect=command):
+            if stop:
+                with self.assertRaises((SystemExit, subprocess.CalledProcessError)):
+                    rules.rollout()
+            else:
+                rules.rollout()
+        return calls
+
+    def test_no_publish_if_changed_or_uncovered(self):
+        self.assertEqual(self.simulate([target]), [])
+        self.assertEqual(self.simulate(["unknown"], stop=True), [])
+        for failure in ("scripts/verify-beta-grants.cjs", "--require-active", None):
+            calls = self.simulate([legacy, "unknown"], failure, stop=True)
+            self.assertFalse(any("deploy" in c for c in calls))
+
+    def test_publish_rules_only_and_confirm(self):
+        calls = self.simulate([legacy, legacy, target])
+        self.assertEqual([cmd[0] for cmd in calls], ["probe","node","node","npx","node"])
+        self.assertIn("--require-active", calls[2])
+        self.assertEqual(calls[1], ["node", "scripts/verify-beta-grants.cjs"])
+        self.assertEqual(calls[1], calls[-1])
+        self.assertEqual(calls[3][-6:], ["--project", rules.PROJECT, "--config",
+                                         rules.CONFIG, "--only", "firestore:rules"])
+        self.simulate([legacy, legacy, legacy], stop=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

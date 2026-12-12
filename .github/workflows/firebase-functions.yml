@@ -20,6 +20,9 @@ on:
       - scripts/test-select-backend-changes.py
       - scripts/update-invitation-source.py
       - scripts/check-beta-rules.py
+      - scripts/test-beta-rules-rollout.py
+      - scripts/verify-beta-grants.cjs
+      - firebase.subscriptions.json
       - scripts/deploy-isolated-function.sh
       - scripts/test-deploy-isolated-function.py
       - scripts/test-native-account-session.cjs
@@ -73,6 +76,8 @@ jobs:
           node scripts/test-goal-alerts.cjs
           node scripts/test-alert-worker.cjs
           node --test functions-push/test-github-alert-timer.cjs
+      - name: Verify the reviewed rules and simulate rollout failures
+        run: python3 -B scripts/test-beta-rules-rollout.py
       - run: python3 -B scripts/test-invitation-source.py
       - run: python3 -B scripts/test-select-backend-changes.py
       - run: python3 -B scripts/test-deploy-isolated-function.py
@@ -84,7 +89,7 @@ jobs:
           npm --prefix functions-pricing test
           node -e "require('./functions-pricing')"
   beta-migration:
-    if: github.ref == 'refs/heads/candidate-backend-v1.23.0'
+    if: github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/backend-release'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -102,11 +107,13 @@ jobs:
       - run: npm --prefix functions-billing test
       - name: Simulate tester grants on isolated sample libraries
         run: |
-          npm install --prefix functions-billing --no-save firebase-tools@14
+          npm install --prefix functions-billing --no-save firebase-tools@14 @firebase/rules-unit-testing@4 firebase@11
+          export NODE_PATH="$PWD/functions-billing/node_modules"
+          functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node scripts/test-subscription-firestore-rules.cjs"
           functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node functions-billing/migration-emulator.cjs"
   deploy:
     if: github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
-    needs: verify
+    needs: [verify, beta-migration]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -136,8 +143,10 @@ jobs:
           workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
           service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@v3
-      - name: Read active beta access rules
-        run: python3 scripts/check-beta-rules.py
+      - name: Read active beta rules and verify current grants before the first subscription rollout
+        env:
+          EXPECTED_COHORT: 1cf3f6051e91a5b0a9a5806c9a931a438f196f4b6ebef61ba264551345e5e5fd
+        run: NODE_PATH="$PWD/functions-push/node_modules" python3 -B scripts/check-beta-rules.py --preflight
       - name: Check registration migration access
         run: python3 scripts/check-registration-access.py
       - name: Verify existing library access before first subscription deployment
@@ -295,3 +304,8 @@ jobs:
       - name: Deploy isolated replacement quote callable
         if: steps.changes.outputs.functions-pricing == 'true'
         run: bash scripts/deploy-isolated-function.sh pricing
+      - name: Confirm access endpoints and publish reviewed subscription rules last
+        if: github.event_name == 'push'
+        env:
+          EXPECTED_COHORT: 1cf3f6051e91a5b0a9a5806c9a931a438f196f4b6ebef61ba264551345e5e5fd
+        run: NODE_PATH="$PWD/functions-push/node_modules" python3 -B scripts/check-beta-rules.py --rollout

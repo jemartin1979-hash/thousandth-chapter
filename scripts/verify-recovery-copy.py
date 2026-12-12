@@ -66,9 +66,25 @@ def verify():
     if code == 200:
         print("Point-in-time protection:", info.get("pointInTimeRecoveryEnablement"),
               "window:", info.get("versionRetentionPeriod"))
+    code, info = read(ROOT + CLONE)
+    print("Copy metadata HTTP", code)
+    if code == 200:
+        print("Copy region", info.get("locationId"), "source time",
+              info.get("sourceInfo", {}).get("pitrSnapshot", {}).get("snapshotTime", "not provided"))
+    code, response = read(ROOT + SOURCE + "/backupSchedules")
+    print("Backup schedule lookup HTTP", code)
+    if code == 200:
+        daily = [s.get("retention") for s in response.get("backupSchedules", []) if "dailyRecurrence" in s]
+        print("Daily schedule retention", daily)
+    code, response = read("https://firestore.googleapis.com/v1/projects/" + PROJECT + "/locations/nam5/backups")
+    if code == 200:
+        states = [b.get("state") for b in response.get("backups", []) if b.get("database", "").endswith("/databases/(default)")]
+        print("Daily backup states:", states)
+    else:
+        print("Backup inventory HTTP", code)
     for path in ("appConfig/registration", "approvedUsers", "subscriptionEntitlements"):
         code, _ = read(ROOT + CLONE + "/documents/" + path, public=True)
-        if code != 403:
+        if code not in (401, 403):
             raise ValueError(f"Private copy anonymous denial unconfirmed, HTTP {code}")
     print("Anonymous access denied on copy, including otherwise public registration config")
     code, release = read(RULES + "/releases/cloud.firestore/" + CLONE)

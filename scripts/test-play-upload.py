@@ -67,6 +67,40 @@ class UploadTests(TestCase):
         self.assertTrue(changes[0][0].endswith("/tracks/internal"))
         self.assertEqual(changes[0][1]["releases"][0]["status"], "completed")
         self.assertTrue(s.calls[-1][1].endswith(":commit"))
+    def test_only_known_setup_draft_can_be_replaced_by_its_tested_successor(self):
+        draft = {"name":"1.23.0 billing setup (draft only)","versionCodes":["123000"],"status":"draft"}
+        live = {"versionCodes":["122121"],"status":"completed"}
+        successor = {"name":"1.23.0","versionCodes":["123001"],"status":"completed"}
+        class Play(Session):
+            def request(self, method, url, **kwargs):
+                response = super().request(method, url, **kwargs)
+                if url.endswith("/tracks"):
+                    return Response({"tracks":[{"track":"internal","releases":self.before}]})
+                if url.endswith("/tracks/internal") and method == "GET":
+                    return Response({"releases":self.after})
+                return response
+        for before,after,ok in [
+            ([live,draft],[successor],True), ([draft],[successor],False),
+            ([live,{**draft,"name":"another draft"}],[successor],False),
+            ([live,{**draft,"status":"inProgress"}],[successor],False),
+            ([live,{**draft,"versionCodes":["122998"]}],[successor],False),
+            ([live,draft,draft],[successor],False), ([live,draft],[draft],False),
+            ([live,draft],[successor,draft],False)]:
+            with self.subTest(before=before,after=after):
+                session=Play(result_code=123001)
+                session.before,session.after=before,after
+                def run():
+                    mod.publish(session,Path(__file__),"1.23.0",123001)
+                if ok:
+                    run()
+                    updates=[data for method,url,data in session.calls if method=="PUT"]
+                    self.assertEqual(updates,[{"track":"internal","releases":[successor]}])
+                    self.assertTrue(session.calls[-1][1].endswith(":commit"))
+                else:
+                    with self.assertRaises(RuntimeError):
+                        run()
+                    self.assertEqual(session.calls[-1][0],"DELETE")
+                    self.assertFalse(any(url.endswith(":commit") for _,url,_ in session.calls))
     def test_duplicate_draft_and_mismatch(self):
         for s in (Session(code=113001), Session(status="draft"), Session(result_code=1)):
             with self.assertRaises(RuntimeError):

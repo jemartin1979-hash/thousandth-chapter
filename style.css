@@ -888,6 +888,7 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 #modal:has([data-transfer-items]) .org-shell-heading button{padding:7px 10px}
 
 /* Mobile store choices share the dialog's sticky Close row. */
+#testerPlan{display:block;margin-top:5px;font-weight:600;font-size:.94em;overflow-wrap:anywhere}
 #premiumPlans{display:block;margin:8px auto 0}
 .billing-plans,.billing-plans [data-plan-list],.billing-plans [data-plan-actions]{display:grid;gap:8px;min-width:0}
 .billing-plans p,.billing-plans small{margin:0;line-height:1.32}

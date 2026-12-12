@@ -1,7 +1,7 @@
 name: Verify native release candidate
 on:
   push:
-    branches: [candidate-v1.21.0, candidate-v1.21.1, candidate-v1.21.2, candidate-v1.21.3, candidate-v1.22.0, candidate-v1.22.1, candidate-v1.22.2, candidate-v1.22.3, candidate-v1.22.5, candidate-v1.22.6, candidate-v1.22.7, candidate-v1.22.8, candidate-v1.22.9, candidate-v1.22.10, candidate-v1.22.11, candidate-v1.22.12]
+    branches: [candidate-v1.21.0, candidate-v1.21.1, candidate-v1.21.2, candidate-v1.21.3, candidate-v1.22.0, candidate-v1.22.1, candidate-v1.22.2, candidate-v1.22.3, candidate-v1.22.5, candidate-v1.22.6, candidate-v1.22.7, candidate-v1.22.8, candidate-v1.22.9, candidate-v1.22.10, candidate-v1.22.11, candidate-v1.22.12, candidate-v1.23.0]
 permissions:
   contents: read
 env:
@@ -25,6 +25,7 @@ jobs:
           test "$GITHUB_REF_NAME" = "candidate-v$(node -p "require('./package.json').version")"
           python3 -B scripts/test-native-release-config.py
           python3 -B scripts/test-native-candidate-gate.py
+          python3 -B scripts/test-play-upload.py
       - name: Prepare the existing Play application without signing
         env:
           PLAY_FIREBASE_JSON: ${{ secrets.TTC_ANDROID_GOOGLE_SERVICES_JSON }}

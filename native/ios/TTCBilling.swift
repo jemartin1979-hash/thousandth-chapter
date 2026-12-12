@@ -16,11 +16,13 @@ final class TTCBilling: CAPPlugin, CAPBridgedPlugin {
     let pluginMethods: [CAPPluginMethod] = ["products","purchase","restore","finish","manage"].compactMap {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
+    private let storePurchasesEnabled = false
     private let ids = TTCCatalog.ids
     private var updates: Task<Void, Never>?
     @MainActor private var purchasing = false
 
     override func load() {
+        guard storePurchasesEnabled else { return }
         updates = Task { [weak self] in
             for await result in StoreKit.Transaction.updates {
                 guard case .verified(let transaction) = result,
@@ -44,6 +46,7 @@ final class TTCBilling: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func purchase(_ call: CAPPluginCall) {
+        guard storePurchasesEnabled else { call.reject("Purchases are disabled in this beta"); return }
         Task { @MainActor in
             guard !purchasing, let id = call.getString("productId"), ids.contains(id),
                   let token = UUID(uuidString: call.getString("accountToken") ?? "") else {

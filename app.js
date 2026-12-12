@@ -3125,9 +3125,12 @@ async function reviewFreeTransfer(){
 
 // Store callbacks are references only. All account access still comes from
 // getSubscriptionAccess on the signed-in reader's next library open.
+// This tester build cannot start a purchase, even if store sales are enabled later.
+const storePurchasesEnabled=false;
 const billingNames={monthly:'Monthly Premium',annual:'Annual Premium',lifetime:'Lifetime Premium'};
 let billingBusy=false,billingListener=false,billingRecoveredFor='';
 function billingBridge(){
+ if(!storePurchasesEnabled)return null;
  if(!globalThis.Capacitor?.isNativePlatform?.())return null;
  return globalThis.Capacitor.Plugins?.TTCBilling||null;
 }
@@ -3167,7 +3170,18 @@ function showBillingGrace(){
  app.prepend(box);
 }
 function addBillingButton(panel){
- if(!billingBridge()||!cloudUser?.uid)return;
+ if(!cloudUser?.uid)return;
+ if(!storePurchasesEnabled){
+  if(!globalThis.Capacitor?.isNativePlatform?.()||mobileAccess?.owner!==cloudUser.uid)return;
+  const plan=document.createElement('span');
+  plan.id='testerPlan';
+  plan.textContent=activeMobilePremium(cloudUser.uid)?
+   (mobileAccess.betaTester?'Lifetime Premium · Beta Tester':'Premium'):
+   mobileAccess.mode==='annual-read-only'?'Annual · Read Only':'Free';
+  panel.append(plan);
+  return;
+ }
+ if(!billingBridge())return;
  const button=document.createElement('button');
  button.type='button';button.id='premiumPlans';button.className='secondary';
  button.textContent=activeMobilePremium(cloudUser.uid)?'Manage Premium':billingRecoveredFor===cloudUser.uid?'Open Premium':'View Premium Plans';
@@ -3547,7 +3561,7 @@ async function openMobileLibrary(user,offline=false){
  watchMobilePurchases(owner);
  if(access?.mobileLibrary==='premium'&&access.tier==='premium'&&access.canChangeBooks===true&&
     (access.paidThroughMs===null||Number.isSafeInteger(access.paidThroughMs)&&access.paidThroughMs>Date.now())){
-  const session={mode:'premium',paidThroughMs:access.paidThroughMs,graceStore:access.graceStore||null,checkedAt:Date.now()};
+  const session={mode:'premium',betaTester:access.betaTester===true,paidThroughMs:access.paidThroughMs,graceStore:access.graceStore||null,checkedAt:Date.now()};
   // The production access grant is also required by the cloud rules. Keep
   // the local source across restarts until the user completes their review.
   if(access.canUseWeb===true){
@@ -4238,7 +4252,7 @@ function pendingApprovalScreen(user){
 }
 function loginScreen(message=''){
  cloudReady=false;document.querySelector('header small').textContent='Your Personal Library';applyRememberedTheme();$('#nav').innerHTML='';
- $('#app').innerHTML='<h2>The Thousandth Chapter</h2><div class="card"><h3>Welcome to Your Library</h3><p>Use the same account on your iPhone and computer.</p><form id="loginForm"><div id="loginPasswordError" class="login-password-error" role="alert" hidden><strong>INCORRECT PASSWORD</strong><small>Check your email address and password.</small></div><label>Email</label><input id="loginEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required><p><label><input type="checkbox" id="showPassword"> Show password</label></p><p><button data-confirm-action>Sign in</button> <button type="button" class="secondary" id="resetPassword">Forgot password?</button></p></form><p id="emailLoginAvailability" role="status" hidden></p><div id="providerLogin"></div><p id="loginMessage" role="status"></p><small>Version 1.22.12</small></div>';
+ $('#app').innerHTML='<h2>The Thousandth Chapter</h2><div class="card"><h3>Welcome to Your Library</h3><p>Use the same account on your iPhone and computer.</p><form id="loginForm"><div id="loginPasswordError" class="login-password-error" role="alert" hidden><strong>INCORRECT PASSWORD</strong><small>Check your email address and password.</small></div><label>Email</label><input id="loginEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required><p><label><input type="checkbox" id="showPassword"> Show password</label></p><p><button data-confirm-action>Sign in</button> <button type="button" class="secondary" id="resetPassword">Forgot password?</button></p></form><p id="emailLoginAvailability" role="status" hidden></p><div id="providerLogin"></div><p id="loginMessage" role="status"></p><small>Version 1.23.0</small></div>';
  $('#loginMessage').textContent=message;
  const form=$('#loginForm'),submit=form.querySelector('button'),availability=$('#emailLoginAvailability');
  let signingIn=false;
@@ -4843,7 +4857,7 @@ function renderRequiredUpdate(){clearTimeout(requiredGateTimer);if(!requiredUpda
  }
 }
 async function refreshWebUpdate(){if(globalThis.Capacitor?.isNativePlatform?.())return;await loadUpdatePolicy();try{const res=await fetch('sw.js?check='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!res.ok)return;const version=(await res.text()).match(/thousandth-chapter-v([0-9.]+)/)?.[1];webAvailableVersion=version&&compareUpdateVersions(version,nativeUpdateVersion)>0?version:'';const button=document.querySelector('#checkAppUpdate');if(button)setUpdateButton(button,webAvailableVersion?'Update Now':'Check For Updates',!!webAvailableVersion);if(!version||compareUpdateVersions(version,nativeUpdateVersion)<=0){clearRequiredUpdate('web');return}if(!updateRequired('web',nativeUpdateVersion)){clearRequiredUpdate('web');toast('Version '+version+' is available in Manage → Account & Updates');return}queueRequiredUpdate('web','Version '+version+' is available.',async()=>{const reg=await navigator.serviceWorker?.getRegistration();if(reg)await reg.update();const url=new URL(location.href);url.searchParams.set('update',Date.now());location.replace(url.href)})}catch{}}
-const nativeUpdateVersion='1.22.12';
+const nativeUpdateVersion='1.23.0';
 const iosInstalledBuild=0;
 const iosTestFlightDistribution=false;
 const playDistribution=false;

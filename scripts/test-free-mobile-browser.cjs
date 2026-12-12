@@ -175,7 +175,7 @@ async function run(engine,platform){
  page.setDefaultTimeout(4500);
  await page.route('**/*',route=>route.request().resourceType()==='document'?
    route.fulfill({contentType:'text/html',body:html}):route.abort());
- async function boot(offline=false){
+ async function boot(offline=false,mockStore=false){
   await page.goto('https://mobile.test/');
   await page.addStyleTag({content:css});
   await page.evaluate(({platform,free,offline})=>{
@@ -220,7 +220,10 @@ async function run(engine,platform){
    HTMLMediaElement.prototype.play=async()=>{};
    window.BarcodeDetector=class {async detect(){return simulatedCode?[{rawValue:simulatedCode}]:[]}};
   },{platform,free:resolveSubscriptionAccess(null),offline});
-  await page.addScriptTag({content:source.slice(0,source.lastIndexOf('acknowledgeTestingNotice().then('))});
+  const app=source.slice(0,source.lastIndexOf('acknowledgeTestingNotice().then('));
+  assert.ok(app.includes('const storePurchasesEnabled=false;'));
+  // Only this isolated test page gets a mock checkout. No runtime switch is shipped.
+  await page.addScriptTag({content:mockStore?app.replace('const storePurchasesEnabled=false;','const storePurchasesEnabled=true;'):app});
   await page.evaluate(async()=>{
    checkAndroidAtStartup=()=>{};initializeIOSUpdates=()=>{};
    await startCloud();await window.started;
@@ -363,7 +366,8 @@ async function run(engine,platform){
   await boot();
   await require('./test-archive-mobile.cjs')(page);
   await require('./test-mobile-transfer.cjs')(page);
-  await boot();
+  await require('./test-tester-upgrade.cjs')(page);
+  await boot(false,true);
   await require('./test-mobile-billing.cjs')(page);
   console.log('PASS: '+platform+' Free upgrades, duplicate review, interrupted uploads, conflict detection and monthly renewal');
   console.log('PASS: '+platform+' monthly local edits, annual read-only, offline archive, full CSV, interrupted downloads and account switches');

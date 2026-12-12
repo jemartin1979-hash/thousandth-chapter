@@ -23,11 +23,17 @@ JOBS = [
 ]
 
 
-def check(label, expected, change=None):
-    for version in ('1.21.0', '1.21.1', '1.21.2', '1.21.3', '1.22.0', '1.22.1', '1.22.2', '1.22.3', '1.22.5', '1.22.6', '1.22.7', '1.22.8', '1.22.9', '1.22.10', '1.22.11', '1.22.12'):
+def check(label, expected, change=None, subscriptions_only=False):
+    for version in ('1.21.0', '1.21.1', '1.21.2', '1.21.3', '1.22.0', '1.22.1', '1.22.2', '1.22.3', '1.22.5', '1.22.6', '1.22.7', '1.22.8', '1.22.9', '1.22.10', '1.22.11', '1.22.12', '1.23.0'):
+        if subscriptions_only and version != '1.23.0':
+            continue
         branch = 'candidate-v' + version
         fixture = {'workflow_runs': [{**copy.deepcopy(CLIENT), 'head_branch': branch}, {**copy.deepcopy(NATIVE), 'head_branch': branch}],
                    'jobs': copy.deepcopy(JOBS)}
+        if version == '1.23.0':
+            for idx, name in enumerate(('subscription-security','v122-candidate-checks'), 102):
+                fixture['workflow_runs'].append({**CLIENT, 'id':idx, 'head_branch':branch,
+                    'path':'.github/workflows/'+name+'.yml'})
         if change:
             change(fixture)
         with tempfile.TemporaryDirectory(prefix='ttc-native-gate-') as folder:
@@ -100,3 +106,14 @@ def synthetic_success_after_real_failure(data):
 
 check('A newer successful synthetic source run cannot override a failed actual native candidate', False,
       synthetic_success_after_real_failure)
+
+check('Failed subscription checks stop release', False,
+      lambda d: d['workflow_runs'][2].update(conclusion='failure'), True)
+check('Success on the working branch does not verify a candidate', False,
+      lambda d: d['workflow_runs'][2].update(head_branch='work-v1.23.0'), True)
+check('No subscription verification means no release', False,
+      lambda d: d['workflow_runs'].pop(2), True)
+check('Skipped regression checks stop release', False,
+      lambda d: d['workflow_runs'][3].update(conclusion='skipped'), True)
+check('Wrong SHA does not verify cloud library migration', False,
+      lambda d: d['workflow_runs'][2].update(head_sha='b' * 40), True)

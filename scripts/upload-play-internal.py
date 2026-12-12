@@ -62,8 +62,19 @@ def publish(session, bundle, version, code):
         internal = next((t for t in tracks if t["track"] == "internal"), None)
         if internal is None:
             raise RuntimeError("Existing internal testing track not found.")
-        if any(r.get("status") != "completed" for r in internal.get("releases", [])):
-            raise RuntimeError("Internal track contains an unfinished release; resolve in Play Console.")
+        releases = internal.get("releases", [])
+        unfinished = [r for r in releases if r.get("status") != "completed"]
+        # The one-time billing setup artifact is never promoted. Only the tested
+        # successor may replace the exact recorded setup draft on this track.
+        if unfinished:
+            expected = (version == "1.23.0" and code == 123001 and len(unfinished) == 1
+                        and unfinished[0].get("name") == "1.23.0 billing setup (draft only)"
+                        and unfinished[0].get("status") == "draft"
+                        and unfinished[0].get("versionCodes") == ["123000"]
+                        and any(r.get("status") == "completed" and r.get("versionCodes") == ["122121"]
+                                for r in releases))
+            if not expected:
+                raise RuntimeError("Internal track contains an unexpected unfinished release.")
         with Path(bundle).open("rb") as data:
             uploaded = call("POST", f"{UPLOAD}/{edit}/bundles?uploadType=media",
                                data=data, headers={"Content-Type": "application/octet-stream"})
@@ -72,6 +83,10 @@ def publish(session, bundle, version, code):
         release = {"name": version, "versionCodes": [str(code)], "status": "completed"}
         call("PUT", f"{base}/tracks/internal", json={"track": "internal", "releases": [release]})
         call("POST", f"{base}:validate")
+        if unfinished:
+            staged = call("GET", f"{base}/tracks/internal").get("releases", [])
+            if len(staged) != 1 or any(staged[0].get(k) != v for k,v in release.items()):
+                raise RuntimeError("Unexpected internal release after validation.")
         call("POST", f"{base}:commit")
         committed = True
         print(f"Google Play internal testing release {version} ({code}) committed.")

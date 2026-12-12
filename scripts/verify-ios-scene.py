@@ -13,3 +13,10 @@ exe = app / info['CFBundleExecutable']
 assert exe.is_file(), 'App binary missing'
 assert b'TTCSceneDelegate' in exe.read_bytes(), 'Scene delegate not compiled into executable'
 print('PASS: compiled iOS bundle contains scene manifest, resolved delegate and native scene class')
+
+if info.get('CFBundleShortVersionString') == '1.23.0':
+    source = (app / 'public' / 'app.js').read_text()
+    assert "const storePurchasesEnabled=false;" in source, 'Unexpected checkout in tester build'
+    assert "const nativeUpdateVersion='1.23.0';" in source
+    assert not list(app.rglob('*.storekit')), 'Local StoreKit data in tester app'
+    print('PASS: purchase-disabled tester client, no simulator product files')

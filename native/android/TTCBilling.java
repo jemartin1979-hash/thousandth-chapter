@@ -21,6 +21,7 @@ public final class TTCBilling extends Plugin implements PurchasesUpdatedListener
     private static final String INAPP = BillingClient.ProductType.INAPP;
     private static final List<String> PLANS = Arrays.asList("ttc.premium.monthly", "ttc.premium.annual");
     private static final String LIFETIME = "ttc.premium.lifetime";
+    private static final boolean STORE_PURCHASES_ENABLED = false;
     private BillingClient client;
     private PluginCall checkout;
     private boolean connecting;
@@ -92,6 +93,7 @@ public final class TTCBilling extends Plugin implements PurchasesUpdatedListener
     }
 
     @PluginMethod public void purchase(PluginCall call) {
+        if (!STORE_PURCHASES_ENABLED) { call.reject("Purchases are disabled in this beta"); return; }
         String id = call.getString("productId"), account = call.getString("accountToken");
         if ((!PLANS.contains(id) && !LIFETIME.equals(id)) || account == null || account.length() != 36) {
             call.reject("Invalid selection"); return;

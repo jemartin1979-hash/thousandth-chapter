@@ -19,7 +19,8 @@ const service=betaService({db,auth,fail:(code,message)=>{throw Object.assign(Err
   timestamp:()=>FieldValue.serverTimestamp(),documentId:()=>FieldPath.documentId()});
 const source=fs.readFileSync('client/dist/app.js','utf8');
 const slice=(start,end)=>source.slice(source.indexOf('function '+start+'('),source.indexOf('function '+end+'('));
-const admin=slice('profilePhotoValid','resizeProfilePhoto')+
+const admin=source.slice(source.indexOf('function createFeatureAvailabilityRuntime('),source.indexOf('const featureAvailabilityViews='))+
+  slice('profilePhotoValid','resizeProfilePhoto')+
   source.slice(source.indexOf('function bindFeatureAvailabilityAdmin('),source.indexOf('async function accountEmail('));
 
 async function check(engine){
@@ -50,7 +51,6 @@ async function check(engine){
       const user=${JSON.stringify({uid:OWNER_UID,email:email(OWNER_UID),emailVerified:true})};
       const cloudUser=user,auth={currentUser:user},sdk={getApp:()=>({})};
       const $=s=>document.querySelector(s),normalizedEmail=s=>s.toLowerCase();
-      const acceptFeatureAvailability=data=>data,subscribeFeatureAvailability=()=>()=>{};
       async function firebaseModule(){return {getFunctions:()=>({}),httpsCallable:(_,name)=>async data=>{
         if(name!=='betaAdministration')throw Error('Unexpected callable');
         return {data:await window.adminCall(data)};

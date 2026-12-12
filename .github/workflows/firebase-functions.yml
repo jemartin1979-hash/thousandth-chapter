@@ -78,7 +78,7 @@ jobs:
           node -e "require('./functions-pricing')"
   # A single inventory of existing beta libraries. This exact push cannot deploy.
   verify-beta-grants:
-    if: github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'e117343634166ca6a3feb1f549ef55e62dca915c'
+    if: github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'd5032dc260727f0a375b7d0f0d35c6b9a2d0e13d'
     runs-on: ubuntu-latest
     timeout-minutes: 6
     permissions:
@@ -97,13 +97,16 @@ jobs:
           ref: 02d21378e19063687ed48c6b3b22d9171f121795
           persist-credentials: false
           path: verified-policy
-          sparse-checkout: functions/subscription-access.js
+          sparse-checkout: |
+            functions/package.json
+            functions/subscription-access.js
           sparse-checkout-cone-mode: false
       - name: Check count logic without any account access
         env:
           WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
         run: |
           test "$WIF_PROVIDER" = "projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github"
+          node -e "require('node:assert/strict').equal(typeof require('./verified-policy/functions/subscription-access').resolveSubscriptionAccess,'function')"
           node scripts/test-beta-matches.cjs
           npm install --ignore-scripts --prefix functions-push
       - uses: google-github-actions/auth@v3
@@ -121,7 +124,7 @@ jobs:
           echo '39974f98aa50f21658def71c0b7a871859eb515709d37b47f03c267d505680ad  verified-policy/functions/subscription-access.js' | sha256sum -c -
           NODE_PATH="$PWD/functions-push/node_modules" node scripts/verify-beta-grants.cjs
   deploy:
-    if: github.event.before != 'e117343634166ca6a3feb1f549ef55e62dca915c' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
+    if: github.event.before != 'd5032dc260727f0a375b7d0f0d35c6b9a2d0e13d' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 60

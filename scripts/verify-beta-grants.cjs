@@ -47,7 +47,8 @@ async function main(){
   }finally{await deleteApp(app)}
 }
 if(require.main===module)main().catch(e=>{
-  console.error('Access audit incomplete',/^(?:[0-9]{1,3}|auth\/[a-z-]+)$/.test(e.code)?e.code:'review required');
+  const reason=['Approval list changed','Verified roster changed','Unexpected grant count','Unexpected record','Incomplete access'].includes(e.message)?e.message:e.name;
+  console.error('Access audit incomplete',reason,/^(?:[0-9]{1,3}|auth\/[a-z-]+)$/.test(e.code)?e.code:'review required');
   process.exitCode=1;
 });
 module.exports={verify};

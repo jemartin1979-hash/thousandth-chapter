@@ -917,3 +917,16 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 #app>.billing-grace{margin:0 0 9px}
 #cloudEmail+.billing-grace{margin:6px 0}
 #app .billing-grace button{margin:3px 0 0;width:100%;min-height:44px!important;white-space:normal}
+
+.beta-access{margin-block:10px 18px;min-width:0}
+.beta-access-header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.beta-access-header h4{margin:0}
+.beta-access-header [data-refresh]{width:auto;margin:0}
+.beta-access [data-plan-counts]{margin:8px 0 12px;border-left:3px solid var(--green);padding:2px 10px;line-height:1.35}
+.beta-access [data-plan-counts] p,.beta-access [data-members] p.muted{font-size:.88em;margin:3px 0}
+.beta-access [data-status]{overflow-wrap:anywhere}
+.beta-access [data-status]:empty{display:none}
+.beta-access .beta-plan-label{display:inline-block;margin:9px 0 4px;padding:4px 10px;border-radius:14px;font-weight:700;font-size:.88em;background:var(--green);color:var(--headerInk)}
+.beta-plan-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0 10px;padding-bottom:10px;border-bottom:1px solid var(--gold)}
+.beta-plan-controls select{flex:1 1 205px;min-width:0;max-width:100%;margin:0}
+.beta-plan-controls button{flex:1 0 auto;width:auto;margin:0}

@@ -4145,14 +4145,20 @@ function invitationPanel(){
  if(!isBetaOwner(user))return;
  const card=document.createElement('section');
  card.className='card';
- card.innerHTML=`<h3>Admin Panel</h3><section data-feature-availability></section>
+ card.innerHTML=`<h3>Admin Panel</h3>
+ <section class="beta-access"><div class="beta-access-header"><h4>App Access</h4>
+ <button type="button" class="secondary" data-refresh>Refresh List</button></div>
+ <div data-plan-counts aria-live="polite"></div><p data-status role="status" aria-live="polite"></p>
+ <div data-members></div><button type="button" class="secondary" data-members-next hidden>Next Accounts</button>
+ <button type="button" class="secondary" data-members-first hidden>First Accounts Page</button></section>
+ <section data-feature-availability></section>
  <form data-mode><label>Registration<select name="mode"><option value="invite">Approved Testers</option><option value="closed">Closed</option><option value="open">Public Sign-Up</option></select></label><button data-confirm-action>Save Registration Mode</button></form>
  <form data-roster><label>Tester Email<input name="email" type="email" required maxlength="254" autocomplete="off"></label>
  <p class="muted">Use the email the tester will verify in the app. Approval lets them create their account directly.</p>
  <button type="submit" value="approve" data-confirm-action>Approve Tester Email</button>
  <button type="submit" value="remove" class="secondary" data-destructive-action>Remove Pending Approval</button></form>
- <p data-status role="status" aria-live="polite"></p><div data-requests></div><div data-list></div>
- <button type="button" class="secondary" data-refresh>Refresh List</button> <button type="button" class="secondary" data-next hidden>Next Testers</button> <button type="button" class="secondary" data-first hidden>First Page</button><div data-members></div><button type="button" class="secondary" data-members-next hidden>Next Accounts</button> <button type="button" class="secondary" data-members-first hidden>First Accounts Page</button>`;
+ <div data-requests></div><div data-list></div>
+ <button type="button" class="secondary" data-next hidden>Next Testers</button> <button type="button" class="secondary" data-first hidden>First Page</button>`;
  $('#app').append(card);
  const status=card.querySelector('[data-status]'),modeForm=card.querySelector('[data-mode]');
  let busy=false,mode=null,after='',next='',memberAfter='',memberNext='';
@@ -4164,7 +4170,7 @@ function invitationPanel(){
  }
  const featureControls=bindFeatureAvailabilityAdmin(card.querySelector('[data-feature-availability]'),{user,current,request:data=>api('betaAdministration',data),adminBusy:()=>busy});
  function button(parent,label,action,decision=''){
-  const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;if(decision)b.setAttribute(decision==='affirmative'?'data-confirm-action':'data-destructive-action','');b.onclick=action;parent.append(b);
+  const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;if(decision)b.setAttribute(decision==='affirmative'?'data-confirm-action':'data-destructive-action','');b.disabled=busy;b.onclick=action;parent.append(b);
  }
  function heading(container,label){const h=document.createElement('h4');h.textContent=label;container.append(h)}
  function row(container,email,detail){
@@ -4200,9 +4206,85 @@ function invitationPanel(){
   }
   next=data.next;card.querySelector('[data-next]').hidden=!next;card.querySelector('[data-first]').hidden=!after;
  }
+ const plans={free:'Free Limited Account',monthly:'Monthly Premium Account',annual:'Annual Premium Account',lifetime:'Lifetime Premium Account'};
+ const totals=card.querySelector('[data-plan-counts]'),list=card.querySelector('[data-members]');
+ function note(parent,text,className='muted'){
+  const p=document.createElement('p');p.className=className;p.textContent=text;parent.append(p);return p;
+ }
+ async function fetchCounts(){
+  totals.textContent='Counting accounts…';
+  try{
+   const data=await api('betaAdministration',{action:'planCounts'});
+   if(!current())return;
+   if(!Object.keys(plans).every(k=>Number.isSafeInteger(data?.[k])&&data[k]>=0))throw Error('Incomplete counts');
+   const total=Object.keys(plans).reduce((v,k)=>v+data[k],0);
+   totals.replaceChildren();
+   const summary=document.createElement('strong');
+   summary.textContent='Free Accounts · '+data.free+' of '+total+' enabled';
+   totals.append(summary);
+   note(totals,'Monthly '+data.monthly+' · Annual '+data.annual+' · Lifetime '+data.lifetime);
+   note(totals,'Includes enabled TTC accounts only. Devices without an account aren’t counted.');
+  }catch{if(current())totals.textContent='Account totals unavailable. Refresh to retry.'}
+ }
+ function syncMemberControls(){
+  for(const button of card.querySelectorAll('[data-restore-account]'))button.hidden=!mode||mode==='closed';
+  for(const select of list.querySelectorAll('[data-change-plan]')){
+   select.disabled=busy;
+   select.parentElement.querySelector('button').disabled=busy||select.value===select.dataset.changePlan;
+  }
+ }
+ function showSubscription(item,member){
+  const sub=member.subscription;
+  if(!Object.hasOwn(plans,sub?.plan)){note(item,'Plan unavailable. Refresh to retry.');return}
+  const label=note(item,plans[sub.plan],'beta-plan-label');
+  if(sub.paidThroughMs)note(item,'Access through '+new Date(sub.paidThroughMs).toLocaleDateString());
+  if(sub.archive==='annual')note(item,'Annual plan expired · Read-only library');
+  if(sub.archive==='monthly')note(item,'Monthly plan expired · Free limits apply');
+  if(sub.storeManaged){note(item,'Managed by Apple or Google');return}
+  if(member.owner||!member.enabled||!member.email)return;
+  if(!sub.revision){note(item,'Plan changes unavailable');return}
+  const controls=document.createElement('div'),select=document.createElement('select');
+  controls.className='beta-plan-controls';
+  select.dataset.changePlan=sub.plan;
+  select.setAttribute('aria-label','Subscription level for '+member.email);
+  for(const [key,name] of Object.entries(plans))select.add(new Option(name,key));
+  select.value=sub.plan;select.onchange=syncMemberControls;
+  controls.append(select);item.append(controls);
+  button(controls,'Update Plan',()=>{
+   const plan=select.value;
+   if(!current()||busy||plan===sub.plan||!Object.hasOwn(plans,plan))return;
+   const effect={
+    free:'Web access and cloud sync will stop. Free limits will apply. Saved cloud books will be kept. Confirm the reader has synced before continuing.',
+    monthly:'Complimentary for one month from now. After that, Free limits apply and web access and sync stop.',
+    annual:'Complimentary for one year from now. After that, the mobile library is read-only and web access and sync stop.',
+    lifetime:'Complimentary Premium access with no expiration.'
+   };
+   if(!confirm('Change the plan for '+member.email+'?\n\n'+label.textContent+' → '+plans[plan]+'\n\n'+effect[plan]+'\n\nNo charge, renewal or store cancellation.')){
+    select.value=sub.plan;syncMemberControls();return;
+   }
+   run(async()=>{
+    try{
+     await api('betaAdministration',{action:'setMemberPlan',uid:member.uid,email:member.email,plan,revision:sub.revision});
+    }catch(error){
+     if(current())await refreshMembers(memberAfter);
+     throw error;
+    }
+    if(!current())return;
+    const updated=await refreshMembers(memberAfter);
+    return updated?'Plan updated for '+member.email+'.':'Plan saved. Refresh to see the updated list.';
+   });
+  },'affirmative');
+ }
  async function fetchMembers(cursor){
-  const data=await api('betaAdministration',{action:'members',after:cursor});if(!current())return;
-  memberAfter=cursor;memberNext=data.next;const list=card.querySelector('[data-members]');list.replaceChildren();heading(list,'App Access');
+  list.textContent='Loading App Access…';
+  card.querySelector('[data-members-next]').hidden=true;
+  card.querySelector('[data-members-first]').hidden=true;
+  let data;
+  try{data=await api('betaAdministration',{action:'members',after:cursor})}
+  catch{if(current())list.textContent='App Access could not load. Refresh to retry.';return false}
+  if(!current())return false;
+  memberAfter=cursor;memberNext=data.next;list.replaceChildren();
+  if(!data.members.length)note(list,'No accounts on this page.');
   for(const member of data.members){
    const item=row(list,member.email||member.uid,member.owner?'Owner':member.enabled?'Approved':'Access disabled');
    const identity=document.createElement('div'),details=document.createElement('div');
@@ -4217,18 +4299,35 @@ function invitationPanel(){
     item.firstElementChild.className='beta-member-email';
    }
    details.append(item.firstElementChild,item.querySelector('p'));
+   if(!name)note(details,data.profilesUnavailable||member.profile===undefined?'Profile unavailable':'No saved profile');
    identity.append(details);item.prepend(identity);
-   if(!member.owner && member.email && (member.enabled || member.restorable && mode!=='closed')){
+   showSubscription(item,member);
+   if(!member.owner && member.email && (member.enabled || member.restorable)){
     const action=member.enabled?'suspendMember':'restoreMember',label=member.enabled?'Revoke App Access':'Restore App Access';
-    button(item,label,()=>{if(!confirm(label+' for '+member.email+'?'))return;
+    button(item,label,()=>{if(busy||!current()||(!member.enabled&&(!mode||mode==='closed'))||!confirm(label+' for '+member.email+'?'))return;
      run(async()=>{await api('betaAdministration',{action,uid:member.uid,email:member.email});await fetchPage(after);return 'App access updated.'})},member.enabled?'destructive':'affirmative');
+    if(!member.enabled)item.lastElementChild.dataset.restoreAccount='';
    }
   }
+  syncMemberControls();
   card.querySelector('[data-members-next]').hidden=!memberNext;card.querySelector('[data-members-first]').hidden=!memberAfter;
+  return true;
+ }
+ async function refreshMembers(cursor){
+  const [loaded]=await Promise.all([fetchMembers(cursor),fetchCounts()]);
+  return loaded;
  }
  async function fetchPage(cursor){
-  const data=await api('betaAdministration',{action:'list',after:cursor});
-  if(current()){after=cursor;draw(data);await fetchMembers(memberAfter)}
+  mode=null;
+  const invites=api('betaAdministration',{action:'list',after:cursor}).then(data=>{
+   if(current()){after=cursor;draw(data);syncMemberControls()}
+  }).catch(()=>{
+   if(current()){
+    card.querySelector('[data-requests]').replaceChildren();
+    card.querySelector('[data-list]').textContent='Tester invitations could not load. Refresh to retry.';
+   }
+  });
+  await Promise.all([refreshMembers(memberAfter),invites]);
  }
  async function run(job){
   if(busy||!current())return;busy=true;status.textContent='';
@@ -4239,6 +4338,7 @@ function invitationPanel(){
   finally{busy=false;if(current()){
    card.querySelectorAll('button').forEach(b=>b.disabled=false);
    modeForm.querySelector('button').disabled=!mode;
+   syncMemberControls();
    featureControls.sync();
   }}
  }
@@ -4265,7 +4365,7 @@ function invitationPanel(){
  card.querySelector('[data-first]').onclick=()=>run(()=>fetchPage(''));
  card.querySelector('[data-members-next]').onclick=()=>run(()=>fetchMembers(memberNext));
  card.querySelector('[data-members-first]').onclick=()=>run(()=>fetchMembers(''));
- card._loadBeta=()=>run(async()=>{await featureControls.refresh();await fetchPage('')});
+ card._loadBeta=()=>run(async()=>{await Promise.all([featureControls.refresh(),fetchPage('')])});
  card.querySelector('[data-refresh]').onclick=card._loadBeta;
  modeForm.querySelector('button').disabled=true;
 }

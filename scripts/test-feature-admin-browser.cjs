@@ -82,7 +82,13 @@ const lavender = new Function(themeSource + ';return themes.Lavender')();
           const $=selector=>document.querySelector(selector),cloudUser=user,sdk={getApp:()=>({})};
           const normalizedEmail=value=>String(value).trim().toLowerCase();
           window.confirm=message=>{window.adminConfirmation=message;return true};
+          window.planWrites=[];window.plan='lifetime';
           window.adminApi=async data=>{
+            if(data.action==='planCounts'){
+              const counts={free:0,monthly:0,annual:0,lifetime:1};
+              counts[window.plan]++;return counts;
+            }
+            if(data.action==='setMemberPlan'){window.planWrites.push(data);window.plan=data.plan;return {plan:data.plan}}
             if(data.action==='getFeatureAvailability')return currentFeatureAvailability();
             if(data.action==='list')return {mode:'invite',next:'',requests:[{email:'request@example.test'}],roster:[{email:'roster@example.test',status:'approved'}],entries:[
               {email:'invited@example.test',status:'pending',platforms:['web'],emailStatus:'sent'},
@@ -90,9 +96,9 @@ const lavender = new Function(themeSource + ';return themes.Lavender')();
               {email:'accepted@example.test',status:'accepted',platforms:['android'],emailStatus:'sent'}
             ]};
             if(data.action==='members')return {next:'',members:[
-              {uid:'owner',email:'owner@example.test',owner:true,enabled:true,profile:{firstName:'James',lastName:'Reader',photo:''}},
-              {uid:'enabled',email:'enabled@example.test',enabled:true,profile:{firstName:'Alex',lastName:'Books',photo:'https://tracker.invalid/unsafe'}},
-              {uid:'disabled',email:'disabled@example.test',enabled:false,restorable:true}
+              {uid:'owner',email:'owner@example.test',owner:true,enabled:true,subscription:{plan:'lifetime'},profile:{firstName:'James',lastName:'Reader',photo:''}},
+              {uid:'enabled',email:'enabled@example.test',enabled:true,subscription:{plan:window.plan,revision:'a'.repeat(64)},profile:{firstName:'Alex',lastName:'Books',photo:'https://tracker.invalid/unsafe'}},
+              {uid:'disabled',email:'disabled@example.test',enabled:false,restorable:true,profile:null,subscription:{plan:'free'}}
             ]};
             if(data.action==='approve')return new Promise(resolve=>{window.finishAdminApproval=()=>resolve({})});
             throw Error('Unexpected fixture action: '+data.action);
@@ -132,6 +138,60 @@ const lavender = new Function(themeSource + ';return themes.Lavender')();
         assert.match(await people.nth(1).innerText(),/longmailbox/);
         assert.match(await people.nth(1).innerText(),/Approved/);
         assert.ok(await people.evaluateAll(rows=>rows.every(row=>row.scrollWidth<=row.clientWidth+1 && row.getBoundingClientRect().right<=innerWidth)));
+        const plan=admin.locator('select[data-change-plan]');
+        const updatePlan=admin.getByRole('button',{name:'Update Plan',exact:true});
+        const totals=admin.locator('[data-plan-counts]');
+        assert.equal(await plan.count(),1,'Only the editable account has controls');
+        assert.equal(await plan.inputValue(),'lifetime');
+        assert.match(await totals.innerText(),/Free Accounts · 0 of 2 enabled/);
+        assert.match(await people.nth(2).innerText(),/No saved profile/);
+        assert.equal(await updatePlan.isDisabled(),true);
+        await page.evaluate(()=>{window.confirm=message=>{window.adminConfirmation=message;return false}});
+        await plan.selectOption('free');
+        await updatePlan.click();
+        assert.match(await page.evaluate(()=>window.adminConfirmation),/Lifetime Premium Account → Free Limited Account[\s\S]*sync will stop/);
+        assert.equal(await plan.inputValue(),'lifetime');
+        assert.equal(await page.evaluate(()=>window.planWrites.length),0);
+        await page.evaluate(()=>{window.confirm=message=>{window.adminConfirmation=message;return true}});
+        for(const choice of ['monthly','annual','free','lifetime']){
+          await plan.selectOption(choice);
+          await updatePlan.click();
+          await page.waitForFunction(value=>document.querySelector('[data-change-plan]')?.dataset.changePlan===value&&
+            document.querySelector('[data-status]').textContent.includes('Plan updated'),choice);
+          const sent=await page.evaluate(()=>window.planWrites.at(-1));
+          assert.equal(sent.uid,'enabled');
+          assert.equal(sent.plan,choice);
+          assert.equal(sent.revision,'a'.repeat(64));
+          assert.deepEqual(Object.keys(sent).sort(),['action','email','plan','revision','uid']);
+          assert.ok((await totals.innerText()).includes('Free Accounts · '+(choice==='free'?1:0)+' of 2 enabled'));
+          assert.equal(await updatePlan.isDisabled(),true);
+        }
+        await page.evaluate(async()=>{
+          const original=window.adminApi;
+          window.adminApi=async data=>{
+            if(['list','getFeatureAvailability','planCounts'].includes(data.action))throw Error('offline');
+            const result=await original(data);
+            if(data.action==='members'){
+              result.members[1].subscription={plan:'annual',storeManaged:true};
+              result.members[1].profile.photo='data:image/jpeg;base64,AAAA';
+              result.members[2].subscription=null;
+            }
+            return result;
+          };
+          await window.adminPanel._loadBeta();
+          window.adminApi=original;
+        });
+        assert.match(await people.nth(1).innerText(),/Alex Books/);
+        await page.waitForFunction(()=>document.querySelectorAll('[data-members] .profile-avatar')[1]?.textContent==='AB');
+        assert.match(await admin.locator('[data-members]').innerText(),/Managed by Apple or Google/);
+        assert.match(await admin.locator('[data-members]').innerText(),/Plan unavailable/);
+        assert.match(await totals.innerText(),/unavailable/);
+        assert.equal(await plan.count(),0);
+        await page.evaluate(()=>window.adminPanel._loadBeta());
+        await page.setViewportSize({width:320,height:640});
+        assert.ok(await admin.locator('[data-members] .card').evaluateAll(rows=>rows.every(row=>row.scrollWidth<=row.clientWidth+1 && row.getBoundingClientRect().right<=innerWidth)));
+        await page.setViewportSize({width:375,height:812});
+        console.log('PASS '+engine.name()+': photos, offline sections, plan badges and totals, confirmation, cancel, owner and store protection, four plan changes');
         async function assertDecisionLabels(labels,color){
           for(const label of labels){
             const buttons=admin.getByRole('button',{name:label,exact:true});

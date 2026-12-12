@@ -19,7 +19,8 @@ const service=betaService({db,auth,fail:(code,message)=>{throw Object.assign(Err
   timestamp:()=>FieldValue.serverTimestamp(),documentId:()=>FieldPath.documentId()});
 const source=fs.readFileSync('client/dist/app.js','utf8');
 const slice=(start,end)=>source.slice(source.indexOf('function '+start+'('),source.indexOf('function '+end+'('));
-const admin=slice('profilePhotoValid','resizeProfilePhoto')+slice('bindFeatureAvailabilityAdmin','accountEmail');
+const admin=slice('profilePhotoValid','resizeProfilePhoto')+
+  source.slice(source.indexOf('function bindFeatureAvailabilityAdmin('),source.indexOf('async function accountEmail('));
 
 async function check(engine){
   const browser=await engine.launch();
@@ -57,6 +58,7 @@ async function check(engine){
       ${admin}
       invitationPanel();
     `});
+    assert.deepEqual(errors,[]);
     await page.evaluate(()=>document.querySelector('#app > .card')._loadBeta());
     const account=page.locator('[data-members] .card').filter({hasText:'Avery Reader'});
     assert.equal(await account.count(),1);

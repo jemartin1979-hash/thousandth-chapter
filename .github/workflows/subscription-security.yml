@@ -27,3 +27,7 @@ jobs:
       - run: npx playwright install --with-deps chromium webkit
       - name: Check Free mobile limits and Premium features in Chromium and WebKit
         run: node scripts/test-free-mobile-browser.cjs
+      - name: Check fractional carousel movement
+        run: node scripts/test-home-glide-browser.cjs
+      - name: Check book details, edition tags and ratings
+        run: node scripts/test-collection-pills-browser.cjs

@@ -1,6 +1,6 @@
 # Replacement value lookup
 
-`getReplacementQuote` is an authenticated Firebase callable in `us-central1` in project `thousandth-chapter-dev`. Its source lives in `functions-pricing`. It checks the account's verified email and active tester approval. For an exact ISBN it searches BooksRun's U.S. domestic physical purchase offers, using the lowest matching item price plus the seller's quoted shipping. Tax is excluded. A missing shipping amount disqualifies that offer. BooksRun documents its response in the [buy/rent price API reference](https://booksrun.com/page/api-reference).
+`getReplacementQuote` is an authenticated Firebase callable in `us-central1` in project `thousandth-chapter-dev`. Its source lives in `functions-pricing`. It checks the account's verified email, active tester approval and server-verified Premium access. The function reads the subscription in the same transaction as the quote budget. Free, expired and revoked accounts cannot reserve a lookup or cause a provider request. For an exact ISBN it searches BooksRun's U.S. domestic physical purchase offers, using the lowest matching item price plus the seller's quoted shipping. Tax is excluded. A missing shipping amount disqualifies that offer. BooksRun documents its response in the [buy/rent price API reference](https://booksrun.com/page/api-reference).
 
 ## Availability and deployment
 
@@ -25,4 +25,4 @@ npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapte
    gcloud functions describe getReplacementQuote --gen2 --region us-central1 --project thousandth-chapter-dev --format='value(state)'
    ```
 
-Application budgets are 1,000 lookups per approved user and 5,000 total per UTC day. They only apply to replacement pricing. The provider may impose its own limits. The client receives a dated quote in whole U.S. cents or `{ "quote": null }`. Quotas and temporary provider errors use Firebase callable error codes `resource-exhausted` and `unavailable`.
+Application budgets are 1,000 lookups per approved Premium user and 5,000 total per UTC day. They only apply to replacement pricing. The provider may impose its own limits. The client receives a dated quote in whole U.S. cents or `{ "quote": null }`. Quotas and temporary provider errors use Firebase callable error codes `resource-exhausted` and `unavailable`.

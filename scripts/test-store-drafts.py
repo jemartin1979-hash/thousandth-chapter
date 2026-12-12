@@ -65,6 +65,16 @@ class Apple:
         return {'data':self.resources.get(path,[])}
 
     def post(self,path,body):
+        if path.startswith('/v1/subscriptions/'):
+            entry = body['data']
+            assert path=='/v1/subscriptions/'+entry['id']
+            assert list(entry['attributes'])==['subscriptionPeriod']
+            row = next(row for value in self.resources.values() for row in value if row['id']==entry['id'])
+            assert row['type']=='subscriptions' and row['attributes']['state']=='MISSING_METADATA'
+            assert not row['attributes'].get('subscriptionPeriod')
+            row['attributes'].update(entry['attributes'])
+            self.writes.append((path,body))
+            return row
         assert path in draft['APPLE_CREATES'] and 'Submission' not in path and 'Availability' not in path
         self.writes.append((path,body))
         item = deepcopy(body['data'])
@@ -95,9 +105,9 @@ class Drafts(unittest.TestCase):
     def test_apple_drafts_only_and_repeat_is_read_only(self):
         api = Apple()
         api.setup()
-        self.assertEqual(len(api.writes),11)
+        self.assertEqual(len(api.writes),13)
         api.setup()
-        self.assertEqual(len(api.writes),11)
+        self.assertEqual(len(api.writes),13)
         self.assertEqual([v['data']['attributes']['productId'] for k,v in api.writes if k in
                           ('/v1/subscriptions','/v2/inAppPurchases')],[monthly,annual,lifetime])
         self.assertEqual(sorted(t[1] for t in api.prices.values()),['399','3999','9999'])

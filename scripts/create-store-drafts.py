@@ -68,14 +68,26 @@ def apple_body(path, attributes, relationships):
     return {'data':data}
 
 
-def apple_post(api, path, body):
-    require(path in APPLE_CREATES and body['data']['type'] == APPLE_CREATES[path])
-    req = request.Request(api['BASE']+path, method='POST', data=json.dumps(body).encode(),
+def apple_write(api, path, body):
+    if path in APPLE_CREATES:
+        method = 'POST'
+        expected = APPLE_CREATES[path]
+        require(body['data']['type']==expected)
+    else:
+        # The only update supported is setting a missing billing period on
+        # a matching subscription that has never been submitted for review.
+        expected = 'subscriptions'
+        method = 'PATCH'
+        data = body['data']
+        require(path == '/v1/subscriptions/'+check['label'](data['id']) and data['type']==expected)
+        require(data['attributes'] in ({'subscriptionPeriod':'ONE_MONTH'}, {'subscriptionPeriod':'ONE_YEAR'}))
+        require(set(data)=={'id','type','attributes'} and set(body)=={'data'})
+    req = request.Request(api['BASE']+path, method=method, data=json.dumps(body).encode(),
                           headers={'Authorization':'Bearer '+api['token'](None),
                                    'Content-Type':'application/json','Accept':'application/json'})
     with request.build_opener(api['NoRedirect']()).open(req,timeout=35) as response:
         value = json.load(response)['data']
-    require(value.get('type') == APPLE_CREATES[path] and value.get('id'))
+    require(value.get('type') == expected and value.get('id'))
     return value
 
 
@@ -154,6 +166,7 @@ def apple_setup(api, post):
     require(len(apps)==1 and apps[0]['attributes']['bundleId']==PACKAGE)
     app_id = check['label'](apps[0]['id'])
     app = '/v1/apps/'+app_id
+    if app_id.isdecimal(): print('Apple matching app',app_id)
     groups = rows(app+'/subscriptionGroups','subscriptionGroups')
     require(not groups or len(groups)==1 and groups[0]['attributes']['referenceName']==GROUP,
             'Unexpected existing subscription group')
@@ -182,10 +195,9 @@ def apple_setup(api, post):
             continue
         kind = 'subscriptions' if recurring else 'inAppPurchases'
         path = base+'/subscriptions' if recurring else app+'/inAppPurchasesV2'
-        attrs = {'productId':sku,'name':title,'familySharable':False}
-        attrs['subscriptionPeriod' if recurring else 'inAppPurchaseType']=period
-        if recurring:
-            attrs['groupLevel']=1
+        attrs = {'productId':sku,'name':title}
+        if not recurring:
+            attrs['inAppPurchaseType']=period
         try:
             existing = [row for row in rows(path,kind) if row['attributes']['productId']==sku]
             if not existing:
@@ -198,15 +210,23 @@ def apple_setup(api, post):
             item = matched[0]
             actual = item['attributes']
             require(actual['state'] in {'MISSING_METADATA','READY_TO_SUBMIT'} and
-                    all(actual.get(key)==value for key,value in attrs.items() if key!='groupLevel'),
+                    not actual.get('familySharable') and
+                    all(actual.get(key)==value for key,value in attrs.items()) and
+                    (not recurring or actual.get('subscriptionPeriod') in [None, period]),
                     'Product is not a matching unpublished draft')
-            print('Apple verified',sku,period,actual['state'])
+            print('Apple verified draft',sku,actual['state'])
             item_id = check['label'](item['id'])
             parent = ('/v1/subscriptions/' if recurring else '/v2/inAppPurchases/')+item_id
         except Exception as exc:
             report(sku,exc)
             failures.append(sku)
             continue
+        if recurring and not actual.get('subscriptionPeriod'):
+            def set_period():
+                post(parent,{'data':{'type':kind,'id':item_id,'attributes':{'subscriptionPeriod':period}}})
+                verified = [x for x in rows(path,kind) if x['id']==item_id]
+                require(len(verified)==1 and verified[0]['attributes'].get('subscriptionPeriod')==period)
+            attempt(sku+' '+period,set_period)
         attempt(sku+' localization',lambda:localize(parent,
             'subscriptionLocalizations' if recurring else 'inAppPurchaseLocalizations',
             'subscription' if recurring else 'inAppPurchaseV2',item,title,desc))
@@ -323,7 +343,7 @@ def main(provider):
         os.environ.update(RELEASE_VERSION='drafts',IOS_BUILD_NUMBER='drafts')
         api = runpy.run_path(str(ROOT/'scripts/check-testflight.py'))
         require(api['BUNDLE']==PACKAGE and api['BASE']=='https://api.appstoreconnect.apple.com')
-        apple_setup(api,lambda path,body:apple_post(api,path,body))
+        apple_setup(api,lambda path,body:apple_write(api,path,body))
     elif provider=='Play':
         api = runpy.run_path(str(ROOT/'scripts/upload-play-internal.py'))
         require(api['PACKAGE']==PACKAGE)

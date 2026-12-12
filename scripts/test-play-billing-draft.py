@@ -33,7 +33,7 @@ class Play:
             result = {'versionCode':123001 if self.scenario=='mismatch' else 123000}
         elif method=='PUT':
             assert url.endswith('/tracks/internal')
-            assert kw['json']=={'track':'internal','releases':[draft]}
+            assert kw['json']=={'track':'internal','releases':[live,draft]}
             self.added = True
         elif url.endswith(':commit'):
             assert kw['params']=={'changesInReviewBehavior':'ERROR_IF_IN_REVIEW'}

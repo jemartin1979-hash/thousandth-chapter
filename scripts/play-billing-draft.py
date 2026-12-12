@@ -48,7 +48,9 @@ def setup(session, bundle):
             uploaded = call('POST', UPLOAD+'/'+edit+'/bundles?uploadType=media', data=file,
                             headers={'Content-Type':'application/octet-stream'})
         require(str(uploaded['versionCode'])==CODE,'Unexpected bundle version')
-        call('PUT',base+'/tracks/internal',json={'track':'internal','releases':[DRAFT]})
+        # tracks.update replaces the list. Retain every existing internal release exactly.
+        internal = next(t for t in tracks if t['track']=='internal')
+        call('PUT',base+'/tracks/internal',json={'track':'internal','releases':[*internal['releases'],DRAFT]})
         call('POST',base+':validate')
         check_result(call('GET',base+'/tracks')['tracks'], prior)
         call('POST',base+':commit',params={'changesInReviewBehavior':'ERROR_IF_IN_REVIEW'})

@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   draft:
-    if: github.event.before == 'a498eb48c4a9d3da02744cc40396c627a4769d57' && github.run_attempt == 1 && vars.TTC_ANDROID_BUILD_ENABLED == 'true' && vars.TTC_ANDROID_UPLOAD_ENABLED == 'true'
+    if: github.event.before == '248025c8c393d4442873bc6fc7b74389a2e84bae' && github.run_attempt == 1 && vars.TTC_ANDROID_BUILD_ENABLED == 'true' && vars.TTC_ANDROID_UPLOAD_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -30,7 +30,7 @@ jobs:
           java-version: '21'
       - name: Verify draft safeguards and existing application
         run: |
-          python3 -B scripts/test-play-billing-draft.py
+          python3 -B scripts/test-play-billing-draft.py >/dev/null
           python3 -B scripts/test-play-upload.py
           python3 -m pip install --break-system-packages 'google-auth[requests]>=2.40,<3'
           npm ci

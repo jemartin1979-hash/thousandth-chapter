@@ -40,11 +40,11 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()
     const outgoing=r.ownerUid===uid,status=r.status==='pending'&&r.expiresAt<=stamp?'expired':r.status;
     const other=status==='accepted'?(outgoing?r.guestUid:r.ownerUid):status==='pending'&&!outgoing?r.ownerUid:null;
     const item={id,direction:outgoing?'outgoing':'incoming',status,libraryName:r.libraryName,ownerEmail:r.ownerEmail,collections:r.collections,role:r.role==='contributor'?'contributor':'viewer',expiresAt:status==='pending'?r.expiresAt:0,emailStatus:outgoing?r.delivery?.status||'not-sent':null,profile:profiles.get(other)||null};
-    if(outgoing)item.recipientEmail=r.recipientEmail;
+    if(outgoing){item.recipientEmail=r.recipientEmail;item.borrowingAllowed=r.borrowingAllowed===true&&r.collections?.includes('owned')===true;}
     return item;
    }).sort((a,b)=>String(a.libraryName).localeCompare(String(b.libraryName)))};
   }
-  if(!['leave','revoke','editCollections','editRole'].includes(data.action)||typeof data.id!=='string'||!/^[a-f0-9]{64}$/.test(data.id))fail('invalid-argument','Invalid connection action.');
+  if(!['leave','revoke','editCollections','editRole','editBorrowing'].includes(data.action)||typeof data.id!=='string'||!/^[a-f0-9]{64}$/.test(data.id))fail('invalid-argument','Invalid connection action.');
   const ref=root.doc(data.id);
   return db.runTransaction(async tx=>{
    const [snap,grant]=await Promise.all([tx.get(ref),tx.get(approved(uid))]),r=snap.data();
@@ -52,6 +52,18 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()
    if(['editRole','editCollections'].includes(data.action)&&(r.ownerUid!==uid||!r.guestUid||
     !await hasConnectionAccess(uid,tx)||!await hasConnectionAccess(r.guestUid,tx))){
     fail('permission-denied','Connected Libraries requires Premium for both accounts.');
+   }
+   if(data.action==='editBorrowing'){
+    if(r.ownerUid!==uid||r.status!=='accepted'||!r.guestUid)fail('permission-denied','Only the library owner can change borrowing access.');
+    if(typeof data.allowed!=='boolean')fail('invalid-argument','Choose whether this person may borrow books.');
+    if(data.allowed&&(!r.collections?.includes('owned')||(await tx.get(approved(r.guestUid))).data()?.enabled!==true)){
+     fail('failed-precondition','Share your Owned list with this person before allowing borrowing.');
+    }
+    if(data.allowed&&(!await hasConnectionAccess(uid,tx)||!await hasConnectionAccess(r.guestUid,tx))){
+     fail('permission-denied','Borrowing requires Premium for both accounts.');
+    }
+    if(r.borrowingAllowed!==data.allowed)tx.set(ref,{...r,borrowingAllowed:data.allowed});
+    return {borrowingAllowed:data.allowed};
    }
    if(data.action==='editRole'){
     if(r.ownerUid!==uid||r.status!=='accepted'||!r.guestUid||(await tx.get(approved(r.guestUid))).data()?.enabled!==true)fail('permission-denied','Only an approved owner may change contributor access.');
@@ -63,7 +75,7 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()
     if(r.ownerUid!==uid||r.status!=='accepted'||!r.guestUid||(await tx.get(approved(r.guestUid))).data()?.enabled!==true)fail('permission-denied','Connection unavailable.');
     if(!Array.isArray(data.collections)||!data.collections.length||data.collections.length>3||new Set(data.collections).size!==data.collections.length||data.collections.some(k=>!['owned','tbr','wishlist'].includes(k)))fail('invalid-argument','Select valid shared lists.');
     const collections=['owned','tbr','wishlist'].filter(k=>data.collections.includes(k));
-    if(JSON.stringify(collections)!==JSON.stringify(r.collections))tx.set(ref,{...r,collections,scopeUpdatedAt:stamp});
+    if(JSON.stringify(collections)!==JSON.stringify(r.collections))tx.set(ref,{...r,collections,scopeUpdatedAt:stamp,...(!collections.includes('owned')?{borrowingAllowed:false}:{})});
     return {status:'accepted',collections};
    }
    const revoke=data.action==='revoke'&&r.ownerUid===uid,leave=data.action==='leave'&&r.status==='accepted'&&r.guestUid===uid;

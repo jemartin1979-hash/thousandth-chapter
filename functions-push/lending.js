@@ -9,7 +9,7 @@ const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const terminal=new Set(['returned','declined','cancelled','expired']);
 const isPhysicalOwned=b=>b?.owned===true&&b.borrowed!==true&&!/audio|ebook|e-book|kindle|digital/i.test(b.format||'');
 const canLend=b=>isPhysicalOwned(b)&&b.lendable===true&&typeof b.title==='string'&&b.title.trim().length>0;
-const shared=(r,owner,borrower)=>r?.status==='accepted'&&r.ownerUid===owner&&r.guestUid===borrower&&r.collections?.includes('owned');
+const shared=(r,owner,borrower)=>r?.status==='accepted'&&r.ownerUid===owner&&r.guestUid===borrower&&r.borrowingAllowed===true&&r.collections?.includes('owned');
 const copyText=(s,n)=>typeof s==='string'?s.slice(0,n):'';
 const snapshot=b=>({title:copyText(b.title,300),author:copyText(b.author,300),isbn:copyText(b.isbn,40),format:copyText(b.format,80)});
 const dayInZone=(stamp,zone)=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(stamp).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day};
@@ -84,7 +84,7 @@ function lendingService({db,HttpsError,project,readSubscriptionAccess,now=Date.n
     if(access.data()?.enabled!==true)fail('permission-denied','Account unavailable.');
     if(prior.exists){const r=prior.data();if(r.borrowerUid!==uid||r.connectionId!==d.connectionId||r.bookId!==d.bookId)fail('invalid-argument','Request identifier already used.');return {id,status:r.status}}
     const rel=c.data(),owner=rel?.ownerUid;
-    if(!safeId(owner)||owner===uid||!shared(rel,owner,uid))fail('permission-denied','Inventory sharing is no longer available.');
+    if(!safeId(owner)||owner===uid||!shared(rel,owner,uid))fail('permission-denied','This library owner has not enabled borrowing for your connection.');
     const lockRef=locks.doc(lockId(owner,d.bookId)),quota=db.doc('libraryLoanLimitsV1/'+hash([uid,new Date(stamp).toISOString().slice(0,10)]));
     const [ownerGrant,copy,lock,budget]=await Promise.all([tx.get(approval(owner)),tx.get(book(owner,d.bookId)),tx.get(lockRef),tx.get(quota)]);
     if(!await hasLendingAccess(uid,tx)||!await hasLendingAccess(owner,tx))fail('permission-denied','Borrowing and lending requires Premium for both accounts.');

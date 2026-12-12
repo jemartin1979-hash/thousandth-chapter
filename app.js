@@ -3442,7 +3442,7 @@ const shareChoices=[['owned','Inventory'],['tbr','TBR'],['wishlist','Wishlist'],
 async function connectionCall(data,owner=cloudUser?.uid){
  const f=await firebaseModule('functions');
  if(!owner||cloudUser?.uid!==owner||auth.currentUser?.uid!==owner)throw Error('Account changed');
- const result=await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),(['list','leave','revoke','editCollections','editRole','homeRow'].includes(data.action)||String(data.action).startsWith('loan')?'libraryProfileConnections':'libraryConnections'))(data);
+ const result=await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),(['list','leave','revoke','editCollections','editRole','editBorrowing','homeRow'].includes(data.action)||String(data.action).startsWith('loan')?'libraryProfileConnections':'libraryConnections'))(data);
  if(cloudUser?.uid!==owner||auth.currentUser?.uid!==owner)throw Error('Account changed');return result.data;
 }
 function canShareBack(item,connections){return item.direction==='incoming'&&item.status==='accepted'&&!connections.some(c=>c.direction==='outgoing'&&normalizedEmail(c.recipientEmail)===normalizedEmail(item.ownerEmail)&&['accepted','pending'].includes(c.status))}
@@ -3478,7 +3478,13 @@ function connectedLibrariesPanel(){
      if(canShareBack(item,result.connections))card.append(button('Share My Library Back',()=>openConnectionInvite(item.ownerEmail),'primary'));
      if(item.direction==='incoming'&&item.status==='accepted'){const actions=document.createElement('div');actions.className='connection-actions';actions.append(button('Open In Library',()=>{librarySource=item.id;libraryFilters={};go('library')},'primary'),button('Remove Connection',()=>change(item.id,'leave','Remove this connection?'),'secondary','destructive'));card.append(actions)}
      if(item.direction==='outgoing'&&item.status==='pending'){const delivery=document.createElement('p');delivery.className='muted';delivery.textContent=item.emailStatus==='sent'?'E-mail: Sent':item.emailStatus==='skipped'?'No invitation email was sent.':item.emailStatus==='sending'?'Email delivery not confirmed.':'Email not sent or not confirmed.';card.append(delivery,button('Resend Email',async()=>{if(busy)return;busy=true;info.textContent='Sending email…';try{const r=await call({action:'resend',id:item.id});busy=false;await load();info.textContent=r.emailStatus==='sent'?'E-mail: Sent':r.emailStatus==='skipped'?'No invitation email was sent.':r.emailStatus==='limited'?'Email limit reached. Wait at least ten minutes before retrying.':'Invitation remains pending; email not confirmed.'}catch(e){info.textContent=e.message}finally{busy=false}},'secondary','affirmative'))}
-     if(item.direction==='outgoing'&&item.status==='accepted'){const actions=document.createElement('div');actions.className='connection-actions';actions.append(button('Edit Shared Lists',()=>editSharedLists(item)),button('Revoke Access',()=>change(item.id,'revoke','Remove this invitation or access?'),'danger'));const role=document.createElement('div');role.className='connection-contributor-action';role.append(button(item.role==='contributor'?'Remove Contributor Editing':'Allow Contributor Editing',()=>changeRole(item),'secondary',item.role==='contributor'?'destructive':'affirmative'));card.append(actions,role)}else if(item.direction==='outgoing')card.append(button('Remove Invitation',()=>change(item.id,'revoke','Remove this invitation or access?'),'danger'));
+     if(item.direction==='outgoing'&&item.status==='accepted'){const actions=document.createElement('div');actions.className='connection-actions';actions.append(button('Edit Shared Lists',()=>editSharedLists(item)),button('Revoke Access',()=>change(item.id,'revoke','Remove this invitation or access?'),'danger'));const role=document.createElement('div');role.className='connection-contributor-action';role.append(button(item.role==='contributor'?'Remove Contributor Editing':'Allow Contributor Editing',()=>changeRole(item),'secondary',item.role==='contributor'?'destructive':'affirmative'));card.append(actions,role);
+      if(item.collections.includes('owned')){
+       const borrowing=button(item.borrowingAllowed?'Remove Borrowing Permission':'Allow Borrowing',()=>changeBorrowing(item),'secondary',item.borrowingAllowed?'destructive':'affirmative');
+       borrowing.setAttribute('aria-label',(item.borrowingAllowed?'Remove Borrowing Permission For ':'Allow Borrowing For ')+name.textContent);
+       card.append(borrowing);
+      }
+     }else if(item.direction==='outgoing')card.append(button('Remove Invitation',()=>change(item.id,'revoke','Remove this invitation or access?'),'danger'));
      rows.append(card);
     }
    }
@@ -3487,6 +3493,17 @@ function connectedLibrariesPanel(){
  }
  d._loadConnections=load;
  d.querySelector('#connectInvite').onclick=()=>openConnectionInvite();
+ async function changeBorrowing(item){
+  if(busy||!same())return;
+  const allowed=item.borrowingAllowed!==true;
+  busy=true;info.textContent='Updating borrowing permission…';
+  try{
+   await call({action:'editBorrowing',id:item.id,allowed});
+   connectedCache?.invalidate();startConnectedCache()?.refresh();busy=false;lastList='';await load();
+   if(d.isConnected)toast(allowed?'Borrowing allowed':'Borrowing permission removed','success');
+  }catch(e){info.textContent=e.message||'Could not update borrowing permission.'}
+  finally{busy=false}
+ }
  async function changeRole(item){
   if(busy||!same())return;
   const role=item.role==='contributor'?'viewer':'contributor';

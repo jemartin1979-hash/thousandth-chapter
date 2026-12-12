@@ -123,7 +123,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
     const row=(await tx.get(ref)).data();
     if(!row||row.ownerUid!==uid||row.status!=='accepted'||!row.guestUid||!await canConnect(tx,uid))error('permission-denied','Only the library owner can edit an accepted connection.');
     if(!await canConnect(tx,row.guestUid))error('permission-denied','Recipient access is no longer valid.');
-    tx.update(ref,{collections:next,scopeUpdatedAt:stamp});
+    tx.update(ref,{collections:next,scopeUpdatedAt:stamp,...(!next.includes('owned')?{borrowingAllowed:false}:{})});
     return {status:'updated',collections:next};
    });
   }
@@ -178,7 +178,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
      const b=d.data(),out=projectBook(b,selected);out.sharedRecordId=d.id;
      if(!out.updatedAt&&typeof d.updateTime?.toDate==='function')out.updatedAt=d.updateTime.toDate().toISOString();
      if(row.role==='contributor'){out.sharedBookId=d.id;out.sharedRevision=publicRevision(b)}
-     if(eligibleForLoan(b,selected)){
+     if(row.borrowingAllowed===true&&eligibleForLoan(b,selected)){
       // Only expose the copy identifier when the owner explicitly permits lending and inventory access.
       const lock=(await tx.get(db.doc('libraryLoanLocksV1/'+loanLockId(row.ownerUid,d.id)))).data();
       out.loanBookId=d.id;out.loanAvailability=lock?'reserved':'available';

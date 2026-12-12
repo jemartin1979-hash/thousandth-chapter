@@ -22,5 +22,17 @@ const call=(uid,role)=>handler({auth:{uid,token:{email:uid+'@example.com',email_
  data.set(key,{...data.get(key),status:'accepted'});
  data.set('approvedUsers/guest',{enabled:false});
  await assert.rejects(call('owner','contributor'),{code:'permission-denied'});
- console.log('PASS: owner role grants only, viewer default and invalid/expired access rejected');
+ data.set('approvedUsers/guest',{enabled:true});
+ const sharing=(uid,action,fields={})=>handler({auth:{uid,token:{email:uid+'@example.com',email_verified:true}},data:{action,id,...fields}});
+ assert.equal(data.get(key).borrowingAllowed,undefined);
+ await assert.rejects(sharing('guest','editBorrowing',{allowed:true}),{code:'permission-denied'});
+ await assert.rejects(sharing('owner','editBorrowing',{allowed:'true'}),{code:'invalid-argument'});
+ assert.equal((await sharing('owner','editBorrowing',{allowed:true})).borrowingAllowed,true);
+ assert.equal(data.get(key).role,'viewer');
+ assert.equal((await sharing('owner','editBorrowing',{allowed:false})).borrowingAllowed,false);
+ await sharing('owner','editBorrowing',{allowed:true});
+ await sharing('owner','editCollections',{collections:['wishlist']});
+ assert.equal(data.get(key).borrowingAllowed,false);
+ await assert.rejects(sharing('owner','editBorrowing',{allowed:true}),{code:'failed-precondition'});
+ console.log('PASS: owner controls contributor roles and opt-in borrowing independently');
 })().catch(e=>{console.error(e);process.exitCode=1});

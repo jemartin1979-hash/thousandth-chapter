@@ -27,8 +27,10 @@ function projectLoan(id,r,uid,stamp){
  const owner=r.ownerUid===uid;
  return {id,revision:r.revision,direction:owner?'lending':'borrowing',bookId:r.bookId,book:r.book,otherEmail:owner?r.borrowerEmail:r.ownerEmail,libraryName:r.libraryName,status:r.status==='requested'&&r.expiresAt<=stamp?'expired':r.status,requestedAt:r.requestedAt,approvedAt:r.approvedAt||0,handedOverAt:r.handedOverAt||0,returnedAt:r.returnedAt||0,updatedAt:r.updatedAt,dueDate:r.dueDate||'',dueZone:r.dueZone||'',overdue:!!(r.status==='active'&&r.dueDate&&dayInZone(stamp,r.dueZone||'UTC')>r.dueDate)};
 }
-function lendingService({db,HttpsError,project,now=Date.now,documentId=()=> '__name__'}){
+function lendingService({db,HttpsError,project,readSubscriptionAccess,now=Date.now,documentId=()=> '__name__'}){
  const fail=(code,message)=>{throw new HttpsError(code,message)};
+ const hasLendingAccess=async(uid,tx)=>!readSubscriptionAccess||
+  (await readSubscriptionAccess(uid,tx)).premiumFeatures.includes('borrowingAndLending');
  const loans=db.collection('libraryLoansV1'),locks=db.collection('libraryLoanLocksV1'),jobs=db.collection('libraryLoanWorkV1');
  const approval=uid=>db.doc('approvedUsers/'+uid),connection=id=>db.doc('libraryConnectionsV1/'+id),book=(uid,id)=>db.doc('users/'+uid+'/books/'+id);
  const job=(tx,id,r,kind,recipient,dueAt,expected)=>tx.set(jobs.doc(hash([id,kind,recipient,expected])),{loanId:id,kind,recipient,dueAt,expected});
@@ -57,6 +59,7 @@ function lendingService({db,HttpsError,project,now=Date.now,documentId=()=> '__n
    if(!hex(d.id))fail('invalid-argument','Invalid loan.');
    const r=(await loans.doc(d.id).get()).data();
    if(!r||![r.ownerUid,r.borrowerUid].includes(uid))fail('permission-denied','Loan unavailable.');
+   if(terminal.has(r.status)&&!await hasLendingAccess(uid))fail('permission-denied','Loan history requires Premium.');
    return {loan:projectLoan(d.id,r,uid,stamp)};
   }
   if(d.action==='loanList'){
@@ -64,8 +67,14 @@ function lendingService({db,HttpsError,project,now=Date.now,documentId=()=> '__n
    if(!field||(d.after&&!hex(d.after)))fail('invalid-argument','Invalid loan list.');
    let query=loans.where(field,'==',uid).orderBy(documentId());
    if(d.after)query=query.startAfter(d.after);
-   const page=await query.limit(51).get(),rows=page.docs.slice(0,50);
-   return {loans:rows.map(x=>projectLoan(x.id,x.data(),uid,stamp)),next:page.docs.length>50?rows.at(-1).id:''};
+   const [page,showHistory]=await Promise.all([query.limit(51).get(),hasLendingAccess(uid)]);
+   const rows=page.docs.slice(0,50);
+   const visible=showHistory?rows:rows.filter(x=>{
+    const loan=x.data();
+    return !terminal.has(loan.status)&&!(loan.status==='requested'&&loan.expiresAt<=stamp);
+   });
+   // Keep the cursor tied to the scanned page so hidden history does not break pagination.
+   return {loans:visible.map(x=>projectLoan(x.id,x.data(),uid,stamp)),next:page.docs.length>50?rows.at(-1).id:''};
   }
   if(d.action==='loanRequest'){
    if(!hex(d.connectionId)||!safeId(d.bookId)||typeof d.requestId!=='string'||!/^[a-zA-Z0-9-]{12,80}$/.test(d.requestId))fail('invalid-argument','Invalid borrow request.');
@@ -78,6 +87,7 @@ function lendingService({db,HttpsError,project,now=Date.now,documentId=()=> '__n
     if(!safeId(owner)||owner===uid||!shared(rel,owner,uid))fail('permission-denied','Inventory sharing is no longer available.');
     const lockRef=locks.doc(lockId(owner,d.bookId)),quota=db.doc('libraryLoanLimitsV1/'+hash([uid,new Date(stamp).toISOString().slice(0,10)]));
     const [ownerGrant,copy,lock,budget]=await Promise.all([tx.get(approval(owner)),tx.get(book(owner,d.bookId)),tx.get(lockRef),tx.get(quota)]);
+    if(!await hasLendingAccess(uid,tx)||!await hasLendingAccess(owner,tx))fail('permission-denied','Borrowing and lending requires Premium for both accounts.');
     if(ownerGrant.data()?.enabled!==true||!canLend(copy.data()))fail('failed-precondition','This physical copy is not available for lending.');
     if((budget.data()?.count||0)>=20)fail('resource-exhausted','Daily borrowing request limit reached.');
     let stale=null;
@@ -108,6 +118,10 @@ function lendingService({db,HttpsError,project,now=Date.now,documentId=()=> '__n
    let next={...r,updatedAt:stamp,revision:r.revision+1};
    if(r.status==='requested'&&r.expiresAt<=stamp){
     tx.set(ref,{...next,status:'expired'});release(tx,lock,d.id);return {status:'expired'};
+   }
+   if(['loanApprove','loanHandover','loanChangeDue'].includes(d.action)&&
+    (!await hasLendingAccess(uid,tx)||!await hasLendingAccess(other,tx))){
+    fail('permission-denied','Borrowing and lending requires Premium for both accounts.');
    }
    if(d.action==='loanApprove'||d.action==='loanHandover'){
     if(!owner||r.status!==(d.action==='loanApprove'?'requested':'approved'))fail('permission-denied','Only the lender can approve or confirm handover at this stage.');

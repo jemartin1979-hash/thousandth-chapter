@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
 const { resolveSubscriptionAccess } = require('./subscription-access');
 
 const now = 1800000000000;
@@ -61,4 +63,10 @@ test('Unknown, incomplete or revoked records grant no paid access', () => {
     assert.equal(record.canUseWeb, false);
     assert.equal(record.canExportFullCollectionCsv, false);
   }
+});
+
+test('both Firebase deployment packages use the same subscription policy', () => {
+  const server = fs.readFileSync(path.join(__dirname, 'subscription-access.js'));
+  const push = fs.readFileSync(path.join(__dirname, '../functions-push/subscription-access.js'));
+  assert.deepEqual(server, push);
 });

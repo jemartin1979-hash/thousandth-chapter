@@ -8,9 +8,11 @@ function publicProfile(p){
  if(!firstName||!lastName)return null;
  return {firstName,lastName,photo:validPhoto(p.photo)?p.photo:''};
 }
-function profileConnections({db,HttpsError,project,now=()=>Date.now()}){
+function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()=>Date.now()}){
  const fail=(code,message)=>{throw new HttpsError(code,message)};
  const approved=uid=>db.doc('approvedUsers/'+uid);
+ const hasConnectionAccess=async(uid,tx)=>!readSubscriptionAccess||
+  (await readSubscriptionAccess(uid,tx)).premiumFeatures.includes('connectedLibraries');
  const root=db.collection('libraryConnectionsV1');
  return async request=>{
   if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development project only.');
@@ -18,6 +20,7 @@ function profileConnections({db,HttpsError,project,now=()=>Date.now()}){
   if(!uid||request.auth.token.email_verified!==true||!email||(await approved(uid).get()).data()?.enabled!==true)fail('permission-denied','Verified approved account required.');
   const emailHash=hash(email),stamp=now();
   if(data.action==='list'){
+   if(!await hasConnectionAccess(uid))fail('permission-denied','Connected Libraries requires Premium.');
    const snaps=await Promise.all([root.where('ownerUid','==',uid),root.where('recipientHash','==',emailHash),root.where('guestUid','==',uid)].map(q=>q.limit(200).get()));
    const rows=new Map();
    for(const snap of snaps)for(const doc of snap.docs){
@@ -29,7 +32,7 @@ function profileConnections({db,HttpsError,project,now=()=>Date.now()}){
    const ids=[...new Set([...rows.values()].map(r=>r.status==='accepted'?(r.ownerUid===uid?r.guestUid:r.ownerUid):r.status==='pending'&&r.ownerUid!==uid&&r.expiresAt>stamp?r.ownerUid:null).filter(Boolean))];
    const profiles=new Map();
    await Promise.all(ids.map(async other=>{
-    if((await approved(other).get()).data()?.enabled!==true)return;
+    if((await approved(other).get()).data()?.enabled!==true||!await hasConnectionAccess(other))return;
     const pref=(await db.doc('users/'+other+'/preferences/library').get()).data();
     profiles.set(other,publicProfile(pref?.userProfile));
    }));
@@ -46,6 +49,10 @@ function profileConnections({db,HttpsError,project,now=()=>Date.now()}){
   return db.runTransaction(async tx=>{
    const [snap,grant]=await Promise.all([tx.get(ref),tx.get(approved(uid))]),r=snap.data();
    if(!r||grant.data()?.enabled!==true)fail('permission-denied','Connection unavailable.');
+   if(['editRole','editCollections'].includes(data.action)&&(r.ownerUid!==uid||!r.guestUid||
+    !await hasConnectionAccess(uid,tx)||!await hasConnectionAccess(r.guestUid,tx))){
+    fail('permission-denied','Connected Libraries requires Premium for both accounts.');
+   }
    if(data.action==='editRole'){
     if(r.ownerUid!==uid||r.status!=='accepted'||!r.guestUid||(await tx.get(approved(r.guestUid))).data()?.enabled!==true)fail('permission-denied','Only an approved owner may change contributor access.');
     if(!['viewer','contributor'].includes(data.role))fail('invalid-argument','Choose Viewer or Contributor.');

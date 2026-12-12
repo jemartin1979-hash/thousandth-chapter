@@ -607,7 +607,24 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 .insurance-document-body [data-document-list]>article{padding:4px 0}
 .insurance-document-body :is(p,h4){margin:4px 0}
 .insurance-document-body .insurance-photo-section{margin:6px 0}
-.insurance-document-body .insurance-photo-actions{gap:4px}
+.insurance-document-body .insurance-photo-actions,
+.insurance-document-body form > .insurance-actions{
+ display:grid;
+ grid-template-columns:repeat(2,minmax(0,1fr));
+ grid-auto-rows:1fr;
+ align-items:stretch;
+ gap:6px;
+ width:100%;
+ max-width:28rem;
+ margin-inline:auto;
+}
+.insurance-document-body :is(.insurance-photo-actions,form > .insurance-actions) > button{
+ width:100%;
+ min-width:0;
+ margin:0!important;
+ white-space:normal;
+ overflow-wrap:anywhere;
+}
 .insurance-evidence-footer{position:sticky;bottom:0;z-index:2;background:var(--card);padding:12px 0 calc(12px + env(safe-area-inset-bottom));text-align:center;border-top:1px solid var(--gold)}
 .insurance-center #insuranceExportStatus:empty{display:none}
 .insurance-evidence a{overflow-wrap:anywhere}

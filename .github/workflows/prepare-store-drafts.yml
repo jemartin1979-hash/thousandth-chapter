@@ -12,7 +12,7 @@ concurrency:
 jobs:
   setup:
     # Only the authorized change from this reviewed starting tree can run.
-    if: github.event.before == '1574c0c33bf51c79e0b62a2e3c70fc9c7deb54cd' && github.run_attempt == 1
+    if: github.event.before == '2f24ecc15ec4b8773fd4bcb44d12d2a74d6b4d44' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 9
     steps:

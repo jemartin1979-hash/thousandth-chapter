@@ -1,10 +1,10 @@
 # Premium billing for v1.23.0
 
-Checkout ships disabled. This branch creates no products, charges, tester grants or deployments. Keep the existing production rules in place until approved users have the intended entitlements and the migration has been tested.
+Checkout ships disabled. The catalog setup is separate from the app. Saving a draft does not enable checkout, grant access, or deploy a build. Keep the existing production rules in place until approved users have the intended entitlements and the migration has been tested.
 
 ## Store setup
 
-Use the existing iOS bundle and Google Play package `com.thethousandthchapter.app`. The identifiers below are proposed and must match both stores before enabling sales. The app displays localized prices from the store. All three plans unlock the same Premium features.
+Use the existing iOS bundle and Google Play package `com.thethousandthchapter.app`. The owner approved the following identifiers and US prices for unpublished drafts. Verify them in both stores before purchase testing. The app displays localized prices from the store. All three plans unlock the same Premium features.
 
 | Product ID | Planned US price | Apple | Google Play |
 | --- | --- | --- | --- |
@@ -12,7 +12,13 @@ Use the existing iOS bundle and Google Play package `com.thethousandthchapter.ap
 | `ttc.premium.annual` | $39.99/year | Auto-renewable, one year | One annual auto-renewing base plan |
 | `ttc.premium.lifetime` | $99.99 once | Non-consumable | One-time product, never consumed |
 
-Use one Apple subscription group. The first version offers regular prices with no trials or introductory offers. Leave family sharing off. Active subscribers see management and restore actions to avoid selling a second subscription. If the subscription originated on another platform, the app names the store where it can be managed. Granting tester Lifetime does not cancel an existing store subscription.
+The first setup pass created all three Apple products. Complete the existing records in App Store Connect. The monthly and annual subscriptions belong in the same `TTC Premium` group and need their durations. Check group localization, product names, descriptions, and US prices. Lifetime is a non-consumable purchase. Leave availability, sales, and review submission off.
+
+Google Play requires a merchant account before it allows subscription or one-time product setup. The account owner handles that separately. Check for existing IDs before creating any missing products. Leave the `monthly` and `annual` base plans and the `lifetime` purchase option in draft.
+
+Use the read-only **Inspect TTC store catalogs** workflow on the development branch to check the current records. A successful inventory means the catalogs were read. Inspect the output for missing products, unset billing periods, mismatched prices, and publication status. Draft preparation uses a separate, one-time workflow.
+
+The first version offers regular prices with no trials or introductory offers. Leave family sharing off. Active subscribers see management and restore actions to avoid selling a second subscription. If the subscription originated on another platform, the app names the store where it can be managed. Granting tester Lifetime does not cancel an existing store subscription.
 
 ## Server configuration
 

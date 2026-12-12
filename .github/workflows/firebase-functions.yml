@@ -20,6 +20,7 @@ on:
       - scripts/test-select-backend-changes.py
       - scripts/update-invitation-source.py
       - scripts/check-beta-rules.py
+      - scripts/stage-subscription-functions.cjs
       - scripts/test-beta-rules-rollout.py
       - scripts/test-beta-rules-recovery.cjs
       - scripts/test-subscription-firestore-rules.cjs
@@ -56,6 +57,12 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --prefix functions
+      - name: Exercise isolated callable package before live access
+        run: |
+          stage="$(mktemp -d)"
+          node scripts/stage-subscription-functions.cjs stage "$stage"
+          npm ci --prefix "$stage/functions" --ignore-scripts
+          node scripts/stage-subscription-functions.cjs verify "$stage"
       - run: npm install --prefix functions-push
       - run: npm ci --prefix functions-account
       - run: npm ci --prefix functions-pricing
@@ -168,9 +175,13 @@ jobs:
             exit 0
           fi
           npm install --prefix functions
+          stage="$(mktemp -d)"
+          node scripts/stage-subscription-functions.cjs stage "$stage"
+          npm ci --prefix "$stage/functions" --ignore-scripts
+          node scripts/stage-subscription-functions.cjs verify "$stage"
           names=(getSubscriptionAccess claimFreeIsbnScan getExpiredLibraryPage ttcCatalogLookup ttcCatalogPropose ttcCatalogReview)
           targets=$(IFS=,; echo "${names[*]/#/functions:}")
-          npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.json --only "$targets"
+          (cd "$stage" && npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.json --only "$targets")
           for name in "${names[@]}"; do
             state=$(gcloud functions describe "$name" --gen2 --region us-central1 --project thousandth-chapter-dev --format='value(state)')
             test "$state" = ACTIVE

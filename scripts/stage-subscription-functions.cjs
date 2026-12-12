@@ -1,0 +1,59 @@
+'use strict';
+// Prepare only the six non-mail endpoints. The complete default codebase also
+// registers email secrets that this package neither needs nor has access to.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const names = ['getSubscriptionAccess', 'claimFreeIsbnScan', 'getExpiredLibraryPage',
+  'ttcCatalogLookup', 'ttcCatalogPropose', 'ttcCatalogReview'];
+
+function stage(root) {
+  const config = JSON.parse(fs.readFileSync('firebase.json','utf8')).functions;
+  assert.deepEqual(config, { source:'functions', runtime:'nodejs22' });
+  const source = fs.readFileSync('functions/index.js','utf8');
+  const marker = "const { subscriptionAccessReader } = require('./subscription-access');";
+  const parts = source.split(marker);
+  assert.equal(parts.length, 2);
+  const lines = parts[0].split('\n');
+  const header = ['const { onCall, HttpsError } =', 'const { initializeApp } =',
+    'const { getAuth } =', 'const { getFirestore, FieldValue, FieldPath } =',
+    'initializeApp();', 'const {requireOwner,testerByEmail} =', 'const db = getFirestore();',
+    'const reject ='].map(start => {
+      const hits = lines.filter(line => line.startsWith(start));
+      assert.equal(hits.length, 1, 'Check callable dependency '+start);
+      return hits[0];
+    });
+  const content = header.join('\n')+'\n'+marker+parts[1];
+  assert.doesNotMatch(content,/defineSecret|RESEND_API_KEY|\bsecrets\s*:/);
+  assert.deepEqual(Array.from(content.matchAll(/^exports\.(\w+)\s*=/gm), m => m[1]).sort(), [...names].sort());
+  const out = path.join(root, 'functions');
+  fs.mkdirSync(out);
+  fs.writeFileSync(path.join(root,'firebase.json'),JSON.stringify({functions:config}));
+  fs.writeFileSync(path.join(out,'index.js'),content);
+  for (const file of ['package.json','package-lock.json','beta-owner.js','subscription-access.js',
+    'community-catalog.js','free-scan-usage.js','expired-library.js']) {
+    fs.copyFileSync(path.join('functions', file), path.join(out, file));
+  }
+}
+
+async function verify(root) {
+  const entries = require(path.join(root, 'functions', 'index.js'));
+  assert.deepEqual(Object.keys(entries).sort(),[...names].sort());
+  for (const name of names) {
+    const endpoint = entries[name].__endpoint;
+    assert.ok(endpoint && endpoint.callableTrigger, 'Expected callable '+name);
+    assert.ok(!endpoint.secretEnvironmentVariables?.length);
+    assert.deepEqual(endpoint.region,['us-central1']);
+  }
+  for (const [name, code] of [['getSubscriptionAccess','unauthenticated'],
+      ['claimFreeIsbnScan','unauthenticated'],['getExpiredLibraryPage','permission-denied']]) {
+    await assert.rejects(async () => entries[name].run({data:{}}), err => err.code === code);
+  }
+  console.log('PASS: isolated six US-central callables, no mail bindings, three signed-out access checks');
+}
+
+const [op, root] = process.argv.slice(2);
+assert.ok(path.isAbsolute(root));
+if(op === 'stage') stage(root);
+else if(op === 'verify') verify(root).catch(e => { console.error(e); process.exitCode=1; });
+else throw new Error('Expected stage or verify');

@@ -77,8 +77,8 @@ jobs:
           npm --prefix functions-pricing test
           node -e "require('./functions-pricing')"
   # A single inventory of existing beta libraries. This exact push cannot deploy.
-  library-inventory:
-    if: github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == '67009e494e92a7dcce852c28f8ba33ff3395f8d6'
+  roster-inventory:
+    if: github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == '42f2ad308619743e344d86a689481355c2df9b1d'
     runs-on: ubuntu-latest
     timeout-minutes: 6
     permissions:
@@ -96,7 +96,7 @@ jobs:
           WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
         run: |
           test "$WIF_PROVIDER" = "projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github"
-          node scripts/test-library-coverage.cjs
+          node scripts/test-beta-matches.cjs
           npm install --ignore-scripts --prefix functions-push
       - uses: google-github-actions/auth@v3
         id: auth
@@ -105,18 +105,26 @@ jobs:
           workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
           service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@v3
-      - name: Check active rules and subscription callables without deploying
+      - name: Check existing dev role and compare the six current approvals
         run: |
           python3 scripts/check-beta-rules.py
-          gcloud functions list --project thousandth-chapter-dev --format='value(name)' > "$RUNNER_TEMP/ttc-functions"
-          for name in getSubscriptionAccess claimFreeIsbnScan getExpiredLibraryPage getBillingOptions; do
-            if grep -Eq "(^|/)$name$" "$RUNNER_TEMP/ttc-functions"; then echo "$name present"; else echo "$name absent"; fi
-          done
-      - name: Report aggregate dev account coverage
-        if: success() || failure() && steps.auth.outcome == 'success'
-        run: NODE_PATH="$PWD/functions-push/node_modules" node scripts/inspect-library-coverage.cjs
+          python3 - <<'PY'
+          import json, os, subprocess, urllib.request
+          project = 'thousandth-chapter-dev'
+          token = subprocess.check_output(['gcloud','auth','print-access-token'],text=True).strip()
+          perms = ['firebaseauth.users.get','datastore.entities.get','datastore.entities.list','datastore.entities.create','datastore.entities.update','firebaserules.rulesets.create','firebaserules.releases.update']
+          req=urllib.request.Request('https://cloudresourcemanager.googleapis.com/v1/projects/'+project+':testIamPermissions',
+            json.dumps({'permissions':perms}).encode(),{'Authorization':'Bearer '+token,'Content-Type':'application/json'})
+          with urllib.request.urlopen(req,timeout=20) as response:
+            granted=json.load(response).get('permissions',[])
+          print('Available for verified roster check',sorted(granted))
+          if 'firebaseauth.users.get' in granted:
+            with open(os.environ['GITHUB_ENV'],'a') as f:print('CHECK_AUTH=yes',file=f)
+          PY
+      - name: Read approved matches without book fields or user identifiers in logs
+        run: NODE_PATH="$PWD/functions-push/node_modules" node scripts/inspect-beta-matches.cjs
   deploy:
-    if: github.event.before != '67009e494e92a7dcce852c28f8ba33ff3395f8d6' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
+    if: github.event.before != '42f2ad308619743e344d86a689481355c2df9b1d' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 60

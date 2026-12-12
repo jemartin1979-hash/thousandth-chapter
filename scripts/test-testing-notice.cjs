@@ -44,8 +44,19 @@ async function verifyNotice(engine) {
     await page.addInitScript(() => {
       window.authStarts = 0;
       window.TTCFirebaseModules = {
-        app: { initializeApp() { window.authStarts++; return {}; } },
-        auth: { getAuth: () => ({}), setPersistence: async () => {}, onAuthStateChanged: (_, notify) => { window.notifyAuth = notify; } },
+        app: { initializeApp() { window.authStarts++; return {}; }, getApp: () => ({}) },
+        functions: {
+          getFunctions: () => ({}),
+          httpsCallable: (_, name) => async () => {
+            if (name === 'getSubscriptionAccess') {
+              window.planChecks = (window.planChecks || 0) + 1;
+              return {data:{canUseWeb:true, paidThroughMs:null}};
+            }
+            if (name === 'betaAdministration') return {data:{}};
+            throw Error('Unexpected callable '+name);
+          }
+        },
+        auth: { getAuth: () => ({}), setPersistence: async () => {}, onAuthStateChanged: (auth, notify) => { window.notifyAuth = user => { auth.currentUser = user; return notify(user); }; } },
         firestore: {
           getFirestore: () => ({}),
           doc: (_, ...parts) => parts.join('/'),
@@ -116,6 +127,7 @@ async function verifyNotice(engine) {
     await page.waitForFunction(() => typeof window.notifyAuth === 'function');
     await page.evaluate(() => { window.notifyAuth({ uid: 'returning', emailVerified: true }); });
     await page.waitForFunction(() => typeof window.failAccessCheck === 'function');
+    assert.equal(await page.evaluate(() => window.planChecks), 1, 'Verify Premium before reading the cloud library');
     assert.equal(await notice.isVisible(), true);
     assert.equal(await notice.getByRole('button', {name:'Opening…'}).isDisabled(),true);
     await page.evaluate(() => window.failAccessCheck());

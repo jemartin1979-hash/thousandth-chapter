@@ -1,0 +1,55 @@
+# The Thousandth Chapter | v1.22.12 recovery for the private beta
+
+**Hold v1.23.0 until the owner approves distribution.** Preparing this procedure does not authorize a rollback, distribution, new purchases or a paid billing upgrade. Use it only for the existing six verified beta accounts while purchases remain off. A later cohort, real transactions or local Free libraries require a fresh compatibility review.
+
+## Pinned versions
+
+| Purpose | Git commit | Verification |
+|---|---|---|
+| Original v1.22.12 | `ad5fdef10ab1e0639f49ff110377c4b472609295` | [Hosting](https://github.com/jemartin1979-hash/thousandth-chapter/actions/runs/48932636743), [Play 122121](https://github.com/jemartin1979-hash/thousandth-chapter/actions/runs/48932636711), [TestFlight build 68](https://github.com/jemartin1979-hash/thousandth-chapter/actions/runs/48932635417) |
+| Subscription candidate v1.23.0 | `945eb9d0aafb5beacf619e26fc7ee080e40a5fd8` | [Native checks](https://github.com/jemartin1979-hash/thousandth-chapter/actions/runs/49025650773) |
+| Recovery candidate v1.23.1 | `1e277c9f7e80ccbca1fe8ddec6aaabc36ed40b7e` | [Native checks](https://github.com/jemartin1979-hash/thousandth-chapter/actions/runs/49025234747), [client checks](https://github.com/jemartin1979-hash/thousandth-chapter/actions/runs/49025234723), [candidate checks](https://github.com/jemartin1979-hash/thousandth-chapter/actions/runs/49025234729) |
+| Legacy backend source reference | `4c38af7818975b049516f725f6ab3fede724c179` | [Original access audit](https://github.com/jemartin1979-hash/thousandth-chapter/actions/runs/49015281797). Confirm actual deployed revisions before a change. |
+
+The recovery version carries the v1.22.12 app with a higher version number. The changes cover version strings, release checks and workflow configuration. Device builds passed compilation. They still require signing, upload, processing and installation. The original upload numbers cannot be reused as new builds.
+
+## Before any distribution
+
+1. Verify each commit against the table. Confirm both native jobs, client tests, beta access audit and recovery rehearsal succeeded on the intended code. Stop on drift, pending checks or an unexpected deploy. Never skip a release check to meet a time target.
+2. Recheck Firebase Authentication and the approved roster. All six accounts must be enabled with their original identities, Lifetime grants, matching receipts and permission to read and edit. Confirm no new uncovered library, pending migration, or paid subscriber. Keep sales disabled.
+3. Record the current Hosting release, live rules digest, function revisions, active store versions and minimum supported versions. Check that the private recovery database is accessible to the authorized operator and closed to clients. Verify that the latest scheduled backup is ready, point-in-time recovery is enabled, and a restore point actually predates the change. Recovery history only accumulates after enablement.
+4. On isolated devices with test data, install over the previous build without removing the app. Check a cold start, sign-in, a large library, a cover, a reading entry, adding and editing, loss of service, reconnection and a second launch on Android, iPhone and the previously affected iPad. Test a browser with its existing cache. First verification of subscription access requires connectivity. Use an owner-only pilot before expanding distribution if the owner approves that scope.
+5. Test the in-place recovery build on the same devices. Stop for crashes, missing records, blocked access, an empty local library replacing valid data, or divergent edits. Do not tell testers to reinstall, clear site data, switch accounts or sign out with queued changes.
+
+## If a rollback is authorized
+
+1. Pause further distribution and required-update prompts. Record UTC time, affected builds and symptoms. Protect installed data and pending edits. Check the actual cloud records before assuming that an empty screen means data loss.
+2. For a client regression, leave valid server records and access intact. Confirm `candidate-v1.23.1` still points to the recovery commit, both release branch names below are unused, and the planned version codes are above every distributed build. If they are not, prepare and test a fresh higher build. Never force a release branch.
+3. For web only, use the verified v1.22.12 release in Firebase Hosting history for the TTC app site after checking the release identifier. Verify the served version, service worker refresh and update policy with an existing profile. Preserve local app storage.
+4. For Play internal testing, promote the pinned recovery commit to `play-v1.23.1` only after authorization for **both Play and Hosting**. This branch triggers both workflows. Verify the signed Android upload, expected version code 123011, internal availability and served web version. For TestFlight, promote that same commit to `ios-testflight-v1.23.1` with an unused build number. Confirm processing and availability for the existing internal group. Do not promote to production.
+5. Install in place on the pilot devices. Check start, sign-in, counts, recent edits, settings, sync and offline changes. Verify remaining clients can still connect. End the incident only after checking access for all six accounts. Keep a record of results without logging private libraries or credentials.
+
+## Recovery point for December 12, 2026
+
+* The live database is `thousandth-chapter-dev/(default)` in `nam5`. The separate private database `ttc-rollback-12212-20261212` represents **2026-12-12 21:05 UTC** (3:05 p.m. Central). It is a fixed copy in the same project. It cannot protect against loss of the entire project or all administrative access.
+* The [read-only audit](https://github.com/jemartin1979-hash/thousandth-chapter/actions/runs/49027044058) compared document IDs and hashes of all serialized fields with a historical read at the same UTC time. All 403 book and 10 preference documents under the six active UIDs matched. All seven approval documents matched, including the one outside the active group. Six grants, receipts, enrollment records and app configuration were checked. Five active accounts had stored books. These counts describe the recovery point. Compare current device counts with synchronized records before any release.
+* The copy had no client allow grants. Anonymous requests to its registration configuration, approvals and entitlements each returned HTTP 403. IAM-authorized administrators can still access it. Keep app clients on the default database. Never open the copy to client traffic.
+* The default database confirmed a seven-day recovery window. Firebase showed December 12 at 2:04 p.m. Central as the earliest available time at setup. Daily backups retained seven days were confirmed in the Firebase console. The initial backup inventory was empty. A schedule alone does not verify a completed backup.
+* The pinned audit is time-limited. Its source read depends on the snapshot still being inside the rolling window. Do not treat a later expired timestamp as evidence that the separate clone was lost. For a later cutover, record and validate a fresh recovery point.
+
+## Server access and data recovery
+
+Keep compatible subscription functions available while different client versions are installed. Prefer repairing the affected service over changing permissions. A rollback of the client ordinarily requires no rewrite of Firebase records.
+
+* If access fails, check Firebase Authentication, the original UID, approval, grant, receipt, network response and rules in that order. Preserve identity-provider links. Never delete and recreate an account or grant access to someone based only on an email address.
+* Only consider the old policy for a confirmed rules regression with explicit authorization, the exact original six verified approvals, no new enrollments or changed statuses, no paid or Free accounts, and a tested access check. Old rules allow **all approved accounts** to read and write their own library. If these conditions no longer hold, stop and fix the narrower policy. Do not broaden access to recover one user.
+* Compare live rules after normalizing CRLF to LF and trimming surrounding whitespace. The baseline file `firestore.v1.10.1.rules` has SHA-256 `b5c22843d218214dc31f5fabb4c84c52794ee8abc65a5e3080790f426b69c8ff`. The reviewed subscription rules have SHA-256 `24a350050b5b86b89c00e2ef33c14af07c0a1cb0c95396cb5826271e8716a03b`. Stop if the live digest is unknown. If a rules rollback is necessary, use Firebase Rules history for **(default)** and publish only the exact verified baseline after reviewing the diff. Recheck the digest, all six grants, owner access and cross-account denial. Never apply these app rules to the recovery database.
+* For suspected corruption, preserve a current snapshot first. Pick a known-good time immediately before the incident within available history. Prefer a read-only historical comparison. Use a separate private database for any managed restore. Compare paths, fields, update times, legitimate deletions and pending local edits. The fixed clone predates later activity. Never replace the live database or discard subsequent edits to roll back an app.
+* Prepare a minimal reviewed repair plan for specifically affected documents. Use write preconditions for the last observed version or nonexistence and stop on conflicts. Obtain explicit authorization for the repair. Verify both the repaired records and unaffected recent work afterwards. Keep recovery material private.
+* Firestore recovery covers synchronized database records. Firebase Authentication credentials, device-only changes, independent file storage, Hosting versions and backend revisions have separate lifecycles. Never export secrets or personal data to the repository or action logs.
+
+## Verification and limits
+
+* The [browser rehearsal](https://github.com/jemartin1979-hash/thousandth-chapter/actions/runs/49025700500) on `ba9355b577597bf702fac97962480df0938b9aef` tested the pinned clients with persistent browser storage, synthetic data and simulated cloud responses. All 735 initial books and two offline additions survived with edits, profile data, settings and journal entries. This does not establish physical device behavior.
+* The [Firestore emulator rehearsal](https://github.com/jemartin1979-hash/thousandth-chapter/actions/runs/49026835520) checked six synthetic accounts through the original rules, subscription rules and original rules again. It tested later edits, new books, settings, unchanged Lifetime grants and isolation. The deployment job was skipped.
+* The Google Cloud account displayed $298 of trial credit and 83 days remaining on December 12, 2026. Storage, backups, recovery history, reads and clone operations are metered. The fixed clone has ongoing storage cost. Review billing and retention before the trial ends. Plan a continuity decision with the owner before credit or time runs out. No paid upgrade or spending beyond $298 is authorized. Do not delete the recovery copy without approval.

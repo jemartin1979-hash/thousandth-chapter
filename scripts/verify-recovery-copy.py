@@ -37,6 +37,10 @@ def read(url, public=False):
             data = {}
         message = str(data.get("message", "")).lower()
         reason = next((item for item in ("cloning", "being created", "being restored", "permission", "not ready", "index", "read time", "rules") if item in message), "other")
+        if public:
+            # These are anonymous requests on fixed paths only. Never print a response body or record.
+            description = " ".join(message.split())[:260] if exc.code == 400 else reason
+            print("Anonymous status", exc.code, data.get("status", "unknown"), description)
         return exc.code, {"reason": reason}
 
 
@@ -71,11 +75,16 @@ def verify():
         raise ValueError("Source timestamp outside retention")
     code, info = read(ROOT + SOURCE)
     if code == 200:
+        if info.get("pointInTimeRecoveryEnablement") != "POINT_IN_TIME_RECOVERY_ENABLED" or info.get("versionRetentionPeriod") != "604800s":
+            raise ValueError("Point-in-time retention changed")
         print("Point-in-time protection:", info.get("pointInTimeRecoveryEnablement"),
               "window:", info.get("versionRetentionPeriod"))
     code, info = read(ROOT + CLONE)
     print("Copy metadata HTTP", code)
     if code == 200:
+        if (info.get("sourceInfo", {}).get("pitrSnapshot", {}).get("snapshotTime") != SNAPSHOT or
+                info.get("locationId") != "nam5"):
+            raise ValueError("Copy origin or region changed")
         print("Copy region", info.get("locationId"), "source time",
               info.get("sourceInfo", {}).get("pitrSnapshot", {}).get("snapshotTime", "not provided"))
     code, response = read(ROOT + SOURCE + "/backupSchedules")
@@ -99,11 +108,17 @@ def verify():
             raise ValueError(f"Copy not ready, HTTP {code}, " + str(response.get("reason")))
         print("Waiting for the recovery database", code, response.get("reason"), flush=True)
         time.sleep(15)
+    explicit_denial = True
     for path in ("appConfig/registration", "approvedUsers", "subscriptionEntitlements"):
         code, response = read(ROOT + CLONE + "/documents/" + path, public=True)
+        if code < 400:
+            raise ValueError("Anonymous request was not rejected, review the clone")
         if code not in (401, 403):
-            raise ValueError(f"Private copy anonymous denial unconfirmed, HTTP {code}, " + str(response.get("reason")))
-    print("Anonymous access denied on copy, including otherwise public registration config")
+            explicit_denial = False
+    if explicit_denial:
+        print("Anonymous access denied on copy, including otherwise public registration config")
+    else:
+        print("All anonymous reads rejected. Checking the actual client policy separately.")
     code, release = read(RULES + "/releases/cloud.firestore/" + CLONE)
     if code == 200:
         name = release["rulesetName"]
@@ -118,6 +133,8 @@ def verify():
             raise ValueError("Check named ruleset manually")
         source = re.sub(r"//[^\n]*", "", files[0]["content"])
         grants = re.findall(r"\ballow\b([^;]*);", source)
+        if len(grants) != len(re.findall(r"\ballow\b", source)):
+            raise ValueError("Unparsed named rules")
         if any(not re.search(r":\s*if\s+false\s*$", line) for line in grants):
             raise ValueError("Review named database rules")
         print("No client allow grants in copy rules")

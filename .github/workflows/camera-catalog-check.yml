@@ -35,6 +35,8 @@ jobs:
         run: node scripts/test-v129-browser.cjs
       - name: Verify Home tile symmetry
         run: node scripts/test-home-browser.cjs
+      - name: Verify fractional Home carousel movement
+        run: node scripts/test-home-glide-browser.cjs
       - name: Verify Android keyboard layout on a short phone viewport
         run: node scripts/test-android-keyboard-browser.cjs
       - name: Verify the first-launch notice and required update flow

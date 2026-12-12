@@ -10,6 +10,8 @@ on:
       - functions-account/**
       - functions-pricing/**
       - scripts/test-beta.cjs
+      - scripts/inspect-library-coverage.cjs
+      - scripts/test-library-coverage.cjs
       - scripts/test-feature-availability.cjs
       - scripts/test-booksrun-key.cjs
       - scripts/test-lending-backend.cjs
@@ -137,6 +139,30 @@ jobs:
         run: python3 scripts/check-beta-rules.py
       - name: Check registration migration access
         run: python3 scripts/check-registration-access.py
+      - name: Verify existing library access before first subscription deployment
+        if: steps.changes.outputs.functions == 'true'
+        env:
+          BEFORE: ${{ steps.changes.outputs.base }}
+        run: |
+          if [[ -z "$BEFORE" ]] || ! git cat-file -e "$BEFORE:functions/subscription-access.js" 2>/dev/null; then
+            NODE_PATH="$PWD/functions-push/node_modules" node scripts/inspect-library-coverage.cjs --require-active
+          fi
+      - name: Deploy subscription access, Free scan and archive callables
+        if: steps.changes.outputs.functions == 'true'
+        env:
+          BEFORE: ${{ steps.changes.outputs.base }}
+        run: |
+          if [[ -n "$BEFORE" ]] && git diff --quiet "$BEFORE" HEAD -- functions/index.js functions/package.json functions/subscription-access.js functions/expired-library.js functions/free-scan-usage.js functions/community-catalog.js; then
+            exit 0
+          fi
+          npm install --prefix functions
+          names=(getSubscriptionAccess claimFreeIsbnScan getExpiredLibraryPage ttcCatalogLookup ttcCatalogPropose ttcCatalogReview)
+          targets=$(IFS=,; echo "${names[*]/#/functions:}")
+          npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.json --only "$targets"
+          for name in "${names[@]}"; do
+            state=$(gcloud functions describe "$name" --gen2 --region us-central1 --project thousandth-chapter-dev --format='value(state)')
+            test "$state" = ACTIVE
+          done
       - name: Deploy affected mail functions with their existing secret bindings
         if: steps.changes.outputs.functions == 'true'
         env:
@@ -154,7 +180,7 @@ jobs:
               if [[ "$name" == sendInvitation ]]; then
                 paths+=(functions/beta-email.js functions/beta-owner.js)
               elif [[ "$name" == libraryConnections ]]; then
-                paths+=(functions/connections.js)
+                paths+=(functions/connections.js functions/subscription-access.js)
               elif [[ "$name" == notifyAccountApproval ]]; then
                 # Deploy this existing trigger when its source-only recovery support changes.
                 paths+=(scripts/update-invitation-source.py)

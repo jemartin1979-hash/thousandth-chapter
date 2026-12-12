@@ -2,7 +2,11 @@
 const assert = require('node:assert/strict');
 const {initializeApp,deleteApp}=require('firebase-admin/app');
 const {getFirestore}=require('firebase-admin/firestore');
-const {OWNER_UID,OWNER_EMAIL}=require('../functions-push/beta-owner');
+// This process uses a fictional pinned owner. Keep real user identities out
+// of both the sample data and assertion output. Load policy modules afterwards.
+const OWNER_UID='owner-fixture', OWNER_EMAIL='owner@example.test';
+Object.assign(require('../functions-push/beta-owner'),{OWNER_UID,OWNERS_EMAIL:email=>email===OWNER_EMAIL});
+const {inventory,verifyCoverage}=require('../scripts/inspect-library-coverage.cjs');
 const {betaCheck,preflight}=require('./tester-migration.cjs');
 const {ledger}=require('./ledger');
 const {subscriptionAccessReader}=require('../functions/subscription-access');
@@ -29,6 +33,9 @@ async function simulate(){
       await batch.commit();
     }
     const revisions=async()=> (await books.get()).docs.map(doc=>[doc.id,doc.updateTime.seconds,doc.updateTime.nanoseconds]);
+    const pre=await inventory(db);
+    assert.equal(pre.withBooksNoRecord,4);
+    assert.throws(()=>verifyCoverage(pre),/access/);
     const before=await revisions();
     assert.equal(before.length,735);
     const {summary,selected}=await preflight(db,auth,'with-books');
@@ -43,6 +50,7 @@ async function simulate(){
     await roster('reader1').update({status:'claimed'});
     for(const uid of selected)await grant(uid);
     assert.deepEqual((await preflight(db,auth,'with-books')).summary,{approved:6,ready:4,eligible:0,free:2,review:0});
+    verifyCoverage(await inventory(db));
     for(const uid of ids){
       const row=await access(uid),isTester=!uid.startsWith('empty');
       assert.equal(row.canUseWeb,isTester);
@@ -51,6 +59,8 @@ async function simulate(){
     }
     assert.deepEqual(await revisions(),before);
     await records.setTester('reader1',false);
+    const revoked=await inventory(db);
+    assert.throws(()=>verifyCoverage(revoked),/access/);
     await assert.rejects(grant('reader1'),/Previous billing/);
     assert.equal((await access('reader1')).canUseWeb,false);
     assert.deepEqual(await revisions(),before);

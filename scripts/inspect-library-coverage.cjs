@@ -2,8 +2,9 @@
 // Inventory only. A matching invitation is a hint for review, never a grant.
 // Use the existing dev read identity and never fetch any book contents.
 const {OWNER_UID} = require('../functions-push/beta-owner');
+const {resolveSubscriptionAccess}=require('../functions/subscription-access');
 async function inventory(db){
-  const totals = {approved:0,withBooks:0,withAccessRecord:0,withBooksNoRecord:0,
+  const totals = {approved:0,withBooks:0,withAccessRecord:0,withBooksNoRecord:0,withBooksInactiveRecord:0,
     ownerWithBooksNoRecord:0,rosterWithBooksNoRecord:0,otherWithBooksNoRecord:0};
   const list = await db.collection('approvedUsers').where('enabled','==',true).select('email').limit(201).get();
   if(!list.size || list.size>200) throw Error('Unexpected beta size');
@@ -15,7 +16,12 @@ async function inventory(db){
     const books = await db.collection('users/'+uid+'/books').select().limit(1).get();
     if(books.empty) continue;
     totals.withBooks++;
-    if(record.exists) continue;
+    if(record.exists) {
+      const access=resolveSubscriptionAccess(record.data());
+      if(!access.canUseWeb || access.mobileLibrary!=='premium' || !access.canChangeBooks)
+        totals.withBooksInactiveRecord++;
+      continue;
+    }
     totals.withBooksNoRecord++;
     if(uid===OWNER_UID){totals.ownerWithBooksNoRecord++;continue}
     const email = account.data().email?.trim().toLowerCase();
@@ -32,15 +38,23 @@ async function inventory(db){
   }
   return totals;
 }
+function verifyCoverage(counts) {
+  if(!counts.withBooks || counts.withBooksNoRecord!==0 || counts.withBooksInactiveRecord!==0)
+    throw Error('One or more existing libraries lack confirmed access');
+}
 async function main(){
   const { initializeApp, deleteApp } = require('firebase-admin/app');
   const { getFirestore } = require('firebase-admin/firestore');
   const app=initializeApp({projectId:'thousandth-chapter-dev'});
-  try{console.log('Beta coverage counts',JSON.stringify(await inventory(getFirestore(app))))}
+  try{
+    const counts=await inventory(getFirestore(app));
+    console.log('Beta coverage counts',JSON.stringify(counts));
+    if (process.argv[2]==='--require-active') verifyCoverage(counts);
+  }
   finally{await deleteApp(app)}
 }
 if(require.main===module) main().catch(e=>{
-  console.error('Read-only beta count unavailable',Number.isInteger(e.code)?e.code:'unknown');
+  console.error('Beta coverage not confirmed',Number.isInteger(e.code)?e.code:'unknown');
   process.exitCode=1;
 });
-module.exports={inventory};
+module.exports={inventory,verifyCoverage};

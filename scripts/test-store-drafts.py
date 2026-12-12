@@ -1,0 +1,125 @@
+"""Simulate the two store catalogs. No credentials, signing or network requests."""
+from copy import deepcopy
+from pathlib import Path
+from urllib.error import HTTPError
+import runpy
+import unittest
+
+draft = runpy.run_path(str(Path(__file__).with_name('create-store-drafts.py')))
+package = draft['PACKAGE']
+products = draft['PRODUCTS']
+monthly,annual,lifetime = products
+base = draft['PLAY']
+
+
+class Play:
+    def __init__(self):
+        self.items = {}
+        self.writes = []
+
+    def get(self,url,**kwargs):
+        assert kwargs['allow_redirects'] is False
+        item = self.items.get(url.split('/')[-1])
+        return type('Result',(),{'status_code':200 if item else 404,
+                    'json':lambda _:item or {'error':{'status':'NOT_FOUND'}}})()
+
+    def post(self,url,**kwargs):
+        assert kwargs['allow_redirects'] is False
+        if url==base+'/pricing:convertRegionPrices':
+            return type('Result',(),{'status_code':200,'json':lambda _:{'regionVersion':{'version':'test'}}})()
+        assert url==base+'/subscriptions'
+        assert kwargs['params']['productId']==kwargs['json']['productId']
+        return self.create(kwargs,'basePlans')
+
+    def patch(self,url,**kwargs):
+        assert url==base+'/onetimeproducts/'+lifetime and kwargs['params']['allowMissing']=='true'
+        return self.create(kwargs,'purchaseOptions')
+
+    def create(self,kwargs,field):
+        data = deepcopy(kwargs['json'])
+        assert kwargs['allow_redirects'] is False and kwargs['params']['regionsVersion.version']=='test'
+        assert data['productId'] not in self.items and 'state' not in data[field][0]
+        data[field][0]['state']='DRAFT'
+        self.items[data['productId']]=data
+        self.writes.append(data['productId'])
+        return type('Result',(),{'status_code':200,'json':lambda _:data})()
+
+
+class Apple:
+    def __init__(self):
+        self.resources = {'/v1/apps':[{'id':'1','type':'apps','attributes':{'bundleId':package}}]}
+        self.prices = {}
+        self.writes = []
+
+    def get(self,path,params):
+        if path.endswith('/iapPriceSchedule'):
+            if '/v1/inAppPurchasePriceSchedules/77/manualPrices' not in self.prices:
+                raise HTTPError('',404,'',None,None)
+            return {'data':{'id':'77'}}
+        if path.endswith('/pricePoints'):
+            assert params['filter[territory]']=='USA'
+            return {'data':[{'id':str(cost),'attributes':{'customerPrice':str(cost/100)}}
+                            for _,_,cost in products.values()]}
+        if path in self.prices:
+            name,point = self.prices[path]
+            return {'data':[{'relationships':{name:{'data':{'id':point}}}}],
+                    'included':[{'type':name+'s','id':point,'attributes':{'customerPrice':str(int(point)/100)}}]}
+        return {'data':self.resources.get(path,[])}
+
+    def post(self,path,body):
+        assert path in draft['APPLE_CREATES'] and 'Submission' not in path and 'Availability' not in path
+        self.writes.append((path,body))
+        item = deepcopy(body['data'])
+        item['id'] = str(100+len(self.writes))
+        refs = item['relationships']
+        parent = lambda name: refs[name]['data']['id']
+        if path=='/v1/subscriptionPrices':
+            self.prices['/v1/subscriptions/'+parent('subscription')+'/prices']=(
+                'subscriptionPricePoint',parent('subscriptionPricePoint'))
+            return item
+        if path=='/v1/inAppPurchasePriceSchedules':
+            self.prices['/v1/inAppPurchasePriceSchedules/77/manualPrices']=('inAppPurchasePricePoint',
+                body['included'][0]['relationships']['inAppPurchasePricePoint']['data']['id'])
+            return item
+        key = next(iter(refs))
+        prefix = {'app':'/v1/apps/', 'group':'/v1/subscriptionGroups/','subscriptionGroup':'/v1/subscriptionGroups/',
+                  'subscription':'/v1/subscriptions/','inAppPurchaseV2':'/v2/inAppPurchases/'}[key]
+        url = prefix + parent(key) + '/' + item['type'] + ('V2' if path=='/v2/inAppPurchases' else '')
+        item['attributes']['state']='MISSING_METADATA'
+        self.resources.setdefault(url,[]).append(item)
+        return item
+
+    def setup(self):
+        draft['apple_setup']({'get':self.get,'complete_resources':lambda result,kind,limit:result['data']},self.post)
+
+
+class Drafts(unittest.TestCase):
+    def test_apple_drafts_only_and_repeat_is_read_only(self):
+        api = Apple()
+        api.setup()
+        self.assertEqual(len(api.writes),11)
+        api.setup()
+        self.assertEqual(len(api.writes),11)
+        self.assertEqual([v['data']['attributes']['productId'] for k,v in api.writes if k in
+                          ('/v1/subscriptions','/v2/inAppPurchases')],[monthly,annual,lifetime])
+        self.assertEqual(sorted(t[1] for t in api.prices.values()),['399','3999','9999'])
+
+    def test_play_drafts_only_and_repeat_is_read_only(self):
+        session = Play()
+        draft['play_setup'](session)
+        draft['play_setup'](session)
+        self.assertEqual(session.writes,[monthly,annual,lifetime])
+        self.assertEqual([products[k][2] for k in session.writes],[399,3999,9999])
+        session.items[monthly]['basePlans'][0]['state']='ACTIVE'
+        with self.assertRaises(ValueError):
+            draft['play_setup'](session)
+        self.assertEqual(len(session.writes),3)
+
+    def test_log_redaction(self):
+        issue=draft['safe_error']('Apple',403,b'{"errors":[{"code":"FORBIDDEN","detail":"private-value"}]}')
+        self.assertNotIn('private-value',str(issue))
+        self.assertIn('FORBIDDEN',str(issue))
+
+
+if __name__=='__main__':
+    unittest.main()

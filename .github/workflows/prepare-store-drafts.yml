@@ -1,0 +1,57 @@
+name: Prepare approved TTC store drafts
+on:
+  push:
+    branches: ['work-v1.23.0']
+    paths:
+      - '.github/workflows/prepare-store-drafts.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ttc-123-draft-catalog
+  cancel-in-progress: false
+jobs:
+  setup:
+    # Only the authorized change from this reviewed starting tree can run.
+    if: github.event.before == 'ce6c4af0e5dd8d9c11e53aadb62577b179de1b60' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test exact products and draft-only behavior offline
+        id: checks
+        run: |
+          python3 -B scripts/test-store-catalog.py
+          python3 -B scripts/test-store-drafts.py > /dev/null
+      - name: Prepare and check unpublished Apple products
+        env:
+          TTC_CREATE_UNPUBLISHED: v1.23.0-approved-us-drafts
+          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
+        run: python3 -B scripts/create-store-drafts.py Apple
+      - name: Read back App Store Connect catalog
+        if: always() && steps.checks.outcome == 'success'
+        env:
+          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
+        run: python3 -B scripts/check-store-catalog.py Apple
+      - name: Install Google client
+        if: always() && steps.checks.outcome == 'success'
+        id: deps
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ttc-play"
+          "$RUNNER_TEMP/ttc-play/bin/python" -m pip install --quiet 'google-auth[requests]>=2.40,<3'
+      - name: Prepare and check unpublished Play products
+        if: always() && steps.deps.outcome == 'success'
+        env:
+          TTC_CREATE_UNPUBLISHED: v1.23.0-approved-us-drafts
+          PLAY_SERVICE_ACCOUNT: ${{ secrets.TTC_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: '"$RUNNER_TEMP/ttc-play/bin/python" -B scripts/create-store-drafts.py Play'
+      - name: Read back Google Play catalog
+        if: always() && steps.deps.outcome == 'success'
+        env:
+          PLAY_SERVICE_ACCOUNT: ${{ secrets.TTC_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: '"$RUNNER_TEMP/ttc-play/bin/python" -B scripts/check-store-catalog.py Play'

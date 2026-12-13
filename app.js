@@ -3245,8 +3245,12 @@ function addBillingButton(panel){
  badge.setAttribute('role','status');
  updateAccountBadge(badge);
  const title=panel.querySelector('h3');
- if(title){title.classList.add('account-title');
- title.after(badge)}else panel.append(badge);
+ if(title){
+  const label=document.createElement('span');
+  label.append(...title.childNodes);
+  title.classList.add('split-heading');
+  title.append(label,badge);
+ }else panel.append(badge);
  if(!storePurchasesEnabled)return;
  if(!billingBridge())return;
  const button=document.createElement('button');

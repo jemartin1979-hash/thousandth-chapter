@@ -36,6 +36,30 @@ for(const engine of [chromium,webkit]){
   ttcCatalogLookup=window.originalLookup;startConnectedCache=window.originalCache;books.pop();delete books[0].isbn;delete books[0].matchingLinks;
   modal.addEventListener('close',()=>resolve(),{once:true});modal.close();
  }));
+ for(const width of [320,375,768]){
+  await page.setViewportSize({width,height:780});
+  const aligned=await page.evaluate(()=>{
+   const card=document.createElement('section');card.className='card';
+   card.innerHTML='<h3>Cloud Account</h3><div class="account-status-row"><span id="cloudStatus" class="connection-status"></span><button id="cloudLogout" class="secondary">Sign Out</button></div>';
+   document.querySelector('#app').append(card);addBillingButton(card);
+   const h=card.querySelector('h3'),badge=h.querySelector('#testerPlan'),label=h.firstElementChild;
+   badge.hidden=false;
+   const ok=['Free',...Object.values(billingNames)].every(text=>{
+    badge.textContent=text;
+    const l=label.getBoundingClientRect(),r=badge.getBoundingClientRect(),box=h.getBoundingClientRect();
+    return getComputedStyle(h).textAlign==='left'&&Math.abs(l.left-box.left-6)<1&&l.right<=r.left&&Math.abs(box.right-r.right-6)<1&&r.right<=innerWidth&&r.height<=26;
+   });
+   const status=card.querySelector('#cloudStatus'),logout=card.querySelector('#cloudLogout');
+   const heights=['Cloud Synced','Disconnected'].every(text=>{
+    status.textContent=text;
+    return status.offsetHeight===26&&status.offsetHeight===logout.offsetHeight&&status.scrollWidth<=status.clientWidth;
+   });
+   badge.hidden=true;const centered=getComputedStyle(h).textAlign==='center';card.remove();
+   return ok&&centered&&heights;
+  });
+  assert.ok(aligned,'Account header and status sizes at '+width);
+ }
+ await page.setViewportSize({width:360,height:800});
  const badges=await page.evaluate(()=>{
   const node=document.createElement('div');document.body.append(node);
   const labels=['Owned','Physical','Hardcover','Paperback','Mass market paperback','Audiobook','eBook','Kindle eBook','Other','Read','Currently Reading','Borrowed','Book Club','TBR','Wishlist','Lendable'];

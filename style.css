@@ -943,16 +943,18 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 #app .invite-row,#app .score-panel .row{display:flex;justify-content:center}
 #app .score-panel,#app .shared-bottom,#app .genre-line{border:1px solid var(--line);padding:5px;border-radius:8px;margin-bottom:5px}
 #app .shared-bottom{margin-top:7px}
-#app .card:has(>.account-title){position:relative}
-#app .card>.account-title{display:flex;align-items:center;justify-content:center;min-height:35px;padding-right:44%;text-align:center}
+#app .card>.split-heading:has(>:nth-child(2):not([hidden])),dialog .card>.split-heading:has(>:nth-child(2):not([hidden])){display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left!important}
+.split-heading>:first-child{min-width:0}
+.split-heading>:last-child:not(:first-child){flex:none;margin-inline-start:auto;text-align:right}
 #app #testerPlan,.beta-access .beta-plan-label[data-account-plan]{display:inline-flex;align-items:center;justify-content:center;gap:4px;font-weight:bold;color:#22192c!important;background:var(--finish,#eee)!important;border:1px solid #0003;border-radius:6px;line-height:1;height:26px;min-height:0;padding:1px 6px;margin:2px 0;font-size:13px;white-space:nowrap}
-#app #testerPlan{position:absolute;right:12px;top:10px}
+#app .split-heading #testerPlan{margin:0 0 0 auto}
 [data-account-plan=free]{--finish:linear-gradient(#f3c191,#c78956);--symbol:'📖'}
 [data-account-plan=monthly]{--finish:linear-gradient(#fafafa,#b8bdc8);--symbol:'★'}
 [data-account-plan=annual]{--finish:linear-gradient(#fff0a2,#edba45);--symbol:'♛'}
 [data-account-plan=lifetime]{--finish:linear-gradient(#efffff,#9bd9fc);--symbol:'💎'}
 #app [data-account-plan]::before,#app #testerPlan::before{content:var(--symbol,'');background:none;clip-path:none;width:auto;height:auto}
-#app #cloudStatus.connection-status{display:inline-grid;place-items:center;width:9rem;min-width:0;height:27px;white-space:nowrap;padding:0 4px;line-height:1;font-size:14px}
+#app #cloudStatus.connection-status{display:inline-grid;place-items:center;width:9rem;min-width:0;white-space:nowrap;padding:0 4px;line-height:1;font-size:14px}
+#app .account-status-row :is(#cloudStatus.connection-status,#cloudLogout){box-sizing:border-box;min-height:0!important;height:26px!important;margin-block:0!important;padding-block:0!important}
 #app #cloudStatus.status-negative{background:#f4d9d8;color:#75282a;border-color:#bc7775}
 #app button.cover-preview-button,body dialog button.cover-preview-button:is(:enabled,:active,:hover,:focus){
  background:transparent!important;border:none!important;padding:0!important;box-shadow:none!important;min-width:0!important;min-height:0!important;width:fit-content!important;max-width:100%!important;height:auto!important;line-height:0!important

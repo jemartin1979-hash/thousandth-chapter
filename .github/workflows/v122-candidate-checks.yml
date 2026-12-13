@@ -20,6 +20,7 @@ on:
       - candidate-v1.22.11
       - candidate-v1.22.12
       - candidate-v1.23.1-app
+      - candidate-v1.23.2
   workflow_dispatch:
 jobs:
   candidate-checks:

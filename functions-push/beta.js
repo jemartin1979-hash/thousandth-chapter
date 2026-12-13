@@ -4,6 +4,7 @@ const {randomUUID,createHash}=require('node:crypto');
 const {featureAvailabilityService}=require('./feature-availability');
 const {publicProfile}=require('./connections');
 const {readPlans, memberPlan, countPlans, setMemberPlan} = require('./admin-plans');
+const {bookCount,removeRevoked}=require('./remove-revoked');
 const modes = ['closed', 'invite', 'open'];
 const emailPattern = /^[a-z0-9.!#$%&'*+=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,63}$/i;
 
@@ -25,6 +26,7 @@ function betaService({auth, db, fail, timestamp, documentId}) {
       return featureAvailabilityService({auth, db, fail, timestamp}).read();
     }
     await requireOwner(request, {auth, db, fail});
+    if (action === 'removeRevoked') return removeRevoked({auth,db,fail},request,validatedEmail(data.email,fail));
     if (action === 'planCounts') return countPlans({db, documentId});
     if (action === 'setMemberPlan') return setMemberPlan({db, auth, fail, timestamp}, data);
     if (action === 'setFeatureAvailability') return featureAvailabilityService({auth, db, fail, timestamp}).save(data);
@@ -71,11 +73,12 @@ function betaService({auth, db, fail, timestamp, documentId}) {
         ) : [],
         readPlans(db, docs)
       ]);
+      const counts=await Promise.all(docs.map(doc=>bookCount(db,doc.id)));
       const profiles = profileResult.value || [], now = Date.now();
       const byPath = new Map(profiles.map(snap=>[snap.ref.path,publicProfile(snap.data()?.userProfile)]));
-      return {profilesUnavailable:profileResult.status === 'rejected', members:docs.map(doc => {
+      return {profilesUnavailable:profileResult.status === 'rejected', members:docs.map((doc,index) => {
         const member=doc.data(), email=member.email || addresses.get(doc.id) || '';
-        return {uid:doc.id,email,enabled:member.enabled===true,
+        return {uid:doc.id,email,bookCount:counts[index],deleting:!!member.deleting,enabled:member.enabled===true,
           subscription:planResult.value ? memberPlan(doc,email,planResult.value(doc.id),now) : null,
           profile:byPath.get('users/'+doc.id+'/preferences/library')||null,
           owner:doc.id===OWNER_UID,restorable:member.enabled===false && member.betaRevokedBy===OWNER_UID};
@@ -90,12 +93,12 @@ function betaService({auth, db, fail, timestamp, documentId}) {
       return db.runTransaction(async tx=>{
         const [access,entry,config]=await Promise.all([tx.get(member),tx.get(invite),tx.get(registration)]);
         const record=access.data(), invitation=entry.data(), restore=action==='restoreMember';
-        if(!record)fail('failed-precondition','Tester access no longer exists.');
+        if(!record||record.deleting)fail('failed-precondition','Tester access no longer exists.');
         if(restore && (record.enabled!==false || record.betaRevokedBy!==OWNER_UID || live.disabled || !live.emailVerified || config.data()?.mode==='closed')) {
           fail('failed-precondition','This account cannot be restored in the current state.');
         }
         if(!restore && record.enabled!==true)fail('failed-precondition','Tester access is already disabled.');
-        tx.update(member,{enabled:restore,betaRevokedBy:restore?null:OWNER_UID,betaAccessChangedAt:timestamp()});
+        tx.update(member,{email:live.email.toLowerCase(),enabled:restore,betaRevokedBy:restore?null:OWNER_UID,betaAccessChangedAt:timestamp()});
         if(invitation?.acceptedUid===uid && ['accepted','revoked'].includes(invitation.status)) {
           tx.update(invite,{status:restore?'accepted':'revoked',betaAccessChangedAt:timestamp()});
         }
@@ -152,6 +155,7 @@ function betaService({auth, db, fail, timestamp, documentId}) {
       const ownerInvite = row?.createdBy === OWNER_UID;
       const activeInvite = ownerInvite && row.status === 'pending' && row.expiresAt > Date.now();
       const pendingRequest = data.uid && data.uid === user?.uid && pending?.status === 'pending' && pending.email === email;
+      if(record?.deleting)fail('failed-precondition','Account deletion is in progress.');
       if (action === 'decline') {
         if (!pendingRequest) fail('failed-precondition', 'The request is no longer pending.');
         tx.update(joinRequest, {status:'declined', reviewedAt:timestamp(), reviewedBy:OWNER_UID});

@@ -1,0 +1,44 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {initializeApp,deleteApp}=require('firebase-admin/app');
+const {getFirestore,FieldPath,FieldValue}=require('firebase-admin/firestore');
+const {OWNER_UID}=require('../functions-push/beta-owner');
+const {betaService}=require('../functions-push/beta');
+const {claimTesterApproval}=require('../functions-push/claim-tester');
+assert.match(process.env.FIRESTORE_EMULATOR_HOST||'',/^(localhost|127\.0\.0\.1):\d+$/);
+const app=initializeApp({projectId:'demo-ttc-subscriptions'}),db=getFirestore(app);
+const email='removed@example.test',uid='remove-me',owner='jemartin1979@gmail.com';
+const users=new Map();
+function add(id,email){users.set(id,{uid:id,email,emailVerified:true,tokensValidAfterTime:'2024-01-01T00:00:00Z'})}
+add(OWNER_UID,owner);add(uid,email);
+function find(u){if(!u)throw Object.assign(Error('absent'),{code:'auth/user-not-found'});return u}
+const auth={getUser:async id=>find(users.get(id)),getUserByEmail:async e=>find([...users.values()].find(u=>u.email===e)),updateUser:async(id,row)=>Object.assign(find(users.get(id)),row),revokeRefreshTokens:async()=>{},deleteUser:async id=>users.delete(id)};
+const config={auth,db,fail:(code,msg)=>{throw Object.assign(Error(msg),{code})},timestamp:()=>FieldValue.serverTimestamp(),documentId:()=>FieldPath.documentId()};
+const api=betaService(config);
+const session={uid:OWNER_UID,token:{email:owner,email_verified:true,auth_time:Math.floor(Date.now()/1000)}};
+const call=(data,user=session)=>api({auth:user,data});
+const target={uid,email,confirmEmail:email,action:'removeRevoked',bookCount:1};
+(async()=>{
+ const initial={'approvedUsers/remove-me':{email,enabled:true},'approvedUsers/other':{enabled:true},'users/other/books/b':{title:'untouched'},'users/remove-me/books/a':{title:'Private',readings:[{note:'private'}]},'users/remove-me/preferences/library':{libraryName:'Private'},['approvedUsers/'+OWNER_UID]:{email:owner,enabled:true},['betaTesterRoster/'+email]:{claimedUid:uid,status:'claimed'},['invitations/'+email]:{acceptedUid:uid,status:'accepted'},'libraryConnectionsV1/shared':{ownerUid:'other',guestUid:uid},'subscriptionEntitlements/remove-me':{store:'ttc-beta'},'accessRequests/remove-me':{email}};
+ for(const [path,obj] of Object.entries(initial))await db.doc(path).set(obj);
+ await assert.rejects(call(target),/revoked/);
+ await call({action:'suspendMember',uid,email});
+ for(const change of [{uid:OWNER_UID},{confirmEmail:'wrong'},{bookCount:0}])await assert.rejects(call({...target,...change}));
+ await assert.rejects(call(target,{...session,token:{...session.token,auth_time:1}}));
+ await assert.rejects(call(target,{...session,uid:'other'}));
+ assert.equal((await db.doc('users/remove-me/books/a').get()).exists,true);
+ const remove=auth.deleteUser;auth.deleteUser=async()=>{throw Error('interrupted')};
+ await assert.rejects(call(target),/interrupted/);
+ await assert.rejects(call({action:'restoreMember',uid,email}));
+ auth.deleteUser=remove;
+ assert.deepEqual(await call({...target,bookCount:0}),{removed:true});
+ for(const path of Object.keys(initial))assert.equal((await db.doc(path).get()).exists,path.includes('/other')||path.endsWith(OWNER_UID),path);
+ assert.equal(users.has(uid),false);
+ add('fresh',email);
+ await call({action:'approveTesterEmail',email});
+ await claimTesterApproval({auth:{uid:'fresh',token:{email,email_verified:true,auth_time:session.token.auth_time}},data:{}},config);
+ assert.equal((await db.doc('approvedUsers/fresh').get()).data().enabled,true);
+ assert.equal((await db.doc('subscriptionEntitlements/fresh').get()).exists,false);
+ assert.equal((await db.collection('users/fresh/books').get()).size,0);
+ console.log('PASS revoked account, interrupted deletion, shared owner isolation and fresh registration with same email');
+})().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>deleteApp(app));

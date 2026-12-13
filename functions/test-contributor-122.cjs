@@ -34,6 +34,11 @@ const req=(uid,changes,revision=publicRevision(data.get('users/owner/books/'+boo
  await assert.rejects(service(req('guest',{title:'bad'},oldHash)),{code:'aborted'});
  const path='users/owner/books/'+bookId;
  for(const patch of [{durationMinutes:122},{narrator:'Reader'}])await assert.rejects(service(req('guest',patch)),{code:'invalid-argument'});
+ for(const item of [{owned:true,borrowed:true},{owned:false,wishlist:true}]){
+  const output=projectBook({...item,signed:true,firstEdition:true,arc:true,price:12,replacementValue:10},['owned','wishlist']);
+  assert.equal(output.owned,false);
+  for(const k of ['signed','firstEdition','arc','price','replacementValue'])assert.ok(!(k in output));
+ }
  const paper=projectBook({...saved,pages:230,durationMinutes:122,narrator:'Obsolete'},['owned']);
  assert.equal(paper.pages,230);assert.ok(!('durationMinutes' in paper)&&!('narrator' in paper));
  const audio={...saved,format:'Audiobook',pages:230,listeningMinutes:61,listeningPercent:50,readings:[{daily:{}}]};

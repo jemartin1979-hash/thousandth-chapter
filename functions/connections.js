@@ -10,10 +10,10 @@ const applicable=(book,k)=>/audio/i.test(book?.format||'')?k!=='pages':k!=='narr
 const publicRevision=b=>digest(JSON.stringify([b?.format??null,...CONTRIBUTOR_FIELDS.map(k=>applicable(b,k)?b?.[k]??null:null)]));
 const FIELDS=['title','author','isbn','publisher','published','pages','narrator','durationMinutes','genre','series','boxedSet','volume','language','edition','format','description','owned','tbr','wishlist','signed','firstEdition','arc','cover','added','updatedAt','coverZoom','coverX','coverY'];
 function projectBook(book,collections){
- const result={};
+ const result={},held=book.owned===true&&!book.borrowed;
  for(const k of FIELDS){
-  if(!applicable(book,k))continue;
-  if(COLLECTIONS.includes(k)){if(collections.includes(k))result[k]=book[k]===true;continue}
+  if(!applicable(book,k)||!held&&['signed','firstEdition','arc'].includes(k))continue;
+  if(COLLECTIONS.includes(k)){if(collections.includes(k))result[k]=k==='owned'?held:book[k]===true;continue}
   const value=book[k];
   if(k==='cover'){
    if(typeof value!=='string'||!value)continue;

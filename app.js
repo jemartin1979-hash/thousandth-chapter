@@ -420,8 +420,20 @@ function bindHomeOrder(root){
   pick(el);
  }
  function end(){
-  clearTimeout(timer);drag?.el.classList.remove('order-moving');
-  drag?.target?.classList.remove('drop-before','drop-after');drag=null;
+  clearTimeout(timer);
+  const d=drag;drag=null;if(!d)return;
+  window.removeEventListener('pointermove',pointerMove,true);
+  window.removeEventListener('pointerup',pointerUp,true);
+  window.removeEventListener('pointercancel',pointerCancel,true);
+  window.removeEventListener('blur',end);
+  document.removeEventListener('visibilitychange',hide);
+  if(d.frame!=null)cancelAnimationFrame(d.frame);
+  if(d.id!=null&&root.hasPointerCapture?.(d.id))root.releasePointerCapture(d.id);
+  d.target?.classList.remove('drop-before','drop-after');
+  if(d.slot){
+   d.slot.remove();d.el.classList.remove('order-moving');
+   for(const key of ['x','y','w','h'])d.el.style.removeProperty('--drag-'+key);
+  }
  }
  function start(el){
   if(!valid()||saving)return;
@@ -458,43 +470,139 @@ function bindHomeOrder(root){
   pick(el);
  }
  const itemAt=e=>e.target.closest(selectors.join(','));
- root.addEventListener('pointerdown',e=>{
-  if(!e.isPrimary||e.button!==0||saving||!valid())return;
-  const el=itemAt(e);if(!el)return;
-  end();suppress=false;
-  drag={el,x:e.clientX,y:e.clientY,id:e.pointerId};
+ const shell=root.closest('#ios-scroll-shell,#android-scroll-shell');
+ const scroll=shell||document.scrollingElement;
+ const header=document.querySelector('body>header'),nav=document.getElementById('nav');
+ function limits(){
+  const frame=shell?.getBoundingClientRect(),footer=nav?.getBoundingClientRect();
+  const top=Math.max(0,frame?.top||0,header?.getBoundingClientRect().bottom||0,bar.getBoundingClientRect().bottom);
+  const bottom=Math.min(innerHeight,frame?.bottom??innerHeight,footer?.height?footer.top:innerHeight);
+  return {top,bottom};
+ }
+ function lift(d){
+  // Keep the real item under the finger and reserve its grid cell while scrolling.
+  const {el}=d,box=el.getBoundingClientRect(),slot=document.createElement('div');
+  slot.className='home-order-slot';slot.setAttribute('aria-hidden','true');
+  slot.style.gridColumn=getComputedStyle(el).gridColumn;
+  slot.style.height=box.height+'px';
+  d.slot=slot;d.width=box.width;d.height=box.height;
+  el.style.setProperty('--drag-w',box.width+'px');el.style.setProperty('--drag-h',box.height+'px');
+  el.before(slot);el.classList.add('order-moving');
+ }
+ function aim(d,{top,bottom}){
+  // In a gap or over a fixed control, aim at the nearest visible cell.
+  const y=Math.max(top+1,Math.min(bottom-1,d.y));
+  let best=Infinity,target=null;
+  const items=visible();
+  for(const item of items){
+   const box=(item===d.el?d.slot:item).getBoundingClientRect();
+   if(box.bottom<=top||box.top>=bottom||!box.height)continue;
+   const dx=Math.max(box.left-d.x,0,d.x-box.right),dy=Math.max(box.top-y,0,y-box.bottom);
+   const distance=dx*dx+dy*dy;
+   if(distance<best){best=distance;target=item}
+  }
+  if(target===d.el)target=null;
+  if(target===d.target)return;
+  d.target?.classList.remove('drop-before','drop-after');
+  d.target=target;
+  if(target)target.classList.add(items.indexOf(target)<items.indexOf(d.el)?'drop-before':'drop-after');
+ }
+ function paint(d){
+  const x=Math.max(0,Math.min(innerWidth-d.width,d.x-d.grabX));
+  const y=Math.max(0,Math.min(innerHeight-d.height,d.y-d.grabY));
+  d.el.style.setProperty('--drag-x',x+'px');d.el.style.setProperty('--drag-y',y+'px');
+ }
+ function follow(time){
+  const d=drag;
+  if(!d?.slot)return;
+  if(!valid()||document.hidden)return end();
+  const bounds=limits(),{top,bottom}=bounds;
+  const zone=Math.min(76,(bottom-top)/4);
+  const elapsed=Math.min(40,Math.max(0,time-d.lastTime));d.lastTime=time;
+  if(zone>0){
+   // Use elapsed time so a stationary finger also scrolls on 60 and 120 Hz screens.
+   const pressure=Math.min(1,Math.max(0,1-Math.min(d.y-top,bottom-d.y)/zone));
+   if(pressure){
+    const speed=(d.y<(top+bottom)/2?-1:1)*(90+710*pressure*pressure);
+    scroll.scrollTop+=speed*elapsed/1000;
+   }
+  }
+  if(d.dirty||scroll.scrollTop!==d.lastScroll){
+   d.dirty=false;d.lastScroll=scroll.scrollTop;
+   paint(d);aim(d,bounds);
+  }
+  d.frame=requestAnimationFrame(follow);
+ }
+ function track(point){
+  const d=drag;
+  if(!d)return;
+  d.x=point.clientX;d.y=point.clientY;d.dirty=true;
+  if(d.slot)return;
+  const delta=Math.hypot(d.x-d.startX,d.y-d.startY);
+  if(!d.held){if(delta>9)end();return}
+  if(delta<8)return;
+  lift(d);d.lastTime=performance.now();follow(d.lastTime);
+ }
+ function drop(){
+  const d=drag;if(!d)return;
+  if(d.slot&&valid())aim(d,limits());
+  const target=d.target;
+  end();
+  if(!target||!valid())return;
+  move(d.el,visible().indexOf(target));
+  // The item's height and the available space may differ at its destination.
+  const box=d.el.getBoundingClientRect(),{top,bottom}=limits();
+  if(box.top<top||box.height>bottom-top)scroll.scrollTop+=box.top-top;
+  else if(box.bottom>bottom)scroll.scrollTop+=box.bottom-bottom;
+ }
+ function pointerMove(e){if(drag?.id===e.pointerId&&drag.touchId==null)track(e)}
+ function pointerUp(e){if(drag?.id===e.pointerId&&drag.touchId==null)drop()}
+ function pointerCancel(e){if(drag?.id===e.pointerId&&drag.touchId==null)end()}
+ function lost(e){if(e.target===root&&e.buttons===0)pointerCancel(e)}
+ function hide(){if(document.hidden)end()}
+ function begin(el,point,id){
+  if(!el||drag||saving||!valid())return;
+  const box=el.getBoundingClientRect(),x=point.clientX,y=point.clientY;
+  const d=drag={el,id,x,y,startX:x,startY:y,grabX:x-box.left,grabY:y-box.top};
+  suppress=false;
+  window.addEventListener('pointermove',pointerMove,true);
+  window.addEventListener('pointerup',pointerUp,true);
+  window.addEventListener('pointercancel',pointerCancel,true);
+  window.addEventListener('blur',end);
+  document.addEventListener('visibilitychange',hide);
   const hold=()=>{
-   if(!drag||!valid())return;
-   start(el);suppress=true;drag.held=true;
-   if(root.hasPointerCapture&&root.isConnected)try{root.setPointerCapture(e.pointerId)}catch{}
+   if(drag!==d)return;
+   if(!valid()||saving)return end();
+   start(el);suppress=true;d.held=true;
+   if(id!=null)try{root.setPointerCapture(id)}catch{}
   };
   if(bar)hold();else timer=setTimeout(hold,480);
+ }
+ root.addEventListener('pointerdown',e=>{
+  if(e.isPrimary&&e.button===0)begin(itemAt(e),e,e.pointerId);
  });
- root.addEventListener('pointermove',e=>{
-  if(!drag||drag.id!==e.pointerId)return;
-  const delta=Math.hypot(e.clientX-drag.x,e.clientY-drag.y);
-  if(!drag.held){if(delta>9)end();return}
-  if(delta<8)return;
-  const {el}=drag;
-  const target=document.elementFromPoint(e.clientX,e.clientY)?.closest(selectors.join(','));
-  el.classList.add('order-moving');
-  drag.target?.classList.remove('drop-before','drop-after');
-  drag.target=null;
-  if(target&&target!==el&&root.contains(target)){
-   drag.target=target;
-   target.classList.add(visible().indexOf(target)<visible().indexOf(el)?'drop-before':'drop-after');
-  }
-  const scroll=root.closest('#ios-scroll-shell,#android-scroll-shell')||document.scrollingElement;
-  const bounds=scroll===document.scrollingElement?{top:0,bottom:innerHeight}:scroll.getBoundingClientRect();
-  if(e.clientY<bounds.top+64)scroll.scrollTop-=18;
-  if(e.clientY>bounds.bottom-76)scroll.scrollTop+=18;
- });
- root.addEventListener('pointerup',e=>{
-  if(drag?.held&&drag.id===e.pointerId&&drag.target)move(drag.el,visible().indexOf(drag.target));
- });
- root.addEventListener('touchmove',e=>{if(drag?.held&&e.cancelable)e.preventDefault()},{passive:false});
- for(const type of ['pointercancel','pointerup','lostpointercapture'])root.addEventListener(type,e=>{if(drag?.id===e.pointerId&&(type!=='lostpointercapture'||e.target===root))end()});
- root.addEventListener('pointerleave',()=>{if(!drag?.held)end()});
+ root.addEventListener('lostpointercapture',lost);
+ root.addEventListener('pointerleave',e=>{if(drag?.id===e.pointerId&&!drag.held&&drag.touchId==null)end()});
+ // Keep the original touch as the owner, even if a WebView cancels pointer
+ // capture when the finger crosses the scroll shell. Normal swipes stay native.
+ root.addEventListener('touchstart',e=>{
+  if(e.touches.length!==1)return;
+  const touch=e.changedTouches[0];
+  if(!drag)begin(itemAt(e),touch,null);
+  if(drag&&drag.touchId==null)drag.touchId=touch.identifier;
+ },{passive:true});
+ function finger(e){return drag?.touchId!=null&&Array.from(e.changedTouches).find(t=>t.identifier===drag.touchId)}
+ root.addEventListener('touchmove',e=>{
+  const point=finger(e);if(!point)return;
+  if(drag.held&&e.cancelable)e.preventDefault();
+  track(point);
+ },{passive:false,capture:true});
+ root.addEventListener('touchend',e=>{
+  if(!finger(e))return;
+  if(drag.held&&e.cancelable)e.preventDefault();
+  drop();
+ },{passive:false,capture:true});
+ root.addEventListener('touchcancel',e=>{if(finger(e))end()},true);
  root.addEventListener('contextmenu',e=>{if(itemAt(e))e.preventDefault()});
  root.addEventListener('dragstart',e=>{if(itemAt(e))e.preventDefault()});
  root.addEventListener('click',e=>{
@@ -502,7 +610,7 @@ function bindHomeOrder(root){
   e.preventDefault();e.stopImmediatePropagation();if(bar&&!saving)pick(el);
  },true);
  root.addEventListener('keydown',e=>{
-  if(bar&&e.key==='Escape'&&!saving){home();return}
+  if(bar&&e.key==='Escape'&&!saving){end();home();return}
   const el=itemAt(e);if(el&&e.altKey&&['ArrowUp','ArrowDown'].includes(e.key)&&valid()&&!saving){
    e.preventDefault();start(el);bar.querySelector(e.key==='ArrowUp'?'[data-back]':'[data-next]').click();el.focus();
   }

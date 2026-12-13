@@ -1085,7 +1085,14 @@ dialog[data-book-details] :is(.insurance-evidence,.reading-history-card) p{margi
 .home-ordering :is([data-summary],[data-home-tile],[data-home-row]):nth-child(even){animation-delay:-.18s}
 .home-ordering [data-home-row]>*{pointer-events:none}
 .home-ordering .order-selected{outline:3px solid var(--green);animation:none}
-.home-ordering .order-moving{opacity:.65;cursor:grabbing}
+#app .classic-dashboard.home-ordering>.order-moving{
+ position:fixed;inset:0 auto auto 0;grid-column:auto!important;z-index:40;
+ box-sizing:border-box;width:var(--drag-w)!important;height:var(--drag-h)!important;
+ transform:translate3d(var(--drag-x),var(--drag-y),0);transition:none;animation:none;
+ pointer-events:none;cursor:grabbing;opacity:.9;box-shadow:0 5px 16px #0003
+}
+.home-order-slot{pointer-events:none;border-radius:8px;background:color-mix(in srgb,var(--green) 10%,transparent)}
+.home-ordering{overflow-anchor:none}
 @keyframes home-wiggle{from{rotate:-.65deg}to{rotate:.65deg}}
 @media(prefers-reduced-motion:reduce){.home-ordering :is([data-summary],[data-home-tile],[data-home-row]){animation:none}}
 #app .backup-actions:has(>#export){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:25rem;margin:6px auto;align-items:stretch}
@@ -1256,7 +1263,7 @@ html:not(.native-app) body:has(#nav:not(:empty)) #app :is(.profile-edit-footer,.
 #app .home-layout>[data-home-tile][data-column="2"]{grid-column:3/span 2}
 #app .home-layout>[data-home-tile][data-column="3"]{grid-column:5/span 2}
 #app .home-layout>[data-home-tile] :is(.dash-icon,strong){margin:0}
-#app .classic-dashboard.home-ordering>.home-order-bar{display:flex;flex-wrap:wrap;top:var(--pinned-header-height,0px);gap:3px;z-index:16}
+#app .classic-dashboard.home-ordering>.home-order-bar{display:flex;flex-wrap:wrap;top:var(--ttc-main-header-height,0px);gap:3px;z-index:16}
 #app .home-order-bar button{font-size:.77rem!important;min-width:28px;padding:4px 6px!important}
 #app .home-ordering :is(.drop-before,.drop-after){outline:2px dashed var(--green)}
 #app .home-ordering .drop-before{box-shadow:0 -4px var(--gold)}

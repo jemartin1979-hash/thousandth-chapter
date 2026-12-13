@@ -24,6 +24,9 @@ jobs:
       - run: npm run build
       - id: browsers
         run: npx playwright install --with-deps chromium webkit
+      - name: Check Home drag across scrolling screens
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+        run: node scripts/test-home-edge-scroll-browser.cjs
       - name: Check 1.23.4 layouts and permission dialogs
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         run: node scripts/test-beta-1234-browser.cjs

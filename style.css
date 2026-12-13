@@ -989,3 +989,15 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 #app #testerPlan[hidden]{display:none!important}
 #app .score-panel>.row{justify-content:center!important}
 #app .score-panel #healthVerify{flex:none;width:auto}
+#app .genre-line{grid-template-columns:minmax(0,40%) 1fr max-content;font-size:.88rem}
+#app .genre-line strong{white-space:nowrap}
+#app .year-books-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+#app .year-books-grid strong{font-size:.78rem}
+#app .goal-card .stat{font-size:1.15rem;font-weight:700}
+#app .goal-card :is(#ownershipForm,#annualForm,.goal-controls) :is(input,select){height:32px!important;min-height:32px!important;padding:3px 6px!important}
+#app .goal-card :is(#annualForm,#ownershipForm) button{height:26px!important;min-height:26px!important;padding:1px 8px!important}
+#app .admin-picker{top:var(--pinned-header-height,0px)}
+#app .account-title{box-sizing:border-box}
+#app .reading-panel>.row{gap:4px;font-size:.88rem}
+#app .audit-summary{display:flex;justify-content:space-between;flex-wrap:wrap;font-size:.83rem;gap:3px}
+#app .score-panel .check{font-size:.85rem;margin:4px 0}

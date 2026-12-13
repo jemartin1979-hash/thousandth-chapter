@@ -20,7 +20,7 @@ for(const engine of [chromium,webkit]){
  assert.equal(await page.locator('.completed-date').count(),1);
  for(const width of [320,375,768]){
   await page.setViewportSize({width,height:750});
-  const layout=await page.evaluate(()=>['#year','#bookGoal','#annualForm button'].map(s=>{const b=document.querySelector(s).getBoundingClientRect();return [b.y,b.right]}));
+  const layout=await page.evaluate(()=>['#year','#bookGoal','#annualForm button'].map(s=>{const b=document.querySelector(s).getBoundingClientRect();return [b.y+b.height/2,b.right]}));
   assert.ok(layout.every(([y,r])=>Math.abs(y-layout[0][0])<3&&r<=width),JSON.stringify(layout))
  }
  const click=name=>page.getByRole('button',{name,exact:true}).click();

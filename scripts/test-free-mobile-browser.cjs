@@ -209,6 +209,14 @@ async function run(engine,platform){
       return {data:{savedIsbnScans:issued.length}};
      }
      if(name==='ttcCatalogLookup')return {data:{books:[]}};
+     if(name==='ttcCatalogReview'&&data.action==='access')return {data:{trusted:false}};
+     if(name==='ttcCatalogPropose'){
+      const allowed=['isbn','title','author','genre','format','publisher','published','pages','durationMinutes','narrator','series','boxedSet','volume','language','edition'];
+      if(Object.keys(data).join()===(data.checkOnly===true?'editions,checkOnly':'editions')&&Array.isArray(data.editions)&&data.editions.length<=20&&
+         data.editions.every(r=>r.title&&r.author&&r.isbn&&Object.keys(r).every(k=>allowed.includes(k))))
+       return {data:{processed:data.editions.length,matches:data.editions.map(()=>null)}};
+      cloudCalls.push('Invalid catalog contribution');throw Error('Personal information in catalog request');
+     }
      if(name==='betaAdministration')return {data:{}};
      cloudCalls.push(name);throw Error('Unexpected function');
     }}

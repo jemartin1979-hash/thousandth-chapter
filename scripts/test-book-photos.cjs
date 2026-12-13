@@ -40,7 +40,7 @@ assert.ok(image.data[(w*45+15)*4]>158);
 assert.equal(image.data[(w*45+99)*4],224);
 console.log('PASS: perspective edges, full-frame fallback, signature crop, shadow reduction');
 
-const catalog=vm.createContext({URL,Promise,console,validISBN:s=>s.length===13,cleanISBN:s=>s,normISBN:s=>s});
+const catalog=vm.createContext({TTC_GOOGLE_BOOKS_API_KEY:'fixture',URL,Promise,console,validISBN:s=>s.length===13,cleanISBN:s=>s,normISBN:s=>s});
 vm.runInContext(source.slice(source.indexOf('function catalogCoverURL('),source.indexOf('function googleBook(')),catalog);
 const url='https://books.google.com/books/content?id=n4r70QEACAAJ&printsec=frontcover&img=1&zoom=5';
 assert.equal(catalog.bestGoogleCover({thumbnail:url,large:'http://books.google.com/large'}),'https://books.google.com/large');

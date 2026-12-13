@@ -77,6 +77,7 @@ const context = vm.createContext({
     'User-Agent': 'TheThousandthChapter/'+require('../package.json').version+' (support@thethousandthchapter.com)', Accept: 'application/json'
   }}) : fixture
 });
+if(!live)context.TTC_GOOGLE_BOOKS_API_KEY='fixture-key';
 vm.runInContext(search, context);
 async function lookup(q, mode, author) {
   calls.length = 0;

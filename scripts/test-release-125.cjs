@@ -3,7 +3,7 @@ const src=fs.readFileSync('app.js','utf8'),css=fs.readFileSync('style.css','utf8
 const segment=src.slice(src.indexOf('function cleanISBN('),src.indexOf('let scanIdle='));
 function elem(){return {children:[],isConnected:true,textContent:'',set innerHTML(x){this.html=x;this.children=[]},get innerHTML(){return this.html},append(x){this.children.push(x)},setAttribute(k,v){this[k]=v},scrollIntoView(){}}}
 const out=elem();let calls=[],failOL=false;
-const ctx={lookupSequence:0,$:()=>out,known:()=>false,today:()=>'',esc:x=>String(x??''),cover:()=>'',normalizedGenre:x=>x,rapidActive:false,rapid:{review:0},rapidSummary(){},editBook(){},quickReview(){},document:{createElement:elem},URL,Promise,AbortController,clearTimeout,setTimeout,fetch:async url=>{
+const ctx={TTC_GOOGLE_BOOKS_API_KEY:'fixture',lookupSequence:0,$:()=>out,known:()=>false,today:()=>'',esc:x=>String(x??''),cover:()=>'',normalizedGenre:x=>x,rapidActive:false,rapid:{review:0},rapidSummary(){},editBook(){},quickReview(){},document:{createElement:elem},URL,Promise,AbortController,clearTimeout,setTimeout,fetch:async url=>{
  const u=new URL(url);calls.push(u);
  let d;
  if(u.hostname==='www.googleapis.com'){

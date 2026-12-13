@@ -1,6 +1,6 @@
 # Community Catalog And Book Linking
 
-**Status:** The catalog-first interaction below is agreed. Matching, storage, and contribution contracts are proposed implementation details. This document does not mean the feature is implemented or live.
+This work pairs the app changes in `fix/isbn-cover-recovery` with the Firebase functions in `fix/catalog-isbn-sources`. It is a development candidate. Deploy and test the server functions before distributing the matching app build.
 
 ## Library Score
 
@@ -9,10 +9,10 @@ Keep the five scoring fields: **Title, Author(s), Valid ISBN, Genre / Categories
 ## Agreed Add-Book Flow
 
 1. When a user enters or scans an ISBN, validate it and normalize equivalent ISBN-10 and ISBN-13 values.
-2. **First check the app's shared catalog** for that exact edition identifier.
+2. Check authorized shared libraries and then TTC Catalog for that edition before querying external providers.
 3. If a suitable candidate exists, show its title, author, available cover, and useful edition details under **Is This Your Book?**
 4. Present **Yes** in green and **No** in red. Preserve the app's muted treatment for disabled controls.
-5. **Yes:** use the accepted book details, then run online enrichment for missing bibliographic information.
+5. **Yes** accepts the book details and links a confirmed TTC edition. Recover the cover in the background if needed.
 6. **No:** continue the existing normal online lookup for the entered ISBN. Do not repeatedly present the rejected shared-catalog candidate during the same add session.
 7. **No Catalog Match:** continue normal online lookup without a confirmation interruption.
 8. **Catalog Error Or Timeout:** fall back to normal online lookup without losing the ISBN or other entered information. If offline, preserve the existing offline/manual-entry path.
@@ -59,31 +59,26 @@ Multiple verified editions may link to one catalog book. Keep boxed sets, omnibu
 
 The server owns confirmed edition/book links. A client-editable `workId`, `verified` flag, or title/author hash is not authority to merge records or publish ratings. User confirmation accepts details for that user's copy; it does not authorize a global catalog merge.
 
-Re-evaluate links when identifying information changes. Personal progress changes do not change book identity. Do not merge or remove private copy records as part of catalog linking.
+Keep the confirmed edition link even if a reader customizes the title, author, page count, genre, ISBN or cover. Book Matching allows an explicit unlink or correction. An unlinked copy stays unlinked until the reader chooses another match. Never merge or remove private copies as part of catalog linking.
 
-## Shared Bibliographic Data
+## Automatic contributions
 
-Use a separate shared catalog, not cross-user reads of private libraries. Contribution must be optional and distinct from participation in Community Ratings. Do not automatically migrate or publish existing private book records.
+All approved, verified accounts, including Free, contribute eligible editions when the updated app opens online, after imports and as books change. There is no contribution switch. The client processes its own library in the background in groups of up to 20. A valid ISBN, title and author are required. Demo copies and other people's connected copies are skipped. Free personal libraries remain on the device. New and existing readers see a catalog disclosure.
 
-The proposed field allowlist is:
+The app and the server both select only ISBN, title, author, genre, format, publisher, publication date, series, boxed set, volume, language, edition and page count. Audiobooks use narrator and duration in minutes in place of pages. Personal cover photos, ratings, account details, ownership, purchase data, reading history, notes and private copy IDs have no place in the shared record. Public provider cover references go through separate validation. Never place personal notes in a bibliographic field.
 
-- Title and structured author names.
-- Valid ISBNs and verified edition identifiers.
-- Publisher, publication date with precision, page count, language, format, and edition statement.
-- Bibliographic series/volume and genre/categories.
-- Public catalog cover references when available and suitable for reuse.
+Matching uses normalized ISBN, title and author and checks for conflicting format, edition, language, volume, pages, narrator and duration. ISBN-10 and equivalent ISBN-13 count as one edition. A confirmed match links to the private copy. Personal edits leave both the public master and the link intact. Per-account device storage remembers pending submissions and links. Pending editions are rechecked in batches at the next indexing pass after 24 hours. This read-only check cannot add confirmations.
 
-Do not copy ownership, reading status, personal ratings, notes, shelves, custom collection names, purchase details, valuations, receipts, signatures, uploaded personal photos, or contributor identity into catalog responses. Do not reintroduce the removed Description field in the book editor/details interface.
+## Publication and review
 
-Validate and project contributions on the server with the allowlist. Do not spread arbitrary properties from a private book document into a shared record. Suggestions from one user must not immediately overwrite established catalog information or other readers' private entries.
+- The owner manages Trusted Contributor access for a verified account under **Admin Panel → App Access → Catalog Access**. Trusted contributors can publish directly and review proposals in their own Account section. They cannot grant privileges. The owner also reviews under **Admin Panel → TTC Catalog**. Publication and review check the live role on the server.
+- An ordinary submission with a format and positive page count or audio duration publishes automatically when five different approved accounts submit identical normalized bibliographic fields. This measures agreement across accounts. Copies, devices, sync retries and submission retries from one account count once.
+- The private review queue stores a distinct one-way confirmation code for each account and proposal combination. It clears the codes on a decision. The server authenticates the account and keeps reviewer access separately. Neither reviewer responses nor published catalog records include the submitter's identity or codes.
+- An owner or trusted reviewer can publish or reject a pending edition before five confirmations. Repeating a rejected submission cannot automatically publish it. A conflicting ISBN cannot replace an already published edition. Resolving conflicts against an existing master still requires separate reconciliation.
 
-## Provenance And Independent Evidence
+## Source and cover recovery
 
-Retain source, retrieval/revision information, and source lineage for each proposed value. Preserve alternatives when sources disagree.
-
-Title and author filled from one ISBN result are details from that same source, not three independent confirmations. Likewise, fifty readers who accepted one shared-catalog record are not fifty independent confirmations of its accuracy.
-
-Keep copied values associated with their originating catalog revision. Separate independent corrections and externally corroborated evidence from adoption counts. Public responses may identify a public catalog source or say **Community Catalog**, but must not reveal which reader owns or contributed a book.
+Check available external sources on a miss. A build without a Google Books API key uses the public Google Books feed, and a configured build backs off on quota errors. Open Library and Crossref can supply edition details. Crossref must identify a whole book and the exact ISBN. Cover recovery checks alternate images including Open Library and Penguin Random House. Reject tiny, unreadable and recognized placeholder images. A manual photo takes precedence. The first validated image can unblock saving while optional higher resolutions load. Saving is allowed after a four-second wait even if no image has been validated.
 
 ## Community Ratings
 
@@ -99,20 +94,6 @@ Ratings attach to a confirmed catalog-book identity, allowing appropriately link
 
 The five-reader display minimum is separate from both the five Library Score fields and book-matching evidence.
 
-## Current Application Gaps
+## Remaining work
 
-- `app.js` already has ISBN validation/canonicalization and Google Books/Open Library adapters. The add flow does not currently query a server-backed shared bibliographic catalog.
-- `googleBook()` retains a Google volume identifier; it is not an application-owned work identity.
-- `verifiedEdition()` retains an edition key but does not retain a canonical work mapping.
-- The search form of `openLibraryBook()` can place `first_publish_year` into `published`; date provenance must be clarified before using it as edition-matching evidence.
-- Community Rating currently displays availability text; secure contribution consent, canonical work resolution, and live aggregation remain pending.
-- Confirmed catalog links, contribution validation, field provenance, and dedicated access controls still need implementation. Existing private-book fields must not be trusted as server verification.
-
-## Implementation Order
-
-1. Define and verify comparison outcomes, provenance, and edition/book contracts with representative fixtures.
-2. Implement catalog-first reads and the **Is This Your Book?** confirmation/fallback flow.
-3. Add safe missing-field enrichment, optional allowlisted contributions, and conflict review.
-4. Add confirmed work links and optional Community Rating contributions, then validate privacy and aggregate behavior before distribution.
-
-Owner decision: retire Facebook login permanently after checking that existing accounts retain another usable method. Replacement-price lookup remains a priority before public launch, but must remain disabled until the provider setup and delivered-price verification succeed. This design concerns bibliographic identification and enrichment; it does not activate shared catalog reads or rating contributions.
+Automatic links identify specific editions. Combining editions of one work, resolving ambiguous or ISBN-less copies, and enabling live Community Rating aggregation are separate work. Confirm the catalog deployment, trusted account selection and device tests before beta distribution.

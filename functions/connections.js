@@ -11,6 +11,9 @@ const publicRevision=b=>digest(JSON.stringify([b?.format??null,...CONTRIBUTOR_FI
 const FIELDS=['title','author','isbn','publisher','published','pages','narrator','durationMinutes','genre','series','boxedSet','volume','language','edition','format','description','owned','tbr','wishlist','signed','firstEdition','arc','cover','added','updatedAt','coverZoom','coverX','coverY'];
 function projectBook(book,collections){
  const result={},held=book.owned===true&&!book.borrowed;
+ // The owner's Currently Reading permission covers the badge, never
+ // page positions, listening times, percentages or reading history.
+ if(collections.includes('readingStatus')&&book.status==='Reading')result.sharedReading=true;
  for(const k of FIELDS){
   if(!applicable(book,k)||!held&&['signed','firstEdition','arc'].includes(k))continue;
   if(COLLECTIONS.includes(k)){if(collections.includes(k))result[k]=k==='owned'?held:book[k]===true;continue}
@@ -209,7 +212,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
     }
     const prefs=await tx.get(db.doc('users/'+row.ownerUid+'/preferences/library'));
     const books=await Promise.all(docs.map(async d=>{
-     const b=d.data(),out=projectBook(b,selected);out.sharedRecordId=d.id;
+     const b=d.data(),out=projectBook(b,row.collections);out.sharedRecordId=d.id;
      if(grant)out.sharedSyncKey=key(d.id);
      if(!out.updatedAt&&typeof d.updateTime?.toDate==='function')out.updatedAt=d.updateTime.toDate().toISOString();
      if(row.role==='contributor'){out.sharedBookId=d.id;out.sharedRevision=publicRevision(b)}

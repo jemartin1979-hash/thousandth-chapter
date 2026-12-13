@@ -5,6 +5,21 @@ const id='a'.repeat(64);
 const photo='data:image/jpeg;base64,/9j/4AAQSkZJRg==';
 const rec={title:'Book',owned:true,cover:photo,coverZoom:1.3,coverX:30,coverY:40,notes:'private',signaturePhoto:'private',rating:5,price:10,readings:[]};
 const result=projectBook(rec,['owned']);
+const {selectHomeSharedBooks}=require('../functions-push/connections');
+const active={...rec,status:'Reading',added:'2026-12-01',currentPage:72,listeningMinutes:145,listeningPercent:42,sharedReading:true,readingStatus:true};
+for(const canShare of [true,false]){
+ const inventory=projectBook(active,canShare?['owned','readingStatus']:['owned']);
+ const recent=selectHomeSharedBooks([active],'recent',6,canShare).books[0];
+ for(const book of [inventory,recent]){
+  assert.equal(book.sharedReading,canShare?true:undefined);
+  for(const key of ['status','readingStatus','notes','currentPage','listeningMinutes','listeningPercent','readings'])
+   assert(!Object.hasOwn(book,key));
+ }
+}
+const finished={...active,status:'Finished'};
+assert.equal(projectBook(finished,['readingStatus']).sharedReading,undefined);
+assert.equal(selectHomeSharedBooks([finished,active],'reading',6).books.length,1);
+assert.equal(selectHomeSharedBooks([active],'reading',6,false).books.length,0);
 assert.equal(result.cover,photo);
 assert.equal(result.coverZoom,1.3);assert.equal(result.coverX,30);assert.equal(result.coverY,40);
 for(const k of ['notes','signaturePhoto','rating','price','readings'])assert(!Object.hasOwn(result,k));

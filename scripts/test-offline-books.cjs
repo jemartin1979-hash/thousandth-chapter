@@ -108,6 +108,78 @@ function state(owner='a'){return disk.get('offline-v1:'+owner)}
  sdk.getDocsFromServer=async(...args)=>{pulls++;return fetchBooks(...args)};
  await run('refreshCloud()');assert.equal(badge.textContent,'Synced');assert.equal(pulls,1);
  await run('refreshCloud()');assert.equal(pulls,1,'no extra reads on a healthy account');
+ // Two failures used to consume the Account page's only chance at recovery.
+ const normalRead=sdk.getDocsFromServer;
+ const denied=()=>{throw Object.assign(Error('Read denied'),{code:'permission-denied'})};
+ sdk.getDocsFromServer=denied;
+ await run('refreshCloud(true)');assert.equal(badge.textContent,'Disconnected');
+ await run('refreshCloud()');assert.equal(badge.textContent,'Disconnected');
+ sdk.getDocsFromServer=normalRead;
+ await run('refreshCloud()');assert.equal(badge.textContent,'Synced','Account must retry after a second failure');
+ const recoveredPulls=pulls;
+ await run('refreshCloud()');assert.equal(pulls,recoveredPulls,'no polling of a healthy Account page');
+ // A foreground transient read failure recovers before declaring the device disconnected.
+ let attempts=0;const during=[];
+ sdk.getDocsFromServer=async ref=>{
+  attempts++;during.push(badge.textContent);
+  if(attempts===1)throw Object.assign(Error('Temporary failure'),{code:'unavailable'});
+  return normalRead(ref)
+ };
+ await run('refreshCloud(true)');
+ assert.deepEqual(during,['Synced','Synced']);assert.equal(badge.textContent,'Synced');
+ // A persistent outage still reports Disconnected. Background refresh does no work.
+ sdk.getDocsFromServer=async()=>{throw Object.assign(Error('Service down'),{code:'unavailable'})};
+ await run('refreshCloud(true)');assert.equal(badge.textContent,'Disconnected');
+ sdk.getDocsFromServer=normalRead;
+ ctx.document.hidden=true;
+ const whileHidden=pulls;
+ await run('refreshCloud()');assert.equal(pulls,whileHidden);assert.equal(badge.textContent,'Disconnected');
+ ctx.document.hidden=false;
+ await run('refreshCloud()');assert.equal(badge.textContent,'Synced');
+ // Firestore can lose its active target while the device sleeps.
+ let disabled=0,enabled=0,conflict=true;
+ sdk.disableNetwork=async()=>{disabled++};sdk.enableNetwork=async()=>{enabled++};
+ sdk.getDocsFromServer=async ref=>{
+  if(conflict){conflict=false;throw Object.assign(Error('Target ID already exists: 45'),{code:'already-exists'})}
+  return normalRead(ref);
+ };
+ await run('refreshCloud(true)');
+ assert.deepEqual([disabled,enabled,badge.textContent],[1,1,'Synced']);
+ // Do not replace a local draft or invalidate a selected book while a reading log is open.
+ ctx.document.querySelector=selector=>selector.includes('daily-body')?{}:null;
+ const beforeLog=pulls;
+ await run('refreshCloud(true)');assert.equal(pulls,beforeLog);
+ ctx.document.querySelector=()=>null;
+ // Confirm the network deadline has ended before local persistence starts.
+ ctx.inFlight=0;ctx.cacheDeadlines=[];
+ run(`
+  const originalDeadline=offlineDeadline,originalSnapshot=cacheSnapshot;
+  offlineDeadline=async(...args)=>{inFlight++;try{return await originalDeadline(...args)}finally{inFlight--}};
+  cacheSnapshot=async(...args)=>{cacheDeadlines.push(inFlight);return originalSnapshot(...args)};
+ `);
+ await run('refreshCloud(true)');
+ assert.deepEqual(ctx.cacheDeadlines,[0]);
+ run('offlineDeadline=originalDeadline;cacheSnapshot=originalSnapshot');
+ // Losing the foreground mid-request must not turn a sleeping app red.
+ sdk.getDocsFromServer=async()=>{ctx.document.hidden=true;throw Object.assign(Error('Paused'),{code:'offline-timeout'})};
+ await run('refreshCloud(true)');assert.equal(badge.textContent,'Synced');
+ ctx.document.hidden=false;
+ // A real offline signal is immediate. A successful refresh is required to recover.
+ ctx.navigator.onLine=false;await run('refreshCloud()');assert.equal(badge.textContent,'Disconnected');
+ ctx.navigator.onLine=true;run('status()');assert.equal(badge.textContent,'Disconnected');
+ sdk.getDocsFromServer=normalRead;
+ await run('refreshCloud()');assert.equal(badge.textContent,'Synced');
+ // A reader may open the log while a request is in flight. Its book must
+ // remain the exact same object so the save can check it for conflicts.
+ const priorBook=run('books[0]');
+ sdk.getDocsFromServer=async ref=>{
+  ctx.document.querySelector=selector=>selector.includes('daily-body')?{}:null;
+  return normalRead(ref)
+ };
+ await run('refreshCloud(true)');assert.strictEqual(run('books[0]'),priorBook);
+ ctx.document.querySelector=()=>null;
+ sdk.getDocsFromServer=normalRead;
+ console.log('PASS: repeated failures, foreground recovery, background pause, target restart and reading-log draft protection');
  console.log('PASS: two badge states, retry without flicker, failed queue, offline, recovery, owner change and account refresh');
  console.log('PASS: persisted per-account queue, offline reopen, reconnect, duplicate review and all resolution choices, safe retry, approval and storage failure');
 })().catch(e=>{console.error(e);process.exitCode=1});

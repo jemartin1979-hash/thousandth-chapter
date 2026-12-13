@@ -3139,7 +3139,11 @@ const clone=x=>JSON.parse(JSON.stringify(x));
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 // The account badge reflects the last confirmed result for this owner.
 // In-flight activity can update the detailed Home message without reporting an outage.
-let syncedOwner=null,accountRetryOwner=null;
+let syncedOwner=null;
+function needsCloudRecovery(){
+ return cloudReady&&!!cloudUser&&navigator.onLine!==false&&!offlineConflicts.size&&
+  (offlineCached||syncedOwner!==cloudUser.uid)
+}
 function status(s,{working=false}={}){
  if(s===undefined)return paintCloudStatus();
  cloudStatus=s;
@@ -3148,7 +3152,6 @@ function status(s,{working=false}={}){
  }else if(!working){
   syncedOwner=s==='Cloud synced'&&!pendingAdds.length?cloudUser.uid:null;
  }
- if(syncedOwner)accountRetryOwner=null;
  paintCloudStatus();
 }
 function paintCloudStatus(){
@@ -4159,7 +4162,17 @@ async function syncPendingBooks(){
   }
  }catch(e){if(networkFailure(e)){try{await offlineRecord(owner,r=>({...r,allowed:{}}))}catch{}}if(cloudUser?.uid===owner){offlineCached=networkFailure(e);status(networkFailure(e)?syncLabel():syncLabel()+' · cloud sync could not finish; retry when connected')}}finally{if(offlineSyncOwner===owner)offlineSyncOwner=null}
 }
-async function pullCloud(){const owner=cloudUser.uid,refs=cloudRefs(owner);const [a,b]=await Promise.all([sdk.getDocsFromServer(refs.books),sdk.getDocFromServer(refs.settings)]);const data={books:a.docs.map(d=>({...d.data(),id:d.id})).sort((x,y)=>String(x.added||'').localeCompare(String(y.added||''))),settings:{...defaults(),...(b.exists()?b.data():{})},hasSettings:b.exists()};if(cloudReady&&cloudUser?.uid===owner)await cacheSnapshot(owner,data);return data}
+async function fetchLibrarySnapshot(owner){
+ const refs=cloudRefs(owner);
+ const [a,b]=await Promise.all([sdk.getDocsFromServer(refs.books),sdk.getDocFromServer(refs.settings)]);
+ return {books:a.docs.map(d=>({...d.data(),id:d.id})).sort((x,y)=>String(x.added||'').localeCompare(String(y.added||''))),
+  settings:{...defaults(),...(b.exists()?b.data():{})},hasSettings:b.exists()};
+}
+async function pullCloud(){
+ const owner=cloudUser.uid,data=await fetchLibrarySnapshot(owner);
+ if(cloudReady&&cloudUser?.uid===owner)await cacheSnapshot(owner,data);
+ return data
+}
 function adopt(data){books=clone(mergePending(data.books,pendingAdds));settings=clone(data.settings);cloudBase={books:clone(books),settings:clone(settings)}}
 // Reading a fresh entitlement never replaces an open book or a local transfer.
 // The save path and the foreground timer can hit the same renewal boundary.
@@ -4224,8 +4237,32 @@ async function refreshMobileSubscription(force=false,reopen=()=>location.reload(
  return true;
 }
 
+// Only server reads use the connection deadline. A slow device cache should
+// neither signal an outage nor write an older snapshot after a timed-out read.
+async function refreshSnapshot(owner){
+ const read=()=>offlineDeadline(fetchLibrarySnapshot(owner));
+ try{return await read()}catch(error){
+  const restart=firestoreTargetConflict(error);
+  if((!restart&&!networkFailure(error))||error.code==='offline-timeout'||document.hidden||
+     navigator.onLine===false||!cloudReady||cloudUser?.uid!==owner)throw error;
+  // Recover the same stale Firestore targets handled by the save path.
+  if(restart&&sdk.disableNetwork&&sdk.enableNetwork){
+   const db=store;
+   try{await offlineDeadline(sdk.disableNetwork(db))}
+   finally{await offlineDeadline(sdk.enableNetwork(db))}
+  }else if(sdk.enableNetwork)await offlineDeadline(sdk.enableNetwork(store));
+  if(document.hidden||navigator.onLine===false||!cloudReady||cloudUser?.uid!==owner)throw error;
+  return read()
+ }
+}
+function refreshWouldInterruptEdit(){
+ if(modal.open&&!modal.dataset.bookDetails||document.querySelector('dialog[open] .daily-body'))return true;
+ const profile=document.querySelector('[data-profile-editor]');
+ return !!(profile&&!profile.hidden&&profile._hasUnsaved?.()||document.activeElement?.matches('input,textarea,select'))
+}
 let libraryRefreshDone=null;
 async function refreshCloud(force=false){
+ if(document.hidden)return;
  if(globalThis.Capacitor?.isNativePlatform?.()&&await refreshMobileSubscription(force))return;
  if(yearNow!==new Date().getFullYear()&&cloudReady&&tab==='home'&&!modal.open)render();
  if(!cloudReady||cloudBusy||!cloudUser)return;
@@ -4245,19 +4282,49 @@ async function refreshCloud(force=false){
  // Retry even if the user is on Add/Manage or has a dialog open. Do not
  // rerender a form or replace its in-progress inputs.
  await syncPendingBooks();
- if(!cloudReady||cloudBusy||offlineSyncOwner||!cloudUser||modal.open&&!modal.dataset.bookDetails)return;
- const profileEditor=document.querySelector('[data-profile-editor]');if(profileEditor&&!profileEditor.hidden&&profileEditor._hasUnsaved?.())return;
- // Allow one normal, guarded refresh after an unconfirmed save even if a
- // non-transport error left offlineCached false. No new timer or healthy-account reads.
- const recoveringOnAccount=tab==='more'&&moreTab==='account'&&(offlineCached||accountRetryOwner===cloudUser.uid);
- const active=document.activeElement;if(active?.matches('input,textarea,select')||!force&&!recoveringOnAccount&&profileComplete(settings.userProfile)&&(tab==='more'||tab==='add'))return;
+ if(!cloudReady||cloudBusy||offlineSyncOwner||!cloudUser||document.hidden||refreshWouldInterruptEdit())return;
+ // A failed refresh must not consume the last retry. The existing timer stops
+ // reading on the Account page as soon as this owner's sync is confirmed.
+ const recoveringOnAccount=tab==='more'&&moreTab==='account'&&needsCloudRecovery()&&!pendingAdds.length;
+ if(!force&&!recoveringOnAccount&&profileComplete(settings.userProfile)&&(tab==='more'||tab==='add'))return;
  const owner=cloudUser.uid;cloudBusy=true;
- if(recoveringOnAccount)accountRetryOwner=null;
  let finishRefresh;
  libraryRefreshDone=new Promise(resolve=>{finishRefresh=resolve});
- try{const data=await offlineDeadline(pullCloud());if(cloudUser?.uid!==owner||modal.open&&!modal.dataset.bookDetails)return;offlineCached=false;if(!profileComplete(data.settings.userProfile)){adopt(data);profileSetupScreen(cloudUser);return}const merged=mergePending(data.books,pendingAdds);if(!equal(merged,cloudBase.books)||!equal(data.settings,cloudBase.settings)){const detail=modal.open&&modal.dataset.bookDetails,prior=detail&&books.find(b=>b.id===detail),scroller=modal.querySelector('.book-scroll'),scroll=scroller?.scrollTop||0;adopt(data);render();if(detail&&modal.open&&modal.dataset.bookDetails===detail){const current=books.find(b=>b.id===detail);if(!current)closeModal();else if(!equalCanonical(prior,current)){viewBook(detail);modal.querySelector('.book-scroll').scrollTop=scroll}}}status(syncLabel())}catch(e){if(cloudUser?.uid===owner){offlineCached=networkFailure(e);if(!offlineCached&&!recoveringOnAccount)accountRetryOwner=owner;status(networkFailure(e)?syncLabel():'Cloud sync unavailable · local books retained');
- if(!globalThis.Capacitor?.isNativePlatform?.()&&String(e.code||'').endsWith('permission-denied'))await closeExpiredWebLibrary(owner);
- }}finally{
+ const current=()=>cloudReady&&cloudUser?.uid===owner;
+ try{
+  let data;
+  try{data=await refreshSnapshot(owner)}
+  catch(error){
+   if(!current())return;
+   if(!globalThis.Capacitor?.isNativePlatform?.()&&String(error.code||'').endsWith('permission-denied')){
+    await closeExpiredWebLibrary(owner);return
+   }
+   if(document.hidden&&networkFailure(error)&&navigator.onLine!==false)return;
+   offlineCached=networkFailure(error)||navigator.onLine===false;
+   status(offlineCached?syncLabel():'Cloud sync unavailable · local books retained');
+   return
+  }
+  if(!current()||document.hidden||refreshWouldInterruptEdit())return;
+  await cacheSnapshot(owner,data);
+  if(!current()||document.hidden||refreshWouldInterruptEdit())return;
+  offlineCached=navigator.onLine===false;
+  if(!profileComplete(data.settings.userProfile)){adopt(data);profileSetupScreen(cloudUser);return}
+  const merged=mergePending(data.books,pendingAdds);
+  if(!equal(merged,cloudBase.books)||!equal(data.settings,cloudBase.settings)){
+   const detail=modal.open&&modal.dataset.bookDetails,prior=detail&&books.find(b=>b.id===detail);
+   const scroll=modal.querySelector('.book-scroll')?.scrollTop||0;
+   adopt(data);render();
+   if(detail&&modal.open&&modal.dataset.bookDetails===detail){
+    const book=books.find(b=>b.id===detail);
+    if(!book)closeModal();
+    else if(!equalCanonical(prior,book)){viewBook(detail);modal.querySelector('.book-scroll').scrollTop=scroll}
+   }
+  }
+  status(syncLabel())
+ }catch(error){
+  // A local view failure is not a network failure.
+  console.warn('Could not update the library view',error?.code||error?.name)
+ }finally{
   if(cloudUser?.uid===owner)cloudBusy=false;
   libraryRefreshDone=null;
   finishRefresh();
@@ -4291,7 +4358,7 @@ async function cloudSave(scanBookId=null){
  await recover({restartWatch});
  retried=true;
  await saveTransaction();
-}if(cloudUser?.uid===owner){offlineCached=false;if(settingChanged)settings=clone(mergedPreferences);await cacheSnapshot(owner,{books,settings,hasSettings:true});cloudBase={books:clone(books),settings:clone(settings)};status(syncLabel())}}catch(e){if(cloudUser?.uid===owner){if(networkFailure(e))offlineCached=true;else if(!pendingAdds.length)accountRetryOwner=owner;status(pendingAdds.length?syncLabel():'Not Synced')}throw e}finally{if(cloudUser?.uid===owner)cloudBusy=false}}
+}if(cloudUser?.uid===owner){offlineCached=false;if(settingChanged)settings=clone(mergedPreferences);await cacheSnapshot(owner,{books,settings,hasSettings:true});cloudBase={books:clone(books),settings:clone(settings)};status(syncLabel())}}catch(e){if(cloudUser?.uid===owner){if(networkFailure(e))offlineCached=true;status(pendingAdds.length?syncLabel():'Not Synced')}throw e}finally{if(cloudUser?.uid===owner)cloudBusy=false}}
 function equalCanonical(a,b){const norm=x=>Array.isArray(x)?x.map(norm):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,norm(x[k])])):x;return equal(norm(a),norm(b))}
 function mergePreferenceChanges(base,local,remote,path=[]){
  const copy=x=>x===undefined?undefined:clone(x);
@@ -4937,7 +5004,9 @@ function freeManagePanel(){
   if(await commit())toast('Appearance saved','success');else settings=old;
  };
 }
-function cloudPanel(){const panel=document.createElement('div');panel.className='card';panel.innerHTML='<h3>Cloud Account</h3><div class="account-status-row"><span id="cloudStatus" class="connection-status status-neutral" role="status"></span><button id="cloudLogout" class="secondary">Sign Out</button></div><small id="cloudEmail"></small>'+(legacy?.books?.length?'<button id="cloudImport" data-confirm-action>Import existing local books ('+legacy.books.length+')</button><p class="muted">Original device records are retained as a safety backup.</p>':'');$('#app').prepend(panel);$('#cloudEmail').textContent=cloudUser.email||'';if(typeof addBillingButton==='function')addBillingButton(panel);const methods=document.createElement('div');panel.append(methods);providerControls(methods,true);status();const account=cloudUser?.uid;const active=auth?.currentUser;if(account&&active?.uid===account&&typeof sdk.reload==='function')void sdk.reload(active).then(()=>{if(panel.isConnected&&cloudUser?.uid===account&&auth?.currentUser?.uid===account)providerControls(methods,true,false)}).catch(error=>console.warn('Linked sign-in methods will retry on account refresh',error));$('#cloudLogout').onclick=async()=>{if(cloudBusy)return;if(confirm(pendingAdds.length?'Sign out? Unsynced books stay on this device and will sync when you sign back into this account.':'Sign out of the cloud library?'))await signOutWithPush()};if($('#cloudImport'))$('#cloudImport').onclick=importLegacy}
+function cloudPanel(){const panel=document.createElement('div');panel.className='card';panel.innerHTML='<h3>Cloud Account</h3><div class="account-status-row"><span id="cloudStatus" class="connection-status status-neutral" role="status"></span><button id="cloudLogout" class="secondary">Sign Out</button></div><small id="cloudEmail"></small>'+(legacy?.books?.length?'<button id="cloudImport" data-confirm-action>Import existing local books ('+legacy.books.length+')</button><p class="muted">Original device records are retained as a safety backup.</p>':'');$('#app').prepend(panel);$('#cloudEmail').textContent=cloudUser.email||'';if(typeof addBillingButton==='function')addBillingButton(panel);const methods=document.createElement('div');panel.append(methods);providerControls(methods,true);status();
+ panel._recoverSync=()=>{if(needsCloudRecovery()&&!cloudBusy&&!offlineSyncOwner)void refreshCloud()};
+ const account=cloudUser?.uid;const active=auth?.currentUser;if(account&&active?.uid===account&&typeof sdk.reload==='function')void sdk.reload(active).then(()=>{if(panel.isConnected&&cloudUser?.uid===account&&auth?.currentUser?.uid===account)providerControls(methods,true,false)}).catch(error=>console.warn('Linked sign-in methods will retry on account refresh',error));$('#cloudLogout').onclick=async()=>{if(cloudBusy)return;if(confirm(pendingAdds.length?'Sign out? Unsynced books stay on this device and will sync when you sign back into this account.':'Sign out of the cloud library?'))await signOutWithPush()};if($('#cloudImport'))$('#cloudImport').onclick=importLegacy}
 // Native iOS uses bundled Firebase modules; no remote script imports or browser OAuth iframe at startup.
 async function firebaseModule(name){
  if(isIOSNative()||globalThis.TTCFirebaseModules){
@@ -5089,7 +5158,7 @@ async function closeExpiredWebLibrary(owner){
  try{await signOutAccount()}finally{if(!auth.currentUser)loginScreen(message)}
 
 }
-async function startCloud(){try{checkAndroidAtStartup();initializeIOSUpdates();initializeNativePush()}catch(e){console.warn("Optional update initialization failed",e)};if(!globalThis.Capacitor?.isNativePlatform?.()){refreshWebUpdate();window.addEventListener('focus',refreshWebUpdate)}try{db=await iosStartupDeadline(openDB(),'Opening local library');legacy=await iosStartupDeadline(read(),'Reading local library');if(!globalThis.Capacitor?.isNativePlatform?.()&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});const [a,b,c]=await iosStartupDeadline(Promise.all([firebaseModule('app'),firebaseModule('auth'),firebaseModule('firestore')]),'Loading Firebase modules');sdk={...a,...b,...c};const config=globalThis.TTC_TEST_CONFIG;if(!config?.projectId||config.projectId==='thousandth-chapter')throw Error('Version 1.7 requires a separate test Firebase project. Production library is protected.');const firebaseApp=a.initializeApp(config);await iosStartupDeadline(clearNativeIdentitySession(),'Clearing the previous native sign-in session');auth=isIOSNative()?b.initializeAuth(firebaseApp,{persistence:[b.browserLocalPersistence,b.indexedDBLocalPersistence]}):b.getAuth(firebaseApp);store=c.getFirestore(firebaseApp);initializeFeatureAvailability();const actionParams=new URLSearchParams(location.search);if(actionParams.has('mode')&&actionParams.has('oobCode')){await authActionScreen(actionParams);return}if(actionParams.has('share')){history.replaceState(null,'',location.pathname);}if(isIOSNative()){await iosStartupDeadline(auth.authStateReady(),'Checking your sign-in session')}else await b.setPersistence(auth,b.browserLocalPersistence);b.onAuthStateChanged(auth,async user=>{if(typeof armReadingPrompt==='function')armReadingPrompt(user);if(typeof closeDailyReading==='function')closeDailyReading();clearInterval(refreshTimer);webSubscriptionAccess=null;mobileAccess=null;cloudReady=false;cloudBusy=false;syncedOwner=accountRetryOwner=null;pendingAdds=[];offlineCached=false;offlineConflicts.clear();stopPushPreferences();pushMessage='';if(connectedCache)stopConnectedCache(!user||user.uid!==cloudUser?.uid);cloudUser=user;rapidActive=false;rapid={added:0,duplicates:0,review:0};if(user?.uid){try{const prior=JSON.parse(localStorage.getItem('ttc-rapid-progress:'+user.uid)||'null');if(prior&&['added','duplicates','review'].every(k=>Number.isSafeInteger(prior[k])&&prior[k]>=0)){rapid=prior}}catch{}}librarySource='own';libraryFilters={};listMode='owned';books=[];settings=defaults();cloudBase={books:[],settings:defaults()};if(modal.open)closeModal();if(enrollmentPending)return;if(!user){loginScreen(actionParams.has('share')?'Public library links are retired. Sign in to view libraries shared directly with your account.':'');return}$('#nav').innerHTML='';showStartupStatus();let savedState=null;try{if(!user.emailVerified&&user.email){verificationScreen(user);return}if(!globalThis.Capacitor?.isNativePlatform?.())await offlineDeadline(requireWebSubscription(user.uid));savedState=await offlineRecord(user.uid).catch(()=>null);if(cloudUser?.uid!==user.uid)return;pendingAdds=savedState?.pending||[];if(navigator.onLine===false)throw Object.assign(Error('Offline'),{code:'unavailable'});const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',user.uid)));const enrollment=access.exists()?(access.data().enabled===true?'accepted':'suspended'):await enrollAccount(user);if(enrollment==='pending'){pendingApprovalScreen(user);return}if(enrollment!=='accepted'){const message={closed:'Registration is closed. Contact the administrator.',suspended:'This account is suspended. Contact the administrator.',verify:'Verify your email before continuing.',pending:'Your access request is awaiting administrator approval. Sign in again after approval.',declined:'Your access request was declined. Contact the administrator.',unavailable:'Registration is temporarily unavailable. Contact the administrator.',unlisted:'This email is not on the approved tester list. Sign in with the email you used for testing, or contact the organizer.'}[enrollment]||'Access unavailable.';await signOutAccount();loginScreen(message);return}
+async function startCloud(){try{checkAndroidAtStartup();initializeIOSUpdates();initializeNativePush()}catch(e){console.warn("Optional update initialization failed",e)};if(!globalThis.Capacitor?.isNativePlatform?.()){refreshWebUpdate();window.addEventListener('focus',refreshWebUpdate)}try{db=await iosStartupDeadline(openDB(),'Opening local library');legacy=await iosStartupDeadline(read(),'Reading local library');if(!globalThis.Capacitor?.isNativePlatform?.()&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});const [a,b,c]=await iosStartupDeadline(Promise.all([firebaseModule('app'),firebaseModule('auth'),firebaseModule('firestore')]),'Loading Firebase modules');sdk={...a,...b,...c};const config=globalThis.TTC_TEST_CONFIG;if(!config?.projectId||config.projectId==='thousandth-chapter')throw Error('Version 1.7 requires a separate test Firebase project. Production library is protected.');const firebaseApp=a.initializeApp(config);await iosStartupDeadline(clearNativeIdentitySession(),'Clearing the previous native sign-in session');auth=isIOSNative()?b.initializeAuth(firebaseApp,{persistence:[b.browserLocalPersistence,b.indexedDBLocalPersistence]}):b.getAuth(firebaseApp);store=c.getFirestore(firebaseApp);initializeFeatureAvailability();const actionParams=new URLSearchParams(location.search);if(actionParams.has('mode')&&actionParams.has('oobCode')){await authActionScreen(actionParams);return}if(actionParams.has('share')){history.replaceState(null,'',location.pathname);}if(isIOSNative()){await iosStartupDeadline(auth.authStateReady(),'Checking your sign-in session')}else await b.setPersistence(auth,b.browserLocalPersistence);b.onAuthStateChanged(auth,async user=>{if(typeof armReadingPrompt==='function')armReadingPrompt(user);if(typeof closeDailyReading==='function')closeDailyReading();clearInterval(refreshTimer);webSubscriptionAccess=null;mobileAccess=null;cloudReady=false;cloudBusy=false;syncedOwner=null;pendingAdds=[];offlineCached=false;offlineConflicts.clear();stopPushPreferences();pushMessage='';if(connectedCache)stopConnectedCache(!user||user.uid!==cloudUser?.uid);cloudUser=user;rapidActive=false;rapid={added:0,duplicates:0,review:0};if(user?.uid){try{const prior=JSON.parse(localStorage.getItem('ttc-rapid-progress:'+user.uid)||'null');if(prior&&['added','duplicates','review'].every(k=>Number.isSafeInteger(prior[k])&&prior[k]>=0)){rapid=prior}}catch{}}librarySource='own';libraryFilters={};listMode='owned';books=[];settings=defaults();cloudBase={books:[],settings:defaults()};if(modal.open)closeModal();if(enrollmentPending)return;if(!user){loginScreen(actionParams.has('share')?'Public library links are retired. Sign in to view libraries shared directly with your account.':'');return}$('#nav').innerHTML='';showStartupStatus();let savedState=null;try{if(!user.emailVerified&&user.email){verificationScreen(user);return}if(!globalThis.Capacitor?.isNativePlatform?.())await offlineDeadline(requireWebSubscription(user.uid));savedState=await offlineRecord(user.uid).catch(()=>null);if(cloudUser?.uid!==user.uid)return;pendingAdds=savedState?.pending||[];if(navigator.onLine===false)throw Object.assign(Error('Offline'),{code:'unavailable'});const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',user.uid)));const enrollment=access.exists()?(access.data().enabled===true?'accepted':'suspended'):await enrollAccount(user);if(enrollment==='pending'){pendingApprovalScreen(user);return}if(enrollment!=='accepted'){const message={closed:'Registration is closed. Contact the administrator.',suspended:'This account is suspended. Contact the administrator.',verify:'Verify your email before continuing.',pending:'Your access request is awaiting administrator approval. Sign in again after approval.',declined:'Your access request was declined. Contact the administrator.',unavailable:'Registration is temporarily unavailable. Contact the administrator.',unlisted:'This email is not on the approved tester list. Sign in with the email you used for testing, or contact the organizer.'}[enrollment]||'Access unavailable.';await signOutAccount();loginScreen(message);return}
  if(globalThis.Capacitor?.isNativePlatform?.()&&await openMobileLibrary(user))return;
  const data=await offlineDeadline(pullCloud());if(cloudUser?.uid!==user.uid)return;const fresh=!data.hasSettings&&data.books.length===0&&(!access.exists()||access.data().joinedAt!=null);if(fresh||data.settings.onboardingComplete===false){const ref=cloudRefs().settings;await sdk.runTransaction(store,async tx=>{const current=await tx.get(ref);if(!current.exists())tx.set(ref,{libraryName:'My Personal Library',ownershipGoal:1000,goals:{},onboardingComplete:false})});if(cloudUser?.uid!==user.uid)return;const latest=await pullCloud();adopt(latest);if(!profileComplete(settings.userProfile)){profileSetupScreen(user);return}if(latest.settings.onboardingComplete===false){onboardingScreen(user);return}}else adopt(data);if(!profileComplete(settings.userProfile)){profileSetupScreen(user);return}await completeLibraryStartup(user)}catch(e){if(cloudUser?.uid!==user.uid)return;if(e.code==='subscription-web-required'){await closeExpiredWebLibrary(user.uid);return}if(globalThis.Capacitor?.isNativePlatform?.()&&networkFailure(e)){
   try{if(await openMobileLibrary(user,true))return}catch(reason){e=reason}
@@ -5205,7 +5274,7 @@ function profileAppearancePanel(){
   if(!profileAppearanceChanged(saved,next)){draft=clone(saved);fill();return true}
   const previous=settings;busy=true;d.querySelectorAll('input,select,button').forEach(el=>el.disabled=true);update();
   try{
-   if(cloudBusy||offlineSyncOwner||pendingAdds.length||offlineCached||navigator.onLine===false)throw Error('Connect And Complete Pending Sync Before Saving.');
+   if(cloudBusy||offlineSyncOwner||pendingAdds.length||navigator.onLine===false)throw Error('Connect And Complete Pending Sync Before Saving.');
    const edited=Object.fromEntries(Object.keys(next).filter(key=>!equalCanonical(next[key],saved[key])).map(key=>[key,next[key]]));settings={...settings,...edited};await cloudSave();
    if(!validOwner())return false;
    saved=profileAppearanceValues(settings,cloudUser);draft=clone(saved);fill();applyTheme(settings);document.querySelector('header small').textContent=settings.libraryName;toast('Changes Saved Successfully.','success');return true;
@@ -5432,7 +5501,10 @@ function organizeMore(){const app=$('#app'),cards=[...app.children].filter(x=>x.
  function dismissOutside(e){if(!rail.isConnected||!nav.contains(e.target)&&!menu.contains(e.target))toggleMenu(false)}
  function toggleMenu(open){nav.hidden=!open;menu.textContent=open?'Menu ▴':'Menu ▾';menu.setAttribute('aria-expanded',String(open));if(open)document.addEventListener('click',dismissOutside,true);else document.removeEventListener('click',dismissOutside,true)}
  menu.onclick=()=>toggleMenu(nav.hidden);rail.addEventListener('keydown',e=>{if(e.key==='Escape'&&!nav.hidden){toggleMenu(false);menu.focus();e.stopPropagation()}});
- function select(k){moreTab=k;if(h)h.textContent='Manage > '+(tabs.find(([key])=>key===k)?.[1]||'Account & Updates');cards.forEach(c=>{c.hidden=c.dataset.moreSection!==k});nav.querySelectorAll('button').forEach(b=>{const active=b.dataset.more===k;b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false')});if(k!=='profile')applyTheme();globalThis.TTCCollectionIntelligence?.mount?.(k==='health'?cards.find(c=>c.id==='collectionIntelligencePage'):null,rail);if(k==='sharing')refreshSharing();if(k==='beta')cards.find(c=>c.dataset.moreSection==='beta')?._loadBeta?.();if(k==='account'&&playDistribution&&isAndroidNative())refreshPlayOnAccount()}
+ function select(k){moreTab=k;if(h)h.textContent='Manage > '+(tabs.find(([key])=>key===k)?.[1]||'Account & Updates');cards.forEach(c=>{c.hidden=c.dataset.moreSection!==k});nav.querySelectorAll('button').forEach(b=>{const active=b.dataset.more===k;b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false')});if(k!=='profile')applyTheme();globalThis.TTCCollectionIntelligence?.mount?.(k==='health'?cards.find(c=>c.id==='collectionIntelligencePage'):null,rail);if(k==='sharing')refreshSharing();if(k==='beta')cards.find(c=>c.dataset.moreSection==='beta')?._loadBeta?.();if(k==='account'){
+  cards.find(c=>c._recoverSync)?._recoverSync();
+  if(playDistribution&&isAndroidNative())refreshPlayOnAccount()
+ }}
  function refreshSharing(){if(rail.isConnected&&moreTab==='sharing'&&!document.hidden&&!modal.open)cards.filter(c=>c.dataset.moreSection==='sharing').forEach(c=>c._loadConnections?.())}
  const sharingTimer=setInterval(()=>{if(!rail.isConnected){clearInterval(sharingTimer);document.removeEventListener('click',dismissOutside,true);window.removeEventListener('focus',refreshSharing);return}refreshSharing()},30000);window.addEventListener('focus',refreshSharing);
  nav.querySelectorAll('button').forEach(b=>b.onclick=()=>{const changed=moreTab!==b.dataset.more;if(changed&&typeof allowProfileNavigation==='function'&&!allowProfileNavigation(()=>b.click()))return;if(changed&&typeof allowNotificationNavigation==='function'&&!allowNotificationNavigation())return;const scrolled=changed&&app.getBoundingClientRect().top<0;if(changed)ttcRememberNavigation();if(b.dataset.more==='health')globalThis.TTCCollectionIntelligence?.resetSection?.();select(b.dataset.more);toggleMenu(false);menu.focus({preventScroll:true});if(scrolled)app.scrollIntoView({block:'start'})});select(moreTab==='intelligence'?'health':moreTab==='invitations'?'sharing':tabs.some(([k])=>k===moreTab)?moreTab:'account');if(moreTab==='health'&&healthScroll){healthScroll=false;$('#healthResults')?.scrollIntoView({block:'nearest'})}}
@@ -6408,8 +6480,10 @@ async function openReading(day,direct=false){
   b.onclick=()=>{if(!busy&&current())fn()};parent.append(b);return b
  }
  async function save(answer,book,updated){
+  if(libraryRefreshDone)await libraryRefreshDone;
   if(!current()||busy)return;
-  if(cloudBusy||navigator.onLine===false)return alert('Reconnect and retry. Your entry is still open.');
+  if(navigator.onLine===false)return alert('Reconnect and retry. Your entry is still open.');
+  if(cloudBusy)return alert('The library is saving. Try again in a moment. Your entry is still open.');
   if(book&&!books.includes(book))return alert('Library changed. Reopen the log to check this book.');
   const before=books,old=settings;
   busy=true;

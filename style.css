@@ -968,7 +968,7 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 .genre-line strong{text-align:right}
 .month-bars{display:grid;grid-template-columns:repeat(12,1fr);gap:3px;margin:6px 0;font-size:.85rem}
 .month-bars div{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px}
-.month-bars i{width:78%;background:var(--green);border-radius:2px 2px 0 0}
+.month-bars i{min-height:2px;width:78%;background:var(--green);border-radius:2px 2px 0 0}
 #goalContent .book{display:flex;gap:5px;align-items:center;padding:5px}
 #goalContent .book>span:has(strong){flex:1;min-width:0;overflow-wrap:anywhere}
 .completed-date{margin-left:auto;align-self:center;max-width:9ch;font-size:.82rem;text-align:right}

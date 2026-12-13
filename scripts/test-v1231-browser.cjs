@@ -17,6 +17,7 @@ for(const engine of [chromium,webkit]){
   commit=async()=>true;render=()=>goals();goals();
  });
  assert.equal(await page.locator('.month-bars i').count(),12);
+ assert.ok(await page.locator(".month-bars i").evaluateAll(bars=>bars.every(bar=>bar.offsetHeight===(bar.previousElementSibling.textContent==="0"?2:54))));
  assert.equal(await page.locator('.completed-date').count(),1);
  for(const width of [320,375,768]){
   await page.setViewportSize({width,height:750});

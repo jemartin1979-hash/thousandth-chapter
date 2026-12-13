@@ -20,6 +20,11 @@ for(const engine of [chromium,webkit]){
  assert.equal(await page.locator('.completed-date').count(),1);
  for(const width of [320,375,768]){
   await page.setViewportSize({width,height:750});
+  assert.equal(await page.locator('.year-books hr').count(),0);
+  for(const selector of ['#ownershipForm','#annualForm']){
+   assert.ok(await page.locator(selector+' button').evaluate(button=>button.getBoundingClientRect().bottom<=button.closest('.goal-card').querySelector('.stat').getBoundingClientRect().top));
+  }
+  assert.ok(await page.locator('.goal-card>h3,.year-books>h3').evaluateAll(headers=>headers.length>=3&&headers.every(h=>getComputedStyle(h).borderRadius==='6px')));
   const layout=await page.evaluate(()=>['#year','#bookGoal','#annualForm button'].map(s=>{const b=document.querySelector(s).getBoundingClientRect();return [b.y+b.height/2,b.right]}));
   assert.ok(layout.every(([y,r])=>Math.abs(y-layout[0][0])<3&&r<=width),JSON.stringify(layout))
  }

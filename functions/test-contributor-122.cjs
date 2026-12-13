@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {connectionHandler,publicRevision}=require('./connections');
+const {connectionHandler,publicRevision,projectBook}=require('./connections');
 const id='a'.repeat(64),bookId='book-1';
 const base={title:'A Good Book',author:'Original Author',owned:true,format:'Hardcover',notes:'PRIVATE',price:29.99,rating:4.5,signaturePhoto:'private'};
 const data=new Map([
@@ -32,6 +32,21 @@ const req=(uid,changes,revision=publicRevision(data.get('users/owner/books/'+boo
  await assert.rejects(service(req('guest',{notes:'exposed'})),{code:'invalid-argument'});
  await assert.rejects(service(req('guest',{owned:false})),{code:'invalid-argument'});
  await assert.rejects(service(req('guest',{title:'bad'},oldHash)),{code:'aborted'});
+ const path='users/owner/books/'+bookId;
+ for(const patch of [{durationMinutes:122},{narrator:'Reader'}])await assert.rejects(service(req('guest',patch)),{code:'invalid-argument'});
+ const paper=projectBook({...saved,pages:230,durationMinutes:122,narrator:'Obsolete'},['owned']);
+ assert.equal(paper.pages,230);assert.ok(!('durationMinutes' in paper)&&!('narrator' in paper));
+ const audio={...saved,format:'Audiobook',pages:230,listeningMinutes:61,listeningPercent:50,readings:[{daily:{}}]};
+ data.set(path,audio);
+ for(const patch of [{pages:50},{durationMinutes:-1},{durationMinutes:2.1},{durationMinutes:600000},{listeningMinutes:99},{listeningPercent:100}]){
+  await assert.rejects(service(req('guest',patch)),{code:'invalid-argument'});
+ }
+ assert.equal((await service(req('guest',{narrator:'Reader',durationMinutes:122}))).status,'updated');
+ const updated=data.get(path),shared=projectBook(updated,['owned']);
+ assert.equal(updated.listeningMinutes,61);assert.equal(shared.durationMinutes,122);assert.equal(shared.narrator,'Reader');
+ for(const key of ['pages','currentPage','listeningMinutes','listeningPercent','readings','notes'])assert.ok(!(key in shared));
+ await assert.rejects(service(req('guest',{durationMinutes:120},publicRevision(audio))),{code:'aborted'});
+ data.set(path,saved);
  await assert.rejects(service(req('owner',{title:'owner via guest endpoint'})),{code:'permission-denied'});
  data.set('libraryConnectionsV1/'+id,{...data.get('libraryConnectionsV1/'+id),role:'viewer'});
  await assert.rejects(service(req('guest',{title:'bad'})),{code:'permission-denied'});

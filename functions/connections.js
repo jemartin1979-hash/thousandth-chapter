@@ -5,12 +5,14 @@ const SHARING_SCOPES=['owned','tbr','wishlist','recent','readHistory','readingSt
 const COLLECTIONS=['owned','tbr','wishlist'];
 const loanLockId=(owner,id)=>digest(JSON.stringify([owner,id]));
 const eligibleForLoan=(b,selected)=>selected.includes('owned')&&b?.owned===true&&b.borrowed!==true&&b.lendable===true&&typeof b.title==='string'&&b.title.trim()&&!/audio|ebook|e-book|kindle|digital/i.test(b.format||'');
-const CONTRIBUTOR_FIELDS=['title','subtitle','author','publisher','published','pages','genre','language','edition'];
-const publicRevision=b=>digest(JSON.stringify(CONTRIBUTOR_FIELDS.map(k=>b?.[k]??null)));
-const FIELDS=['title','author','isbn','publisher','published','pages','genre','series','boxedSet','volume','language','edition','format','description','owned','tbr','wishlist','signed','firstEdition','arc','cover','added','updatedAt','coverZoom','coverX','coverY'];
+const CONTRIBUTOR_FIELDS=['title','subtitle','author','publisher','published','pages','narrator','durationMinutes','genre','language','edition'];
+const applicable=(book,k)=>/audio/i.test(book?.format||'')?k!=='pages':k!=='narrator'&&k!=='durationMinutes';
+const publicRevision=b=>digest(JSON.stringify([b?.format??null,...CONTRIBUTOR_FIELDS.map(k=>applicable(b,k)?b?.[k]??null:null)]));
+const FIELDS=['title','author','isbn','publisher','published','pages','narrator','durationMinutes','genre','series','boxedSet','volume','language','edition','format','description','owned','tbr','wishlist','signed','firstEdition','arc','cover','added','updatedAt','coverZoom','coverX','coverY'];
 function projectBook(book,collections){
  const result={};
  for(const k of FIELDS){
+  if(!applicable(book,k))continue;
   if(COLLECTIONS.includes(k)){if(collections.includes(k))result[k]=book[k]===true;continue}
   const value=book[k];
   if(k==='cover'){
@@ -137,7 +139,10 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
    const cleaned={};
    for(const k of keys){
     const value=changes[k];
-    if(k==='pages'){
+    if(k==='durationMinutes'){
+     if(!Number.isInteger(value)||value<0||value>599999)error('invalid-argument','Enter a valid audiobook duration.');
+     cleaned[k]=value;
+    }else if(k==='pages'){
      if(!Number.isInteger(value)||value<0||value>100000)error('invalid-argument','Enter a valid page count.');
      cleaned[k]=value;
     }else{
@@ -156,6 +161,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
     const current=snapshot.data();
     if(!selected.some(k=>current[k]===true))error('permission-denied','Book is not included in shared collections.');
     if(publicRevision(current)!==data.expectedRevision)error('aborted','Book details changed. Refresh the shared library before editing.');
+    if(keys.some(k=>!applicable(current,k)))error('invalid-argument','Use only fields for the selected book format.');
     const updated=Object.fromEntries(Object.entries(cleaned).filter(([k,v])=>current[k]!==v));
     if(!Object.keys(updated).length)return {status:'unchanged',revision:publicRevision(current)};
     const after={...current,...updated};

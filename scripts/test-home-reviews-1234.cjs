@@ -7,6 +7,7 @@ const code=[part('const $=s=>','let yearNow='),src.match(/^const media=.*$/m)[0]
  part('const defaultHomeTiles=', 'function homeTileCount('),
  part('function bookCompletionPercent(', 'function homeTileMarkup('),
  part('function sliderBookMarkup(', 'function homeCustomizationPanel('),
+ part('function connectedBookRow(', 'function createConnectedCache('),
  part('const badgeSymbols=', 'function showList(m)')].join('\n');
 function setup(){
  const book={id:'a',owned:true,format:'Audiobook',title:'Blue Castle',author:'L. M. Montgomery',notes:'<p>My thoughts</p>\n'.repeat(120),status:'Reading',listeningPercent:40};
@@ -26,7 +27,7 @@ test('Review stays separate, handles long text literally and restores focus',()=
  const trigger={closest:()=>({dataset:{book:'a'}}),isConnected:true,focus:opts=>{assert.ok(opts.preventScroll);focus++}};
  ctx.openBookThoughts({stopPropagation(){clicks++},preventDefault(){clicks++}},trigger);
  assert.equal(clicks,2);assert.ok(dialog.open);assert.equal(text.textContent,book.notes);
- assert.match(dialog.innerHTML,/Thoughts And Feelings/);assert.match(dialog.innerHTML,/Currently Listening/);
+ assert.match(dialog.innerHTML,/Thoughts And Feelings/);assert.match(dialog.innerHTML,/>Listening<small>40%/);assert.doesNotMatch(dialog.innerHTML,/Currently Listening/);
  assert.doesNotMatch(dialog.innerHTML,/My thoughts|Book Details|textarea|<input|Edit Book|Save/);
  close.onclick();assert.equal(focus,1);assert.ok(dialog.removed);
  assert.doesNotMatch(ctx.bookRow({...book,notes:'  '}),/thought-bubble/);
@@ -35,6 +36,17 @@ test('Reading and listening share a slider with independent bars. Empty selectio
  const {ctx,label,shelf,el}=setup();
  ctx.populateHomeShelves();
  assert.equal(label.textContent,'Currently Reading & Listening');
+ const badges=ctx.books.map(book=>ctx.bookCollectionPills(book)).join('');
+ assert.match(badges,/>Reading<small>72%/);
+ assert.match(badges,/>Listening<small>40%/);
+ assert.doesNotMatch(badges,/Currently (Reading|Listening)/);
+ ctx.shareChoices=[['readingStatus','Currently Reading']];
+ assert.match(ctx.connectedBookRow({readingStatus:true,format:'Audiobook'}),/>Listening<\/span>/);
+ assert.match(ctx.connectedBookRow({readingStatus:true,format:'Paperback'}),/>Reading<\/span>/);
+ assert.match(ctx.collectionPill('Currently Reading'),/>Reading<\/span>/);
+ assert.match(ctx.collectionPill('Currently Listening'),/>Listening<\/span>/);
+ assert.match(badges,/--book-percent:72%/);
+ assert.match(badges,/--book-percent:40%/);
  assert.match(shelf.innerHTML,/width:40%/);assert.match(shelf.innerHTML,/width:72%/);
  assert.equal(shelf.innerHTML.match(/slider-progress/g).length,2);
  assert.ok(shelf.innerHTML.indexOf('slider-progress')<shelf.innerHTML.indexOf('class="cover"'));

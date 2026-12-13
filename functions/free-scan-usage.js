@@ -16,6 +16,23 @@ function freeScanUsage({ db, readAccess, reject }) {
     const uid = request.auth?.uid;
     if (!uid) reject('unauthenticated', 'Sign in to check your subscription.');
     const plan = await readAccess(uid);
+    // Only clients that support this protocol ask for a server read fence.
+    // Older deployments and disabled feeds continue to use the full query.
+    if (plan.mobileLibrary === 'premium' && plan.canUseWeb && request.data?.bookSync === 1) {
+      let config;
+      try {
+        config = await db.doc('appConfig/bookChangesV1').get();
+      } catch (error) {
+        // A missing sync service must not change a verified entitlement.
+        console.warn('Book change service unavailable', error.code);
+        return plan;
+      }
+      const { enabled, epoch } = config.data() || {};
+      if (enabled === true && typeof epoch === 'string' && epoch && config.readTime) {
+        const { seconds, nanoseconds } = config.readTime;
+        return { ...plan, bookSync: { version:1, epoch, seconds, nanoseconds } };
+      }
+    }
     if (plan.mobileLibrary !== 'free') return plan;
     const ids = receipts(await db.doc('freeScanUsage/' + uid).get());
     const pending = request.data?.pendingScan;

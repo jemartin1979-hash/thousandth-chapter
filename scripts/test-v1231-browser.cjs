@@ -78,7 +78,7 @@ for(const engine of [chromium,webkit]){
   const colors=[...node.querySelectorAll('.pill')].map(p=>getComputedStyle(p).backgroundColor);node.remove();return colors;
  });
  assert.equal(new Set(badges.slice(0,-3)).size,badges.length-3);
- assert.ok(badges.slice(-3).every(c=>c==='rgb(233, 209, 155)'));
+ assert.ok(badges.slice(-3).every(c=>c==='rgb(255, 228, 164)'));
  for(const filled of [false,true]){
   await page.evaluate(filled=>{
    if(filled)books[1].insuranceDocuments=[{id:'r1',title:'Test receipt',kind:Object.keys(insuranceDocumentKinds)[0]}];

@@ -675,7 +675,7 @@ const badgeSymbols={
 };
 function bookBadgeIcon(label){
  const path=Object.hasOwn(badgeSymbols,label)?badgeSymbols[label]:badgeSymbols.other;
- return '<svg class="book-symbol" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="'+path+'"/></svg>';
+ return '<svg class="book-symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="'+path+'"/></svg>';
 }
 function collectionPill(label,kind='',progress=null){
  const colors={owned:'#b9e0b1',physical:'#d0d7ec',paperback:'#bacefc',hardcover:'#8edbd3','mass market paperback':'#a3d9fa',audiobook:'#ffc69b',ebook:'#d1bbf5','kindle ebook':'#bfe68a',other:'#dad9cc',read:'#f6c7db','currently reading':'#fff0a1',borrowed:'#ffaead','book club':'#edaafa',tbr:'#9fe9f9',wishlist:'#ffc4ee',lendable:'#a5f2d0',inventory:'#c2dba3','recently added':'#efc6b4','recently read':'#d6ecfc'};
@@ -689,7 +689,8 @@ function collectionPill(label,kind='',progress=null){
  const reading=progress!==null;
  const fill=reading?'--book-percent:'+progress+'%;':'';
  const icon=bookBadgeIcon(kind==='signed'?'signed copy':name);
- return '<span class="pill book-badge'+special+(reading?' activity-badge':'')+'" style="'+fill+(kind?'':'--book-badge:'+color)+'">'+icon+esc(kind==='signed'?'Signed Copy':label)+(reading?'<small>'+progress+'%</small>':'')+'</span>';
+ const caption=name==='currently reading'?'Reading':name==='currently listening'?'Listening':label;
+ return '<span class="pill book-badge'+special+(reading?' activity-badge':'')+'" style="'+fill+(kind?'':'--book-badge:'+color)+'">'+icon+esc(kind==='signed'?'Signed Copy':caption)+(reading?'<small>'+progress+'%</small>':'')+'</span>';
 }
 function collectionPillRows(items){
  const regular=[],collectible=[];
@@ -923,7 +924,7 @@ function connectedBookRow(b,matchingSources=[],connection,ownershipIndex=null){
  const indicators=typeof sharedMatchMarkup==='function'?sharedMatchMarkup(b,ownershipIndex||(typeof sharedOwnershipIndex==='function'?sharedOwnershipIndex():{isbn:new Set(),work:new Set(),authors:new Set()})):{book:'',author:''};
  const library=b.sourceName||'Shared Library',reader=b.sourceOwnerName||'Name Not Available';
  const matches=matchingSources.length>1?'<section class="wishlist-match-sources"><h4>Matching Libraries</h4><ul>'+matchingSources.map(s=>'<li><strong>'+esc(s.sourceOwnerName||'Name Not Available')+'</strong> · '+esc(s.sourceName||'Shared Library')+'</li>').join('')+'</ul></section>':'';
- return '<details class="card connected-book"><summary><div class="row">'+cover(b)+'<div><strong>'+esc(b.title||'Untitled')+indicators.book+'</strong><small class="connected-owner">'+esc(b.author||'Unknown author')+indicators.author+'</small><small class="connected-owner">'+esc(b.sourceOwnerName?reader+' · '+library:library)+'</small><div class="collection-pill-group">'+collectionPillRows([...shareChoices.map(([k,label])=>[label,b[k]]),[b.format||'Physical',true],['✒ Signed Copy',b.signed,'signed'],['First Edition',b.firstEdition,'first'],['ARC',b.arc,'arc']])+'</div></div><span class="book-chevron" aria-hidden="true">›</span></div></summary><div class="connected-book-details"><p><strong>Shared By:</strong> '+esc(reader)+'</p><p><strong>Library:</strong> '+esc(library)+'</p>'+[['edition','Edition'],['genre','Genre'],['isbn','ISBN'],['publisher','Publisher'],['published','Published'],['pages','Pages'],['series','Series']].filter(([k])=>b[k]).map(([k,label])=>'<p>'+label+': '+esc(b[k])+(k==='isbn'?(validISBN(cleanISBN(b[k]))?'<span class="isbn-verification valid" role="img" aria-label="Valid ISBN" title="Valid ISBN"> ✓</span>':'<span class="isbn-verification invalid" role="img" aria-label="Invalid ISBN" title="Invalid ISBN"> ✕</span>'):'')+'</p>').join('')+matches+'</div></details>';
+ return '<details class="card connected-book"><summary><div class="row">'+cover(b)+'<div><strong>'+esc(b.title||'Untitled')+indicators.book+'</strong><small class="connected-owner">'+esc(b.author||'Unknown author')+indicators.author+'</small><small class="connected-owner">'+esc(b.sourceOwnerName?reader+' · '+library:library)+'</small><div class="collection-pill-group">'+collectionPillRows([...shareChoices.map(([k,label])=>[k==='readingStatus'&&media(b)==='audio'?'Currently Listening':label,b[k]]),[b.format||'Physical',true],['✒ Signed Copy',b.signed,'signed'],['First Edition',b.firstEdition,'first'],['ARC',b.arc,'arc']])+'</div></div><span class="book-chevron" aria-hidden="true">›</span></div></summary><div class="connected-book-details"><p><strong>Shared By:</strong> '+esc(reader)+'</p><p><strong>Library:</strong> '+esc(library)+'</p>'+[['edition','Edition'],['genre','Genre'],['isbn','ISBN'],['publisher','Publisher'],['published','Published'],['pages','Pages'],['series','Series']].filter(([k])=>b[k]).map(([k,label])=>'<p>'+label+': '+esc(b[k])+(k==='isbn'?(validISBN(cleanISBN(b[k]))?'<span class="isbn-verification valid" role="img" aria-label="Valid ISBN" title="Valid ISBN"> ✓</span>':'<span class="isbn-verification invalid" role="img" aria-label="Invalid ISBN" title="Invalid ISBN"> ✕</span>'):'')+'</p>').join('')+matches+'</div></details>';
 }
 function connectedBookSource(b,connection){
  // Names come from the current authorized connection, never a persisted book or email.
@@ -3915,7 +3916,7 @@ function beginAnnualArchive(owner,archive,record){
  requireMobileOwner(owner);
  if(!Array.isArray(record?.books)||!record.settings)throw Error('Connect to download your read-only library.');
  mobileAccess={mode:'annual-read-only',owner,archive,checkedAt:Date.now()};
- stopLibraryWatch();stopHomeThumbs();cloudReady=false;pendingAdds=[];rapidActive=false;rapid={added:0,duplicates:0,review:0};offlineCached=false;offlineConflicts.clear();
+ stopLibraryWatch();bookFeed=null;stopHomeThumbs();cloudReady=false;pendingAdds=[];rapidActive=false;rapid={added:0,duplicates:0,review:0};offlineCached=false;offlineConflicts.clear();
  adopt(record);tab='library';listMode='all';librarySource='own';libraryFilters={};
  status('Annual Premium ended · Read-only library');render();
 }
@@ -4041,7 +4042,7 @@ function beginFreeLibrary(owner,record,archive=null){
  requireMobileOwner(owner);
  checkFreeBooks(record.books);
  mobileAccess={owner,mode:'free',archive,checkedAt:Date.now(),used:freeScanCount(record.used),revision:record.revision};
- stopLibraryWatch();stopHomeThumbs();cloudReady=false;pendingAdds=[];rapidActive=false;rapid={added:0,duplicates:0,review:0};offlineCached=false;offlineConflicts.clear();
+ stopLibraryWatch();bookFeed=null;stopHomeThumbs();cloudReady=false;pendingAdds=[];rapidActive=false;rapid={added:0,duplicates:0,review:0};offlineCached=false;offlineConflicts.clear();
  adopt(record);tab='home';status(freeLibraryStatus());render();
 }
 async function openMobileLibrary(user,offline=false){
@@ -4062,11 +4063,11 @@ async function openMobileLibrary(user,offline=false){
   }
   throw Error('Connect to confirm your mobile plan.');
  }
- let access=await mobileSubscriptionCall(owner,'getSubscriptionAccess',record?.receipt?{pendingScan:record.receipt}:{});
+ let access=await mobileSubscriptionCall(owner,'getSubscriptionAccess',record?.receipt?{pendingScan:record.receipt,bookSync:1}:{bookSync:1});
  watchMobilePurchases(owner);
  if(access?.mobileLibrary==='premium'&&access.tier==='premium'&&access.canChangeBooks===true&&
     (access.paidThroughMs===null||Number.isSafeInteger(access.paidThroughMs)&&access.paidThroughMs>Date.now())){
-  const session={mode:'premium',plan:access.plan,betaTester:access.betaTester===true,paidThroughMs:access.paidThroughMs,graceStore:access.graceStore||null,checkedAt:Date.now()};
+  const session={mode:'premium',bookSync:access.bookSync||null,plan:access.plan,betaTester:access.betaTester===true,paidThroughMs:access.paidThroughMs,graceStore:access.graceStore||null,checkedAt:Date.now()};
   // The production access grant is also required by the cloud rules. Keep
   // the local source across restarts until the user completes their review.
   if(access.canUseWeb===true){
@@ -4186,7 +4187,17 @@ function networkFailure(e){
   'firestore/unavailable','functions/unavailable','functions/deadline-exceeded'].includes(e?.code);
 }
 function offlineDeadline(work,ms=12000){let timer;return Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>{const e=Error('Connection timed out');e.code='offline-timeout';reject(e)},ms)})]).finally(()=>clearTimeout(timer))}
-async function cacheSnapshot(owner,data){try{const state=await offlineRecord(owner,r=>({...r,snapshot:clone(data)}));if(cloudUser?.uid===owner)pendingAdds=state.pending;return state}catch(e){console.warn('Offline cache unavailable',e);return null}}
+async function cacheSnapshot(owner,data){
+ const snapshot=clone(snapshotForDevice(owner,data));
+ // Keep the in-memory baseline current even if the device storage is full.
+ // The durable baseline and its checkpoint commit together or not at all.
+ if(!data.bookCursor)rememberBookFeed(owner,snapshot);
+ try{
+  const state=await offlineRecord(owner,r=>({...r,snapshot}));
+  if(cloudUser?.uid===owner)pendingAdds=state.pending;
+  return state;
+ }catch(e){console.warn('Offline cache unavailable',e);return null}
+}
 async function queueBookAdditions(owner,additions){
  if(typeof readOnlyArchive==='function'&&readOnlyArchive())throw Error('Your annual library is read-only.');
  if(globalThis.Capacitor?.isNativePlatform?.()&&!activeMobilePremium(owner))throw Error('Cloud sync requires active Premium.');
@@ -4202,8 +4213,17 @@ function possibleBookDuplicate(a,b){
  if(ai&&bi)return ai===bi;if(aa&&ba)return aa===ba;
  return !!(a.title&&b.title&&a.author&&b.author&&cleanSearchText(a.title)===cleanSearchText(b.title)&&cleanSearchText(a.author)===cleanSearchText(b.author)&&media(a)===media(b));
 }
-function acknowledgePending(owner,local,remote){
- return offlineRecord(owner,r=>{const allowed={...r.allowed};delete allowed[local.id];const rows=r.snapshot?.books||[];return {...r,allowed,pending:r.pending.filter(x=>x.id!==local.id||!equalCanonical(x,local)),snapshot:r.snapshot?{...r.snapshot,books:mergePending(rows.filter(x=>x.id!==remote.id),[remote])}:null}});
+async function acknowledgePending(owner,local,remote){
+ const state=await offlineRecord(owner,r=>{
+  const allowed={...r.allowed};delete allowed[local.id];
+  const snapshot=r.snapshot;
+  if(snapshot){
+   snapshot.books=mergePending(snapshot.books.filter(x=>x.id!==remote.id),[remote]);
+   if(snapshot.bookCursor)snapshot.bookCursor.count=snapshot.books.length;
+  }
+  return {...r,allowed,pending:r.pending.filter(x=>x.id!==local.id||!equalCanonical(x,local)),snapshot};
+ });
+ rememberBookFeed(owner,state.snapshot);return state;
 }
 function updateOfflineReview(){
  let banner=$('#offlineReview');if(!offlineConflicts.size){banner?.remove();return}
@@ -4253,7 +4273,16 @@ async function syncPendingBooks(){
   pendingAdds=state.pending;for(const id of offlineConflicts.keys())if(!pendingAdds.some(b=>b.id===id))offlineConflicts.delete(id);if(!state.pending.length){updateOfflineReview();return}
   const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',owner)));
   if(cloudUser?.uid!==owner)return;if(!access.exists()||access.data().enabled!==true)throw Object.assign(Error('Account is not approved'),{code:'permission-denied'});
-  const refs=cloudRefs(owner),fresh=await offlineDeadline(pullCloud());if(cloudUser?.uid!==owner)return;const remote=[...fresh.books];
+  const refs=cloudRefs(owner);
+  const fresh=bookFeed?.owner===owner&&bookFeed.rows?
+   (await offlineDeadline(readWatchedLibrary(owner,true))).data:await offlineDeadline(pullCloud());
+  if(cloudUser?.uid!==owner)return;
+  if(fresh.bookCursor){
+   await cacheSnapshot(owner,fresh);
+   if(cloudUser?.uid!==owner)return;
+   rememberBookFeed(owner,fresh);
+  }
+  const remote=[...fresh.books];
   for(const b of state.pending){
    if(cloudUser?.uid!==owner||!cloudReady||navigator.onLine===false)break;
    const same=remote.find(x=>x.id===b.id);
@@ -4372,6 +4401,107 @@ function showHomeThumbs(shelf){
 }
 // One pair of listeners per authorized library. Only consume confirmed snapshots.
 // Keep the normal refresh guards for open forms, pending saves and plan changes.
+// The book change stream contains IDs, not book payloads. Always pair its
+// checkpoint with the exact library it covers in the same IndexedDB record.
+let bookFeed=null;
+function validChangeTime(t){
+ return Number.isSafeInteger(t?.seconds)&&t.seconds>0&&t.seconds<=253402300799&&
+  Number.isInteger(t.nanoseconds)&&t.nanoseconds>=0&&t.nanoseconds<1e9;
+}
+function compareChangeTime(a,b){return a.seconds-b.seconds||a.nanoseconds-b.nanoseconds}
+function configureBookFeed(owner,state,grant,offline=false){
+ stopLibraryWatch();
+ bookFeed=null;
+ if(cloudUser?.uid!==owner||auth?.currentUser?.uid!==owner||grant?.version!==1||
+    typeof grant.epoch!=='string'||!grant.epoch||!validChangeTime(grant)||
+    !['onSnapshot','Timestamp','collection','query','where','documentId','getDocsFromServer'].every(k=>typeof sdk[k]==='function'))return;
+ const snapshot=state?.snapshot,saved=snapshot?.bookCursor,rows=snapshot?.books;
+ const usable=saved?.owner===owner&&saved.epoch===grant.epoch&&validChangeTime(saved)&&
+  (offline||compareChangeTime(saved,grant)<=0)&&Array.isArray(saved.boundary)&&
+  saved.boundary.every(pair=>Array.isArray(pair)&&pair.length===2&&pair.every(v=>typeof v==='string'))&&
+  Array.isArray(rows)&&saved.count===rows.length&&rows.every(row=>typeof row?.id==='string'&&row.id)&&
+  new Set(rows.map(row=>row.id)).size===rows.length;
+ // A fresh fence is taken on the server BEFORE the first full download.
+ // This covers concurrent edits, including writes from older clients.
+ bookFeed={owner,rows:usable?rows:null,cursor:usable?saved:{
+  owner,epoch:grant.epoch,seconds:grant.seconds,nanoseconds:grant.nanoseconds,boundary:[]
+ }};
+}
+function bookChangeQuery(feed){
+ const {seconds,nanoseconds}=feed.cursor;
+ const ref=sdk.collection(store,'users',feed.owner,'bookChangesV1');
+ // Include ties. A token distinguishes a boundary row already applied from
+ // another write in the same timestamp, even if the document IDs sort earlier.
+ return sdk.query(ref,sdk.where('changedAt','>=',new sdk.Timestamp(seconds,nanoseconds)));
+}
+function changedBookIds(cursor,docs){
+ let seconds=cursor.seconds,nanoseconds=cursor.nanoseconds,boundary=new Map(cursor.boundary);
+ const known=new Map(cursor.boundary),ids=new Set();
+ for(const doc of docs){
+  const {changedAt,token}=doc.data();
+  if(!validChangeTime(changedAt)||typeof token!=='string'||!token)throw Error('Invalid book change marker.');
+  const newer=compareChangeTime(changedAt,cursor);
+  if(newer<0||(!newer&&known.get(doc.id)===token))continue;
+  ids.add(doc.id);
+  const order=compareChangeTime(changedAt,{seconds,nanoseconds});
+  if(order>0){
+   seconds=changedAt.seconds;nanoseconds=changedAt.nanoseconds;boundary=new Map();
+  }
+  if(order>=0)boundary.set(doc.id,token);
+ }
+ return {ids:[...ids],cursor:{...cursor,seconds,nanoseconds,boundary:[...boundary]}};
+}
+async function readBookChanges(watch){
+ const {feed,books:markers,settings:preferences,revision}=watch;
+ const {owner,cursor,rows}=feed;
+ const current=()=>watch===libraryWatch&&feed===bookFeed&&owner===cloudUser?.uid&&
+  owner===auth.currentUser?.uid&&!watch.error&&watch.revision===revision&&watch.books===markers&&
+  watch.settings===preferences&&feed.cursor===cursor&&feed.rows===rows;
+ const check=()=>{if(!current())throw Object.assign(Error('Library changed during synchronization.'),{code:'book-sync-retry'})};
+ const refs=cloudRefs(owner);
+ const changes=changedBookIds(cursor,markers.docs);
+ let next;
+ if(rows===null){
+  // First install, old or invalid cache, or an explicit generation change.
+  // A failed or partial bootstrap must never certify the old device snapshot.
+  const all=await sdk.getDocsFromServer(refs.books);
+  check();
+  if(all.metadata?.fromCache||all.metadata?.hasPendingWrites)throw Object.assign(Error('Library not confirmed.'),{code:'book-sync-retry'});
+  next=all.docs.map(doc=>({...doc.data(),id:doc.id}));
+ }else if(changes.ids.length){
+  const map=new Map(rows.map(b=>[b.id,b]));
+  for(let i=0;i<changes.ids.length;i+=30){
+   const ids=changes.ids.slice(i,i+30);
+   const result=await sdk.getDocsFromServer(sdk.query(refs.books,sdk.where(sdk.documentId(),'in',ids)));
+   check();
+   // Only a successful, server-confirmed query can establish absence. Never
+   // delete a local book on a timeout, partial read or stale delete event.
+   if(result.metadata?.fromCache||result.metadata?.hasPendingWrites)throw Object.assign(Error('Book changes not confirmed.'),{code:'book-sync-retry'});
+   for(const id of ids)map.delete(id);
+   for(const doc of result.docs)map.set(doc.id,{...doc.data(),id:doc.id});
+  }
+  next=[...map.values()];
+ }else next=rows;
+ check();
+ if(next!==rows)next.sort((a,b)=>String(a.added||'').localeCompare(String(b.added||''))||String(a.id).localeCompare(String(b.id)));
+ const data={books:next,settings:{...defaults(),...(preferences.exists()?preferences.data():{})},hasSettings:preferences.exists(),
+  bookCursor:{...changes.cursor,count:next.length}};
+ return {watch,revision,data,checkpoint:rows===null||changes.ids.length>0};
+}
+function rememberBookFeed(owner,data){
+ if(!bookFeed||owner!==cloudUser?.uid||bookFeed.owner!==owner||data?.bookCursor?.epoch!==bookFeed.cursor.epoch)return;
+ bookFeed.cursor=data.bookCursor;
+ bookFeed.rows=data.books;
+}
+function snapshotForDevice(owner,data){
+ if(data.bookCursor||!bookFeed?.rows||bookFeed.owner!==owner)return data;
+ // A confirmed local save may change membership. Keep the older checkpoint
+ // so an interleaved remote change is replayed on the next refresh.
+ const pending=new Set(pendingAdds.map(b=>b.id));
+ // Preserve the server copy until a queued addition with the same ID is resolved.
+ const rows=pending.size?[...data.books.filter(b=>!pending.has(b.id)),...bookFeed.rows.filter(b=>pending.has(b.id))]:data.books;
+ return {...data,books:rows,bookCursor:{...bookFeed.cursor,count:rows.length}};
+}
 let libraryWatch=null;
 function stopLibraryWatch(){
  const watch=libraryWatch;
@@ -4388,7 +4518,9 @@ function watchFor(owner){
  if(libraryWatch?.owner===owner)return libraryWatch;
  stopLibraryWatch();
  const refs=cloudRefs(owner);
- const watch=libraryWatch={owner,unsubscribe:[],books:null,settings:null,revision:0,applied:-1};
+ const feed=bookFeed?.owner===owner?bookFeed:null;
+ if(feed)refs.books=bookChangeQuery(feed);
+ const watch=libraryWatch={owner,feed,unsubscribe:[],books:null,settings:null,revision:0,applied:-1};
  function notify(){watch.wake?.();watch.wake=null;watch.wait=null}
  function fail(error){
   if(watch!==libraryWatch)return;
@@ -4430,14 +4562,19 @@ async function readWatchedLibrary(owner,initial=false){
  const watch=await confirmedLibraryWatch(owner);
  const revision=watch.revision;
  if(!initial&&revision===watch.applied&&!pendingAdds.length)return {data:null};
+ if(watch.feed)return readBookChanges(watch);
  return {data:snapshotData(watch.books,watch.settings),watch,revision};
 }
 function markLibraryRead(result){
- if(result.watch&&result.watch===libraryWatch)result.watch.applied=result.revision;
+ if(result.watch&&result.watch===libraryWatch){
+  if(result.watch.feed)rememberBookFeed(result.watch.owner,result.data);
+  result.watch.applied=result.revision;
+ }
 }
 function canStartSavedHome(user,state){
  const data=state?.snapshot;
  return !!(globalThis.Capacitor?.isNativePlatform?.()&&cloudUser?.uid===user.uid&&auth.currentUser?.uid===user.uid&&
+  (!data?.bookCursor||data.bookCursor.owner===user.uid)&&
   activeMobilePremium(user.uid)&&!mobileAccess.transfer&&data?.hasSettings===true&&Array.isArray(data.books)&&data.books.length&&
   Array.isArray(state.pending)&&!state.pending.length&&!offlineConflicts.size&&
   data.settings?.onboardingComplete!==false&&profileComplete(data.settings?.userProfile)&&
@@ -4446,6 +4583,8 @@ function canStartSavedHome(user,state){
 async function loadPersonalLibrary(user,state){
  const owner=user.uid;
  if(cloudUser?.uid!==owner)return null;
+ const grant=globalThis.Capacitor?.isNativePlatform?.()?mobileAccess?.bookSync:webSubscriptionAccess?.bookSync;
+ configureBookFeed(owner,state,grant);
  if(canStartSavedHome(user,state)&&typeof sdk.onSnapshot==='function'){
   adopt(state.snapshot);
   await completeLibraryStartup(user,true);
@@ -4462,7 +4601,12 @@ async function loadPersonalLibrary(user,state){
   }
   return null;
  }
- const first=await offlineDeadline(readWatchedLibrary(owner,true));
+ let first;
+ try{first=await offlineDeadline(readWatchedLibrary(owner,true))}
+ catch(error){
+  if(error.code!=='book-sync-retry'||cloudUser?.uid!==owner)throw error;
+  first=await offlineDeadline(readWatchedLibrary(owner,true));
+ }
  if(cloudUser?.uid!==owner)return null;
  markLibraryRead(first);
  return first.data;
@@ -4546,6 +4690,7 @@ async function refreshMobileSubscription(force=false,reopen=()=>location.reload(
 async function refreshSnapshot(owner){
  const read=()=>offlineDeadline(readWatchedLibrary(owner));
  try{return await read()}catch(error){
+  if(error.code==='book-sync-retry'&&cloudReady&&cloudUser?.uid===owner&&!document.hidden)return read();
   const restart=firestoreTargetConflict(error);
   if((!restart&&!networkFailure(error))||error.code==='offline-timeout'||document.hidden||
      navigator.onLine===false||!cloudReady||cloudUser?.uid!==owner)throw error;
@@ -4602,7 +4747,7 @@ async function refreshCloud(force=false){
   let update;
   try{update=await refreshSnapshot(owner)}
   catch(error){
-   if(!current())return;
+   if(!current()||error.code==='book-sync-retry')return;
    if(!globalThis.Capacitor?.isNativePlatform?.()&&String(error.code||'').endsWith('permission-denied')){
     await closeExpiredWebLibrary(owner);return
    }
@@ -4619,7 +4764,7 @@ async function refreshCloud(force=false){
   if(update.watch&&(libraryWatch!==update.watch||update.revision!==update.watch.revision))return;
   const merged=mergePending(data.books,pendingAdds);
   const changed=!equal(merged,cloudBase.books)||!equal(data.settings,cloudBase.settings);
-  if(changed||!update.watch)await cacheSnapshot(owner,data);
+  if(changed||update.checkpoint||!update.watch)await cacheSnapshot(owner,data);
   if(!current()||document.hidden||refreshWouldInterruptEdit())return;
   offlineCached=navigator.onLine===false;
   if(update.watch&&(libraryWatch!==update.watch||update.revision!==update.watch.revision||!update.watch.books||!update.watch.settings))return;
@@ -5453,7 +5598,7 @@ async function signOutAccount(){
 let webSubscriptionAccess=null;
 async function requireWebSubscription(owner){
  const functions=await firebaseModule('functions');
- const result=await functions.httpsCallable(functions.getFunctions(sdk.getApp(),'us-central1'),'getSubscriptionAccess')();
+ const result=await functions.httpsCallable(functions.getFunctions(sdk.getApp(),'us-central1'),'getSubscriptionAccess')({bookSync:1});
  if(cloudUser?.uid!==owner||auth.currentUser?.uid!==owner)throw Error('Account changed.');
  const access=result.data;
  if(access?.canUseWeb!==true||(access.paidThroughMs!=null&&
@@ -5461,7 +5606,7 @@ async function requireWebSubscription(owner){
   webSubscriptionAccess=null;
   throw Object.assign(Error('Web access requires active paid Premium. Manage your plan in the mobile app.'),{code:'subscription-web-required'});
  }
- webSubscriptionAccess={owner,plan:access.plan,betaTester:access.betaTester===true,paidThroughMs:access.paidThroughMs??null,graceStore:access.graceStore||null,checkedAt:Date.now()};
+ webSubscriptionAccess={owner,bookSync:access.bookSync||null,plan:access.plan,betaTester:access.betaTester===true,paidThroughMs:access.paidThroughMs??null,graceStore:access.graceStore||null,checkedAt:Date.now()};
  if(typeof showBillingGrace==='function')showBillingGrace();
 }
 function webSubscriptionIsCurrent(owner,now=Date.now()){
@@ -5469,7 +5614,7 @@ function webSubscriptionIsCurrent(owner,now=Date.now()){
 }
 async function closeExpiredWebLibrary(owner){
  if(cloudUser?.uid!==owner||auth.currentUser?.uid!==owner)return;
- stopLibraryWatch();cloudReady=false;webSubscriptionAccess=null;books=[];settings=defaults();cloudBase={books:[],settings:defaults()};
+ stopLibraryWatch();bookFeed=null;cloudReady=false;webSubscriptionAccess=null;books=[];settings=defaults();cloudBase={books:[],settings:defaults()};
  pendingAdds=[];offlineConflicts.clear();
  if(modal.open)closeModal();
  const message='Web access requires active paid Premium. Manage your plan in the mobile app.';
@@ -5477,7 +5622,7 @@ async function closeExpiredWebLibrary(owner){
  try{await signOutAccount()}finally{if(!auth.currentUser)loginScreen(message)}
 
 }
-async function startCloud(){try{checkAndroidAtStartup();initializeIOSUpdates();initializeNativePush()}catch(e){console.warn("Optional update initialization failed",e)};if(!globalThis.Capacitor?.isNativePlatform?.()){refreshWebUpdate();window.addEventListener('focus',refreshWebUpdate)}try{db=await iosStartupDeadline(openDB(),'Opening local library');legacy=await iosStartupDeadline(read(),'Reading local library');if(!globalThis.Capacitor?.isNativePlatform?.()&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});const [a,b,c]=await iosStartupDeadline(Promise.all([firebaseModule('app'),firebaseModule('auth'),firebaseModule('firestore')]),'Loading Firebase modules');sdk={...a,...b,...c};const config=globalThis.TTC_TEST_CONFIG;if(!config?.projectId||config.projectId==='thousandth-chapter')throw Error('Version 1.7 requires a separate test Firebase project. Production library is protected.');const firebaseApp=a.initializeApp(config);await iosStartupDeadline(clearNativeIdentitySession(),'Clearing the previous native sign-in session');auth=isIOSNative()?b.initializeAuth(firebaseApp,{persistence:[b.browserLocalPersistence,b.indexedDBLocalPersistence]}):b.getAuth(firebaseApp);store=c.getFirestore(firebaseApp);initializeFeatureAvailability();const actionParams=new URLSearchParams(location.search);if(actionParams.has('mode')&&actionParams.has('oobCode')){await authActionScreen(actionParams);return}if(actionParams.has('share')){history.replaceState(null,'',location.pathname);}if(isIOSNative()){await iosStartupDeadline(auth.authStateReady(),'Checking your sign-in session')}else await b.setPersistence(auth,b.browserLocalPersistence);b.onAuthStateChanged(auth,async user=>{if(typeof armReadingPrompt==='function')armReadingPrompt(user);if(typeof closeDailyReading==='function')closeDailyReading();clearInterval(refreshTimer);stopLibraryWatch();stopHomeThumbs();webSubscriptionAccess=null;mobileAccess=null;cloudReady=false;cloudBusy=false;syncedOwner=null;pendingAdds=[];offlineCached=false;offlineConflicts.clear();stopPushPreferences();pushMessage='';if(connectedCache)stopConnectedCache(!user||user.uid!==cloudUser?.uid);cloudUser=user;rapidActive=false;rapid={added:0,duplicates:0,review:0};if(user?.uid){try{const prior=JSON.parse(localStorage.getItem('ttc-rapid-progress:'+user.uid)||'null');if(prior&&['added','duplicates','review'].every(k=>Number.isSafeInteger(prior[k])&&prior[k]>=0)){rapid=prior}}catch{}}librarySource='own';libraryFilters={};listMode='owned';books=[];settings=defaults();cloudBase={books:[],settings:defaults()};if(modal.open)closeModal();if(enrollmentPending)return;if(!user){loginScreen(actionParams.has('share')?'Public library links are retired. Sign in to view libraries shared directly with your account.':'');return}$('#nav').innerHTML='';showStartupStatus();let savedState=null;try{if(!user.emailVerified&&user.email){verificationScreen(user);return}if(!globalThis.Capacitor?.isNativePlatform?.())await offlineDeadline(requireWebSubscription(user.uid));savedState=await offlineRecord(user.uid).catch(()=>null);if(cloudUser?.uid!==user.uid)return;pendingAdds=savedState?.pending||[];if(navigator.onLine===false)throw Object.assign(Error('Offline'),{code:'unavailable'});const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',user.uid)));const enrollment=access.exists()?(access.data().enabled===true?'accepted':'suspended'):await enrollAccount(user);if(enrollment==='pending'){pendingApprovalScreen(user);return}if(enrollment!=='accepted'){const message={closed:'Registration is closed. Contact the administrator.',suspended:'This account is suspended. Contact the administrator.',verify:'Verify your email before continuing.',pending:'Your access request is awaiting administrator approval. Sign in again after approval.',declined:'Your access request was declined. Contact the administrator.',unavailable:'Registration is temporarily unavailable. Contact the administrator.',unlisted:'This email is not on the approved tester list. Sign in with the email you used for testing, or contact the organizer.'}[enrollment]||'Access unavailable.';await signOutAccount();loginScreen(message);return}
+async function startCloud(){try{checkAndroidAtStartup();initializeIOSUpdates();initializeNativePush()}catch(e){console.warn("Optional update initialization failed",e)};if(!globalThis.Capacitor?.isNativePlatform?.()){refreshWebUpdate();window.addEventListener('focus',refreshWebUpdate)}try{db=await iosStartupDeadline(openDB(),'Opening local library');legacy=await iosStartupDeadline(read(),'Reading local library');if(!globalThis.Capacitor?.isNativePlatform?.()&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});const [a,b,c]=await iosStartupDeadline(Promise.all([firebaseModule('app'),firebaseModule('auth'),firebaseModule('firestore')]),'Loading Firebase modules');sdk={...a,...b,...c};const config=globalThis.TTC_TEST_CONFIG;if(!config?.projectId||config.projectId==='thousandth-chapter')throw Error('Version 1.7 requires a separate test Firebase project. Production library is protected.');const firebaseApp=a.initializeApp(config);await iosStartupDeadline(clearNativeIdentitySession(),'Clearing the previous native sign-in session');auth=isIOSNative()?b.initializeAuth(firebaseApp,{persistence:[b.browserLocalPersistence,b.indexedDBLocalPersistence]}):b.getAuth(firebaseApp);store=c.getFirestore(firebaseApp);initializeFeatureAvailability();const actionParams=new URLSearchParams(location.search);if(actionParams.has('mode')&&actionParams.has('oobCode')){await authActionScreen(actionParams);return}if(actionParams.has('share')){history.replaceState(null,'',location.pathname);}if(isIOSNative()){await iosStartupDeadline(auth.authStateReady(),'Checking your sign-in session')}else await b.setPersistence(auth,b.browserLocalPersistence);b.onAuthStateChanged(auth,async user=>{if(typeof armReadingPrompt==='function')armReadingPrompt(user);if(typeof closeDailyReading==='function')closeDailyReading();clearInterval(refreshTimer);stopLibraryWatch();bookFeed=null;stopHomeThumbs();webSubscriptionAccess=null;mobileAccess=null;cloudReady=false;cloudBusy=false;syncedOwner=null;pendingAdds=[];offlineCached=false;offlineConflicts.clear();stopPushPreferences();pushMessage='';if(connectedCache)stopConnectedCache(!user||user.uid!==cloudUser?.uid);cloudUser=user;rapidActive=false;rapid={added:0,duplicates:0,review:0};if(user?.uid){try{const prior=JSON.parse(localStorage.getItem('ttc-rapid-progress:'+user.uid)||'null');if(prior&&['added','duplicates','review'].every(k=>Number.isSafeInteger(prior[k])&&prior[k]>=0)){rapid=prior}}catch{}}librarySource='own';libraryFilters={};listMode='owned';books=[];settings=defaults();cloudBase={books:[],settings:defaults()};if(modal.open)closeModal();if(enrollmentPending)return;if(!user){loginScreen(actionParams.has('share')?'Public library links are retired. Sign in to view libraries shared directly with your account.':'');return}$('#nav').innerHTML='';showStartupStatus();let savedState=null;try{if(!user.emailVerified&&user.email){verificationScreen(user);return}if(!globalThis.Capacitor?.isNativePlatform?.())await offlineDeadline(requireWebSubscription(user.uid));savedState=await offlineRecord(user.uid).catch(()=>null);if(cloudUser?.uid!==user.uid)return;pendingAdds=savedState?.pending||[];if(navigator.onLine===false)throw Object.assign(Error('Offline'),{code:'unavailable'});const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',user.uid)));const enrollment=access.exists()?(access.data().enabled===true?'accepted':'suspended'):await enrollAccount(user);if(enrollment==='pending'){pendingApprovalScreen(user);return}if(enrollment!=='accepted'){const message={closed:'Registration is closed. Contact the administrator.',suspended:'This account is suspended. Contact the administrator.',verify:'Verify your email before continuing.',pending:'Your access request is awaiting administrator approval. Sign in again after approval.',declined:'Your access request was declined. Contact the administrator.',unavailable:'Registration is temporarily unavailable. Contact the administrator.',unlisted:'This email is not on the approved tester list. Sign in with the email you used for testing, or contact the organizer.'}[enrollment]||'Access unavailable.';await signOutAccount();loginScreen(message);return}
  if(globalThis.Capacitor?.isNativePlatform?.()&&await openMobileLibrary(user))return;
  if(cloudUser?.uid!==user.uid)return;
  startHomeThumbs(user.uid);
@@ -5485,7 +5630,7 @@ async function startCloud(){try{checkAndroidAtStartup();initializeIOSUpdates();i
   try{if(await openMobileLibrary(user,true))return}catch(reason){e=reason}
   if(cloudUser?.uid!==user.uid)return;
  }
- if(globalThis.Capacitor?.isNativePlatform?.()&&activeMobilePremium(user.uid)&&networkFailure(e)&&savedState?.snapshot&&savedState.snapshot.settings?.onboardingComplete!==false){startHomeThumbs(user.uid);pendingAdds=savedState.pending;offlineCached=true;adopt(savedState.snapshot);cloudReady=true;startConnectedCache();tab='home';status(syncLabel());render();refreshTimer=setInterval(()=>refreshCloud(),15000);return}$('#app').textContent='Unable to load cloud library: '+e.message;const btn=document.createElement('button');btn.textContent='Retry';btn.onclick=()=>location.reload();$('#app').append(btn)}});window.addEventListener('focus',()=>refreshCloud());window.addEventListener('online',()=>refreshCloud(true));window.addEventListener('offline',()=>{if(cloudReady){offlineCached=true;status(syncLabel())}});
+ if(globalThis.Capacitor?.isNativePlatform?.()&&activeMobilePremium(user.uid)&&networkFailure(e)&&savedState?.snapshot&&(!savedState.snapshot.bookCursor||savedState.snapshot.bookCursor.owner===user.uid)&&savedState.snapshot.settings?.onboardingComplete!==false){startHomeThumbs(user.uid);configureBookFeed(user.uid,savedState,mobileAccess?.bookSync,true);pendingAdds=savedState.pending;offlineCached=true;adopt(savedState.snapshot);cloudReady=true;startConnectedCache();tab='home';status(syncLabel());render();refreshTimer=setInterval(()=>refreshCloud(),15000);return}$('#app').textContent='Unable to load cloud library: '+e.message;const btn=document.createElement('button');btn.textContent='Retry';btn.onclick=()=>location.reload();$('#app').append(btn)}});window.addEventListener('focus',()=>refreshCloud());window.addEventListener('online',()=>refreshCloud(true));window.addEventListener('offline',()=>{if(cloudReady){offlineCached=true;status(syncLabel())}});
 
  let idleWatchTimer;
  document.addEventListener('visibilitychange',()=>{

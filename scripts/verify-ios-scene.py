@@ -15,7 +15,7 @@ assert b'TTCSceneDelegate' in exe.read_bytes(), 'Scene delegate not compiled int
 print('PASS: compiled iOS bundle contains scene manifest, resolved delegate and native scene class')
 
 version = info.get('CFBundleShortVersionString')
-if version in ('1.23.1','1.23.2'):
+if version in ('1.23.1','1.23.2','1.23.3'):
     source = (app / 'public' / 'app.js').read_text()
     assert "const storePurchasesEnabled=false;" in source, 'Unexpected checkout in tester build'
     assert f"const nativeUpdateVersion='{version}';" in source

@@ -1136,11 +1136,12 @@ function wishlistMatchSources(rows,connections,local=books){
  return b=>{const sources=new Map();for(const group of matches.get(b)||[])for(const [id,source] of group)sources.set(id,source);return [...sources.values()].sort((a,b)=>(a.sourceOwnerName||a.sourceName||'').localeCompare(b.sourceOwnerName||b.sourceName||'')||String(a.sourceName||'').localeCompare(String(b.sourceName||'')))};
 }
 // Account-scoped, permission-checked connected library cache. Only server-projected records are stored.
-const SHARED_CHECK_MS=15000,SHARED_FULL_MS=60000,SHARED_GRANT_MS=90000;
+const SHARED_CHECK_MS=15000,SHARED_FULL_MS=60000,SHARED_GRANT_MS=90000,SHARED_RENEW_MS=60000;
 function createConnectedCache({call,read,write,active,online,homeRows,now=()=>Date.now(),notify=()=>{}}){
  const records=new Map(),valid=new Map(),home=new Map(),failures=new Set();
  let connections=[],ready=false,error=false,pending=null,loaded=false,lastCheck=-Infinity,lastHome='',epoch=0;
- const scopes=c=>JSON.stringify([...new Set(c.collections||[])].sort());
+ let incremental=false,again=false,expiry=null,dirty=false;
+ const scopes=c=>JSON.stringify([...[...new Set(c.collections||[])].sort(),c.role||'viewer',!!c.borrowingAllowed,c.sync?.grant||'',c.libraryName||'']);
  const inventory=c=>(c.collections||[]).some(k=>['owned','tbr','wishlist'].includes(k));
  const same=(a,b)=>equalCanonical(a,b);
  const alive=()=>active()&&online();
@@ -1155,31 +1156,93 @@ function createConnectedCache({call,read,write,active,online,homeRows,now=()=>Da
   return item&&item.expires>now()&&item.scope===scopes(c)?item.data:null;
  };
  function snapshot(){const allowed=alive()?connections:[];return {connections:allowed,ready:ready&&alive(),error:error||!online(),pending:!!pending,entries:allowed.map(c=>({id:c.id,rows:rows(c),partial:permitted(c)&&!!records.get(c.id)?.partial,failed:failures.has(c.id)}))}}
- function invalidate(){epoch++;valid.clear();home.clear();connections=[];ready=false;lastCheck=-Infinity;notify()}
+ function invalidate(){
+  if(expiry!==null)clearTimeout(expiry);expiry=null;
+  epoch++;valid.clear();home.clear();connections=[];ready=false;lastCheck=-Infinity;notify();
+ }
+ function signal(access=false){
+  if(access)invalidate();
+  if(!alive())return Promise.resolve();
+  if(pending){again=true;return pending}
+  return refresh(true);
+ }
+ // A checkpoint is stored with its exact projected rows. A notification
+ // never authorizes a read. Every renewal requires a fresh server grant.
+ async function syncInventory(c,live,until){
+  const proof=c.sync,old=records.get(c.id),scope=scopes(c);
+  const expected=c.collections.filter(k=>['owned','tbr','wishlist'].includes(k)).sort();
+  const verify=p=>p.grant===proof.grant&&Array.isArray(p.books)&&Array.isArray(p.collections)&&
+   same([...p.collections].sort(),expected)&&p.books.every(b=>typeof b.sharedRecordId==='string'&&b.sharedRecordId&&typeof b.sharedSyncKey==='string'&&b.sharedSyncKey);
+  const page=params=>call({action:'view',id:c.id,grant:proof.grant,...params});
+  const reuse=old&&old.scope===scope&&old.sync?.grant===proof.grant&&Number.isSafeInteger(old.sync.at)&&old.count===old.rows.length;
+  if(reuse&&old.sync.head===proof.head&&old.sync.at===proof.at){
+   const displayed=permitted(c);valid.set(c.id,until);
+   if(!displayed)notify();
+   return;
+  }
+  let data=null,partial=false;
+  if(reuse&&!old.partial&&proof.at>old.sync.at){
+   const diff=await page({after:old.sync.at});if(!live())return;
+   if(!diff.reset){
+    if(!verify(diff)||diff.delta!==true||!Array.isArray(diff.removed)||diff.nextCursor)
+     throw Error('Unconfirmed shared changes');
+    const byKey=new Map(old.rows.map(b=>[b.sharedSyncKey,b]));
+    for(const key of diff.removed)byKey.delete(key);
+    for(const b of diff.books)byKey.set(b.sharedSyncKey,b);
+    if(byKey.size<=10000)data=[...byKey.values()];
+   }
+  }
+  if(!data){
+   data=[];let cursor=null;const seen=new Set();
+   do{
+    if(seen.has(cursor))throw Error('Invalid shared cursor');
+    seen.add(cursor);
+    const p=await page({cursor});if(!live())return;
+    if(!verify(p))throw Object.assign(Error('Shared grant changed'),{code:'permission-denied'});
+    data.push(...p.books);cursor=p.nextCursor;
+    if(data.length>=10000){partial=data.length>10000||!!cursor;break}
+   }while(cursor);
+  }
+  if(!live()||now()>=until)throw Error('Shared access expired');
+  const rows=data.slice(0,10000).map(b=>({...b,sourceId:c.id,sourceName:c.libraryName}));
+  records.set(c.id,{scope,sync:proof,count:rows.length,fullAt:now(),name:c.libraryName,partial,rows});
+  dirty=true;valid.set(c.id,until);notify();
+ }
  function refresh(force=false){
   if(!alive())return Promise.resolve();
   if(pending)return pending;
   const configured=homeRows().filter(r=>r.source!=='own'),homeKey=JSON.stringify(configured);
-  if(!force&&ready&&!error&&!failures.size&&now()-lastCheck<SHARED_CHECK_MS&&homeKey===lastHome)return Promise.resolve();
+  const period=incremental?SHARED_RENEW_MS:SHARED_CHECK_MS;
+  if(!force&&ready&&!error&&!failures.size&&now()-lastCheck<period&&homeKey===lastHome)return Promise.resolve();
   lastCheck=now();lastHome=homeKey;const run=epoch,live=()=>alive()&&epoch===run;
   pending=(async()=>{
    if(!loaded){loaded=true;try{const saved=await read();if(!live())return;for(const [id,entry] of Array.isArray(saved)?saved:[])if(typeof id==='string'&&entry&&Array.isArray(entry.rows)&&typeof entry.scope==='string'&&Number.isFinite(entry.fullAt))records.set(id,entry)}catch{}}
    if(!live())return;
    try{
-    const result=await call({action:'list'});if(!live())return;
+    const until=now()+SHARED_GRANT_MS;
+    const result=await call({action:'list',sharedSync:1});if(!live())return;
     if(!Array.isArray(result.connections))throw Error('Invalid connection response');
+    incremental=result.sharedSync===1;
+    const previous=connections,wasReady=ready,hadFailures=failures.size>0;
     connections=result.connections.filter(c=>c.direction==='incoming'&&c.status==='accepted'&&Array.isArray(c.collections));
+    if(incremental){
+     if(now()>=until||connections.some(c=>!c.sync?.grant||!c.sync.head||!Number.isSafeInteger(c.sync.at)||c.sync.at<0))
+      throw Error('Unconfirmed shared access');
+     if(expiry!==null)clearTimeout(expiry);
+     if(typeof setTimeout==='function')expiry=setTimeout(()=>{if(live())invalidate()},Math.max(0,until-now()));
+    }
     ready=true;error=false;failures.clear();
     const byId=new Map(connections.map(c=>[c.id,c]));
-    for(const [id,e] of records)if(!byId.has(id)||scopes(byId.get(id))!==e.scope){records.delete(id);valid.delete(id)}
+    for(const [id,e] of records)if(!byId.has(id)||scopes(byId.get(id))!==e.scope){records.delete(id);valid.delete(id);dirty=true}
     for(const id of valid.keys())if(!byId.has(id))valid.delete(id);
     for(const [key,h] of home){const c=byId.get(h.id);if(!c||scopes(c)!==h.scope)home.delete(key)}
-    notify();
+    if(!incremental||!wasReady||hadFailures||!same(previous,connections))notify();
     // Sequential prefetch bounds network load, and each first page revalidates the grant.
     for(const c of connections){
      if(!live())return;
-     if(!inventory(c)){records.delete(c.id);valid.delete(c.id);continue}
+     if(!inventory(c)){if(records.delete(c.id))dirty=true;valid.delete(c.id);continue}
      try{
+      if(incremental){await syncInventory(c,live,until);continue}
       const first=await call({action:'view',id:c.id,cursor:null});if(!live())return;
       const expected=c.collections.filter(k=>['owned','tbr','wishlist'].includes(k)).sort();
       const verify=p=>Array.isArray(p.books)&&Array.isArray(p.collections)&&same([...p.collections].sort(),expected);
@@ -1198,23 +1261,57 @@ function createConnectedCache({call,read,write,active,online,homeRows,now=()=>Da
       }
       records.set(c.id,{scope:scopes(c),first:signature,fullAt:now(),name:first.libraryName||c.libraryName,partial,rows:data.slice(0,10000).map(b=>({...b,sourceId:c.id,sourceName:first.libraryName||c.libraryName}))});
       valid.set(c.id,now()+SHARED_GRANT_MS);notify();
-     }catch(e){if(!live())return;valid.delete(c.id);failures.add(c.id);if(String(e?.code||'').endsWith('permission-denied'))records.delete(c.id);notify()}
+     }catch(e){if(!live())return;valid.delete(c.id);failures.add(c.id);if(String(e?.code||'').endsWith('permission-denied')){records.delete(c.id);dirty=true}notify()}
     }
     for(const row of configured){
      if(!live())return;const c=byId.get(row.source),key=row.source+':'+row.kind;
      if(!c||!c.collections.includes(sharedRowScope(row.kind))){home.delete(key);continue}
      if(['tbr','wishlist'].includes(row.kind)&&rows(c)&&!records.get(c.id)?.partial)continue;
-     try{const data=await call({action:'homeRow',id:c.id,kind:row.kind,all:true});if(!live())return;if(!Array.isArray(data.books))throw Error('Invalid shared list');home.set(key,{id:c.id,scope:scopes(c),expires:now()+SHARED_GRANT_MS,data});notify()}
+     const old=home.get(key);
+     if(incremental&&old&&old.scope===scopes(c)&&old.head===c.sync.head){old.expires=until;continue}
+     try{const data=await call({action:'homeRow',id:c.id,kind:row.kind,all:true});if(!live())return;if(!Array.isArray(data.books))throw Error('Invalid shared list');home.set(key,{id:c.id,scope:scopes(c),head:c.sync?.head,expires:incremental?until:now()+SHARED_GRANT_MS,data});notify()}
      catch{if(!live())return;home.delete(key);notify()}
     }
-    if(live())try{await write([...records])}catch{} // memory cache still works if device storage is unavailable.
-   }catch{if(live()){valid.clear();home.clear();connections=[];ready=false;error=true;notify()}}
-  })().finally(()=>{pending=null;if(active())notify()});
+    if(live()&&(dirty||!incremental))try{await write([...records]);dirty=false}catch{} // Retry on the next renewal.
+   }catch(e){if(live()){
+    valid.clear();home.clear();connections=[];ready=false;error=true;notify();
+    if(String(e?.code||'').endsWith('permission-denied')){records.clear();dirty=true;try{await write([]);dirty=false}catch{}}
+   }}
+  })().finally(()=>{pending=null;if(active()&&!incremental)notify();if(again){again=false;if(alive())return refresh(true)}});
   return pending;
  }
- return {refresh,snapshot,getHome,invalidate};
+ return {refresh,snapshot,getHome,invalidate,signal};
 }
 let connectedCache=null,connectedCacheOwner='',connectedCacheTimer=null;
+let stopSharedHints=null;
+function watchSharedHints(owner,cache){
+ if(!sdk?.onSnapshot||!sdk.doc||!store)return null;
+ let stop=null,timer=null,closed=false,seen=null;
+ const current=()=>!closed&&connectedCache===cache&&cloudUser?.uid===owner&&auth?.currentUser?.uid===owner;
+ try{
+  // Only an opaque wake-up lives here. Even the local owner can write this
+  // document, so never take book IDs, permissions or checkpoints from it.
+  const ref=sdk.doc(store,'users',owner,'syncHints','sharedV1');
+  stop=sdk.onSnapshot(ref,{includeMetadataChanges:true},snap=>{
+   if(!current()||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites)return;
+   const hint=snap.data();
+   if(typeof hint?.nonce!=='string'||seen===hint.nonce)return;
+   seen=hint.nonce;
+   if(hint.kind==='access'){
+    clearTimeout(timer);timer=null;
+    if(document.hidden)cache.invalidate();else cache.signal(true);
+   }else if(!document.hidden&&!timer){
+    // Bound wakeups during large imports. Keep an invalidation received
+    // during an in-flight fetch for the next pass.
+    timer=setTimeout(()=>{timer=null;if(current()&&!document.hidden)cache.signal()},750);
+   }
+  },err=>{
+   if(current()&&String(err?.code||'').endsWith('permission-denied'))cache.signal(true);
+   // The periodic verification remains available if the listener fails.
+  });
+ }catch{}
+ return ()=>{closed=true;clearTimeout(timer);stop?.()};
+}
 const connectedCacheListeners=new Set();
 function emitConnectedCache(){for(const fn of connectedCacheListeners)try{if(fn()===false)connectedCacheListeners.delete(fn)}catch(e){console.warn('Shared library display unavailable',e)}}
 function watchConnectedCache(fn){connectedCacheListeners.add(fn);fn()}
@@ -1227,19 +1324,25 @@ function connectedCacheDisk(owner,mode,value){
  });
 }
 function stopConnectedCache(purge=false){
+ stopSharedHints?.();stopSharedHints=null;
  const old=connectedCacheOwner;connectedCache?.invalidate();connectedCache=null;connectedCacheOwner='';clearInterval(connectedCacheTimer);connectedCacheTimer=null;
  window.removeEventListener('focus',resumeConnectedCache);window.removeEventListener('online',resumeConnectedCache);window.removeEventListener('offline',offlineConnectedCache);document.removeEventListener('visibilitychange',resumeConnectedCache);
  if(purge&&old)connectedCacheDisk(old,'delete').catch(()=>{});emitConnectedCache();
 }
 function offlineConnectedCache(){connectedCache?.invalidate();emitConnectedCache()}
-function resumeConnectedCache(event){if(document.visibilityState!=='hidden')startConnectedCache()?.refresh(event?.type==='focus'||event?.type==='visibilitychange'||event?.type==='online')}
+function resumeConnectedCache(event){
+ if(document.visibilityState==='hidden')return;
+ const cache=startConnectedCache();
+ if(event?.type==='online')cache?.signal(true);
+ else cache?.refresh(event?.type==='focus'||event?.type==='visibilitychange');
+}
 function startConnectedCache(){
  const owner=cloudUser?.uid;if(!owner||!cloudReady||auth?.currentUser?.uid!==owner)return null;
  if(connectedCache&&connectedCacheOwner===owner)return connectedCache;
  if(connectedCache)stopConnectedCache(true);
  connectedCacheOwner=owner;
  connectedCache=createConnectedCache({call:data=>connectionCall(data,owner),read:()=>connectedCacheDisk(owner,'read'),write:value=>connectedCacheDisk(owner,'write',value),active:()=>cloudReady&&cloudUser?.uid===owner&&auth?.currentUser?.uid===owner&&connectedCacheOwner===owner,online:()=>navigator.onLine!==false,homeRows:()=>homeRowSelection(settings),notify:emitConnectedCache});
- const cache=connectedCache;cache.refresh();
+ const cache=connectedCache;stopSharedHints=watchSharedHints(owner,cache);cache.refresh();
  connectedCacheTimer=setInterval(resumeConnectedCache,SHARED_CHECK_MS);window.addEventListener('focus',resumeConnectedCache);window.addEventListener('online',resumeConnectedCache);window.addEventListener('offline',offlineConnectedCache);document.addEventListener('visibilitychange',resumeConnectedCache);
  return cache;
 }
@@ -5886,7 +5989,7 @@ function pendingApprovalScreen(user){
 }
 function loginScreen(message=''){
  cloudReady=false;document.querySelector('header small').textContent='Your Personal Library';applyRememberedTheme();$('#nav').innerHTML='';
- $('#app').innerHTML='<h2>The Thousandth Chapter</h2><div class="card"><h3>Welcome to Your Library</h3><p>Use the same account on your iPhone and computer.</p><form id="loginForm"><div id="loginPasswordError" class="login-password-error" role="alert" hidden><strong>INCORRECT PASSWORD</strong><small>Check your email address and password.</small></div><label>Email</label><input id="loginEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required><p><label><input type="checkbox" id="showPassword"> Show password</label></p><p><button data-confirm-action>Sign in</button> <button type="button" class="secondary" id="resetPassword">Forgot password?</button></p></form><p id="emailLoginAvailability" role="status" hidden></p><div id="providerLogin"></div><p id="loginMessage" role="status"></p><small>Version 1.23.5</small></div>';
+ $('#app').innerHTML='<h2>The Thousandth Chapter</h2><div class="card"><h3>Welcome to Your Library</h3><p>Use the same account on your iPhone and computer.</p><form id="loginForm"><div id="loginPasswordError" class="login-password-error" role="alert" hidden><strong>INCORRECT PASSWORD</strong><small>Check your email address and password.</small></div><label>Email</label><input id="loginEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required><p><label><input type="checkbox" id="showPassword"> Show password</label></p><p><button data-confirm-action>Sign in</button> <button type="button" class="secondary" id="resetPassword">Forgot password?</button></p></form><p id="emailLoginAvailability" role="status" hidden></p><div id="providerLogin"></div><p id="loginMessage" role="status"></p><small>Version 1.23.6</small></div>';
  $('#loginMessage').textContent=message;
  const form=$('#loginForm'),submit=form.querySelector('button'),availability=$('#emailLoginAvailability');
  let signingIn=false;
@@ -6577,7 +6680,7 @@ function renderRequiredUpdate(){clearTimeout(requiredGateTimer);if(!requiredUpda
  }
 }
 async function refreshWebUpdate(){if(globalThis.Capacitor?.isNativePlatform?.())return;await loadUpdatePolicy();try{const res=await fetch('sw.js?check='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!res.ok)return;const version=(await res.text()).match(/thousandth-chapter-v([0-9.]+)/)?.[1];webAvailableVersion=version&&compareUpdateVersions(version,nativeUpdateVersion)>0?version:'';const button=document.querySelector('#checkAppUpdate');if(button)setUpdateButton(button,webAvailableVersion?'Update Now':'Check For Updates',!!webAvailableVersion);if(!version||compareUpdateVersions(version,nativeUpdateVersion)<=0){clearRequiredUpdate('web');return}if(!updateRequired('web',nativeUpdateVersion)){clearRequiredUpdate('web');toast('Version '+version+' is available in Manage → Account & Updates');return}queueRequiredUpdate('web','Version '+version+' is available.',async()=>{const reg=await navigator.serviceWorker?.getRegistration();if(reg)await reg.update();const url=new URL(location.href);url.searchParams.set('update',Date.now());location.replace(url.href)})}catch{}}
-const nativeUpdateVersion='1.23.5';
+const nativeUpdateVersion='1.23.6';
 const iosInstalledBuild=0;
 const iosTestFlightDistribution=false;
 const playDistribution=false;

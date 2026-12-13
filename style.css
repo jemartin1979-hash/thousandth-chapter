@@ -1284,3 +1284,31 @@ html:not(.native-app) body:has(#nav:not(:empty)) #app :is(.profile-edit-footer,.
 dialog.book-photo-dialog.compact-reading-log[open]{overflow-y:auto;overscroll-behavior:contain}
 .compact-reading-log .daily-body{flex:none;overflow:visible}
 .compact-reading-log .daily-actions{position:static}
+
+/* Use both shape and color. Yellow has a dark edge for light book fields. */
+.asin-wrap{position:relative;min-width:0;width:100%}
+.asin-wrap>input{width:100%;padding-inline-end:36px!important}
+.asin-wrap>[role=status]{position:absolute;inset-inline-end:11px;top:50%;transform:translateY(-50%);pointer-events:none}
+.asin-mark{display:inline-block;font:bold 21px/1 Arial,sans-serif;vertical-align:middle;text-align:center;min-width:20px}
+.asin-verified{color:var(--ttc-meta-green,#14743c)}
+.asin-invalid{color:var(--ttc-meta-red,#b12c37)}
+.asin-unverified{color:#ffce22;-webkit-text-stroke:1px #715500;font-size:23px;font-weight:900}
+.icon-guide{display:grid;gap:6px}
+.icon-guide[hidden],.icon-guide [hidden]{display:none!important}
+.icon-guide input[type=search]{width:100%;margin:0 0 2px;font-size:16px}
+.icon-guide details{margin:0;min-width:0;padding:0;border:0}
+.icon-guide summary{background:var(--green);color:var(--ttc-button-foreground,var(--headerInk));font-weight:bold;padding:9px 10px;border-radius:6px;line-height:1.25;min-height:40px;box-sizing:border-box;cursor:pointer}
+.icon-guide dl{margin:0;padding:0}
+.icon-guide .guide-row{display:grid;align-items:center;grid-template-columns:minmax(0,41fr) minmax(0,59fr);gap:10px;padding:8px 3px}
+.icon-guide .guide-row+.guide-row{border-top:1px solid color-mix(in srgb,var(--ink) 18%,transparent)}
+.icon-guide dt,.icon-guide dd{margin:0;min-width:0;font:14px/1.32 Arial,sans-serif;color:var(--ttc-card-foreground,var(--ink));overflow-wrap:anywhere}
+.icon-guide dt{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.icon-guide dt>strong{flex:1;min-width:62px}
+.icon-guide dt>svg{width:21px;height:21px;margin:0;flex:none;color:inherit}
+.icon-guide .pill.book-badge,.icon-guide .guide-plan{box-sizing:border-box;white-space:normal;max-width:100%;height:auto;font:700 12px/1.25 Arial,sans-serif;padding:4px 7px;text-align:left}
+.icon-guide .guide-plan{display:inline-flex;align-items:center;gap:4px;border-radius:6px;background:var(--finish);color:#22192c}
+.icon-guide .book-symbol{flex:none}
+.icon-guide .star-strip{flex-basis:100%;justify-content:flex-start}
+.icon-guide .star-shape{width:17px;height:16px}
+@media(max-width:359px){.icon-guide .guide-row{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:6px}.icon-guide dt,.icon-guide dd{font-size:13px}}
+.icon-guide .connection-status{margin:0;white-space:normal}

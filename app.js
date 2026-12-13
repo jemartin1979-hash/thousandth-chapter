@@ -913,9 +913,10 @@ function openBookThoughts(event,button){
  document.body.append(dialog);
  dialog.showModal();
 }
+function thoughtGlyph(){return '<svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3C8 3 2 8 2 15c0 4 2 7 6 9l-2 6 9-4h1c8 0 14-5 14-11S24 3 16 3Z"/><path d="M10 15h.5m5.3 0h.5m5.3 0h.5" stroke-width="3"/></svg>'}
 function bookRow(b,completed){
  const indicators=typeof sharedMatchMarkup==='function'&&typeof sharedOwnershipIndex==='function'?sharedMatchMarkup(b,sharedOwnershipIndex()):{book:'',author:''};
- const thoughts=String(b.notes??'').trim()?'<button type="button" class="thought-bubble" aria-label="View Thoughts And Feelings" aria-haspopup="dialog" onclick="openBookThoughts(event,this)"><svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3C8 3 2 8 2 15c0 4 2 7 6 9l-2 6 9-4h1c8 0 14-5 14-11S24 3 16 3Z"/><path d="M10 15h.5m5.3 0h.5m5.3 0h.5" stroke-width="3"/></svg></button>':'';
+ const thoughts=String(b.notes??'').trim()?'<button type="button" class="thought-bubble" aria-label="View Thoughts And Feelings" aria-haspopup="dialog" onclick="openBookThoughts(event,this)">'+thoughtGlyph()+'</button>':'';
  const date=typeof completed==='string'?'<time class="completed-date">'+esc(new Date(completed+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}))+'</time>':'';
  const end=date+'<span class="book-chevron" aria-hidden="true">›</span>';
  const author='<small>'+esc(b.author||'Unknown author')+indicators.author+'</small>';
@@ -1005,10 +1006,15 @@ function openMatchingBook(title,author,isbn,source='',record=''){
  if(modal.open)closeModal();
  librarySource='all';libraryFilters={mode:'all',page:1,matchSharedOnly:!record||source==='own',matchBookIsbn:key.isbn,matchBookWork:key.work,...(record?{matchOrigin:{source:source||'own',id:record}}:{})};go('library');
 }
+function matchingGlyph(type){
+ const svg=(content)=>'<svg width="18" height="18" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;flex-shrink:0" aria-hidden="true">'+content+'</svg>';
+ return svg(type==='book'?'<rect x="2" y="5" width="12" height="23" rx="2"/><rect x="18" y="5" width="12" height="23" rx="2"/><path d="M6 5V28 M22 5V28 M9 12H11 M9 16H11 M25 12H27 M25 16H27"/>':
+  '<circle cx="11" cy="8" r="5"/><path d="M2 28V23Q2 17 11 17Q15 17 17 19 M18 23L26 8L30 10L22 25L16 29Z M24 12L28 14"/>');
+}
 function sharedMatchMarkup(b,index){
- const match=sharedOwnershipIndicators(b,index),svg=(content)=>'<svg width="18" height="18" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;flex-shrink:0" aria-hidden="true">'+content+'</svg>';
- const book=match.book?'<button type="button" class="shared-book-match" aria-label="Also In Your Library — View Matching Shared Books" title="Also In Your Library — View Matching Shared Books" data-match-title="'+esc(b.title)+'" data-match-author="'+esc(b.author)+'" data-match-isbn="'+esc(b.isbn||'')+'" data-match-source="'+esc(b.sourceId||'own')+'" data-match-record="'+esc(b.sourceId?b.sharedRecordId||'':b.id||'')+'" onclick="event.preventDefault();event.stopPropagation();openMatchingBook(this.dataset.matchTitle,this.dataset.matchAuthor,this.dataset.matchIsbn,this.dataset.matchSource,this.dataset.matchRecord)" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;margin-inline-start:5px;padding:0;border:0;background:transparent;color:var(--accent,var(--green));box-shadow:none">'+svg('<rect x="2" y="5" width="12" height="23" rx="2"/><rect x="18" y="5" width="12" height="23" rx="2"/><path d="M6 5V28 M22 5V28 M9 12H11 M9 16H11 M25 12H27 M25 16H27"/>')+'</button>':'';
- const author=match.author?'<button type="button" class="shared-author-match" title="View Matching Shared-Library Books By This Author" aria-label="View Matching Shared-Library Books By '+esc(b.author)+'" data-match-author="'+esc(b.author)+'" onclick="event.preventDefault();event.stopPropagation();openMatchingAuthor(this.dataset.matchAuthor)" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;width:28px;height:28px;min-width:0;min-height:0;padding:0;margin:0 0 0 4px;border:0;background:transparent;color:var(--accent,var(--green));box-shadow:none">'+svg('<circle cx="11" cy="8" r="5"/><path d="M2 28V23Q2 17 11 17Q15 17 17 19 M18 23L26 8L30 10L22 25L16 29Z M24 12L28 14"/>')+'</button>':'';
+ const match=sharedOwnershipIndicators(b,index);
+ const book=match.book?'<button type="button" class="shared-book-match" aria-label="Also In Your Library — View Matching Shared Books" title="Also In Your Library — View Matching Shared Books" data-match-title="'+esc(b.title)+'" data-match-author="'+esc(b.author)+'" data-match-isbn="'+esc(b.isbn||'')+'" data-match-source="'+esc(b.sourceId||'own')+'" data-match-record="'+esc(b.sourceId?b.sharedRecordId||'':b.id||'')+'" onclick="event.preventDefault();event.stopPropagation();openMatchingBook(this.dataset.matchTitle,this.dataset.matchAuthor,this.dataset.matchIsbn,this.dataset.matchSource,this.dataset.matchRecord)" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;margin-inline-start:5px;padding:0;border:0;background:transparent;color:var(--accent,var(--green));box-shadow:none">'+matchingGlyph('book')+'</button>':'';
+ const author=match.author?'<button type="button" class="shared-author-match" title="View Matching Shared-Library Books By This Author" aria-label="View Matching Shared-Library Books By '+esc(b.author)+'" data-match-author="'+esc(b.author)+'" onclick="event.preventDefault();event.stopPropagation();openMatchingAuthor(this.dataset.matchAuthor)" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;width:28px;height:28px;min-width:0;min-height:0;padding:0;margin:0 0 0 4px;border:0;background:transparent;color:var(--accent,var(--green));box-shadow:none">'+matchingGlyph('author')+'</button>':'';
  return {book,author};
 }
 function discoverySameRecord(a,b){const x=discoveryIdentity(a),y=discoveryIdentity(b);return x.isbn&&y.isbn?x.isbn===y.isbn:!!(x.work&&x.work===y.work&&x.format===y.format)}
@@ -1651,7 +1657,30 @@ function add(){
   query.addEventListener('input',()=>{if(mode.value==='isbn'&&!query.dataset.scannedIsbn){mode.value='auto';mode.onchange?.()}});
   $('.add-book-actions button:last-child').remove();
  }
- const isbnIndicator=$('#queryISBNStatus');function updateQueryISBN(){const enabled=mode.value==='isbn',valid=/^[0-9Xx\s-]+$/.test(query.value)&&validISBN(cleanISBN(query.value));isbnIndicator.hidden=!enabled;query.classList.toggle('isbn-query-active',enabled);isbnIndicator.textContent=valid?'✓':'✕';isbnIndicator.classList.toggle('isbn-valid',valid);isbnIndicator.setAttribute('aria-label',valid?'Valid ISBN':'Incomplete or invalid ISBN')}query.addEventListener('input',updateQueryISBN);updateQueryISBN();for(const field of [query,author])field.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing){event.preventDefault();field.blur();$('#lookup').requestSubmit()}});mode.onchange=()=>{const both=mode.value==='title-author';author.hidden=!both;author.required=both;query.placeholder=both?'Book title':freeMobile()?(mode.value==='isbn'?'Scanned ISBN':'Title or author'):'ISBN, title, author, ASIN or link';updateQueryISBN()};$('#lookup').onsubmit=e=>{e.preventDefault();if(document.activeElement===query||document.activeElement===author)document.activeElement.blur();lookup(query.value,mode.value,author.hidden?'':author.value,query.dataset.scannedIsbn)};
+ const isbnIndicator=$('#queryISBNStatus');
+ function updateQueryISBN(){
+  const id=searchIdentifier(query.value.trim(),mode.value);
+  const asin=mode.value==='asin'||mode.value==='auto'&&id?.field==='amazon'&&!freeMobile();
+  const enabled=mode.value==='isbn'||asin;
+  isbnIndicator.hidden=!enabled;
+  query.classList.toggle('isbn-query-active',enabled);
+  isbnIndicator.classList.remove('isbn-valid');
+  isbnIndicator.removeAttribute('aria-label');
+  if(asin){
+   const code=id?.field==='amazon'?id.value:query.value;
+   const search=activeBookSearch;
+   const match=search?.out===$('#lookupResults')&&searchCurrent(search)&&search.identifier?.field==='amazon'&&
+    search.results.find(b=>b.asin===id?.value&&asinState(b)==='verified');
+   isbnIndicator.innerHTML=asinMark(asinState(match||{asin:code}));
+   return;
+  }
+  const valid=/^[0-9Xx\s-]+$/.test(query.value)&&validISBN(cleanISBN(query.value));
+  isbnIndicator.textContent=valid?'✓':'✕';
+  isbnIndicator.classList.toggle('isbn-valid',valid);
+  isbnIndicator.setAttribute('aria-label',valid?'Valid ISBN':'Incomplete or invalid ISBN');
+ }
+ $('#lookupResults').addEventListener('asinchange',updateQueryISBN);
+ query.addEventListener('input',updateQueryISBN);updateQueryISBN();for(const field of [query,author])field.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing){event.preventDefault();field.blur();$('#lookup').requestSubmit()}});mode.onchange=()=>{const both=mode.value==='title-author';author.hidden=!both;author.required=both;query.placeholder=both?'Book title':freeMobile()?(mode.value==='isbn'?'Scanned ISBN':'Title or author'):'ISBN, title, author, ASIN or link';updateQueryISBN()};$('#lookup').onsubmit=e=>{e.preventDefault();if(document.activeElement===query||document.activeElement===author)document.activeElement.blur();lookup(query.value,mode.value,author.hidden?'':author.value,query.dataset.scannedIsbn)};
 rapidSummary();mountBookScanner()}
 function cleanISBN(s){return String(s).replace(/[^0-9X]/gi,'').toUpperCase()}
 function validISBN(s){if(/^97[89]\d{10}$/.test(s))return [...s].reduce((a,c,i)=>a+Number(c)*(i%2?3:1),0)%10===0;if(/^\d{9}[\dX]$/.test(s))return [...s].reduce((a,c,i)=>a+(c==='X'?10:Number(c))*(10-i),0)%11===0;return false}
@@ -1974,6 +2003,57 @@ function googleBook(x){const v=x.volumeInfo||{};return {title:v.title||'',author
 function openLibraryBook(v,isbn){if(isbn)return {title:v.title,author:(v.authors||[]).map(a=>a.name).join(', '),isbn,publisher:(v.publishers||[]).map(a=>a.name).join(', '),published:v.publish_date||'',pages:v.number_of_pages||'',series:Array.isArray(v.series)?v.series.map(x=>typeof x==='string'?x:x.name||'').join(', '):typeof v.series==='string'?v.series:'',description:typeof v.notes==='string'?v.notes:'',genre:(v.subjects||[]).slice(0,3).map(a=>a.name).join(', '),cover:catalogCoverURL(v.cover?.large||v.cover?.medium||v.cover?.small)};
  return {title:v.title,author:(v.author_name||[]).join(', '),published:v.first_publish_year||'',genre:(v.subject||[]).slice(0,5).join(', '),language:v.language?.includes('eng')?'English':v.language?.[0]||'',publisher:(v.publisher||[]).length===1?v.publisher[0]:'',cover:v.cover_i?'https://covers.openlibrary.org/b/id/'+v.cover_i+'-M.jpg':'',isbn:'',pages:v.number_of_pages_median||''};
 }
+// Shape alone cannot verify an ASIN. Keep the exact identifier confirmation from
+// verifiedEdition with the selected edition. Personal notes and ratings are unrelated.
+function asinState(book){
+ const raw=String(book?.asin??'').trim();
+ if(!raw)return '';
+ if(!/^[a-z0-9]{10}$/i.test(raw))return 'invalid';
+ const proof=book.asinEdition;
+ const comparable=value=>String(value||'').trim().replace(/\s+/g,' ').toLowerCase();
+ if(!proof||proof.asin!==raw.toUpperCase()||!/^\/books\/OL\d+M$/.test(proof.key)||proof.key!==book.editionKey||
+    !comparable(proof.title)||comparable(proof.title)!==comparable(book.title)||
+    comparable(proof.author)!==comparable(book.author)||!proof.format||proof.format!==book.format)return 'unverified';
+ return 'verified';
+}
+function asinMark(state,decorative=false){
+ if(!state)return '';
+ const [glyph,label]={
+  verified:['✓','Verified ASIN in Open Library'],
+  unverified:['?','Unverified ASIN. Format accepted, edition unconfirmed.'],
+  invalid:['✕','Invalid ASIN. Enter 10 letters or digits.']
+ }[state];
+ const attributes=decorative?'aria-hidden="true"':'role="img" aria-label="'+label+'" title="'+label+'"';
+ return '<span class="asin-mark asin-'+state+'" '+attributes+'>'+glyph+'</span>';
+}
+function healthIdentifierComplete(book){
+ // An ASIN cannot hide an incorrect ISBN, or qualify a physical copy.
+ const raw=String(book.isbn||'').trim();
+ if(raw)return /^[0-9X\s-]+$/i.test(raw)&&validISBN(cleanISBN(raw));
+ return media(book)!=='physical'&&asinState(book)==='verified';
+}
+function bindAsinIndicator(form,book){
+ const input=form.elements.asin;
+ if(!input)return;
+ input.id='book-asin';
+ input.previousElementSibling.htmlFor=input.id;
+ input.autocapitalize='characters';input.spellcheck=false;
+ const wrap=document.createElement('div'),mark=document.createElement('span');
+ wrap.className='asin-wrap';input.before(wrap);wrap.append(input,mark);
+ mark.setAttribute('role','status');mark.setAttribute('aria-live','polite');
+ const update=()=>{
+  const state=asinState({asinEdition:book.asinEdition,editionKey:book.editionKey,asin:input.value,
+   title:form.elements.title.value,author:form.elements.author.value,format:form.elements.format.value});
+  mark.innerHTML=asinMark(state);
+  input.setAttribute('aria-invalid',String(state==='invalid'));
+ };
+ for(const field of [input,form.elements.title,form.elements.author,form.elements.format]){
+  field.addEventListener('input',update);
+  field.addEventListener('change',update);
+ }
+ update();
+}
+
 function searchIdentifier(input,mode) {
  if(mode!=='auto'&&mode!=='asin')return null;
  if(/^(?:https?:\/\/|www\.|(?:goodreads\.com|amazon\.[a-z.]+)\/)/i.test(input)){
@@ -2008,12 +2088,16 @@ function verifiedEdition(details,id,expectedKey,work){
  const formats={'hardcover':'Hardcover','hardback':'Hardcover','paperback':'Paperback','mass market paperback':'Mass market paperback'};
  const cover=details.covers?.find?.(v=>Number.isSafeInteger(v)&&v>0);
  const asin=details.identifiers.amazon?.find?.(v=>typeof v==='string'&&/^[a-z0-9]{10}$/i.test(v));
- return {title:details.title,author,isbn:isbn?cleanISBN(isbn):'',
+ const book={title:details.title,author,isbn:isbn?cleanISBN(isbn):'',
   asin:id.field==='amazon'?id.value:asin?.toUpperCase()||'',publisher:names(details.publishers),published:details.publish_date||'',
   pages:details.number_of_pages||'',series:typeof details.series==='string'?details.series:names(details.series),genre:names(details.subjects?.slice?.(0,5)),
   description:typeof details.description==='string'?details.description:details.description?.value||'',
   language:language==='eng'?'English':language,format:formats[format]||(/kindle/.test(format)?'Kindle eBook':/audio/.test(format)?'Audiobook':/ebook|e-book|electronic resource/.test(format)?'eBook':''),
   cover:cover?'https://covers.openlibrary.org/b/id/'+cover+'-M.jpg':'',editionKey:expectedKey};
+ if(id.field==='amazon'&&book.format){
+  book.asinEdition={key:expectedKey,asin:book.asin,title:book.title,author:book.author,format:book.format};
+ }
+ return book;
 }
 async function fetchIdentifierEditions(identifier,offset){
  // Search finds works. The matching edition subquery identifies the edition records to verify.
@@ -2373,6 +2457,7 @@ function reviewSingleScan(s){
  else quickReview(s.results[0],true);
 }
 function renderSearchPage(s){
+ if(s.identifier?.field==='amazon'&&s.out.dispatchEvent)s.out.dispatchEvent(new Event('asinchange'));
  const {out,q,mode,isbn,results,page}=s,start=(page-1)*SEARCH_PAGE_SIZE,visible=results.slice(start,start+SEARCH_PAGE_SIZE),pages=Math.max(1,Math.ceil(results.length/SEARCH_PAGE_SIZE)),more=searchHasMore(s),failed=s.sources.some(p=>p.failed);
  const allFailed=s.sources.every(p=>p.failed);
  const incomplete=failed&&!results.some(b=>isbn?normISBN(b.isbn||'')===isbn&&b.title&&b.author:searchRank(b,s)===0);
@@ -2497,12 +2582,13 @@ async function tuneCamera(track,mode='continuous',point){
 function scanPermissionHelp(){return /iPhone|iPad|iPod/i.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1?' In Safari, open the page menu → Website Settings → Camera → Allow.':' Allow camera access in your browser or device settings.'}
 function attachISBNScanIcon(input,onScan,openScanner){
  if(!input||input.dataset.ttcScanner)return;
- input.dataset.ttcScanner='true';const button=document.createElement('button');button.type='button';button.className='secondary ttc-isbn-scan';button.setAttribute('aria-label','Scan ISBN');button.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M7 7v10m3-10v10m4-10v10m3-10v10"/></svg>';button.onclick=openScanner||(()=>scanIntoIsbn(input,onScan));if(!input.parentElement?.matches('.isbn-input-wrap,.isbn-query-wrap')){const wrap=document.createElement('div');wrap.className='isbn-input-wrap';input.before(wrap);wrap.append(input)}input.parentElement.append(button);
+ input.dataset.ttcScanner='true';const button=document.createElement('button');button.type='button';button.className='secondary ttc-isbn-scan';button.setAttribute('aria-label','Scan ISBN');button.innerHTML=isbnScanGlyph();button.onclick=openScanner||(()=>scanIntoIsbn(input,onScan));if(!input.parentElement?.matches('.isbn-input-wrap,.isbn-query-wrap')){const wrap=document.createElement('div');wrap.className='isbn-input-wrap';input.before(wrap);wrap.append(input)}input.parentElement.append(button);
  if(typeof addFreeScanLabel==='function')addFreeScanLabel(input.parentElement);
  input.addEventListener('input',()=>{
   if(!input.disabled&&input.dataset.scannedIsbn&&normISBN(input.value)!==input.dataset.scannedIsbn)delete input.dataset.scannedIsbn;
  });
 }
+function isbnScanGlyph(){return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M7 7v10m3-10v10m4-10v10m3-10v10"/></svg>'}
 function scanIntoIsbn(input,onScan){
  if(!input?.isConnected)return;
  if(freeScansFull())return alert(freeScanLimitMessage);
@@ -3454,7 +3540,7 @@ function bookDetailFields(b){
   ['durationMinutes','Audiobook Duration'],['narrator','Narrator'],['listeningPosition','Reading Progress']
  ]:[];
  if(audio)b={...b,durationMinutes:Number(b.durationMinutes)>0?durationText(b.durationMinutes):'',listeningPosition:position};
- return [...fields.filter(([k])=>k!=='title'&&k!=='author'),['format','Format'],...audioRows,['digitalPlatform','Digital Platform'],['asin','ASIN'],['borrowedSource','Borrowed From'],['returnDueDate','Return Due Date'],['status','Reading Status'],['priority','Priority'],['currentPage','Current Page'],['signedBy','Signed By'],['signatureType','Signature Type'],['signedDate','Date Signed'],['signingEvent','Signing Event'],['signatureNotes','Signature Notes'],['price','Purchase Price'],['retailValue','Original Retail Price'],['marketValue','Market Value'],['replacementValue','Replacement Cost'],['valuationSource','Valuation Source'],['valuationDate','Valuation Date'],['valuationNotes','Valuation Notes'],['notes','My Thoughts and Feelings'],['quotes','Favorite Quotes']].filter(([k])=>!audio||!['pages','currentPage'].includes(k)).filter(([k])=>k==='isbn'&&isbnNotIssued(b)||b[k]!=null&&String(b[k]).trim()!=='').map(([k,l])=>'<div'+(k==='notes'?' data-book-thoughts tabindex="-1"':'')+'><dt>'+esc(l)+'</dt><dd>'+esc(k==='isbn'&&isbnNotIssued(b)?'No ISBN Issued':k==='genre'?bookGenres(b).join(', '):['price','retailValue','marketValue','replacementValue'].includes(k)?(String(b[k]).trim()!==''&&Number.isFinite(Number(b[k]))?Number(b[k]).toLocaleString('en-US',{style:'currency',currency:'USD'}):'Not Available'):b[k])+(k==='isbn'&&!isbnNotIssued(b)?((typeof validISBN==='function'&&typeof cleanISBN==='function'&&validISBN(cleanISBN(b[k])))?'<span class="isbn-verification valid" role="img" aria-label="Valid ISBN" title="Valid ISBN"> ✓</span>':'<span class="isbn-verification invalid" role="img" aria-label="Invalid ISBN" title="Invalid ISBN"> ✕</span>'):'')+'</dd></div>').join('')+linkedSets(b.id).map(s=>'<div><dt>'+esc(setKind(s)==='box'?'Boxed Set':'Series Checklist')+'</dt><dd><button type="button" class="secondary" data-open-set="'+esc(s.id)+'">'+esc(s.name)+'</button></dd></div>').join('')+(!linkedSets(b.id,'box').length&&b.boxedSet?'<div><dt>Boxed Set</dt><dd>'+esc(b.boxedSet)+'</dd></div>':'')+replacementEvidenceHtml(b)}
+ return [...fields.filter(([k])=>k!=='title'&&k!=='author'),['format','Format'],...audioRows,['digitalPlatform','Digital Platform'],['asin','ASIN'],['borrowedSource','Borrowed From'],['returnDueDate','Return Due Date'],['status','Reading Status'],['priority','Priority'],['currentPage','Current Page'],['signedBy','Signed By'],['signatureType','Signature Type'],['signedDate','Date Signed'],['signingEvent','Signing Event'],['signatureNotes','Signature Notes'],['price','Purchase Price'],['retailValue','Original Retail Price'],['marketValue','Market Value'],['replacementValue','Replacement Cost'],['valuationSource','Valuation Source'],['valuationDate','Valuation Date'],['valuationNotes','Valuation Notes'],['notes','My Thoughts and Feelings'],['quotes','Favorite Quotes']].filter(([k])=>!audio||!['pages','currentPage'].includes(k)).filter(([k])=>k==='isbn'&&isbnNotIssued(b)||b[k]!=null&&String(b[k]).trim()!=='').map(([k,l])=>'<div'+(k==='notes'?' data-book-thoughts tabindex="-1"':'')+'><dt>'+esc(l)+'</dt><dd>'+esc(k==='isbn'&&isbnNotIssued(b)?'No ISBN Issued':k==='genre'?bookGenres(b).join(', '):['price','retailValue','marketValue','replacementValue'].includes(k)?(String(b[k]).trim()!==''&&Number.isFinite(Number(b[k]))?Number(b[k]).toLocaleString('en-US',{style:'currency',currency:'USD'}):'Not Available'):b[k])+(k==='asin'?asinMark(asinState(b)):'')+(k==='isbn'&&!isbnNotIssued(b)?((typeof validISBN==='function'&&typeof cleanISBN==='function'&&validISBN(cleanISBN(b[k])))?'<span class="isbn-verification valid" role="img" aria-label="Valid ISBN" title="Valid ISBN"> ✓</span>':'<span class="isbn-verification invalid" role="img" aria-label="Invalid ISBN" title="Invalid ISBN"> ✕</span>'):'')+'</dd></div>').join('')+linkedSets(b.id).map(s=>'<div><dt>'+esc(setKind(s)==='box'?'Boxed Set':'Series Checklist')+'</dt><dd><button type="button" class="secondary" data-open-set="'+esc(s.id)+'">'+esc(s.name)+'</button></dd></div>').join('')+(!linkedSets(b.id,'box').length&&b.boxedSet?'<div><dt>Boxed Set</dt><dd>'+esc(b.boxedSet)+'</dd></div>':'')+replacementEvidenceHtml(b)}
 async function openManualBookMatching(id){
  const owner=cloudUser?.uid,original=books.find(b=>b.id===id);
  if(!owner||!original||!cloudReady)return alert('Connect to your cloud account to manage matches.');
@@ -3655,7 +3741,7 @@ function editBook(id,prefill={},forceEdit=false,catalog=false,scannedIsbn=''){
 const getReplacementEvidence=limited?()=>null:bindReplacementQuote(form,b,()=>{dirty=true;(typeof refreshBookSave==='function'&&queueMicrotask(refreshBookSave))});const getInsuranceDocuments=limited?()=>[]:bindInsuranceEditor(form,b,()=>{dirty=true;(typeof refreshBookSave==='function'&&queueMicrotask(refreshBookSave))});modal.oninput=modal.onchange=e=>{if(e.target.type!=='file')dirty=true;(typeof refreshBookSave==='function'&&queueMicrotask(refreshBookSave))};const requestBookEditorExit=()=>{if(cloudBusy)return alert('Please wait for saving to finish.');if(!((typeof hasBookEdits==='function'?hasBookEdits():dirty)||coverPending||signaturePending)){closeModal();return}showUnsavedChangesDialog(()=>{saveAndCloseRequested=true;form.requestSubmit()},()=>closeModal())};$('#closeEditor').onclick=requestBookEditorExit;modal.oncancel=e=>{if((typeof hasBookEdits==='function'?hasBookEdits():dirty)||coverPending||signaturePending){e.preventDefault();requestBookEditorExit()}};const read=form.elements.read,ownedBox=form.elements.owned,borrowed=form.elements.borrowed,statusBox=form.elements.status,tbr=form.elements.tbr,currentlyReading=form.elements.currentlyReading;
 function syncCollections(){syncOwnership(form,ownedBox.checked&&!borrowed.checked);const canOffer=!(typeof freeMobile==='function'&&freeMobile())&&ownedBox.checked&&!borrowed.checked&&media({format:form.elements.format.value})==='physical';$('#digitalBookFields').hidden=!['eBook','Kindle eBook','Audiobook'].includes(form.elements.format.value);$('#lendableWrap').hidden=!canOffer;form.elements.lendable.disabled=!canOffer;read.checked=statusBox.value==='Finished';currentlyReading.checked=statusBox.value==='Reading';$('#borrowedWrap').hidden=!borrowed.checked;if(read.checked)tbr.checked=false;const selected=[['owned','Owned'],['tbr','To Be Read'],['wishlist','Wishlist'],['currentlyReading','Currently Reading'],['read','Already Read'],['bookClub','Book Club'],['borrowed','Borrowed'],['lendable','Available for lending']].filter(([k])=>form.elements[k].checked&&!form.elements[k].disabled).map(([,label])=>label);$('#bookCollectionsSelected').textContent=selected.length?selected.join(' · '):'Select collections'}
 read.onchange=()=>{statusBox.value=read.checked?'Finished':statusBox.value==='Finished'?'Not started':statusBox.value;syncCollections()};currentlyReading.onchange=()=>{statusBox.value=currentlyReading.checked?'Reading':statusBox.value==='Reading'?'Not started':statusBox.value;syncCollections()};statusBox.onchange=syncCollections;tbr.onchange=()=>{if(tbr.checked&&read.checked)statusBox.value='Not started';syncCollections()};ownedBox.onchange=()=>{if(ownedBox.checked)borrowed.checked=false;if(ownedBox.checked)form.elements.wishlist.checked=false;syncCollections()};borrowed.onchange=()=>{if(borrowed.checked)ownedBox.checked=false;syncCollections()};form.elements.format.addEventListener('change',syncCollections);form.elements.wishlist.addEventListener('change',()=>{if(form.elements.wishlist.checked&&ownedBox.checked){if(confirm('This copy is already owned. Move it to your Wishlist instead? If you want another edition or copy, cancel and add a separate book record to your Wishlist.'))ownedBox.checked=false;else form.elements.wishlist.checked=false}syncCollections()});form.elements.bookClub.addEventListener('change',syncCollections);form.elements.lendable.addEventListener('change',syncCollections);syncCollections();
-const genreInput=form.elements.genre;attachISBNScanIcon(form.elements.isbn);const isbnField=form.elements.isbn,isbnWrap=isbnField.closest('.isbn-input-wrap'),noISBN=document.createElement('label');noISBN.className='check ttc-no-isbn';noISBN.innerHTML='<input type="checkbox" name="noISBN"> This Edition Does Not Have An ISBN';
+const genreInput=form.elements.genre;bindAsinIndicator(form,b);attachISBNScanIcon(form.elements.isbn);const isbnField=form.elements.isbn,isbnWrap=isbnField.closest('.isbn-input-wrap'),noISBN=document.createElement('label');noISBN.className='check ttc-no-isbn';noISBN.innerHTML='<input type="checkbox" name="noISBN"> This Edition Does Not Have An ISBN';
  if(scannedIsbn)form.elements.isbn.dataset.scannedIsbn=scannedIsbn;
  (isbnWrap.nextElementSibling?.matches('[data-free-scans]')?isbnWrap.nextElementSibling:isbnWrap).after(noISBN);const noISBNCheck=noISBN.querySelector('input');noISBNCheck.checked=isbnNotIssued(b);let previousISBN=isbnField.value;const isbnState=()=>{if(noISBNCheck.checked){if(isbnField.value)previousISBN=isbnField.value;isbnField.value=''}else if(isbnField.disabled)isbnField.value=previousISBN;isbnField.disabled=noISBNCheck.checked;isbnField.placeholder=noISBNCheck.checked?'Not Applicable':'Enter ISBN';const scan=isbnWrap.querySelector('.ttc-isbn-scan');if(scan)scan.disabled=noISBNCheck.checked||freeScansFull();isbnField.dispatchEvent(new Event('input',{bubbles:true}))};noISBNCheck.addEventListener('change',isbnState);isbnState();form.elements.author.placeholder='Separate Multiple Authors With Commas';let selectedGenres=bookGenres(b).slice();genreInput.value='';genreInput.placeholder='Search or add a genre';genreInput.autocomplete='off';
 const tags=document.createElement('div');tags.className='genre-tags';genreInput.before(tags);
@@ -3855,6 +3941,8 @@ form.onsubmit=async e=>{
  }else if(canValueCopy(next)){
   try{next.insuranceDocuments=getInsuranceDocuments();recordInsuranceValuation(existing?b:null,next);validateInsuranceDocuments(next.insuranceDocuments,next);}catch(e){return alert(e.message);}
  }
+ if(typeof next.asin==='string'&&/^[a-z0-9]{10}$/i.test(next.asin.trim()))next.asin=next.asin.trim().toUpperCase();
+ if(next.asinEdition&&asinState(next)!=='verified')delete next.asinEdition;
  formatSpecificBook(next);applyOwnership(next,existing);
  if(limited)keepPremiumBookFields(next,existing);
  if(!existing&&b.matchingLinks&&normISBN(next.isbn||'')!==normISBN(b.isbn||''))delete next.matchingLinks;
@@ -6945,8 +7033,125 @@ function quickReview(b,catalog=false){if(freeMobile())return alert('Rapid Scan r
 let moreTab='account',healthScope='all',healthCategory='all',healthField='',healthOnlyMissing=false,healthPage=0,healthScroll=false;
 function openCustomizeHome(){if(freeMobile())return alert('Custom Home layouts require Premium.');openMore('profile');requestAnimationFrame(()=>requestAnimationFrame(()=>{if(moreTab!=='profile')return;const heading=[...document.querySelectorAll('#app h3,#app h4')].find(h=>h.textContent.trim()==='Customize Home'&&!h.closest('[hidden]')),target=heading?.closest('.profile-edit-section')||heading;if(!target)return;const root=ttcScrollRoot(),native=root!==document.scrollingElement,rail=document.querySelector('.more-rail'),offset=(native?root.getBoundingClientRect().top:document.querySelector('body>header').getBoundingClientRect().bottom)+(rail?.getBoundingClientRect().height||0)+6;const top=Math.max(0,Math.min(root.scrollHeight-root.clientHeight,root.scrollTop+target.getBoundingClientRect().top-offset));root.scrollTo({top,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}))}
 function openMore(t){if(t==='health'&&globalThis.TTCCollectionIntelligence?.open)return globalThis.TTCCollectionIntelligence.open();go('more',t)}
-function organizeMore(){const app=$('#app'),cards=[...app.children].filter(x=>x.classList.contains('card'));const tabs=[['account','Account & Updates'],['health','Collection Health'],['statistics','Statistics & Value'],['insurance','Insurance Center'],['profile','Profile & Appearance'],['sharing','Sharing & Invitations'],['backup','Backup & Data'],['feedback','Feedback & Support'],['about','About']];if(typeof freeMobile==='function'&&freeMobile()){
- for(let i=tabs.length-1;i>=0;i--)if(!['account','health','profile','backup','feedback','about'].includes(tabs[i][0]))tabs.splice(i,1);
+// Build the reference only on first use. Its examples never open a real book or read a library.
+function iconGuidePanel(){
+ const card=document.createElement('section');
+ card.className='card icon-guide';
+ card.dataset.moreSection='icons';
+ card.setAttribute('aria-label','Icons & Badges');
+ const badge=(label,description,kind='',percent=null)=>[collectionPill(label,kind,percent),'',description];
+ const tile=(key,label,description)=>[dashIcon(key),label,description];
+ const mark=(state,label,description)=>[asinMark(state,true),label,description,{
+  verified:'green check checkmark',unverified:'yellow question mark',invalid:'red x'
+ }[state]];
+ const plan=(key,description)=>['<span class="guide-plan" data-account-plan="'+key+'">'+esc(billingNames[key]||'Free')+'</span>','',description];
+ const groups=[
+  ['ISBN & ASIN',[
+   mark('verified','Verified ASIN','Open Library matched this edition. Counts for digital books without an ISBN.'),
+   mark('unverified','Unverified ASIN','The format looks right. No edition match yet, or the source is offline.'),
+   mark('invalid','Invalid ASIN','Use 10 letters or digits. Leave out spaces and hyphens.'),
+   mark('verified','Valid ISBN','The check digit is correct. Check the edition before saving.'),
+   mark('invalid','Invalid ISBN','Check the number for a typo or scan the barcode again.'),
+   [isbnScanGlyph(),'Scan ISBN','Scan the book’s ISBN barcode. Green corners mean the scan passed the ISBN check.']
+  ]],
+  ['Book Matches & Notes',[
+   [matchingGlyph('book'),'Book Match','View matching books in your library or a connected library, including books linked by hand.'],
+   [matchingGlyph('author'),'Author Match','View books by this author in connected libraries.'],
+   [thoughtGlyph(),'Thoughts & Feelings','Tap the speech bubble to read your saved notes.'],
+   [ratingStars(3.5),'Personal Rating','Filled books show your rating. A partly filled book represents a fraction of a point.'],
+   [bookBadgeIcon('ebook'),'Open eBook','Open the link saved for this eBook.'],
+   [bookBadgeIcon('audiobook'),'Open Audiobook','Open the link saved for this audiobook.'],
+   ['›','Book Details','Open the book to see its details.']
+  ]],
+  ['Reading Progress',[
+   badge('Currently Reading','An open book means print or eBook. Yellow shows how much you’ve read.','',72),
+   badge('Currently Listening','Headphones mean audiobook. Yellow shows how much you’ve heard.','',40),
+   badge('Read','You marked the book as finished.')
+  ]],
+  ['Collections',[
+   badge('Owned','You own this copy.'),
+   badge('Wishlist','You want to get a copy.'),
+   badge('TBR','To Be Read. You plan to read this book.'),
+   badge('Book Club','You marked this book for your book club.'),
+   badge('Borrowed','You borrowed this copy from someone else.'),
+   badge('Lendable','You marked this copy as available to lend.')
+  ]],
+  ['Formats',[
+   badge('Physical','A printed copy without a more specific binding.'),
+   badge('Hardcover','A printed book with a rigid cover.'),
+   badge('Paperback','A printed book with a flexible cover.'),
+   badge('Mass Market Paperback','A smaller paperback edition.'),
+   badge('eBook','A digital book you read on a device.'),
+   badge('Kindle eBook','A digital edition for Kindle.'),
+   badge('Audiobook','A recorded edition you listen to.'),
+   badge('Other','A format outside the listed choices.')
+  ]],
+  ['Special Editions',[
+   badge('Signed Copy','This copy has a signature.','signed'),
+   badge('First Edition','You marked this copy as a first edition.','first'),
+   badge('ARC','Advance Reader Copy. A copy distributed before publication.','arc')
+  ]],
+  ['Shared Lists & Access',[
+   badge('Inventory','Books the owner shares from their collection.'),
+   badge('Recently Added','Books most recently added to the library.'),
+   badge('Recently Read','Books the reader recently finished.'),
+   ...[['Pending','The invitation is awaiting a response.'],['Accepted','The reader accepted the invitation.'],['Connected','The library connection is active.'],['Declined','The reader declined the invitation.'],['Revoked','The owner withdrew access.'],['Expired','The invitation or access period ended.'],['Disconnected','The library connection is inactive.']].map(([label,description])=>[statusBadge(label).outerHTML,'',description])
+  ]],
+  ['Reading Streak',[
+   ['✓','Logged Day','You logged reading or listening on this date.'],
+   ['–','No Entry','Tap this date to log a reading session.'],
+   ...[[0,'0 Days'],[1,'1 Day'],[2,'2–3 Days'],[4,'4–6 Days'],[7,'7–13 Days'],[14,'14–29 Days'],[30,'30+ Days']].map(([days,label])=>[streakIcon(days),label,days?'Consecutive days of reading or listening.':'No active streak.'])
+  ]],
+  ['Membership & Sync',[
+   plan('free','Bronze. Your library is stored on this device.'),
+   plan('monthly','Silver. Premium membership billed monthly.'),
+   plan('annual','Gold. Premium membership billed yearly.'),
+   plan('lifetime','Diamond. Premium access for the life of the app.'),
+   ['<span class="connection-status status-positive">Synced</span>','','Your latest changes have synced to the cloud.'],
+   [statusBadge('Disconnected').outerHTML,'','Cloud sync is unavailable. Saved changes can sync when the connection returns.']
+  ]],
+  ['Navigation & Home',[
+   tile('home','Home','View your book sliders and library totals.'),
+   tile('library','Library','Browse, search and filter your books.'),
+   tile('add','Add','Find a book or enter its details.'),
+   tile('goals','Goals','Track reading goals and progress.'),
+   tile('more','Manage','Open settings, account options and this guide.'),
+   ...Object.entries(homeTileLabels).map(([key,label])=>tile(key,label,{
+     digital:'View eBooks and audiobooks you own.',tbr:'View your TBR list.',arc:'View your advance reader copies.',
+     shelves:'Organize books by shelf.',collections:'Browse your own groups of books.',
+     completeSets:'Every listed book is owned.',partialSets:'Some books in the series are missing.',
+     missingSetBooks:'View individual volumes you still need.',reading:'View books you are reading or listening to.'
+   }[key]||'Open the '+label+' list.'))
+  ]]
+ ];
+ const row=([art,label,description,keywords=''])=>'<div class="guide-row" data-keywords="'+esc(keywords)+'"><dt>'+art+(label?'<strong>'+esc(label)+'</strong>':'')+'</dt><dd>'+esc(description)+'</dd></div>';
+ card.innerHTML='<input type="search" aria-label="Search icons and badges" placeholder="Search icons and badges" autocomplete="off"><p role="status" hidden>No matching icons or badges.</p>'+
+  groups.map(([heading,rows],i)=>'<details'+(i<2?' open':'')+'><summary>'+esc(heading)+'</summary><dl>'+rows.map(row).join('')+'</dl></details>').join('');
+ const search=card.querySelector('input'),sections=[...card.querySelectorAll('details')];
+ let previouslyOpen;
+ search.addEventListener('input',()=>{
+  const q=search.value.trim().toLowerCase();
+  if(q&&!previouslyOpen)previouslyOpen=sections.map(group=>group.open);
+  let found=false;
+  sections.forEach((group,i)=>{
+   const match=group.querySelector('summary').textContent.toLowerCase().includes(q);
+   let visible=false;
+   for(const item of group.querySelectorAll('.guide-row')){
+    item.hidden=!match&&!item.textContent.toLowerCase().includes(q)&&!item.dataset.keywords.includes(q);
+    if(!item.hidden)visible=true;
+   }
+   group.hidden=!visible;
+   group.open=q?visible:previouslyOpen?.[i]??group.open;
+   if(visible)found=true;
+  });
+  if(!q)previouslyOpen=null;
+  card.querySelector('[role=status]').hidden=found;
+ });
+ return card;
+}
+
+function organizeMore(){const app=$('#app'),cards=[...app.children].filter(x=>x.classList.contains('card'));const tabs=[['account','Account & Updates'],['health','Collection Health'],['statistics','Statistics & Value'],['insurance','Insurance Center'],['profile','Profile & Appearance'],['sharing','Sharing & Invitations'],['backup','Backup & Data'],['icons','Icons & Badges'],['feedback','Feedback & Support'],['about','About']];if(typeof freeMobile==='function'&&freeMobile()){
+ for(let i=tabs.length-1;i>=0;i--)if(!['account','health','profile','backup','icons','feedback','about'].includes(tabs[i][0]))tabs.splice(i,1);
 }if(cards.some(c=>c._loadBeta))tabs.push(['beta','Admin Panel']);const sectionByHeading={'Free Account':'account','Admin Panel':'beta','Library Valuation':'statistics','Insurance Center':'insurance','Personalize Your Library':'profile','Collection Statistics':'statistics','Genre Breakdown':'statistics','Back Up Your Library':'backup','Import':'backup','Cloud Account':'account','My Profile':'profile','Profile & Appearance':'profile','My Invitations':'sharing','Appearance & Themes':'profile','Customize Home':'profile','Demo Library & Protected Reset':'backup','Book Covers':'health','Collection Health':'health','Application Updates':'account','Notifications':'account','Connected Libraries':'sharing','Users With Access To My Library':'sharing','Feedback & Support':'feedback','About The Thousandth Chapter':'about','Collection Intelligence':'health'};cards.forEach(c=>{const title=c.querySelector('h3');c.dataset.moreSection=sectionByHeading[title?.dataset?.statTitle||title?.querySelector?.('span:first-child')?.textContent||title?.textContent]||'profile'});const ordered=['Collection Statistics','Genre Breakdown','Library Valuation','My Profile','Personalize Your Library','Appearance & Themes','Customize Home'];for(const heading of ordered){const card=cards.find(c=>(c.querySelector('h3')?.dataset?.statTitle||c.querySelector('h3')?.textContent)===heading);if(card&&card.parentNode===app)app.append(card)}const nav=document.createElement('div');nav.className='manage-menu-list';nav.id='moreTabList';nav.setAttribute('aria-label','Manage sections');nav.hidden=true;nav.innerHTML=tabs.map(([k,l])=>'<button type="button" data-more="'+k+'">'+l+'</button>').join('');
  const h=[...app.children].find(c=>c.tagName==='H2'),rail=document.createElement('div'),heading=document.createElement('div'),menu=document.createElement('button');rail.className='more-rail';heading.className='manage-menu-heading';menu.type='button';menu.textContent='Menu ▾';menu.setAttribute('aria-label','Menu');menu.setAttribute('aria-controls',nav.id);menu.setAttribute('aria-expanded','false');if(h)heading.append(h);heading.append(menu);rail.append(heading,nav);app.prepend(rail);
  const picker=app.querySelector('.admin-picker');
@@ -6962,7 +7167,11 @@ function organizeMore(){const app=$('#app'),cards=[...app.children].filter(x=>x.
  function dismissOutside(e){if(!rail.isConnected||!nav.contains(e.target)&&!menu.contains(e.target))toggleMenu(false)}
  function toggleMenu(open){nav.hidden=!open;menu.textContent=open?'Menu ▴':'Menu ▾';menu.setAttribute('aria-expanded',String(open));if(open){nav.scrollTop=0;document.addEventListener('click',dismissOutside,true)}else document.removeEventListener('click',dismissOutside,true)}
  menu.onclick=()=>toggleMenu(nav.hidden);rail.addEventListener('keydown',e=>{if(e.key==='Escape'&&!nav.hidden){toggleMenu(false);menu.focus();e.stopPropagation()}});
- function select(k){moreTab=k;if(h)h.textContent='Manage > '+(tabs.find(([key])=>key===k)?.[1]||'Account & Updates');cards.forEach(c=>{c.hidden=c.dataset.moreSection!==k});nav.querySelectorAll('button').forEach(b=>{const active=b.dataset.more===k;b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false')});if(k!=='profile')applyTheme();globalThis.TTCCollectionIntelligence?.mount?.(k==='health'?cards.find(c=>c.id==='collectionIntelligencePage'):null,rail);if(k==='sharing')refreshSharing();if(k==='beta')cards.find(c=>c.dataset.moreSection==='beta')?._loadBeta?.();if(k==='account'){
+ function select(k){
+  if(k==='icons'&&!cards.some(c=>c.dataset.moreSection==='icons')){
+   const guide=iconGuidePanel();cards.push(guide);app.append(guide);
+  }
+  moreTab=k;if(h)h.textContent='Manage > '+(tabs.find(([key])=>key===k)?.[1]||'Account & Updates');cards.forEach(c=>{c.hidden=c.dataset.moreSection!==k});nav.querySelectorAll('button').forEach(b=>{const active=b.dataset.more===k;b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false')});if(k!=='profile')applyTheme();globalThis.TTCCollectionIntelligence?.mount?.(k==='health'?cards.find(c=>c.id==='collectionIntelligencePage'):null,rail);if(k==='sharing')refreshSharing();if(k==='beta')cards.find(c=>c.dataset.moreSection==='beta')?._loadBeta?.();if(k==='account'){
   cards.find(c=>c._recoverSync)?._recoverSync();
   if(playDistribution&&isAndroidNative())refreshPlayOnAccount()
  }}
@@ -6998,7 +7207,7 @@ async function researchHealthBook(b){
  const evidence={at:Date.now(),values,sources,edition:!!isbn,editionMatched:!!isbn||editionHits.length>0};if(hits.length){if(healthEvidenceCache.size>1000)healthEvidenceCache.delete(healthEvidenceCache.keys().next().value);healthEvidenceCache.set(key,evidence)}return evidence;
 }
 function healthPanel(){const d=document.createElement('div');d.className='card ttc-compact-health';d.innerHTML='<h3>Collection Health</h3><section class="score-panel card"><h3>Collection Score</h3><div id="healthTotals"></div><div class="row"><button id="healthVerify" type="button" class="secondary">View Book Metadata</button></div></section><div id="healthSuggestions"></div><div id="healthGroups"></div><section id="healthResults" aria-live="polite"></section>';$('#app').append(d);const physicalOnly=b=>media(b)==='physical',audioOnly=b=>media(b)==='audio',digitalOnly=b=>media(b)!=='physical',ownedPhysical=canValueCopy,signedOnly=b=>ownedPhysical(b)&&b.signed===true,seriesAudit=b=>{const current=seriesAuditApplicability(b,seriesState()),v=healthEvidence(b)?.values||{};return {series:current.series||catalogFieldPresent(v.series)||catalogFieldPresent(v.volume),volume:current.volume||catalogFieldPresent(v.volume)}},finishedOnly=b=>b.status==='Finished',valueOnly=b=>ownedPhysical(b)&&(known(b.marketValue)||known(b.replacementValue)),wishOnly=b=>b.wishlist===true,readingOnly=b=>b.status==='Reading',always=()=>true;const T=(k,l,ap=always,optional=true,test=b=>auditText(b,k))=>({k,l,ap,optional,test});const N=(k,l,ap=always,optional=true,test=b=>known(b[k]))=>T(k,l,ap,optional,test);const F=(k,l,ap=always)=>T(k,l,ap,true,b=>typeof b[k]==='boolean');const groups=[
-['Core Bibliographic Details',[T('title','Title',always,false),T('author','Author(s)',always,false),T('isbn','Valid ISBN',b=>!isbnNotIssued(b),false,b=>validISBN(cleanISBN(b.isbn||''))),T('published','Publication Date',always,false),T('cover','Cover Photo',always,false,b=>auditText(b,'cover')||b.demo===true)]],['Optional Bibliographic Details',[T('publisher','Publisher'),N('pages','Page count',b=>!audioOnly(b),true,b=>known(b.pages)&&Number(b.pages)>0),T('genre','Genre / categories'),T('series','Series',b=>seriesAudit(b).series),T('volume','Series volume',b=>seriesAudit(b).volume),T('language','Language'),T('edition','Edition'),T('format','Format')]],
+['Core Bibliographic Details',[T('title','Title',always,false),T('author','Author(s)',always,false),T('isbn','Valid ISBN or Verified Digital ASIN',b=>!isbnNotIssued(b),false,healthIdentifierComplete),T('published','Publication Date',always,false),T('cover','Cover Photo',always,false,b=>auditText(b,'cover')||b.demo===true)]],['Optional Bibliographic Details',[T('publisher','Publisher'),N('pages','Page count',b=>!audioOnly(b),true,b=>known(b.pages)&&Number(b.pages)>0),T('genre','Genre / categories'),T('series','Series',b=>seriesAudit(b).series),T('volume','Series volume',b=>seriesAudit(b).volume),T('language','Language'),T('edition','Edition'),T('format','Format')]],
 ['Ownership & Organization',[T('collections','Collections',always,true,b=>['owned','tbr','wishlist','bookClub','borrowed'].some(k=>b[k]===true)||['Reading','Finished'].includes(b.status)),F('owned','Ownership flag'),F('tbr','To-be-read flag'),F('wishlist','Wishlist flag'),T('shelf','Bookcase / shelf',ownedPhysical),T('acquired','Date acquired',ownsCopy),T('condition','Condition',ownedPhysical),F('signed','Signed-copy designation',ownedPhysical),F('firstEdition','First-edition designation',ownedPhysical),F('arc','Advance Reader Copy (ARC) designation',ownsCopy)]],
 ['Digital & Audiobook Details',[T('digitalPlatform','Digital platform',digitalOnly),T('asin','Amazon ASIN',b=>digitalOnly(b)&&/kindle|amazon|audible/i.test((b.format||'')+' '+(b.digitalPlatform||''))),T('narrator','Narrator',audioOnly),N('durationMinutes','Audiobook duration',audioOnly,true,b=>known(b.durationMinutes)&&Number(b.durationMinutes)>0)]],
 ['Signed Copy Details',[T('signatureType','Signature type',signedOnly),T('signedBy','Signed by',signedOnly),T('signedDate','Date signed',signedOnly),T('signingEvent','Signing event / location',signedOnly),T('signatureNotes','Inscription / memories',signedOnly),T('signaturePhoto','Signature photograph',signedOnly)]],

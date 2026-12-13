@@ -18,7 +18,7 @@ assert.match(s,/if\(borrowed.checked\)ownedBox.checked=false/);
 assert.match(css,/\.book-collections-dropdown\{width:100%/);
 const health=s.slice(s.indexOf('function healthPanel()'),s.indexOf('// Policy is fetched'));
 assert.equal((health.match(/always,false/g)||[]).length,4);assert.equal((health.match(/b=>!isbnNotIssued\(b\),false/g)||[]).length,1);
-assert.match(health,/T\('isbn','Valid ISBN',b=>!isbnNotIssued\(b\),false,b=>validISBN\(cleanISBN\(b.isbn/);
+assert.match(health,/T\('isbn','Valid ISBN or Verified Digital ASIN',b=>!isbnNotIssued\(b\),false,healthIdentifierComplete\)/);
 const fieldsLine=s.match(/^const fields=\[[^\n]+/m)[0];assert.ok(fieldsLine.indexOf("['author',")<fieldsLine.indexOf("['isbn',")&&fieldsLine.indexOf("['isbn',")<fieldsLine.indexOf("['genre',"));
 assert.doesNotMatch(editor,/book-description|name="description"/,'Description has no editor field or leftover label');
 const context=vm.createContext({media:b=>/audio/i.test(b.format)?'audio':'physical',esc:value=>String(value??''),bookGenres:()=>[],linkedSets:()=>[],replacementEvidenceHtml:()=>'',cover:()=>'',shareChoices:[],collectionPillRows:()=>''});

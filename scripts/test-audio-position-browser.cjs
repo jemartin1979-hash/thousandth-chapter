@@ -67,9 +67,27 @@ for(const engine of [chromium,webkit]){
  await field('pages').fill('240');await field('currentPage').fill('60');await save();
  assert.doesNotMatch(await details(),/Listening Progress|Narrator|Duration/);
  assert.ok(await page.evaluate(()=>!('durationMinutes' in books[0])&&!('narrator' in books[0])&&!('listeningPercent' in books[0])&&bookCompletionPercent(books[0])===25));
- await page.evaluate(()=>closeModal());await open();
+ await page.evaluate(()=>closeModal());
+ assert.equal(await page.evaluate(()=>books[0].status),'Reading');
+ await page.evaluate(()=>{openReading(today(),true)});
+ await log.waitFor();
+ await answer('Yes');
  assert.equal(await log.locator('input[type=number]').count(),1);
  assert.equal(await log.locator('input[type=number]').inputValue(),'60');
+ await page.locator('dialog[open] [data-cancel]').click();
+ await page.evaluate(()=>{Object.assign(books[0],{owned:true,price:'9.99',replacementValue:'19.99',signed:true,signedBy:'Example',shelf:'Private Shelf',condition:'Good',arc:true,firstEdition:true})});
+ await edit();
+ await field('borrowed').evaluate(el=>el.click());
+ for(const key of ['price','retailValue','replacementValue','valuationNotes','shelf','condition','acquired','signed','firstEdition','arc']){
+  assert.ok(!await field(key).isVisible()&&await field(key).isDisabled(),key);
+ }
+ await field('borrowedSource').fill('City Library');await save();
+ assert.match(await details(),/City Library/);
+ assert.doesNotMatch(await details(),/Price|Value|Replacement|Condition|Bookcase|Signed/);
+ assert.equal(await page.locator('.insurance-evidence,.book-scroll .collectible-pill').count(),0);
+ assert.ok(await page.evaluate(()=>!owned().length&&!physical().length&&books[0].price==='9.99'&&
+  !libraryMatches(books[0],{mode:'all',valuation:'valued'})&&!libraryMatches(books[0],{mode:'all',valuation:'missing'})&&
+  !libraryCsv(books).includes('Private Shelf')&&!libraryCsv(books).includes('19.99')));
  assert.deepEqual(errors,[]);
  console.log('PASS',engine.name(),'duration, time, percent, validation, saved log, detail and format switching');
  }finally{await browser.close()}

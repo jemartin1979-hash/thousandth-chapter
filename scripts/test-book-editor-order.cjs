@@ -21,7 +21,7 @@ assert.equal((health.match(/always,false/g)||[]).length,4);assert.equal((health.
 assert.match(health,/T\('isbn','Valid ISBN',b=>!isbnNotIssued\(b\),false,b=>validISBN\(cleanISBN\(b.isbn/);
 const fieldsLine=s.match(/^const fields=\[[^\n]+/m)[0];assert.ok(fieldsLine.indexOf("['author',")<fieldsLine.indexOf("['isbn',")&&fieldsLine.indexOf("['isbn',")<fieldsLine.indexOf("['genre',"));
 assert.doesNotMatch(editor,/book-description|name="description"/,'Description has no editor field or leftover label');
-const context=vm.createContext({esc:value=>String(value??''),bookGenres:()=>[],linkedSets:()=>[],replacementEvidenceHtml:()=>'',cover:()=>'',shareChoices:[],collectionPillRows:()=>''});
+const context=vm.createContext({media:b=>/audio/i.test(b.format)?'audio':'physical',esc:value=>String(value??''),bookGenres:()=>[],linkedSets:()=>[],replacementEvidenceHtml:()=>'',cover:()=>'',shareChoices:[],collectionPillRows:()=>''});
 vm.runInContext(fieldsLine+'\n'+s.slice(s.indexOf('function isbnNotIssued('),s.indexOf('function bindISBNIndicator('))+'\n'+s.slice(s.indexOf('function bookDetailFields('),s.indexOf('function viewBook('))+'\n'+s.slice(s.indexOf('function connectedBookRow('),s.indexOf('// Account-scoped, permission-checked connected library cache.')),context);
 const stored={id:'book',title:'Original Title',description:'Keep this stored catalog description',notes:'Keep private thoughts'};
 assert.doesNotMatch(context.bookDetailFields(stored),/Description|Keep this stored catalog description/);

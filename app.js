@@ -209,14 +209,14 @@ function streakIcon(n){
  return n>=30?'🔥🔥🔥':n>=14?'🔥🔥':n>=7?'🔥':n>=4?'⭐':n>=2?'📖':n===1?'🌱':'☹️';
 }
 function homeReadingStreak(){
- if(!(settings.showReadingStreak??settings.homeTiles?.includes('streak'))||!readingEligible(cloudUser?.uid))return '';
+ if(!(settings.showReadingStreak??settings.homeTiles?.includes('streak'))||!readingLogEnabled(cloudUser?.uid))return '';
  const day=today(),days=readingCalendar(books),stats=readingStreak(days,day),logged=days.has(day);
  const dates=[day];while(dates.length<7)dates.unshift(priorReadingDay(dates[0]));
  const label=n=>n+' '+(n===1?'Day':'Days');
  return '<section class="card home-streak" data-summary="streak"><h3>Reading Streak</h3><div class="row spread"><strong><span aria-hidden="true">'+streakIcon(stats.current)+'</span> '+label(stats.current)+'</strong><b>Best: '+label(stats.longest)+'</b></div><div class="streak-week">'+dates.map(d=>{
   const checked=days.has(d);
   const label=new Date(d+'T12:00:00Z').toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',year:'numeric',timeZone:'UTC'});
-  return '<button type="button" data-reading-day="'+d+'" aria-label="Log reading for '+esc(label)+(checked?', logged':', not logged')+'" onclick="openReading(this.dataset.readingDay,true)">'+
+  return '<button type="button" data-reading-day="'+d+'" aria-label="Log reading for '+esc(label)+(checked?', logged':', not logged')+'" onclick="openReading(this.dataset.readingDay)">'+
    'SMTWTFS'[new Date(d+'T12:00:00Z').getUTCDay()]+'<b aria-hidden="true" class="'+(checked?'done':'')+'">'+(checked?'✓':'–')+'</b></button>';
  }).join('')+'</div><div class="row spread"><span>'+(logged?'✓ Logged Today':'Not Logged Today')+'</span><button type="button" onclick="openReading(today(),true)">'+(logged?'Reading Log':'Log Reading')+'</button></div></section>';
 }
@@ -3111,7 +3111,7 @@ async function restoreLibrary(data){
  const prefs=data.settings||{};if(typeof prefs!=='object'||Array.isArray(prefs))throw Error('Invalid library preferences.');
  const restored={...defaults(),libraryName:typeof prefs.libraryName==='string'?prefs.libraryName.slice(0,100):defaults().libraryName,ownershipGoal:Math.max(1,Number(prefs.ownershipGoal)||1000),goals:Object.fromEntries(Object.entries(prefs.goals||{}).filter(([k,v])=>/^\d{4}$/.test(k)&&Number.isFinite(Number(v))&&Number(v)>0).map(([k,v])=>[k,Number(v)]))};
  for(const key of ['physicalGoalWidth','readingGoalWidth'])if([50,100].includes(prefs[key]))restored[key]=prefs[key];
- if(typeof prefs.showReadingStreak==='boolean')restored.showReadingStreak=prefs.showReadingStreak;
+ for(const key of ['showReadingStreak','trackReadingLog'])if(typeof prefs[key]==='boolean')restored[key]=prefs[key];
  if(Array.isArray(prefs.homeSummaryOrder))restored.homeSummaryOrder=[...new Set(prefs.homeSummaryOrder.filter(x=>['streak','physical','reading'].includes(x)))];
  if(typeof prefs.physicalGoalEnabled==='boolean')restored.physicalGoalEnabled=prefs.physicalGoalEnabled;if(typeof prefs.readingChallengeEnabled==='boolean')restored.readingChallengeEnabled=prefs.readingChallengeEnabled;
  if(typeof prefs.theme==='string'&&(Object.hasOwn(themes,prefs.theme)||prefs.theme==='Custom'))restored.theme=prefs.theme;
@@ -3195,7 +3195,7 @@ const premiumBookKeys=[
  'boxedSet','matchingLinks','lendable'
 ];
 const premiumPreferenceKeys=['seriesSets','homeTiles','homeRows','customTheme','ownershipGoal',
- 'physicalGoalEnabled','readingChallengeEnabled','physicalGoalWidth','readingGoalWidth','showReadingStreak','homeSummaryOrder','metadataDismissals'];
+ 'physicalGoalEnabled','readingChallengeEnabled','physicalGoalWidth','readingGoalWidth','showReadingStreak','trackReadingLog','homeSummaryOrder','metadataDismissals'];
 function freeBookView(original){
  const book={...original};
  for(const key of premiumBookKeys)delete book[key];
@@ -5133,6 +5133,7 @@ function profileAppearanceValues(prefs,user){
  theme:name,customTheme:Array.isArray(prefs.customTheme)&&prefs.customTheme.length===6?clone(prefs.customTheme):clone(themes.Classic),
  stretchCoverPhotos:prefs.stretchCoverPhotos===true,
  physicalGoalWidth:sharedGoalWidth(prefs),readingGoalWidth:sharedGoalWidth(prefs),
+ trackReadingLog:prefs.trackReadingLog!==false,
  showReadingStreak:prefs.showReadingStreak??!!prefs.homeTiles?.includes('streak'),
  physicalGoalEnabled:prefs.physicalGoalEnabled!==false,readingChallengeEnabled:prefs.readingChallengeEnabled!==false,
  homeTiles:homeTileSelection(prefs),homeRows:homeRowSelection(prefs)};
@@ -5147,7 +5148,10 @@ function profileAppearancePanel(){
  if(!cloudUser)return;
  const owner=cloudUser.uid,d=document.createElement('section');d.className='card profile-appearance-editor';d.dataset.profileEditor='';
  let saved=profileAppearanceValues(settings,cloudUser),draft=clone(saved),connections=[],connectionState='loading',busy=false,photoJob=0,photoBusy=false,leaving=false;
- d.innerHTML='<h3>Profile &amp; Appearance</h3><div class="profile-edit-section"><h4>Profile</h4><div class="profile-preview"></div><div class="profile-actions"><label class="profile-photo-picker secondary">Choose Photo<input type="file" accept="image/*" data-photo></label><button type="button" class="secondary" data-remove-photo data-destructive-action>Remove Photo</button></div><label>First Name<input autocomplete="given-name" maxlength="60" data-first required></label><label>Last Name<input autocomplete="family-name" maxlength="60" data-last required></label></div><div class="profile-edit-section"><h4>Appearance</h4><label>Library Name<input maxlength="100" data-library required></label><label>Theme<select data-theme>'+[...Object.keys(themes),'Custom'].map(k=>'<option value="'+esc(k)+'">'+esc(k==='Classic'?'Classic Library':k)+'</option>').join('')+'</select></label><div data-custom></div><label class="check"><input type="checkbox" data-stretch-covers> Stretch Covers To Fill Placeholders</label></div><div class="profile-edit-section"><h4>Customize Home</h4><h5>Show On Home Screen</h5><div class="goal-choice"><label class="check"><input type="checkbox" data-physical> Physical Book Collection Goal</label></div><div class="goal-choice"><label class="check"><input type="checkbox" data-reading> Annual Reading Challenge</label></div><div class="goal-choice"><label class="goal-size">Goal Width &nbsp; 50%<input type="range" min="50" max="100" step="50" data-goals-width aria-label="Home goal width">100%</label></div><label class="check"><input type="checkbox" data-streak> Reading Streak</label><button type="button" class="secondary profile-home-option" data-tiles>Home Tiles <small data-tile-count></small></button><button type="button" class="secondary profile-home-option" data-rows>Home Book Rows <small data-row-count></small></button></div><div class="profile-edit-footer"><div class="row"><button type="button" data-save data-confirm-action>Save</button><button type="button" class="secondary" data-close>Close</button></div><p role="status" data-save-status></p></div>';
+ d.innerHTML='<h3>Profile &amp; Appearance</h3><div class="profile-edit-section"><h4>Profile</h4><div class="profile-preview"></div><div class="profile-actions"><label class="profile-photo-picker secondary">Choose Photo<input type="file" accept="image/*" data-photo></label><button type="button" class="secondary" data-remove-photo data-destructive-action>Remove Photo</button></div><label>First Name<input autocomplete="given-name" maxlength="60" data-first required></label><label>Last Name<input autocomplete="family-name" maxlength="60" data-last required></label>'+
+  '<label class="check"><input type="checkbox" data-track-reading-log aria-describedby="readingLogHint"> Track Reading Log</label>'+
+  '<small id="readingLogHint">Turn off to stop daily prompts and hide the log and streak. Your reading history stays saved.</small>'+
+  '</div><div class="profile-edit-section"><h4>Appearance</h4><label>Library Name<input maxlength="100" data-library required></label><label>Theme<select data-theme>'+[...Object.keys(themes),'Custom'].map(k=>'<option value="'+esc(k)+'">'+esc(k==='Classic'?'Classic Library':k)+'</option>').join('')+'</select></label><div data-custom></div><label class="check"><input type="checkbox" data-stretch-covers> Stretch Covers To Fill Placeholders</label></div><div class="profile-edit-section"><h4>Customize Home</h4><h5>Show On Home Screen</h5><div class="goal-choice"><label class="check"><input type="checkbox" data-physical> Physical Book Collection Goal</label></div><div class="goal-choice"><label class="check"><input type="checkbox" data-reading> Annual Reading Challenge</label></div><div class="goal-choice"><label class="goal-size">Goal Width &nbsp; 50%<input type="range" min="50" max="100" step="50" data-goals-width aria-label="Home goal width">100%</label></div><label class="check"><input type="checkbox" data-streak> Reading Streak</label><button type="button" class="secondary profile-home-option" data-tiles>Home Tiles <small data-tile-count></small></button><button type="button" class="secondary profile-home-option" data-rows>Home Book Rows <small data-row-count></small></button></div><div class="profile-edit-footer"><div class="row"><button type="button" data-save data-confirm-action>Save</button><button type="button" class="secondary" data-close>Close</button></div><p role="status" data-save-status></p></div>';
  app.append(d);
  const get=k=>d.querySelector('[data-'+k+']'),dirty=()=>profileAppearanceChanged(saved,draft),validOwner=()=>cloudUser?.uid===owner&&auth.currentUser?.uid===owner;
  function update(){
@@ -5156,6 +5160,8 @@ function profileAppearancePanel(){
   get('save-status').textContent=busy?'Saving…':photoBusy?'Preparing Photo…':dirty()?'Unsaved Changes':'All Changes Saved';
   get('tile-count').textContent=draft.homeTiles.length+' Selected';
   get('row-count').textContent=draft.homeRows.length+' Selected';
+  get('streak').disabled=busy||!draft.trackReadingLog;
+  get('streak').checked=draft.trackReadingLog&&draft.showReadingStreak;
   get('remove-photo').hidden=!draft.userProfile.photo;
  }
  function avatar(){d.querySelector('.profile-preview').replaceChildren(profileAvatar(draft.userProfile))}
@@ -5170,7 +5176,7 @@ function profileAppearancePanel(){
  function fill(){
   get('first').value=draft.userProfile.firstName;get('last').value=draft.userProfile.lastName;get('library').value=draft.libraryName;
   get('theme').value=draft.theme;get('stretch-covers').checked=draft.stretchCoverPhotos;get('physical').checked=draft.physicalGoalEnabled;get('reading').checked=draft.readingChallengeEnabled;
-  get('streak').checked=draft.showReadingStreak;
+  get('track-reading-log').checked=draft.trackReadingLog;
   {
    const slider=get('goals-width');slider.value=sharedGoalWidth(draft);slider.setAttribute('aria-valuetext',slider.value+'%');
    slider.oninput=slider.onchange=()=>{draft.physicalGoalWidth=draft.readingGoalWidth=Number(slider.value);slider.setAttribute('aria-valuetext',slider.value+'%');update()};
@@ -5181,6 +5187,7 @@ function profileAppearancePanel(){
  get('library').oninput=()=>{draft.libraryName=get('library').value;update()};
  get('theme').onchange=()=>{draft.theme=get('theme').value;drawCustom();applyTheme(draft,false);update()};
  get('stretch-covers').onchange=()=>{draft.stretchCoverPhotos=get('stretch-covers').checked;update()};
+ get('track-reading-log').onchange=()=>{draft.trackReadingLog=get('track-reading-log').checked;update()};
  get('streak').onchange=()=>{draft.showReadingStreak=get('streak').checked;update()};
  get('physical').onchange=()=>{draft.physicalGoalEnabled=get('physical').checked;update()};
  get('reading').onchange=()=>{draft.readingChallengeEnabled=get('reading').checked;update()};
@@ -6291,6 +6298,10 @@ function readingEligible(owner){
  return !!owner&&cloudReady&&cloudUser?.uid===owner&&auth?.currentUser?.uid===owner&&
  (globalThis.Capacitor?.isNativePlatform?.()?activeMobilePremium(owner):webSubscriptionIsCurrent(owner))
 }
+// Keep the log preference independent from Premium access to Home layout and book progress.
+function readingLogEnabled(owner){
+ return settings.trackReadingLog!==false&&readingEligible(owner)
+}
 function readingDue(day,hour,days,answers){
  const prior=priorReadingDay(day);
  if(answers[prior]==='later'&&!days.has(prior))return prior;
@@ -6308,24 +6319,37 @@ function readingUpdate(book,day,state,value,note,rating){
  // Attach a missed day to the relevant read, without creating a phantom open
  // session or moving a later finish, start, page number or listening position.
  const next=later&&list.filter(r=>r.started>day).sort((a,b)=>a.started.localeCompare(b.started))[0];
- const entry=same||span||open||next||list.find(r=>!r.started&&r.finished>day)||{id:uid(),started:day,finished:'',note:''};
- if(!list.includes(entry))list.push(entry);
- entry.daily={...entry.daily,[day]:{audio,progress:value}};
+ let entry=same||span||open||next||list.find(r=>!r.started&&r.finished>day);
+ // A separate, earlier completion or abandoned read belongs before the next
+ // read. Never change the start or completion dates of a later session.
+ if(entry?.started>day&&state!=='Reading'){
+  if(entry.daily)delete entry.daily[day];
+  entry=null;
+ }
+ if(!entry){
+  entry={id:uid(),started:day,finished:'',note:''};
+  list.splice(next?list.indexOf(next):list.length,0,entry);
+ }
+ entry.daily={...entry.daily,[day]:{audio,progress:value,state}};
  if(!later&&(!entry.finished||state==='Finished')){
   b.status=state;
   if(value!=='')b[audio?'listeningPercent':'currentPage']=Number(value);
-  if(state==='Finished'){
-   b.tbr=false;entry.finished=day;delete entry.abandoned;
-   if(note.trim())b.notes=note;
-   if(rating!==''&&rating!=null)b.rating=quarterRating(rating)
-  }else if(!entry.finished)entry.abandoned=state==='Did not finish';
+  if(state==='Finished')b.tbr=false;
+ }
+ if(!hasLaterReading([entry],day)){
+  if(state==='Finished'){entry.finished=day;delete entry.abandoned}
+  else if(!entry.finished)entry.abandoned=state==='Did not finish';
+ }
+ if(state==='Finished'){
+  if(note.trim())b.notes=note;
+  if(rating!==''&&rating!=null)b.rating=quarterRating(rating)
  }
  return b
 }
 let promptedReading='',readingOpen=false,closeDailyReading=null;
 function readingPanel(){
  const owner=cloudUser?.uid;
- if(!readingEligible(owner))return;
+ if(!readingLogEnabled(owner))return;
  const days=readingCalendar(books),stats=readingStreak(days,today());
  const section=document.createElement('section');section.className='card reading-panel';
  const lengthLabel=n=>n+(n===1?' day':' days');
@@ -6350,20 +6374,22 @@ function armReadingPrompt(user){
 }
 function checkReading(){
  const owner=cloudUser?.uid;
- if(!readingEligible(owner)||readingOpen||mobileAccess?.transfer||cloudBusy||document.hidden||document.querySelector('dialog[open]')||promptedReading===owner+today())return;
+ if(!readingLogEnabled(owner)||readingOpen||mobileAccess?.transfer||cloudBusy||document.hidden||document.querySelector('dialog[open]')||promptedReading===owner+today())return;
  const date=readingDue(today(),new Date().getHours(),readingCalendar(books),settings.readingAnswers||{});
  if(!date||promptedReading===owner+date)return;
- promptedReading=owner+date;openReading(date,false)
+ promptedReading=owner+date;openReading(date)
 }
-async function openReading(day,manual){
+// Streak days and scheduled prompts share the same flow. A direct Log Reading
+// button can go straight to search when there is no current book.
+async function openReading(day,direct=false){
  const owner=cloudUser?.uid;
- if(!readingEligible(owner)||readingOpen)return;
+ if(!readingLogEnabled(owner)||readingOpen)return;
  readingOpen=true;
  const {dialog,finish,result}=openPhotoDialog('Daily Reading Log','<div class="daily-body"></div>');
  closeDailyReading=finish;
  const root=dialog.querySelector('.daily-body');
  let busy=false;
- const current=()=>dialog.open&&readingEligible(owner);
+ const current=()=>dialog.open&&readingLogEnabled(owner);
  const close=()=>{if(!busy)finish()};
  dialog.querySelector('[data-cancel]').onclick=close;
  dialog.oncancel=e=>{e.preventDefault();close()};
@@ -6394,7 +6420,7 @@ async function openReading(day,manual){
     if(cloudUser?.uid===owner){books=before;settings=old}
     return
    }
-   finish();if(readingEligible(owner)){render();toast('Reading log saved','success')}
+   finish();if(readingLogEnabled(owner)){render();toast('Reading log saved','success')}
   }finally{busy=false}
  }
  function progress(book){
@@ -6407,23 +6433,14 @@ async function openReading(day,manual){
   field.oninput=()=>{edited=true};
   date.addEventListener('click',()=>{try{date.showPicker?.()}catch{/* Use the platform date control. */}});
   function selectDay(){
-   const list=book.readings||[],selected=date.value;
-   if(!edited){
-    const prior=list.find(r=>r.daily?.[selected])?.daily[selected];
-    field.value=prior?.progress??(selected===today()?(currentProgress??''):'');
-   }
-   const historical=hasLaterReading(list,selected);
-   actions.replaceChildren();
-   if(historical){
-    action(audio?'Log Listening':'Log Reading',()=>submit('Reading'),actions);
-   }else{
-    for(const state of ['Reading','Finished','Did not finish']){
-     const label=state==='Reading'?(audio?'Still Listening':'Still Reading'):state==='Finished'?'Finished':'Did Not Finish';
-     action(label,()=>submit(state),actions);
-    }
-   }
+   if(edited)return;
+   const selected=date.value,prior=book.readings?.find(r=>r.daily?.[selected])?.daily[selected];
+   field.value=prior?.progress??currentProgress??'';
   }
   date.oninput=selectDay;date.onchange=selectDay;selectDay();
+  action(audio?'Still Listening':'Still Reading',()=>submit('Reading'),actions);
+  action('Finished',()=>submit('Finished'),actions);
+  action('Did Not Finish',()=>submit('Did not finish'),actions);
   function submit(state){
      date.max=today();
      if(!date.reportValidity()||!field.reportValidity())return;
@@ -6468,9 +6485,23 @@ async function openReading(day,manual){
    if(!out.children.length)action('Add Book',()=>{finish();go('add');if($('#query'))$('#query').value=q})
   };input.oninput()
  }
+ function offerSkip(){
+  if(day!==today())return action('I Didn’t Read',()=>save('no'));
+  action('Ask Again Later',()=>save('later'));
+  action('I’m Not Going To Read Today',()=>save('no'))
+ }
  function choose(){
   const active=books.filter(b=>b.status==='Reading');
-  if(!active.length)return search();
+  if(!active.length){
+   if(direct)return search();
+   const now=today();
+   const when=day===now?'today':day===priorReadingDay(now)?'yesterday':
+    'on '+new Date(day+'T12:00:00Z').toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric',timeZone:'UTC'});
+   show('<h3>Did you read '+esc(when)+'?</h3>');
+   action('Yes',search);
+   action('No',()=>{if(day!==today())return save('no');show('');offerSkip()});
+   return
+  }
   show('<h3>Did you read this book?</h3><div class="daily-current"></div>');
   const select=i=>{
    const book=active[i];root.querySelector('.daily-current').innerHTML=cover(book)+'<strong>'+esc(book.title)+'</strong><small>'+esc(book.author)+'</small>';
@@ -6481,18 +6512,14 @@ async function openReading(day,manual){
    const box=document.createElement('select');box.setAttribute('aria-label','Currently reading');
    active.forEach((b,i)=>box.add(new Option(b.title,i)));box.onchange=()=>select(box.selectedIndex);root.append(box)
   }
-  action('Yes',()=>progress(chosen));action('No',search)
+  action('Yes',()=>progress(chosen));
+  action('No',()=>{
+   search();
+   if(!direct)offerSkip()
+  })
  }
  try{
-  if(manual)search();
-  else{
-   show('<h3>Did you read '+(day===today()?'today':'yesterday')+'?</h3>');
-   action('Yes',choose);
-   action('No',()=>{
-    if(day!==today())return save('no');
-    show('');action('Ask Again Later',()=>save('later'));action('I’m Not Going To Read Today',()=>save('no'))
-   })
-  }
+  choose();
   await result
  }finally{readingOpen=false;closeDailyReading=null}
 }

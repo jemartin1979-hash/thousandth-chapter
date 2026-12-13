@@ -62,20 +62,87 @@ for(const engine of [chromium,webkit]){
  assert.equal(await days.count(),7);
  const dates=await days.evaluateAll(nodes=>nodes.map(n=>n.dataset.readingDay));
  const log=page.locator('dialog[open] .daily-body');
- for(const index of [6,4]){
+ const answer=name=>log.getByRole('button',{name,exact:true}).click();
+ const cancel=async()=>{await page.locator('dialog[open] [data-cancel]').click();await log.waitFor({state:'detached'})};
+ const prompt=async()=>{
+  assert.equal(await log.locator('h3').textContent(),'Did you read this book?');
+  assert.equal(await log.locator('.daily-current strong').textContent(),'Sample');
+  assert.equal(await log.locator('input[type=search]').count(),0);
+  return log.innerHTML();
+ };
+ await page.evaluate(()=>{settings.readingAnswers={[priorReadingDay(today())]:'later'};checkReading()});
+ const standard=await prompt();await answer('Yes');
+ assert.equal(await log.locator('input[type=date]').inputValue(),dates[5]);
+ await cancel();
+ await dash.locator('.home-streak .row button').click();
+ assert.equal(await prompt(),standard);await cancel();
+ for(const index of [0,1,2,3,5,6,4]){
   await days.nth(index).click();
-  assert.equal(await log.locator('.daily-results button').count(),0);
-  await log.locator('input[type=search]').fill('Sample');await log.locator('.daily-results button').click();
+  assert.equal(await prompt(),standard);
+  if(index===4){
+   await answer('No');
+   assert.equal(await log.locator('.daily-results button').count(),0);
+   await log.locator('input[type=search]').fill('Sample');await log.locator('.daily-results button').click();
+  }else await answer('Yes');
+  assert.deepEqual(await log.locator('.daily-actions button').allTextContents(),['Still Listening','Finished','Did Not Finish']);
   const date=log.locator('input[type=date]');
   assert.equal(await date.inputValue(),dates[index]);
   assert.equal(await date.getAttribute('max'),dates[6]);
-  if(index===6){await page.locator('dialog[open] [data-cancel]').click();continue}
+  if(index!==4){await cancel();continue}
   await date.fill(dates[3]);await log.locator('input[type=number]').fill('17');
   await log.getByRole('button',{name:'Still Listening',exact:true}).click();
   await log.waitFor({state:'detached'});
   assert.deepEqual(await page.evaluate(()=>Object.keys(books[0].readings[0].daily)),[dates[3]]);
   assert.equal(await page.evaluate(()=>settings.readingAnswers[today()]),undefined);
  }
+ // Another current book has a newer entry. The full popup still applies.
+ await page.evaluate(()=>{
+  books.push({id:'c',title:'Paper',author:'Author',format:'Paperback',owned:true,status:'Reading',currentPage:81,readings:[{started:today()}]});
+  home();
+ });
+ await days.nth(2).click();
+ const current=log.getByLabel('Currently reading');
+ assert.deepEqual(await current.locator('option').allTextContents(),['Sample','Paper']);
+ await current.selectOption({label:'Paper'});await answer('Yes');
+ assert.equal(await log.locator('input[type=date]').inputValue(),dates[2]);
+ assert.deepEqual(await log.locator('.daily-actions button').allTextContents(),['Still Reading','Finished','Did Not Finish']);
+ await log.locator('input[type=number]').fill('40');await answer('Finished');
+ await log.locator('textarea').fill('Earlier read');await log.locator('[data-rating-star="3"]').click();
+ await page.locator('dialog[open]').getByRole('button',{name:'Save',exact:true}).click();await log.waitFor({state:'detached'});
+ assert.deepEqual(await page.evaluate(()=>[books[2].notes,books[2].rating,books[2].status,books[2].currentPage,books[2].readings[0].finished,books[2].readings[1].started]),['Earlier read',3,'Reading',81,dates[2],dates[6]]);
+ // Profile is staged. Disabling the log also suppresses direct and deferred
+ // entry points. The independent show-on-Home preference survives re-enabling.
+ const openPrefs=()=>page.evaluate(()=>{document.querySelector('#app').replaceChildren();profileAppearancePanel()});
+ await page.evaluate(()=>{
+  window.originalSave=cloudSave;window.originalConnection=connectionCall;
+  connectionCall=async()=>({connections:[]});cloudSave=async()=>{window.savedPrefs=clone(settings)};
+  settings.userProfile={firstName:'Test',lastName:'Reader',photo:''};
+  settings.readingAnswers={[priorReadingDay(today())]:'later'};
+  window.allHistory=JSON.stringify(books);
+ });
+ await openPrefs();
+ const pref=page.locator('[data-profile-editor]'),toggle=pref.getByRole('checkbox',{name:'Track Reading Log',exact:true}),streak=pref.locator('[data-streak]');
+ const savePrefs=async()=>{await pref.locator('[data-save]').click();await page.waitForFunction(()=>document.querySelector('[data-save-status]').textContent==='All Changes Saved')};
+ assert.ok(await toggle.isChecked()&&await streak.isChecked());
+ await toggle.uncheck();assert.ok(await streak.isDisabled());
+ assert.equal(await page.evaluate(()=>settings.trackReadingLog),undefined);
+ await savePrefs();await page.evaluate(()=>{settings=clone(savedPrefs);home()});
+ assert.equal(await dash.locator('.home-streak').count(),0);
+ assert.equal(await dash.locator('[data-summary=reading]').count(),1);
+ await page.evaluate(()=>{goals();promptedReading='';checkReading();void openReading(today(),true)});
+ assert.equal(await page.locator('.reading-panel,.daily-body').count(),0);
+ assert.ok(await page.evaluate(()=>JSON.stringify(books)===allHistory&&settings.showReadingStreak));
+ await openPrefs();assert.ok(!await toggle.isChecked()&&await streak.isDisabled());
+ await toggle.check();assert.ok(await streak.isChecked());await savePrefs();
+ await page.evaluate(()=>{cloudSave=originalSave;connectionCall=originalConnection;settings=clone(savedPrefs);home()});
+ assert.equal(await days.count(),7);
+ await page.evaluate(()=>{books.forEach(b=>b.status='Finished');home()});
+ await days.nth(0).click();
+ assert.match(await log.locator('h3').textContent(),/^Did you read on /);
+ await answer('Yes');await log.locator('input[type=search]').fill('Paper');await log.locator('.daily-results button').click();
+ assert.equal(await log.locator('input[type=date]').inputValue(),dates[0]);
+ await cancel();
+ console.log('PASS',engine.name(),'seven streak dates, reminder parity, multiple current books, search, finish, profile opt-out and restore');
  await page.evaluate(()=>{settings.showReadingStreak=false;home()});
  assert.equal(await dash.locator('.home-streak').count(),0);
  await page.evaluate(()=>{tab='more';moreTab='backup';more();importPanel();bulkPanel();organizeMore()});

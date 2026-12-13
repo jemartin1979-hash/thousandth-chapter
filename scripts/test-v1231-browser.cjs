@@ -118,6 +118,8 @@ for(const engine of [chromium,webkit]){
  }
  const click=name=>page.getByRole('button',{name,exact:true}).click();
  await click('Log Reading');
+ assert.equal(await page.locator('.daily-current strong').textContent(),'Sample');
+ await click('No');
  const search=page.locator('.daily-body input[type=search]'),result=page.locator('.daily-results button');
  assert.equal(await result.count(),0);
  for(const q of ['sample','   ','Test','']){await search.fill(q);assert.equal(await result.count(),!q.trim()?0:q==='Test'?2:1)}
@@ -127,8 +129,16 @@ for(const engine of [chromium,webkit]){
  assert.equal(await page.evaluate(()=>readingCalendar(books).size),1);
  const log=page.locator('.daily-body');
  const finishBook=async()=>{
-  await click('Log Reading');assert.equal(await search.inputValue(),'');
-  await search.fill('Sample');await result.click();await click('Finished');
+  const reading=await page.evaluate(()=>books[0].status==='Reading');
+  await click('Log Reading');
+  if(reading){
+   assert.equal(await page.locator('.daily-current strong').textContent(),'Sample');
+   await click('Yes');
+  }else{
+   assert.equal(await search.inputValue(),'');
+   await search.fill('Sample');await result.click();
+  }
+  await click('Finished');
   assert.equal(await log.locator('[data-rating-star]').count(),4);
  };
  const long='A long review. '.repeat(200);

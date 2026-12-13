@@ -146,9 +146,14 @@ for(const engine of [chromium,webkit]){
  await log.locator('[data-rating-star="3"]').click();await page.locator('dialog[open]').getByRole('button',{name:'Save',exact:true}).click();
  assert.deepEqual(await page.evaluate(()=>[books[0].notes,books[0].rating,books[0].readings.at(-1).note]),[long,3,'']);
  await page.locator('[data-book="a"] .thought-bubble').click();
- assert.equal(await page.locator('[data-book-thoughts] dd').textContent(),long);
- assert.doesNotMatch(await page.locator('.reading-history-card').innerText(),/long review/);
- await page.evaluate(()=>new Promise(resolve=>{modal.addEventListener('close',()=>resolve(),{once:true});modal.close()}));
+ const popup=page.getByRole('dialog',{name:'Thoughts And Feelings'});
+ assert.equal(await popup.locator('[data-book-thoughts]').textContent(),long);
+ assert.equal(await popup.locator('input,textarea,.reading-history-card,.book-actions').count(),0);
+ assert.equal(await page.locator('dialog[open]').count(),1);
+ assert.equal(await page.evaluate(()=>modal.open),false);
+ await popup.getByRole('button',{name:'Close Thoughts And Feelings'}).click();
+ await popup.waitFor({state:'detached'});
+ assert.equal(await page.locator('[data-book="a"] .thought-bubble:focus').count(),1);
  await finishBook();assert.equal(await log.locator('textarea').inputValue(),long);
  assert.equal(await log.locator('[aria-pressed=true]').getAttribute('data-rating-star'),'3');
  await log.locator('textarea').fill('discard');await log.locator('[data-rating-star="2"]').click();await click('Skip & Save');

@@ -1156,7 +1156,41 @@ dialog[data-book-details] :is(.insurance-evidence,.reading-history-card) p{margi
 :is(.book-info,.connected-book summary) small{font-size:.82rem;line-height:1.22}
 .connected-book summary .book-badge{font-size:.72rem;padding:2px 5px}
 :is(#app,dialog) .book-info>.thought-bubble{float:right;display:inline-flex;align-items:center;justify-content:center;width:32px;height:30px;min-height:30px!important;background:none!important;border:none!important;box-shadow:none!important;margin:0 0 2px 3px!important;padding:2px!important}
-.thought-bubble svg{width:26px;height:25px}
+:is(#app,dialog) .book-info>.thought-bubble{color:var(--ttc-card-foreground,var(--ink))!important}
+.thought-bubble svg{width:16px;height:16px}
+dialog.thoughts-dialog[open]{display:flex;flex-direction:column;background:var(--card);color:var(--ttc-card-foreground,var(--ink));padding:0!important;width:min(92vw,420px);margin:auto;overflow:hidden;max-height:87dvh;border:1px solid var(--line);border-radius:16px}
+dialog.thoughts-dialog::backdrop{background:#1a14294f;backdrop-filter:blur(1px)}
+dialog.thoughts-dialog .thoughts-heading{display:flex;align-items:center;justify-content:space-between;gap:6px;background:var(--green);color:var(--ttc-button-foreground,var(--headerInk,#fff));padding:3px 6px 3px 16px;flex:none}
+dialog.thoughts-dialog .thoughts-heading h2{background:none;color:inherit;font:700 1.25rem/1.2 Georgia,serif;margin:0;padding:0}
+dialog.thoughts-dialog .thoughts-heading button{color:inherit!important;background:none!important;border:none!important;box-shadow:none!important;margin:0!important;width:44px;min-height:44px;padding:0!important;font:400 1.65rem Arial;flex:none}
+.thoughts-body{min-height:0;overflow:auto;overscroll-behavior:contain;padding:15px 16px;overflow-wrap:anywhere}
+.thoughts-summary{display:flex;align-items:center;gap:14px}
+.thoughts-summary>div{min-width:0}
+.thoughts-art{flex:none;width:min(29%,101px);aspect-ratio:2/3}
+.thoughts-art :is(.cover-wrap,.coverlarge,.cover,.cover-fallback){width:100%!important;height:100%!important;max-width:100%}
+dialog.thoughts-dialog .thoughts-summary h3{padding:0;background:none;color:inherit;font:700 1.31rem/1.2 Georgia,serif;text-align:left;margin:0}
+.thoughts-summary p{margin:4px 0 9px}
+.thoughts-summary .book-badge{font-size:.76rem}
+.thoughts-body blockquote{margin:14px 1px 5px;font:1.06rem/1.45 Georgia,serif;white-space:pre-wrap;overflow-wrap:anywhere}
 [data-book-thoughts] dd{white-space:pre-wrap;overflow-wrap:anywhere}
 #app .book .completed-date{flex:none;width:max-content;max-width:none;white-space:nowrap;font-size:clamp(10px,3.15vw,.82rem)}
 .connected-book[open]>summary .book-chevron{transform:rotate(90deg)}
+
+.book-symbol{width:1.16em;height:1.16em;display:inline-block;vertical-align:-.18em;flex:none;margin-right:4px}
+.pill.book-badge.activity-badge:not(.collectible-pill){background:linear-gradient(to right,#fff0a1 0 var(--book-percent),white var(--book-percent) 100%)!important;color:black!important;box-shadow:inset 0 0 0 1px #c5ad55}
+.book-badge.activity-badge small{display:inline!important;color:inherit!important;font:400 .94em/1.2 Arial,sans-serif!important;margin-left:4px}
+
+[data-home-row][hidden],[data-slider-section][hidden]{display:none!important}
+.dash-shelf .dash-book>.slider-progress{height:17px;width:100%;display:flex;align-items:center;color:var(--green);flex:none;margin:0 0 4px}
+.slider-progress .book-symbol{height:15px;width:15px}
+.slider-progress .home-book-progress{flex:1;height:5px;background:#d9d6dc;border-radius:6px;overflow:hidden}
+.dash-shelf .dash-book>span.slider-caption{display:block!important;height:2.4em!important;min-height:2.4em!important;max-height:2.4em!important;text-align:center;line-height:1.2em!important;overflow:hidden;overflow-wrap:anywhere}
+.slider-choice{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--green);border-radius:8px;overflow:hidden;margin:8px 0 10px}
+.slider-choice label{margin:0;position:relative;min-width:0;display:block}
+.slider-choice label+label{border-left:1px solid var(--green)}
+.slider-choice label input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;margin:0}
+.slider-choice label span{display:flex;align-items:center;justify-content:center;text-align:center;height:100%;min-height:40px;font-size:.8rem;font-weight:600;padding:3px}
+.slider-choice input:checked+span{background:var(--green);color:var(--ttc-button-foreground,var(--headerInk))}
+.slider-choice input:focus-visible+span{outline:2px solid var(--gold);outline-offset:-3px}
+[data-slider-sample]:empty{display:none}
+[data-slider-sample] .dash-book{pointer-events:none}

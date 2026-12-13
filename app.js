@@ -191,7 +191,7 @@ function dashIcon(k){return '<svg class="dash-icon" viewBox="0 0 24 24" fill="no
 
 const defaultHomeTiles=['physical','digital','read','tbr','wishlist','bookClub','signed','firstEdition','arc'];
 const homeTileLabels={physical:'Owned Physical Books',digital:'Owned Digital Books',read:'Read',tbr:'To Be Read',wishlist:'Wishlist',bookClub:'Book Club',signed:'Signed Copies',firstEdition:'First Editions',arc:'Advanced Reader Copies',ebook:'Owned eBooks',audio:'Owned Audiobooks',favorites:'Favorites',borrowed:'Borrowed',reading:'Currently Reading',lendable:'Lendable Copies',shelves:'Virtual Bookshelf',collections:'Custom Collections',completeSets:'Completed Series',partialSets:'Incomplete Series',missingSetBooks:'Missing Series Books'};
-const homeRowLabels={recent:'Recently Added',finished:'Recently Read',reading:'Currently Reading',tbr:'To Be Read',wishlist:'Wishlist',favorites:'Favorites',bookClub:'Book Club',signed:'Signed Copies',firstEdition:'First Editions',arc:'Advanced Reader Copies',borrowed:'Borrowed'};
+const homeRowLabels={recent:'Recently Added',finished:'Recently Read',reading:'Currently Reading & Listening',tbr:'To Be Read',wishlist:'Wishlist',favorites:'Favorites',bookClub:'Book Club',signed:'Signed Copies',firstEdition:'First Editions',arc:'Advanced Reader Copies',borrowed:'Borrowed'};
 function homeTileSelection(prefs){if(typeof freeMobile==='function'&&freeMobile())return defaultHomeTiles.slice();return Array.isArray(prefs.homeTiles)?[...new Set(prefs.homeTiles.filter(k=>Object.hasOwn(homeTileLabels,k)))]:defaultHomeTiles.slice()}
 function homeRowSelection(prefs){if(typeof freeMobile==='function'&&freeMobile())return [{source:'own',kind:'recent'}];const raw=Array.isArray(prefs.homeRows)?prefs.homeRows:[{source:'own',kind:'recent'}],seen=new Set();return raw.filter(x=>x&&typeof x.source==='string'&&(x.source==='own'||/^[a-f0-9]{64}$/.test(x.source))&&Object.hasOwn(homeRowLabels,x.kind)&&(x.source==='own'||['recent','finished','reading','tbr','wishlist'].includes(x.kind))).filter(x=>{const k=x.source+':'+x.kind;if(seen.has(k))return false;seen.add(k);return true}).map(x=>({source:x.source,kind:x.kind}));}
 function symmetricHomeRows(n,columns=3){if(n<=0)return [];if(columns<=1)return Array(n).fill(1);if(columns===2||n===2||n===4)return [...Array(Math.floor(n/2)).fill(2),...(n%2?[1]:[])];if(n%3===0)return Array(n/3).fill(3);if(n%3===2){const rows=Array(Math.floor(n/3)).fill(3);rows.splice(Math.floor(rows.length/2),0,2);return rows}if(n===1)return [1];const rows=Array(Math.floor(n/3)-1).fill(3);return [2,...rows,2];}
@@ -220,16 +220,20 @@ function homeReadingStreak(){
    'SMTWTFS'[new Date(d+'T12:00:00Z').getUTCDay()]+'<b aria-hidden="true" class="'+(checked?'done':'')+'">'+(checked?'✓':'–')+'</b></button>';
  }).join('')+'</div><div class="row spread"><span>'+(logged?'✓ Logged Today':'Not Logged Today')+'</span><button type="button" onclick="openReading(today(),true)">'+(logged?'Reading Log':'Log Reading')+'</button></div></section>';
 }
-function homeBookProgress(b){
+function bookCompletionPercent(b){
  const audio=media(b)==='audio',value=audio?b.listeningPercent:b.currentPage,total=audio?100:Number(b.pages);
- if(value==null||String(value).trim()===''||!Number.isFinite(Number(value))||!Number.isFinite(total)||total<=0||Number(value)<0)return '';
- const pct=Math.max(0,Math.min(100,Math.round(100*Number(value)/total)));
+ if(value==null||String(value).trim()===''||!Number.isFinite(Number(value))||!Number.isFinite(total)||total<=0||Number(value)<0)return null;
+ return Math.max(0,Math.min(100,Math.round(100*Number(value)/total)));
+}
+function homeBookProgress(b){
+ const audio=media(b)==='audio',pct=bookCompletionPercent(b);
+ if(pct===null)return '';
  return '<i class="home-book-progress" role="img" aria-label="'+pct+'% '+(audio?'listened':'read')+'"><i style="width:'+pct+'%"></i></i>';
 }
 function homeTileMarkup(){const keys=homeTileSelection(settings);if(!keys.length)return '';return '<section class="home-tile-grid" data-home-grid>'+keys.map(k=>'<button class="dash-tile" data-home-tile="'+esc(k)+'">'+dashIcon(k)+'<span class="dash-tile-label">'+(homeTileLabels[k].startsWith('Owned ')?'<span class="dash-owned-line">Owned</span><span>'+esc(homeTileLabels[k].slice(6))+'</span>':esc(homeTileLabels[k]))+'</span><strong>'+homeTileCount(k).toLocaleString()+'</strong></button>').join('')+'</section>'}
 function layoutHomeTiles(grid){if(!grid?.isConnected)return;const w=grid.clientWidth||320,rem=parseFloat(getComputedStyle(document.documentElement).fontSize)||16;const cols=w<150*(rem/16)?1:w<310*(rem/16)?2:3;grid.style.setProperty('--home-tile-width','calc((100% - '+((cols-1)*8)+'px) / '+cols+')');const tiles=[...grid.children].flatMap(x=>x.classList.contains('home-tile-row')?[...x.children]:[x]);grid.replaceChildren();for(const n of symmetricHomeRows(tiles.length,cols)){const row=document.createElement('div');row.className='home-tile-row';row.append(...tiles.splice(0,n));grid.append(row)}}
 function openHomeRow(row){if(row.source!=='own')return openSharedHomeRow(row);librarySource='own';listMode=['recent','finished','reading'].includes(row.kind)?'all':row.kind;libraryFilters={mode:listMode,...(row.kind==='recent'?{sort:'recent'}:row.kind==='finished'?{sort:'finished'}:row.kind==='reading'?{status:'Reading'}:{})};go('library')}
-function homeShelfMarkup(){return homeRowSelection(settings).map((row,i)=>'<section class="dash-panel dash-recent" data-home-row="'+i+'"><div class="row spread"><h2>'+esc(row.source==='own'?homeRowLabels[row.kind]:'Connected Library · '+homeRowLabels[row.kind])+'</h2><button class="link" data-row-view="'+i+'">View all ›</button></div><div class="dash-shelf"><p class="muted">'+(row.source==='own'?'No books in this list yet.':'Checking shared access…')+'</p></div></section>').join('')}
+function homeShelfMarkup(){return homeRowSelection(settings).map((row,i)=>'<section class="dash-panel dash-recent" hidden data-home-row="'+i+'"><div class="row spread"><h2>'+esc(row.source==='own'?homeRowLabels[row.kind]:'Connected Library · '+homeRowLabels[row.kind])+'</h2><button class="link" data-row-view="'+i+'">View all ›</button></div><div class="dash-shelf"></div></section>').join('')}
 function sharedRowScope(kind){return ({recent:'recent',finished:'readHistory',reading:'readingStatus',tbr:'tbr',wishlist:'wishlist'})[kind]}
 async function openSharedHomeRow(row){
  const owner=cloudUser?.uid;if(!owner)return;if(modal.open)closeModal();
@@ -284,17 +288,64 @@ function startHomeGlide(shelf){
  function dispose(){cancelAnimationFrame(frame);track.style.transform='';observer.disconnect();document.removeEventListener('pointerdown',resume,true);document.removeEventListener('visibilitychange',visibility);for(const type of ['pointerdown','touchstart','wheel','focusin'])shelf.removeEventListener(type,stop);shelf.classList.remove('ttc-gliding');delete shelf._ttcStopGlide}
  shelf._ttcStopGlide=dispose;observer.observe(document.body,{childList:true,subtree:true});shelf.classList.add('ttc-gliding');paint();frame=requestAnimationFrame(step)
 }
+function sliderBookMarkup(b,mode,allowProgress){
+ const active=allowProgress&&b.status==='Reading';
+ const symbol=media(b)==='audio'?'audiobook':'currently reading';
+ const meter=active?bookBadgeIcon(symbol)+(homeBookProgress(b)||'<i class="home-book-progress" aria-label="Progress not recorded"></i>'):'';
+ const caption=mode==='cover'?'':mode==='author'?b.author:b.title;
+ const label=[b.title,b.author,b.format].filter(Boolean).join(', ');
+ return '<button type="button" class="dash-book" data-home-book="'+esc(b.id||'')+'" aria-label="'+esc(label)+'">'+
+  '<div class="slider-progress">'+meter+'</div>'+cover(b,true)+
+  (mode==='cover'?'':'<span class="slider-caption" title="'+esc(caption)+'">'+esc(caption)+'</span>')+'</button>';
+}
+function fitSliderCaptions(shelf){
+ function shorten(el){
+  if(!el.clientWidth)return;
+  const chars=Array.from(el.title);el.textContent=el.title;
+  if(el.scrollHeight<=el.clientHeight+1)return;
+  let lo=0,hi=chars.length;
+  const cut=n=>chars.slice(0,n).join('').trimEnd().replace(/[.,…]+$/u,'')+'....';
+  while(hi-lo>1){
+   const mid=(lo+hi)>>1;el.textContent=cut(mid);
+   if(el.scrollHeight>el.clientHeight+1)hi=mid;else lo=mid;
+  }
+  el.textContent=cut(lo);
+ }
+ const trim=()=>shelf.querySelectorAll('.slider-caption').forEach(shorten);
+ trim();
+ if(shelf._sliderSize||typeof ResizeObserver==='undefined')return;
+ const observer=new ResizeObserver(trim);shelf._sliderSize=observer;observer.observe(shelf);
+}
 function populateHomeShelves(){
  const owner=cloudUser?.uid,sections=[...document.querySelectorAll('[data-home-row]')],config=homeRowSelection(settings);const alive=el=>el.isConnected&&cloudUser?.uid===owner;
- function show(el,row,rows,name=''){if(!alive(el))return;el.querySelector('h2').textContent=(name?name+' · ':'')+homeRowLabels[row.kind];const shelf=el.querySelector('.dash-shelf');const markup=rowBooks(row.kind,rows).slice(0,20).map(b=>'<button class="dash-book" data-home-book="'+esc(b.id||'')+'">'+cover(b,true)+(row.kind==='reading'&&row.source==='own'&&readingEligible(cloudUser?.uid)?homeBookProgress(b):'')+'<span>'+esc(b.title)+'</span></button>').join('')||'<p class="muted">No books in this list yet.</p>';if(shelf._ttcMarkup===markup)return;shelf._ttcMarkup=markup;shelf._ttcStopGlide?.();shelf.innerHTML=markup;shelf.querySelectorAll('button').forEach(btn=>btn.onclick=()=>row.source==='own'?editBook(btn.dataset.homeBook):openHomeRow(row));el.querySelector('[data-row-view]').onclick=()=>openHomeRow(row);if(typeof startHomeGlide==='function')requestAnimationFrame(()=>{if(shelf.isConnected&&!shelf._ttcStopGlide)startHomeGlide(shelf)})}
+ function show(el,row,rows,name=''){
+  if(!alive(el))return;
+  const shelf=el.querySelector('.dash-shelf'),items=rowBooks(row.kind,rows).slice(0,20);
+  // Keep the configured position in the DOM, including during shared list refreshes.
+  el.hidden=!items.length;
+  if(el.hidden){
+   shelf._ttcStopGlide?.();delete shelf._ttcMarkup;shelf.replaceChildren();return;
+  }
+  el.querySelector('h2').textContent=(name?name+' · ':'')+homeRowLabels[row.kind];
+  const allowProgress=row.source==='own'&&readingEligible(owner);
+  const markup=items.map(b=>sliderBookMarkup(b,settings.bookSliderDisplay,allowProgress)).join('');
+  if(shelf._ttcMarkup===markup)return;
+  shelf._ttcMarkup=markup;shelf._ttcStopGlide?.();shelf.innerHTML=markup;
+  shelf.querySelectorAll('button').forEach(btn=>btn.onclick=()=>row.source==='own'?editBook(btn.dataset.homeBook):openHomeRow(row));
+  requestAnimationFrame(()=>{
+   if(!alive(el)||el.hidden||shelf._ttcMarkup!==markup)return;
+   fitSliderCaptions(shelf);
+   if(typeof startHomeGlide==='function'&&!shelf._ttcStopGlide)startHomeGlide(shelf);
+  });
+ }
  for(let i=0;i<sections.length;i++){const row=config[i],el=sections[i];if(row.source==='own')show(el,row,books);else el.querySelector('[data-row-view]').disabled=true}
  const shared=sections.map((el,i)=>({el,row:config[i]})).filter(x=>x.row.source!=='own');if(!shared.length)return;
  const cache=owner?startConnectedCache():null;
- const draw=()=>{if(!sections.some(alive))return false;for(const {el,row} of shared){if(!alive(el))continue;const data=cache?.getHome(row);if(data){show(el,row,data.books,data.libraryName);el.querySelector('[data-row-view]').disabled=false}else{const shelf=el.querySelector('.dash-shelf');shelf._ttcStopGlide?.();delete shelf._ttcMarkup;shelf.textContent='Shared list unavailable or loading…';el.querySelector('[data-row-view]').disabled=true}}return true};
+ const draw=()=>{if(!sections.some(alive))return false;for(const {el,row} of shared){if(!alive(el))continue;const data=cache?.getHome(row);if(data){show(el,row,data.books,data.libraryName);el.querySelector('[data-row-view]').disabled=false}else{const shelf=el.querySelector('.dash-shelf');shelf._ttcStopGlide?.();delete shelf._ttcMarkup;shelf.replaceChildren();el.hidden=true;el.querySelector('[data-row-view]').disabled=true}}return true};
  draw();if(cache){watchConnectedCache(draw);cache.refresh()}
 }
 function homeCustomizationPanel(){
- const owner=cloudUser?.uid,d=document.createElement('div');d.className='card';d.innerHTML='<h3>Customize Home</h3><p>Choose the tiles and horizontal book rows that appear on Home. Your choices sync across devices.</p><h4>Home tiles</h4><div data-tile-settings></div><button type="button" class="secondary" data-reset-tiles>Restore Default Tiles</button><h4>Home book rows</h4><div data-row-settings></div><button type="button" class="secondary" data-reset-rows>Restore Default Rows</button><p><button type="button" data-save-home data-confirm-action>Save Home Layout</button></p>';$('#app').append(d);
+ const owner=cloudUser?.uid,d=document.createElement('div');d.className='card';d.innerHTML='<h3>Customize Home</h3><p>Choose the tiles and horizontal book rows that appear on Home. Your choices sync across devices.</p><h4>Home Page Tiles</h4><div data-tile-settings></div><button type="button" class="secondary" data-reset-tiles>Restore Default Tiles</button><h4>Home Page Book Sliders</h4><div data-row-settings></div><button type="button" class="secondary" data-reset-rows>Restore Default Sliders</button><p><button type="button" data-save-home data-confirm-action>Save Home Layout</button></p>';$('#app').append(d);
  let tiles=homeTileSelection(settings),rows=homeRowSelection(settings),connections=[];
  const tileArea=d.querySelector('[data-tile-settings]'),rowArea=d.querySelector('[data-row-settings]');
  const order=(list,index,delta)=>{const j=index+delta;if(j>=0&&j<list.length)[list[index],list[j]]=[list[j],list[index]]};
@@ -596,34 +647,84 @@ function editSeriesSet(id='',seed={}){
 function showDuplicateReview(){if(freeMobile())return alert('Duplicate review requires Premium.');const index=new Map();for(const b of books){if(b.demo)continue;const k=validISBN(cleanISBN(b.isbn||''))?'isbn:'+normISBN(b.isbn):'title:'+String(b.title||'').trim().toLowerCase()+'|'+String(b.author||'').trim().toLowerCase();if(!index.has(k))index.set(k,[]);index.get(k).push(b)}const groups=[...index.values()].filter(x=>x.length>1);const d=orgShell('Possible Duplicates','<p>Review these groups. Multiple copies may be intentional. No books are deleted automatically.</p><div data-duplicate-groups></div>'),out=d.querySelector('[data-duplicate-groups]');for(const group of groups){const block=document.createElement('div');block.className='card';block.innerHTML='<h3>'+esc(group[0].title)+'</h3><p>'+group.length+' records</p><div data-books></div>';out.append(block);organizationBooks(group,block.querySelector('[data-books]'))}if(!groups.length)out.textContent='No matching ISBN or exact title/author duplicates found.'}
 function isKnownBoxedSet(isbn){return seriesState().some(s=>s.isbn&&normISBN(s.isbn)===normISBN(isbn))}
 
-function collectionPill(label,kind=''){
+const badgeSymbols={
+ "owned": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M7.5 12l3 3 6-6",
+ "wishlist": "M12 21 3.6 12.3C-1 6 7 0 12 6.5 17 0 25 6 20.4 12.3Z",
+ "tbr": "M5 3h14v18l-7-5-7 5ZM9 7h6",
+ "read": "M4 19V5a2 2 0 0 1 2-2h13v14H6a2 2 0 0 0 0 4h13M8 10l2.5 2.5L16 7",
+ "book club": "M15 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 21v-2c0-7 15-7 15 0v2M18 4q5 3 0 6m1 4q4 2 3 6",
+ "currently reading": "M12 6Q7 3 2 4v15q5-1 10 2 5-3 10-2V4q-5-1-10 2v15",
+ "currently listening": "M2 10v4m5-8v12m5-15v18m5-14v10m5-7v4",
+ "physical": "M2 4h5v16H2zM10 4h4v16h-4zM16 5l4-1 3 15-4 1z",
+ "paperback": "M4 2.5h11l5 5v14H4zM15 3v5h5M8 3v18",
+ "hardcover": "M4 19V5q0-2 2-2h14v14H6a2 2 0 0 0 0 4h14M18 17v4M8 3v14",
+ "mass market paperback": "M5 4h14v17H5zM9 2h8M9 8h6M9 12h6M9 16h3",
+ "ebook": "M6 2h12q2 0 2 2v16q0 2-2 2H6q-2 0-2-2V4q0-2 2-2ZM8 7h8M8 11h7M11 18h2",
+ "kindle ebook": "M6 2h12q2 0 2 2v16q0 2-2 2H6q-2 0-2-2V4q0-2 2-2ZM8 6v8M14 6l-6 5m3-2 4 5M11 18h2",
+ "audiobook": "M3 15v-3a9 9 0 0 1 18 0v3M3 13h4v8H5q-2 0-2-2ZM21 13h-4v8h2q2 0 2-2Z",
+ "other": "M3 3h9l10 10-9 9L3 12ZM8 7v1",
+ "borrowed": "M10 4h10v16H10M3 12h12m-5-5 5 5-5 5",
+ "lendable": "M13 4H3v16h10M8 12h13m-5-5 5 5-5 5",
+ "inventory": "M3 3h18v18H3zM7 8h.1M11 8h6M7 12h.1M11 12h6M7 16h.1m4 0H17",
+ "recently added": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v10M7 12h10",
+ "recently read": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 6v6l4 2",
+ "signed copy": "M4 16 17 3q1-1 2 0l2 2q1 1 0 2L8 20l-6 2ZM14 6l4 4M4 16l4 4m5 1h8",
+ "first edition": "M18 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0ZM8 13l-3 9 7-4 7 4-3-9M11 7l1-1v4",
+ "arc": "M4 21V5q0-2 2-2h5M4 19q0-2 2-2h14v4H6q-2 0-2-2M17 2l1.5 4.5L23 8l-4.5 1.5L17 14l-1.5-4.5L11 8l4.5-1.5Z"
+};
+function bookBadgeIcon(label){
+ const path=Object.hasOwn(badgeSymbols,label)?badgeSymbols[label]:badgeSymbols.other;
+ return '<svg class="book-symbol" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="'+path+'"/></svg>';
+}
+function collectionPill(label,kind='',progress=null){
  const colors={owned:'#b9e0b1',physical:'#d0d7ec',paperback:'#bacefc',hardcover:'#8edbd3','mass market paperback':'#a3d9fa',audiobook:'#ffc69b',ebook:'#d1bbf5','kindle ebook':'#bfe68a',other:'#dad9cc',read:'#f6c7db','currently reading':'#fff0a1',borrowed:'#ffaead','book club':'#edaafa',tbr:'#9fe9f9',wishlist:'#ffc4ee',lendable:'#a5f2d0',inventory:'#c2dba3','recently added':'#efc6b4','recently read':'#d6ecfc'};
  const key=String(label).trim().toLowerCase().replace(/\s+/g,' ');
  const aliases={'audio book':'audiobook','e-book':'ebook','kindle e-book':'kindle ebook','hardback':'hardcover','to be read':'tbr','finished':'read','reading':'currently reading'};
  const name=Object.hasOwn(aliases,key)?aliases[key]:key;
  // Imported format names also keep a stable color in every library and theme.
  const color=Object.hasOwn(colors,name)?colors[name]:'hsl('+Array.from(name).reduce((h,c)=>(h*31+c.codePointAt(0))%360,0)+',65%,83%)';
- const icon=kind==='first'?'<circle cx="8" cy="6" r="4"/><path d="M5 9.5 4 14l4-2 4 2-1-4.5M7 4.5h1v3M7 7.5h2"/>':kind==='arc'?'<path d="M8 3.5C5.8 2 3.6 1.8 1.5 2.5v10C3.6 11.8 5.8 12 8 13.5c2.2-1.5 4.4-1.7 6.5-1v-10C12.4 1.8 10.2 2 8 3.5Zm0 0v10"/>':'';
- return '<span class="pill book-badge'+(kind==='signed'?' signed-pill collectible-pill':kind==='first'?' first-edition-pill collectible-pill':kind==='arc'?' arc-pill collectible-pill':'')+'"'+(kind?'':' style="--book-badge:'+color+'"')+'>'+(icon?'<svg class="collectible-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">'+icon+'</svg>':'')+esc(label)+'</span>';
+ const type=kind==='signed'?'signed':kind==='first'?'first-edition':kind;
+ const special=type?' '+type+'-pill collectible-pill':'';
+ const reading=progress!==null;
+ const fill=reading?'--book-percent:'+progress+'%;':'';
+ const icon=bookBadgeIcon(kind==='signed'?'signed copy':name);
+ return '<span class="pill book-badge'+special+(reading?' activity-badge':'')+'" style="'+fill+(kind?'':'--book-badge:'+color)+'">'+icon+esc(kind==='signed'?'Signed Copy':label)+(reading?'<small>'+progress+'%</small>':'')+'</span>';
 }
 function collectionPillRows(items){
  const regular=[],collectible=[];
- for(const [label,show,kind] of items)if(show)(['signed','first','arc'].includes(kind)?collectible:regular).push(collectionPill(label,kind));
+ for(const [label,show,kind,progress] of items)if(show)(['signed','first','arc'].includes(kind)?collectible:regular).push(collectionPill(label,kind,progress));
  return (regular.length?'<span class="collection-pill-row">'+regular.join('')+'</span>':'')+(collectible.length?'<span class="collection-pill-row collectible-pill-row">'+collectible.join('')+'</span>':'');
 }
 function bookCollectionPills(b){return collectionPillRows([
- ['Owned',b.owned&&!b.borrowed], [b.format||'Physical',true], ['Read',b.status==='Finished'], ['Currently Reading',b.status==='Reading'], ['Borrowed',b.borrowed], ['Book Club',b.bookClub], ['TBR',b.tbr], ['Wishlist',b.wishlist], ['✒ Signed Copy',b.signed,'signed'], ['First Edition',b.firstEdition,'first'], ['ARC',b.arc===true,'arc'], ['Lendable',lendableCopy(b)]
+ ['Owned',b.owned&&!b.borrowed], [b.format||'Physical',true], ['Read',b.status==='Finished'], [media(b)==='audio'?'Currently Listening':'Currently Reading',b.status==='Reading','',bookCompletionPercent(b)??0], ['Borrowed',b.borrowed], ['Book Club',b.bookClub], ['TBR',b.tbr], ['Wishlist',b.wishlist], ['✒ Signed Copy',b.signed,'signed'], ['First Edition',b.firstEdition,'first'], ['ARC',b.arc===true,'arc'], ['Lendable',lendableCopy(b)]
  ])}
 function openBookThoughts(event,button){
- event.stopPropagation();event.preventDefault();
- const id=button.closest('[data-book]').dataset.book;
- viewBook(id);
- const note=modal.querySelector('[data-book-thoughts]');
- if(note){note.focus({preventScroll:true});note.scrollIntoView({block:'start'})}
+ event.stopPropagation();
+ event.preventDefault();
+ const id=button.closest('[data-book]')?.dataset.book;
+ const book=books.find(item=>item.id===id);
+ if(!book||!String(book.notes??'').trim())return;
+ // Keep the current page, including any parent list dialog, in place.
+ const dialog=document.createElement('dialog');
+ dialog.className='thoughts-dialog';
+ dialog.setAttribute('aria-label','Thoughts And Feelings');
+ dialog.innerHTML='<div class="thoughts-heading"><h2>Thoughts And Feelings</h2><button type="button" autofocus aria-label="Close Thoughts And Feelings">×</button></div>'+
+  '<div class="thoughts-body"><div class="thoughts-summary"><div class="thoughts-art">'+cover(book,true)+'</div>'+
+  '<div><h3>'+esc(book.title)+'</h3><p>'+esc(book.author||'Unknown author')+'</p>'+
+  '<div class="collection-pill-group">'+bookCollectionPills(book)+'</div></div></div>'+
+  '<blockquote data-book-thoughts></blockquote></div>';
+ dialog.querySelector('[data-book-thoughts]').textContent=book.notes;
+ dialog.querySelector('button').onclick=()=>dialog.close();
+ dialog.onclose=()=>{
+  dialog.remove();
+  if(button.isConnected)button.focus({preventScroll:true});
+ };
+ document.body.append(dialog);
+ dialog.showModal();
 }
 function bookRow(b,completed){
  const indicators=typeof sharedMatchMarkup==='function'&&typeof sharedOwnershipIndex==='function'?sharedMatchMarkup(b,sharedOwnershipIndex()):{book:'',author:''};
- const thoughts=String(b.notes??'').trim()?'<button type="button" class="thought-bubble" aria-label="View Thoughts And Feelings" onclick="openBookThoughts(event,this)"><svg aria-hidden="true" viewBox="0 0 32 30"><path fill="#9577c1" d="M16 1C7 1 1 6 1 13c0 4 2 7 6 10l-2 6 9-4h2c9 0 15-5 15-12S25 1 16 1"/><g fill="white"><circle cx="9" cy="13" r="2"/><circle cx="16" cy="13" r="2"/><circle cx="23" cy="13" r="2"/></g></svg></button>':'';
+ const thoughts=String(b.notes??'').trim()?'<button type="button" class="thought-bubble" aria-label="View Thoughts And Feelings" aria-haspopup="dialog" onclick="openBookThoughts(event,this)"><svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3C8 3 2 8 2 15c0 4 2 7 6 9l-2 6 9-4h1c8 0 14-5 14-11S24 3 16 3Z"/><path d="M10 15h.5m5.3 0h.5m5.3 0h.5" stroke-width="3"/></svg></button>':'';
  const date=typeof completed==='string'?'<time class="completed-date">'+esc(new Date(completed+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}))+'</time>':'';
  const end=date+'<span class="book-chevron" aria-hidden="true">›</span>';
  const author='<small>'+esc(b.author||'Unknown author')+indicators.author+'</small>';
@@ -3197,7 +3298,7 @@ const premiumBookKeys=[
  'replacementValue','replacementQuote','valuationSource','valuationDate','valuationNotes',
  'boxedSet','matchingLinks','lendable'
 ];
-const premiumPreferenceKeys=['seriesSets','homeTiles','homeRows','customTheme','ownershipGoal',
+const premiumPreferenceKeys=['seriesSets','homeTiles','homeRows','bookSliderDisplay','customTheme','ownershipGoal',
  'physicalGoalEnabled','readingChallengeEnabled','physicalGoalWidth','readingGoalWidth','showReadingStreak','trackReadingLog','homeSummaryOrder','metadataDismissals'];
 function freeBookView(original){
  const book={...original};
@@ -5205,6 +5306,7 @@ function profileAppearanceValues(prefs,user){
  trackReadingLog:prefs.trackReadingLog!==false,
  showReadingStreak:prefs.showReadingStreak??!!prefs.homeTiles?.includes('streak'),
  physicalGoalEnabled:prefs.physicalGoalEnabled!==false,readingChallengeEnabled:prefs.readingChallengeEnabled!==false,
+ bookSliderDisplay:['cover','author','title'].includes(prefs.bookSliderDisplay)?prefs.bookSliderDisplay:'title',
  homeTiles:homeTileSelection(prefs),homeRows:homeRowSelection(prefs)};
 }
 function profileAppearanceChanged(saved,draft){return !equalCanonical(saved,draft)}
@@ -5220,13 +5322,26 @@ function profileAppearancePanel(){
  d.innerHTML='<h3>Profile &amp; Appearance</h3><div class="profile-edit-section"><h4>Profile</h4><div class="profile-preview"></div><div class="profile-actions"><label class="profile-photo-picker secondary">Choose Photo<input type="file" accept="image/*" data-photo></label><button type="button" class="secondary" data-remove-photo data-destructive-action>Remove Photo</button></div><label>First Name<input autocomplete="given-name" maxlength="60" data-first required></label><label>Last Name<input autocomplete="family-name" maxlength="60" data-last required></label>'+
   '<label class="check"><input type="checkbox" data-track-reading-log aria-describedby="readingLogHint"> Track Reading Log</label>'+
   '<small id="readingLogHint">Turn off to stop daily prompts and hide the log and streak. Your reading history stays saved.</small>'+
-  '</div><div class="profile-edit-section"><h4>Appearance</h4><label>Library Name<input maxlength="100" data-library required></label><label>Theme<select data-theme>'+[...Object.keys(themes),'Custom'].map(k=>'<option value="'+esc(k)+'">'+esc(k==='Classic'?'Classic Library':k)+'</option>').join('')+'</select></label><div data-custom></div><label class="check"><input type="checkbox" data-stretch-covers> Stretch Covers To Fill Placeholders</label></div><div class="profile-edit-section"><h4>Customize Home</h4><h5>Show On Home Screen</h5><div class="goal-choice"><label class="check"><input type="checkbox" data-physical> Physical Book Collection Goal</label></div><div class="goal-choice"><label class="check"><input type="checkbox" data-reading> Annual Reading Challenge</label></div><div class="goal-choice"><label class="goal-size">Goal Width &nbsp; 50%<input type="range" min="50" max="100" step="50" data-goals-width aria-label="Home goal width">100%</label></div><label class="check"><input type="checkbox" data-streak> Reading Streak</label><button type="button" class="secondary profile-home-option" data-tiles>Home Tiles <small data-tile-count></small></button><button type="button" class="secondary profile-home-option" data-rows>Home Book Rows <small data-row-count></small></button></div><div class="profile-edit-footer"><div class="row"><button type="button" data-save data-confirm-action>Save</button><button type="button" class="secondary" data-close>Close</button></div><p role="status" data-save-status></p></div>';
+  '</div><div class="profile-edit-section"><h4>Appearance</h4><label>Library Name<input maxlength="100" data-library required></label><label>Theme<select data-theme>'+[...Object.keys(themes),'Custom'].map(k=>'<option value="'+esc(k)+'">'+esc(k==='Classic'?'Classic Library':k)+'</option>').join('')+'</select></label><div data-custom></div><label class="check"><input type="checkbox" data-stretch-covers> Stretch Covers To Fill Placeholders</label></div><div class="profile-edit-section"><h4>Customize Home</h4><h5>Show On Home Screen</h5><div class="goal-choice"><label class="check"><input type="checkbox" data-physical> Physical Book Collection Goal</label></div><div class="goal-choice"><label class="check"><input type="checkbox" data-reading> Annual Reading Challenge</label></div><div class="goal-choice"><label class="goal-size">Goal Width &nbsp; 50%<input type="range" min="50" max="100" step="50" data-goals-width aria-label="Home goal width">100%</label></div><label class="check"><input type="checkbox" data-streak> Reading Streak</label><button type="button" class="secondary profile-home-option" data-tiles>Home Page Tiles <small data-tile-count></small></button><button type="button" class="secondary profile-home-option" data-rows>Home Page Book Sliders <small data-row-count></small></button></div>'+
+  '<div data-slider-section class="profile-edit-section" hidden><h4>Book Slider Display</h4><div class="slider-choice" role="radiogroup" aria-label="Book Slider Display">'+
+  [['cover','Cover Only'],['author','Cover &amp; Author'],['title','Cover &amp; Title']].map(([value,label])=>'<label><input type="radio" name="sliderDisplay" value="'+value+'"><span>'+label+'</span></label>').join('')+
+  '</div><div class="dash-shelf" data-slider-sample></div></div><div class="profile-edit-footer"><div class="row"><button type="button" data-save data-confirm-action>Save</button><button type="button" class="secondary" data-close>Close</button></div></div>';
  app.append(d);
  const get=k=>d.querySelector('[data-'+k+']'),dirty=()=>profileAppearanceChanged(saved,draft),validOwner=()=>cloudUser?.uid===owner&&auth.currentUser?.uid===owner;
  function update(){
   get('save').disabled=!dirty()||busy||photoBusy;
   get('close').disabled=busy;
-  get('save-status').textContent=busy?'Saving…':photoBusy?'Preparing Photo…':dirty()?'Unsaved Changes':'All Changes Saved';
+  const section=get('slider-section');
+  section.hidden=!draft.homeRows.length;
+  if(section.hidden)delete section.dataset.mode;
+  else if(section.dataset.mode!==draft.bookSliderDisplay){
+   section.dataset.mode=draft.bookSliderDisplay;
+   section.querySelectorAll('input').forEach(input=>input.checked=input.value===draft.bookSliderDisplay);
+   const sample=get('slider-sample');
+   sample.innerHTML=books.slice(0,6).map(b=>sliderBookMarkup(b,draft.bookSliderDisplay,readingEligible(owner))).join('');
+   sample.querySelectorAll('button').forEach(btn=>{btn.tabIndex=-1;btn.setAttribute('aria-disabled','true')});
+   requestAnimationFrame(()=>{if(sample.isConnected)fitSliderCaptions(sample)});
+  }
   get('tile-count').textContent=draft.homeTiles.length+' Selected';
   get('row-count').textContent=draft.homeRows.length+' Selected';
   get('streak').disabled=busy||!draft.trackReadingLog;
@@ -5297,7 +5412,7 @@ function profileAppearancePanel(){
  get('close').onclick=()=>{if(d._allowLeave())exit()};
  function openOptions(kind){
   let selection=clone(kind==='tiles'?draft.homeTiles:draft.homeRows),source='own';
-  const box=orgShell(kind==='tiles'?'Edit Home Tiles':'Edit Home Book Rows','<div class="profile-option-scroll" data-options></div><div class="profile-popup-footer row"><button type="button" data-apply data-confirm-action>Apply</button><button type="button" class="secondary" data-cancel>Cancel</button></div>');
+  const box=orgShell(kind==='tiles'?'Edit Home Page Tiles':'Edit Home Page Book Sliders','<div class="profile-option-scroll" data-options></div><div class="profile-popup-footer row"><button type="button" data-apply data-confirm-action>Apply</button><button type="button" class="secondary" data-cancel>Cancel</button></div>');
   box.querySelector('.row.spread button')?.remove();box.classList.add('home-options-dialog');
   const area=box.querySelector('[data-options]');
   function draw(){
@@ -5318,13 +5433,14 @@ function profileAppearancePanel(){
     for(const key of [...chosen,...allowed.filter(k=>!chosen.includes(k))])option(homeRowLabels[key],chosen.includes(key),checked=>{selection=checked?[...selection,{source,kind:key}]:selection.filter(r=>r.source!==source||r.kind!==key)},selection.findIndex(r=>r.source===source&&r.kind===key),indices);
     if(new Set(selection.map(r=>r.source)).size>1){const h=document.createElement('h4');h.textContent='Overall Row Order';area.append(h);const indices=selection.map((_,i)=>i);selection.forEach((r,i)=>{const row=document.createElement('div');row.className='home-option';const label=document.createElement('span');label.textContent=(r.source==='own'?'My Library':connections.find(c=>c.id===r.source)?.libraryName||'Unavailable Connected Library')+' · '+homeRowLabels[r.kind];row.append(label);for(const delta of [-1,1]){const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=delta<0?'↑':'↓';b.setAttribute('aria-label',delta<0?'Move Up':'Move Down');b.disabled=i+delta<0||i+delta>=indices.length;b.onclick=()=>{[selection[i],selection[i+delta]]=[selection[i+delta],selection[i]];draw()};row.append(b)}area.append(row)})}
    }
-   const reset=document.createElement('button');reset.type='button';reset.className='secondary';reset.textContent=kind==='tiles'?'Restore Default Tiles':'Restore Default Rows';reset.onclick=()=>{selection=kind==='tiles'?defaultHomeTiles.slice():[{source:'own',kind:'recent'}];draw()};area.append(reset);area.scrollTop=pos;
+   const reset=document.createElement('button');reset.type='button';reset.className='secondary';reset.textContent=kind==='tiles'?'Restore Default Tiles':'Restore Default Sliders';reset.onclick=()=>{selection=kind==='tiles'?defaultHomeTiles.slice():[{source:'own',kind:'recent'}];draw()};area.append(reset);area.scrollTop=pos;
   }
   box.querySelector('[data-apply]').onclick=()=>{const key=kind==='tiles'?'homeTiles':'homeRows',changed=!equalCanonical(draft[key],selection);draft[key]=clone(selection);closeModal();update();if(changed)toast(dirty()?'Changes Applied Successfully. Save To Keep Changes.':'Changes Applied. All Changes Saved.','success');else toast(dirty()?'No New Changes To Apply. Unsaved Changes Remain.':'No Changes To Apply.')};
   box.querySelector('[data-cancel]').onclick=()=>closeModal();
   draw();
   if(kind==='rows'&&connectionState==='loading')connectionPromise.then(()=>{if(box.open&&area.isConnected)draw()});
  }
+ get('slider-section').onchange=e=>{draft.bookSliderDisplay=e.target.value;update()};
  get('tiles').onclick=()=>openOptions('tiles');get('rows').onclick=()=>openOptions('rows');
  const connectionPromise=connectionCall({action:'list'},owner).then(data=>{if(validOwner()){connections=data.connections.filter(c=>c.direction==='incoming'&&c.status==='accepted');connectionState='ready'}}).catch(()=>{connectionState='error'});
  fill();

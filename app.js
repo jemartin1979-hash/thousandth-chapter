@@ -808,7 +808,6 @@ const badgeSymbols={
  "read": "M4 19V5a2 2 0 0 1 2-2h13v14H6a2 2 0 0 0 0 4h13M8 10l2.5 2.5L16 7",
  "book club": "M15 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 21v-2c0-7 15-7 15 0v2M18 4q5 3 0 6m1 4q4 2 3 6",
  "currently reading": "M12 6Q7 3 2 4v15q5-1 10 2 5-3 10-2V4q-5-1-10 2v15",
- "currently listening": "M2 10v4m5-8v12m5-15v18m5-14v10m5-7v4",
  "physical": "M2 4h5v16H2zM10 4h4v16h-4zM16 5l4-1 3 15-4 1z",
  "paperback": "M4 2.5h11l5 5v14H4zM15 3v5h5M8 3v18",
  "hardcover": "M4 19V5q0-2 2-2h14v14H6a2 2 0 0 0 0 4h14M18 17v4M8 3v14",
@@ -830,10 +829,10 @@ function bookBadgeIcon(label){
  const path=Object.hasOwn(badgeSymbols,label)?badgeSymbols[label]:badgeSymbols.other;
  return '<svg class="book-symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="'+path+'"/></svg>';
 }
-function collectionPill(label,kind='',progress=null){
+function collectionPill(label,kind='',progress=null,audio=false){
  const colors={owned:'#b9e0b1',physical:'#d0d7ec',paperback:'#bacefc',hardcover:'#8edbd3','mass market paperback':'#a3d9fa',audiobook:'#ffc69b',ebook:'#d1bbf5','kindle ebook':'#bfe68a',other:'#dad9cc',read:'#f6c7db','currently reading':'#fff0a1',borrowed:'#ffaead','book club':'#edaafa',tbr:'#9fe9f9',wishlist:'#ffc4ee',lendable:'#a5f2d0',inventory:'#c2dba3','recently added':'#efc6b4','recently read':'#d6ecfc'};
  const key=String(label).trim().toLowerCase().replace(/\s+/g,' ');
- const aliases={'audio book':'audiobook','e-book':'ebook','kindle e-book':'kindle ebook','hardback':'hardcover','to be read':'tbr','finished':'read','reading':'currently reading'};
+ const aliases={'audio book':'audiobook','e-book':'ebook','kindle e-book':'kindle ebook','hardback':'hardcover','to be read':'tbr','finished':'read','reading':'currently reading','currently listening':'currently reading'};
  const name=Object.hasOwn(aliases,key)?aliases[key]:key;
  // Imported format names also keep a stable color in every library and theme.
  const color=Object.hasOwn(colors,name)?colors[name]:'hsl('+Array.from(name).reduce((h,c)=>(h*31+c.codePointAt(0))%360,0)+',65%,83%)';
@@ -841,17 +840,19 @@ function collectionPill(label,kind='',progress=null){
  const special=type?' '+type+'-pill collectible-pill':'';
  const reading=progress!==null;
  const fill=reading?'--book-percent:'+progress+'%;':'';
- const icon=bookBadgeIcon(kind==='signed'?'signed copy':name);
- const caption=name==='currently reading'?'Reading':name==='currently listening'?'Listening':label;
- return '<span class="pill book-badge'+special+(reading?' activity-badge':'')+'" style="'+fill+(kind?'':'--book-badge:'+color)+'">'+icon+esc(kind==='signed'?'Signed Copy':caption)+(reading?'<small>'+progress+'%</small>':'')+'</span>';
+ const activity=name==='currently reading',headphones=activity&&(audio||key==='currently listening');
+ const icon=bookBadgeIcon(headphones?'audiobook':kind==='signed'?'signed copy':name);
+ const caption=activity?'Reading':label;
+ const description=activity?' role="img" aria-label="Reading '+(headphones?'audiobook':'book')+(reading?', '+progress+'%':'')+'"':'';
+ return '<span class="pill book-badge'+special+(reading?' activity-badge':'')+'"'+description+' style="'+fill+(kind?'':'--book-badge:'+color)+'">'+icon+esc(kind==='signed'?'Signed Copy':caption)+(reading?'<small>'+progress+'%</small>':'')+'</span>';
 }
 function collectionPillRows(items){
  const regular=[],collectible=[];
- for(const [label,show,kind,progress] of items)if(show)(['signed','first','arc'].includes(kind)?collectible:regular).push(collectionPill(label,kind,progress));
+ for(const [label,show,kind,progress,audio] of items)if(show)(['signed','first','arc'].includes(kind)?collectible:regular).push(collectionPill(label,kind,progress,audio));
  return (regular.length?'<span class="collection-pill-row">'+regular.join('')+'</span>':'')+(collectible.length?'<span class="collection-pill-row collectible-pill-row">'+collectible.join('')+'</span>':'');
 }
 function bookCollectionPills(b){const held=b.owned&&!b.borrowed;return collectionPillRows([
- ['Owned',b.owned&&!b.borrowed], [b.format||'Physical',true], ['Read',b.status==='Finished'], [media(b)==='audio'?'Currently Listening':'Currently Reading',b.status==='Reading','',bookCompletionPercent(b)], ['Borrowed',b.borrowed], ['Book Club',b.bookClub], ['TBR',b.tbr], ['Wishlist',b.wishlist], ['✒ Signed Copy',held&&b.signed,'signed'], ['First Edition',held&&b.firstEdition,'first'], ['ARC',held&&b.arc===true,'arc'], ['Lendable',lendableCopy(b)]
+ ['Owned',b.owned&&!b.borrowed], [b.format||'Physical',true], ['Read',b.status==='Finished'], ['Reading',b.status==='Reading','',bookCompletionPercent(b),media(b)==='audio'], ['Borrowed',b.borrowed], ['Book Club',b.bookClub], ['TBR',b.tbr], ['Wishlist',b.wishlist], ['✒ Signed Copy',held&&b.signed,'signed'], ['First Edition',held&&b.firstEdition,'first'], ['ARC',held&&b.arc===true,'arc'], ['Lendable',lendableCopy(b)]
  ])}
 function editionAddress(value){
  try{
@@ -1125,7 +1126,7 @@ function connectedBookRow(b,matchingSources=[],connection,ownershipIndex=null){
  const indicators=typeof sharedMatchMarkup==='function'?sharedMatchMarkup(b,ownershipIndex||(typeof sharedOwnershipIndex==='function'?sharedOwnershipIndex():{isbn:new Set(),work:new Set(),authors:new Set()})):{book:'',author:''};
  const library=b.sourceName||'Shared Library',reader=b.sourceOwnerName||'Name Not Available';
  const matches=matchingSources.length>1?'<section class="wishlist-match-sources"><h4>Matching Libraries</h4><ul>'+matchingSources.map(s=>'<li><strong>'+esc(s.sourceOwnerName||'Name Not Available')+'</strong> · '+esc(s.sourceName||'Shared Library')+'</li>').join('')+'</ul></section>':'';
- return '<details class="card connected-book"><summary><div class="row">'+cover(b)+'<div><strong>'+esc(b.title||'Untitled')+indicators.book+'</strong><small class="connected-owner">'+esc(b.author||'Unknown author')+indicators.author+'</small><small class="connected-owner">'+esc(b.sourceOwnerName?reader+' · '+library:library)+'</small><div class="collection-pill-group">'+collectionPillRows([...shareChoices.map(([k,label])=>[k==='readingStatus'&&media(b)==='audio'?'Currently Listening':label,b[k]]),[b.format||'Physical',true],['✒ Signed Copy',held&&b.signed,'signed'],['First Edition',held&&b.firstEdition,'first'],['ARC',held&&b.arc,'arc']])+'</div></div><span class="book-chevron" aria-hidden="true">›</span></div></summary><div class="connected-book-details"><p><strong>Shared By:</strong> '+esc(reader)+'</p><p><strong>Library:</strong> '+esc(library)+'</p>'+[['edition','Edition'],['genre','Genre'],['isbn','ISBN'],['publisher','Publisher'],['published','Published'],...(media(b)==='audio'?[['narrator','Narrator'],['durationMinutes','Audiobook Duration']]:[['pages','Pages']]),['series','Series']].filter(([k])=>b[k]).map(([k,label])=>'<p>'+label+': '+esc(k==='durationMinutes'?durationText(b[k]):b[k])+(k==='isbn'?(validISBN(cleanISBN(b[k]))?'<span class="isbn-verification valid" role="img" aria-label="Valid ISBN" title="Valid ISBN"> ✓</span>':'<span class="isbn-verification invalid" role="img" aria-label="Invalid ISBN" title="Invalid ISBN"> ✕</span>'):'')+'</p>').join('')+matches+'</div></details>';
+ return '<details class="card connected-book"><summary><div class="row">'+cover(b)+'<div><strong>'+esc(b.title||'Untitled')+indicators.book+'</strong><small class="connected-owner">'+esc(b.author||'Unknown author')+indicators.author+'</small><small class="connected-owner">'+esc(b.sourceOwnerName?reader+' · '+library:library)+'</small><div class="collection-pill-group">'+collectionPillRows([...shareChoices.map(([k,label])=>[label,b[k],'',null,k==='readingStatus'&&media(b)==='audio']),[b.format||'Physical',true],['✒ Signed Copy',held&&b.signed,'signed'],['First Edition',held&&b.firstEdition,'first'],['ARC',held&&b.arc,'arc']])+'</div></div><span class="book-chevron" aria-hidden="true">›</span></div></summary><div class="connected-book-details"><p><strong>Shared By:</strong> '+esc(reader)+'</p><p><strong>Library:</strong> '+esc(library)+'</p>'+[['edition','Edition'],['genre','Genre'],['isbn','ISBN'],['publisher','Publisher'],['published','Published'],...(media(b)==='audio'?[['narrator','Narrator'],['durationMinutes','Audiobook Duration']]:[['pages','Pages']]),['series','Series']].filter(([k])=>b[k]).map(([k,label])=>'<p>'+label+': '+esc(k==='durationMinutes'?durationText(b[k]):b[k])+(k==='isbn'?(validISBN(cleanISBN(b[k]))?'<span class="isbn-verification valid" role="img" aria-label="Valid ISBN" title="Valid ISBN"> ✓</span>':'<span class="isbn-verification invalid" role="img" aria-label="Invalid ISBN" title="Invalid ISBN"> ✕</span>'):'')+'</p>').join('')+matches+'</div></details>';
 }
 function connectedBookSource(b,connection){
  // Names come from the current authorized connection, never a persisted book or email.

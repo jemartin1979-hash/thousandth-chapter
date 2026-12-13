@@ -27,7 +27,7 @@ test('Review stays separate, handles long text literally and restores focus',()=
  const trigger={closest:()=>({dataset:{book:'a'}}),isConnected:true,focus:opts=>{assert.ok(opts.preventScroll);focus++}};
  ctx.openBookThoughts({stopPropagation(){clicks++},preventDefault(){clicks++}},trigger);
  assert.equal(clicks,2);assert.ok(dialog.open);assert.equal(text.textContent,book.notes);
- assert.match(dialog.innerHTML,/Thoughts And Feelings/);assert.match(dialog.innerHTML,/>Listening<small>40%/);assert.doesNotMatch(dialog.innerHTML,/Currently Listening/);
+ assert.match(dialog.innerHTML,/Thoughts And Feelings/);assert.match(dialog.innerHTML,/>Reading<small>40%/);assert.doesNotMatch(dialog.innerHTML,/Currently Listening/);
  assert.doesNotMatch(dialog.innerHTML,/My thoughts|Book Details|textarea|<input|Edit Book|Save/);
  close.onclick();assert.equal(focus,1);assert.ok(dialog.removed);
  assert.doesNotMatch(ctx.bookRow({...book,notes:'  '}),/thought-bubble/);
@@ -38,13 +38,23 @@ test('Reading and listening share a slider with independent bars. Empty selectio
  assert.equal(label.textContent,'Currently Reading');
  const badges=ctx.books.map(book=>ctx.bookCollectionPills(book)).join('');
  assert.match(badges,/>Reading<small>72%/);
- assert.match(badges,/>Listening<small>40%/);
- assert.doesNotMatch(badges,/Currently (Reading|Listening)/);
+ assert.match(badges,/>Reading<small>40%/);
+ assert.doesNotMatch(badges,/Listening|Currently Reading/);
+ for(const format of ['Paperback','Hardcover','eBook','Audiobook']){
+  const audio=format==='Audiobook',copy={format,status:'Reading',currentPage:40,pages:100,durationMinutes:500,listeningMinutes:200};
+  const badge=ctx.bookCollectionPills(copy).split('activity-badge').at(-1);
+  assert.ok(badge.includes(ctx.bookBadgeIcon(audio?'audiobook':'currently reading')));
+  assert.ok(badge.includes('aria-label="Reading '+(audio?'audiobook':'book')+', 40%"'));
+  assert.match(badge,/>Reading<small>40%/);
+  assert.doesNotMatch(ctx.bookCollectionPills({...copy,status:'Finished'}),/activity-badge/);
+ }
  ctx.shareChoices=[['readingStatus','Currently Reading']];
- assert.match(ctx.connectedBookRow({readingStatus:true,format:'Audiobook'}),/>Listening<\/span>/);
+ const shared=ctx.connectedBookRow({readingStatus:true,format:'Audiobook'});
+ assert.match(shared,/>Reading<\/span>/);
+ assert.ok(shared.includes(ctx.bookBadgeIcon('audiobook')+'Reading'));
  assert.match(ctx.connectedBookRow({readingStatus:true,format:'Paperback'}),/>Reading<\/span>/);
  assert.match(ctx.collectionPill('Currently Reading'),/>Reading<\/span>/);
- assert.match(ctx.collectionPill('Currently Listening'),/>Listening<\/span>/);
+ assert.match(ctx.collectionPill('Currently Listening'),/>Reading<\/span>/);
  assert.match(badges,/--book-percent:72%/);
  assert.match(badges,/--book-percent:40%/);
  assert.match(shelf.innerHTML,/width:40%/);assert.match(shelf.innerHTML,/width:72%/);

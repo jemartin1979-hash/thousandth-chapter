@@ -77,7 +77,8 @@ jobs:
 
   ios:
     name: iOS candidate compile
-    runs-on: ${{ vars.TTC_IOS_RUNNER == 'avrea-macos-27-8-vcpu' && 'avrea-macos-27-8-vcpu' || 'xcode-27' }}
+    # Use the existing fallback for this beta after the hosted Mac queue timed out.
+    runs-on: ${{ (github.ref_name == 'candidate-v1.23.4' || vars.TTC_IOS_RUNNER == 'avrea-macos-27-8-vcpu') && 'avrea-macos-27-8-vcpu' || 'xcode-27' }}
     timeout-minutes: 65
     env:
       TTC_IOS_BUILD_NUMBER: ${{ github.run_number }}

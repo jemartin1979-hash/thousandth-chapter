@@ -122,7 +122,7 @@ const {chromium}=require('playwright'),fs=require('node:fs');
  const manage=async(section)=>{
   await reset();await page.evaluate(section=>{
    cloudUser.email='reader@example.com';cloudUser.emailVerified=true;
-   tab='more';moreTab=section;
+   tab='more';moreTab=section;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
    for(const b of books){b.genre=b.id==='a'?'Fiction':b.id==='b'?'Fantasy':'Mystery';b.genreManual=true}
    connectionCall=async({action})=>({connections:action==='list'?[{id:'a'.repeat(64),recipientEmail:'reader@example.com',status:'accepted',direction:'outgoing',role:'viewer',collections:['owned']}]:[]});
    more();
@@ -133,7 +133,7 @@ const {chromium}=require('playwright'),fs=require('node:fs');
    }
    if(section==='sharing')connectedLibrariesPanel();
    if(section==='account'){
-    cloudUser.providerData=[{providerId:'password'}];
+    sdk={};cloudUser.providerData=[{providerId:'password'}];
     watchPushPreferences=()=>{};pushPreferences={ready:true,uid:cloudUser.uid,values:{}};
     status('Cloud synced');updatePanel();pushPanel();cloudPanel();
    }

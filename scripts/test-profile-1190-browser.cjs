@@ -44,6 +44,12 @@ async function check(browser,platform){
  await dialog.getByRole('button',{name:'Apply',exact:true}).click();
  assert(await save.isEnabled());
  assert.match(await notice.innerText(),/Save To Keep Changes/);
+ for(const key of ['physical','reading']){
+  const widthControl=editor.locator('[data-'+key+'-width]');
+  assert.equal(await widthControl.inputValue(),'100');
+  await widthControl.press('ArrowLeft');assert.equal(await widthControl.inputValue(),'50');
+ }
+ await editor.getByRole('checkbox',{name:'Reading Streak',exact:true}).check();
  assert.equal(await notice.evaluate(el=>getComputedStyle(el).pointerEvents),'none','Notifications must not intercept clicks');
  await editor.getByRole('button',{name:/Home Book Rows/}).click();
  await dialog.getByRole('checkbox',{name:'Wishlist',exact:true}).check();
@@ -69,6 +75,7 @@ async function check(browser,platform){
  assert.match(await notice.innerText(),/Changes Saved Successfully/);
  assert.equal(await page.evaluate(()=>writes),1);
  assert.equal(await page.evaluate(()=>settings.homeRows.length),3);
+ assert.deepEqual(await page.evaluate(()=>[settings.physicalGoalWidth,settings.readingGoalWidth,settings.showReadingStreak]),[50,50,true]);
  assert.equal(await page.evaluate(()=>settings.goals[2026]),50);
  assert.equal(await page.evaluate(()=>settings.homeTiles.includes('shelves')),true);
  assert.equal(await page.evaluate(()=>readableThemeForeground('#ffffff','#ffffff')),'#000000');

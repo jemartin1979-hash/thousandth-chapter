@@ -57,6 +57,8 @@ jobs:
         run: node scripts/test-feature-admin-browser.cjs
       - name: Check reading log, compact goals and collection health
         run: node scripts/test-v1231-browser.cjs
+      - name: Check home layout, ordering and backup buttons
+        run: node scripts/test-home-layout-browser.cjs
       - name: Verify borrowing and lending actions on phone-sized screens
         run: node scripts/test-lending-browser.cjs
       - name: Verify private insurance evidence editing on phone-sized screens

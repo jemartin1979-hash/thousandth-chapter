@@ -177,7 +177,7 @@ function cover(b,large=false,{preview=false}={}){const fallback=b.demo?coverArt(
   return wrapper+'<svg class="cover '+(large?'coverlarge':'')+'" viewBox="0 0 '+f.w+' '+f.h+'"'+(stretch?' preserveAspectRatio="none"':'')+' role="img" aria-label="'+label+'"><svg width="'+f.w+'" height="'+f.h+'" overflow="hidden"><image x="'+(-f.x)+'" y="'+(-f.y)+'" width="'+f.width+'" height="'+f.height+'" preserveAspectRatio="none" href="'+esc(b.cover)+'" onerror="const outer=this.closest(&quot;.cover-wrap&quot;);outer.firstElementChild.style.display=&quot;none&quot;;outer.lastElementChild.hidden=false"/></svg></svg><div class="cover-fallback" hidden>'+fallback+'</div></div>';
  }
  return '<div class="cover-wrap" style="--cover-zoom:'+crop.zoom+';--cover-x:'+crop.x+'%;--cover-y:'+crop.y+'%"><img class="cover '+(large?'coverlarge':'')+'" src="'+esc(b.cover)+'"'+(stretch?' style="object-fit:fill"':'')+' alt="'+esc((b.title||'Book')+' cover')+'" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><div class="cover-fallback" hidden>'+fallback+'</div></div>'}
-function render(){if(typeof readOnlyArchive==='function'&&readOnlyArchive())return renderAnnualArchive();yearNow=new Date().getFullYear();applyTheme();document.querySelector('header small').textContent=settings.libraryName||"Trista's Personal Library";const tabs=[['home','⌂','Home'],['library','▤','Library'],['add','＋','Add'],['goals','☆','Goals'],['more','☰','Manage']];$('#nav').innerHTML=tabs.map(([id,i,t])=>`<button class="${tab===id?'active':''}" data-tab="${id}"><b>${dashIcon(id)}</b>${t}</button>`).join('');$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.tab));({home,library,add,goals,more}[tab]||home)();if(tab==='more'&&globalThis.Capacitor?.isNativePlatform?.()&&freeMobile()){freeManagePanel();updatePanel();feedbackPanel();aboutPanel();organizeMore();}else if(tab==='more'){cloudPanel();invitationPanel();profileAppearancePanel();bulkPanel();importPanel();coverPanel();healthPanel();updatePanel();pushPanel();connectedLibrariesPanel();feedbackPanel();aboutPanel();globalThis.TTCCollectionIntelligence?.panel?.();organizeMore();}else if(tab==='home'){const p=document.createElement('p');p.id='cloudStatus';p.className='muted sync-footer';p.hidden=true;$('#app').append(p);status(cloudStatus)}updateOfflineReview();if(typeof showFreeTransfer==='function')showFreeTransfer();if(typeof showBillingGrace==='function')showBillingGrace()}
+function render(){if(typeof readOnlyArchive==='function'&&readOnlyArchive())return renderAnnualArchive();yearNow=new Date().getFullYear();applyTheme();document.querySelector('header small').textContent=settings.libraryName||"Trista's Personal Library";const tabs=[['home','⌂','Home'],['library','▤','Library'],['add','＋','Add'],['goals','☆','Goals'],['more','☰','Manage']];$('#nav').innerHTML=tabs.map(([id,i,t])=>`<button class="${tab===id?'active':''}" data-tab="${id}"><b>${dashIcon(id)}</b>${t}</button>`).join('');$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.tab));({home,library,add,goals,more}[tab]||home)();if(tab==='more'&&globalThis.Capacitor?.isNativePlatform?.()&&freeMobile()){freeManagePanel();updatePanel();feedbackPanel();aboutPanel();organizeMore();}else if(tab==='more'){cloudPanel();invitationPanel();profileAppearancePanel();importPanel();bulkPanel();coverPanel();healthPanel();updatePanel();pushPanel();connectedLibrariesPanel();feedbackPanel();aboutPanel();globalThis.TTCCollectionIntelligence?.panel?.();organizeMore();}else if(tab==='home'){const p=document.createElement('p');p.id='cloudStatus';p.className='muted sync-footer';p.hidden=true;$('#app').append(p);status(cloudStatus)}updateOfflineReview();if(typeof showFreeTransfer==='function')showFreeTransfer();if(typeof showBillingGrace==='function')showBillingGrace()}
 const ttcNavigationStack=[];let ttcNavigationOwner='',ttcRestoringNavigation=false,ttcPageState=null;
 function ttcScrollRoot(){return document.getElementById('ios-scroll-shell')||document.getElementById('android-scroll-shell')||document.scrollingElement}
 function ttcSnapshot(){return {tab,moreTab,listMode,librarySource,libraryFilters:clone(libraryFilters),healthScope,healthCategory,healthField,healthPage,healthSection:globalThis.TTCCollectionIntelligence?.section?.()||'audit',year:document.getElementById('year')?.value||'',scroll:ttcScrollRoot()?.scrollTop||0}}
@@ -190,7 +190,7 @@ const dashPaths={"physical":"<rect x=\"3\" y=\"3\" width=\"5\" height=\"18\" rx=
 function dashIcon(k){return '<svg class="dash-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">'+(dashPaths[k]||dashPaths.tbr)+'</svg>'}
 
 const defaultHomeTiles=['physical','digital','read','tbr','wishlist','bookClub','signed','firstEdition','arc'];
-const homeTileLabels={physical:'Owned Physical Books',digital:'Owned Digital Books',read:'Read',tbr:'To Be Read',wishlist:'Wishlist',bookClub:'Book Club',signed:'Signed Copies',firstEdition:'First Editions',arc:'Advanced Reader Copies',ebook:'Owned eBooks',audio:'Owned Audiobooks',favorites:'Favorites',borrowed:'Borrowed',reading:'Currently Reading',lendable:'Lendable Copies',shelves:'Virtual Bookshelf',collections:'Custom Collections',completeSets:'Completed Series',partialSets:'Incomplete Series',missingSetBooks:'Missing Series Books',streak:'Reading Streak (Full Width)'};
+const homeTileLabels={physical:'Owned Physical Books',digital:'Owned Digital Books',read:'Read',tbr:'To Be Read',wishlist:'Wishlist',bookClub:'Book Club',signed:'Signed Copies',firstEdition:'First Editions',arc:'Advanced Reader Copies',ebook:'Owned eBooks',audio:'Owned Audiobooks',favorites:'Favorites',borrowed:'Borrowed',reading:'Currently Reading',lendable:'Lendable Copies',shelves:'Virtual Bookshelf',collections:'Custom Collections',completeSets:'Completed Series',partialSets:'Incomplete Series',missingSetBooks:'Missing Series Books'};
 const homeRowLabels={recent:'Recently Added',finished:'Recently Read',reading:'Currently Reading',tbr:'To Be Read',wishlist:'Wishlist',favorites:'Favorites',bookClub:'Book Club',signed:'Signed Copies',firstEdition:'First Editions',arc:'Advanced Reader Copies',borrowed:'Borrowed'};
 function homeTileSelection(prefs){if(typeof freeMobile==='function'&&freeMobile())return defaultHomeTiles.slice();return Array.isArray(prefs.homeTiles)?[...new Set(prefs.homeTiles.filter(k=>Object.hasOwn(homeTileLabels,k)))]:defaultHomeTiles.slice()}
 function homeRowSelection(prefs){if(typeof freeMobile==='function'&&freeMobile())return [{source:'own',kind:'recent'}];const raw=Array.isArray(prefs.homeRows)?prefs.homeRows:[{source:'own',kind:'recent'}],seen=new Set();return raw.filter(x=>x&&typeof x.source==='string'&&(x.source==='own'||/^[a-f0-9]{64}$/.test(x.source))&&Object.hasOwn(homeRowLabels,x.kind)&&(x.source==='own'||['recent','finished','reading','tbr','wishlist'].includes(x.kind))).filter(x=>{const k=x.source+':'+x.kind;if(seen.has(k))return false;seen.add(k);return true}).map(x=>({source:x.source,kind:x.kind}));}
@@ -209,11 +209,11 @@ function streakIcon(n){
  return n>=30?'🔥🔥🔥':n>=14?'🔥🔥':n>=7?'🔥':n>=4?'⭐':n>=2?'📖':n===1?'🌱':'☹️';
 }
 function homeReadingStreak(){
- if(!homeTileSelection(settings).includes('streak')||!readingEligible(cloudUser?.uid))return '';
+ if(!(settings.showReadingStreak??settings.homeTiles?.includes('streak'))||!readingEligible(cloudUser?.uid))return '';
  const day=today(),days=readingCalendar(books),stats=readingStreak(days,day),logged=days.has(day);
  const dates=[day];while(dates.length<7)dates.unshift(priorReadingDay(dates[0]));
  const label=n=>n+' '+(n===1?'Day':'Days');
- return '<section class="card home-streak"><h3>Reading Streak</h3><div class="row spread"><strong><span aria-hidden="true">'+streakIcon(stats.current)+'</span> '+label(stats.current)+'</strong><b>Best: '+label(stats.longest)+'</b></div><div class="streak-week">'+dates.map(d=>{
+ return '<section class="card home-streak" data-summary="streak"><h3>Reading Streak</h3><div class="row spread"><strong><span aria-hidden="true">'+streakIcon(stats.current)+'</span> '+label(stats.current)+'</strong><b>Best: '+label(stats.longest)+'</b></div><div class="streak-week">'+dates.map(d=>{
   const checked=days.has(d);
   return '<div aria-label="'+d+(checked?' logged':' not logged')+'">'+'SMTWTFS'[new Date(d+'T12:00:00Z').getUTCDay()]+'<b class="'+(checked?'done':'')+'">'+(checked?'✓':'–')+'</b></div>';
  }).join('')+'</div><div class="row spread"><span>'+(logged?'✓ Logged Today':'Not Logged Today')+'</span><button type="button" onclick="openReading(today(),true)">'+(logged?'Reading Log':'Log Reading')+'</button></div></section>';
@@ -224,7 +224,7 @@ function homeBookProgress(b){
  const pct=Math.max(0,Math.min(100,Math.round(100*Number(value)/total)));
  return '<i class="home-book-progress" role="img" aria-label="'+pct+'% '+(audio?'listened':'read')+'"><i style="width:'+pct+'%"></i></i>';
 }
-function homeTileMarkup(){const keys=homeTileSelection(settings).filter(k=>k!=='streak');if(!keys.length)return '';return '<section class="home-tile-grid" data-home-grid>'+keys.map(k=>'<button class="dash-tile" data-home-tile="'+esc(k)+'">'+dashIcon(k)+'<span class="dash-tile-label">'+(homeTileLabels[k].startsWith('Owned ')?'<span class="dash-owned-line">Owned</span><span>'+esc(homeTileLabels[k].slice(6))+'</span>':esc(homeTileLabels[k]))+'</span><strong>'+homeTileCount(k).toLocaleString()+'</strong></button>').join('')+'</section>'}
+function homeTileMarkup(){const keys=homeTileSelection(settings);if(!keys.length)return '';return '<section class="home-tile-grid" data-home-grid>'+keys.map(k=>'<button class="dash-tile" data-home-tile="'+esc(k)+'">'+dashIcon(k)+'<span class="dash-tile-label">'+(homeTileLabels[k].startsWith('Owned ')?'<span class="dash-owned-line">Owned</span><span>'+esc(homeTileLabels[k].slice(6))+'</span>':esc(homeTileLabels[k]))+'</span><strong>'+homeTileCount(k).toLocaleString()+'</strong></button>').join('')+'</section>'}
 function layoutHomeTiles(grid){if(!grid?.isConnected)return;const w=grid.clientWidth||320,rem=parseFloat(getComputedStyle(document.documentElement).fontSize)||16;const cols=w<150*(rem/16)?1:w<310*(rem/16)?2:3;grid.style.setProperty('--home-tile-width','calc((100% - '+((cols-1)*8)+'px) / '+cols+')');const tiles=[...grid.children].flatMap(x=>x.classList.contains('home-tile-row')?[...x.children]:[x]);grid.replaceChildren();for(const n of symmetricHomeRows(tiles.length,cols)){const row=document.createElement('div');row.className='home-tile-row';row.append(...tiles.splice(0,n));grid.append(row)}}
 function openHomeRow(row){if(row.source!=='own')return openSharedHomeRow(row);librarySource='own';listMode=['recent','finished','reading'].includes(row.kind)?'all':row.kind;libraryFilters={mode:listMode,...(row.kind==='recent'?{sort:'recent'}:row.kind==='finished'?{sort:'finished'}:row.kind==='reading'?{status:'Reading'}:{})};go('library')}
 function homeShelfMarkup(){return homeRowSelection(settings).map((row,i)=>'<section class="dash-panel dash-recent" data-home-row="'+i+'"><div class="row spread"><h2>'+esc(row.source==='own'?homeRowLabels[row.kind]:'Connected Library · '+homeRowLabels[row.kind])+'</h2><button class="link" data-row-view="'+i+'">View all ›</button></div><div class="dash-shelf"><p class="muted">'+(row.source==='own'?'No books in this list yet.':'Checking shared access…')+'</p></div></section>').join('')}
@@ -253,7 +253,7 @@ function startHomeGlide(shelf){
  function paint(){track.style.transform='translate3d('+(-position)+'px,0,0)'}
  function step(stamp){
   if(!shelf.isConnected){dispose();return}
-  if(!paused&&!document.hidden){
+  if(!paused&&!document.hidden&&!shelf.closest?.(".home-ordering")){
    if(shelf.scrollLeft!==0)stop(null,true);
    if(!paused&&last){
     position=(position+Math.min(50,stamp-last)*25/1000)%distance;
@@ -308,7 +308,108 @@ function homeCustomizationPanel(){
 }
 
 function goalStats(n,g,year=null){if(!(g>0))return '';const percent=Math.round(n/g*100),remaining=Math.max(0,g-n),elapsed=year===yearNow?(Date.now()-new Date(year,0,1))/(new Date(year+1,0,1)-new Date(year,0,1)):year<yearNow?1:0,expected=Math.floor(g*Math.max(0,Math.min(1,elapsed)));const pace=year===null?'':year<yearNow?'Year Complete':year>yearNow?'Upcoming Year':n>=g?'Goal Achieved':n<expected?'Behind Pace':n===expected?'On Pace':'Ahead Of Pace';return '<div class="goal-stat-row"><span>'+percent+'% Complete</span>'+(year===null?'':'<span class="goal-pace '+(pace==='Behind Pace'?'pace-behind':pace==='On Pace'||pace==='Ahead Of Pace'||pace==='Goal Achieved'?'pace-positive':'')+'">'+pace+'</span>')+'<span>'+remaining.toLocaleString()+' Remaining</span></div>'}
-function home(){yearNow=new Date().getFullYear();const limited=typeof freeMobile==='function'&&freeMobile();const n=physical().length,c=completions(yearNow).length,g=goal(yearNow),target=settings.ownershipGoal,a=physical();$('#app').innerHTML='<div class="classic-dashboard">'+(limited?'':homeReadingStreak())+(!limited&&settings.physicalGoalEnabled!==false?'<section class="dash-goal dash-panel"><div class="dash-emblem">'+dashIcon('physical')+'</div><div class="dash-content"><h2>Library Milestone</h2><div class="dash-number">'+n.toLocaleString()+' <span>/ '+target.toLocaleString()+'</span></div>'+bar(n,target,'goal')+goalStats(n,target)+'</div></section>':'')+(limited||settings.readingChallengeEnabled!==false?'<button class="dash-goal dash-panel dash-goal-button" onclick="go(\'goals\')"><div class="dash-emblem">'+dashIcon('tbr')+'</div><div class="dash-content"><h2>Annual Reading Challenge</h2><div class="dash-number">'+(g?c+' <span>/ '+g+'</span></div>'+bar(c,g,'goal')+goalStats(c,g,limited?null:yearNow):'Set Your '+yearNow+' Reading Goal</div><small>'+c+' books completed this year</small>')+'</div></button>':'')+homeTileMarkup()+homeShelfMarkup()+'</div><div class="dash-actions home-page-actions"><button onclick="go(\'add\')">＋ Add Book</button>'+(limited?'':'<button onclick="openCustomizeHome()">⚙ Customize Home</button>')+'</div>';const grid=document.querySelector('[data-home-grid]');if(grid){layoutHomeTiles(grid);grid.querySelectorAll('[data-home-tile]').forEach(btn=>btn.onclick=()=>openHomeTile(btn.dataset.homeTile));if(typeof ResizeObserver!=='undefined'){let prior=grid.clientWidth;const observer=new ResizeObserver(()=>{if(!grid.isConnected){observer.disconnect();return}if(grid.clientWidth!==prior){prior=grid.clientWidth;layoutHomeTiles(grid)}});observer.observe(grid)}}populateHomeShelves()}
+function bindHomeOrder(root){
+ const owner=cloudUser?.uid,grid=root.querySelector('[data-home-grid]');
+ const types=['summary','homeTile','homeRow'],selectors=['[data-summary]','[data-home-tile]','[data-home-row]'];
+ const list=i=>[...root.querySelectorAll(selectors[i])];
+ const originalRows=homeRowSelection(settings);
+ const groups=list(0),firstOther=root.querySelector('[data-home-grid],[data-home-row]');
+ const preference=Array.isArray(settings.homeSummaryOrder)?settings.homeSummaryOrder:[];
+ for(const key of new Set([...preference,'streak','physical','reading'])){
+  const item=groups.find(el=>el.dataset.summary===key);if(item)root.insertBefore(item,firstOther);
+ }
+ const valid=()=>root.isConnected&&owner&&cloudUser?.uid===owner&&readingEligible(owner);
+ const order=i=>list(i).map(el=>el.dataset[types[i]]);
+ const initial=types.map((_,i)=>order(i).join(','));
+ let timer,drag,active,bar,saving=false,suppress=false;
+ function pick(el){
+  active?.classList.remove('order-selected');active=el;el.classList.add('order-selected');
+  const i=selectors.findIndex(q=>el.matches(q)),items=list(i);
+  bar.querySelector('[data-back]').disabled=el===items[0];
+  bar.querySelector('[data-next]').disabled=el===items.at(-1);
+ }
+ function move(el,to){
+  const i=selectors.findIndex(q=>el.matches(q)),items=list(i),from=items.indexOf(el);
+  if(from<0||to<0||to>=items.length||to===from)return;
+  if(i===1){
+   items.splice(from,1);items.splice(to,0,el);
+   grid.replaceChildren(...items);layoutHomeTiles(grid);
+  }else if(to<from)items[to].before(el);else items[to].after(el);
+  pick(el);
+ }
+ function end(){
+  clearTimeout(timer);drag?.el.classList.remove('order-moving');drag=null;
+ }
+ function start(el){
+  if(!valid()||saving)return;
+  if(!bar){
+   root.classList.add('home-ordering');
+   bar=document.createElement('div');bar.className='home-order-bar';
+   bar.innerHTML='<button type="button" data-back aria-label="Move earlier">↑</button><button type="button" data-next aria-label="Move later">↓</button><button type="button" class="secondary" data-cancel>Cancel</button><button type="button" data-confirm-action data-save>Save</button>';
+   root.prepend(bar);
+   for(const [key,step] of [['back',-1],['next',1]])bar.querySelector('[data-'+key+']').onclick=()=>{
+    const i=selectors.findIndex(q=>active.matches(q));move(active,list(i).indexOf(active)+step);active.scrollIntoView({block:'nearest'});
+   };
+   bar.querySelector('[data-cancel]').onclick=()=>{if(!saving)home()};
+   bar.querySelector('[data-save]').onclick=async()=>{
+    if(!valid()||saving)return;
+    if(cloudBusy)return toast('Sync in progress. Try again shortly.');
+    const previous=settings,changed={};
+    if(initial[0]!==order(0).join(','))changed.homeSummaryOrder=order(0);
+    if(initial[1]!==order(1).join(','))changed.homeTiles=order(1);
+    if(initial[2]!==order(2).join(','))changed.homeRows=order(2).map(n=>originalRows[Number(n)]);
+    if(!Object.keys(changed).length)return home();
+    saving=true;bar.querySelectorAll('button').forEach(b=>b.disabled=true);
+    settings={...previous,...changed};
+    const staged=settings,ok=await commit({refreshView:false});
+    if(!ok&&settings===staged&&cloudUser?.uid===owner)settings=previous;
+    if(!valid())return;
+    if(ok){home();toast('Home layout saved.');return}
+    saving=false;bar.querySelectorAll('button').forEach(b=>b.disabled=false);pick(active);
+   };
+  }
+  pick(el);
+ }
+ const itemAt=e=>e.target.closest(selectors.join(','));
+ root.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||e.button!==0||saving||!valid())return;
+  const el=itemAt(e);if(!el)return;
+  end();suppress=false;
+  drag={el,x:e.clientX,y:e.clientY,id:e.pointerId};
+  const hold=()=>{
+   if(!drag||!valid())return;
+   start(el);suppress=true;drag.held=true;
+   if(root.hasPointerCapture&&root.isConnected)try{root.setPointerCapture(e.pointerId)}catch{}
+  };
+  if(bar)hold();else timer=setTimeout(hold,480);
+ });
+ root.addEventListener('pointermove',e=>{
+  if(!drag||drag.id!==e.pointerId)return;
+  const delta=Math.hypot(e.clientX-drag.x,e.clientY-drag.y);
+  if(!drag.held){if(delta>9)end();return}
+  if(delta<8)return;
+  const {el}=drag,i=selectors.findIndex(q=>el.matches(q));
+  const target=document.elementFromPoint(e.clientX,e.clientY)?.closest(selectors[i]);
+  el.classList.add('order-moving');
+  if(target&&target!==el&&root.contains(target))move(el,list(i).indexOf(target));
+ });
+ root.addEventListener('touchmove',e=>{if(drag?.held&&e.cancelable)e.preventDefault()},{passive:false});
+ for(const type of ['pointercancel','pointerup','lostpointercapture'])root.addEventListener(type,e=>{if(drag?.id===e.pointerId&&(type!=='lostpointercapture'||e.target===root))end()});
+ root.addEventListener('pointerleave',()=>{if(!drag?.held)end()});
+ root.addEventListener('contextmenu',e=>{if(itemAt(e))e.preventDefault()});
+ root.addEventListener('dragstart',e=>{if(itemAt(e))e.preventDefault()});
+ root.addEventListener('click',e=>{
+  const el=itemAt(e);if(!el||(!bar&&!suppress))return;
+  e.preventDefault();e.stopImmediatePropagation();if(bar&&!saving)pick(el);
+ },true);
+ root.addEventListener('keydown',e=>{
+  if(bar&&e.key==='Escape'&&!saving){home();return}
+  const el=itemAt(e);if(el&&e.altKey&&['ArrowUp','ArrowDown'].includes(e.key)&&valid()&&!saving){
+   e.preventDefault();start(el);bar.querySelector(e.key==='ArrowUp'?'[data-back]':'[data-next]').click();el.focus();
+  }
+ });
+}
+function home(){yearNow=new Date().getFullYear();const limited=typeof freeMobile==='function'&&freeMobile();const n=physical().length,c=completions(yearNow).length,g=goal(yearNow),target=settings.ownershipGoal,a=physical();$('#app').innerHTML='<div class="classic-dashboard">'+(limited?'':homeReadingStreak())+(!limited&&settings.physicalGoalEnabled!==false?'<section data-summary="physical" class="dash-goal dash-panel'+(settings.physicalGoalWidth===50?' half-goal':'')+'"><div class="dash-emblem">'+dashIcon('physical')+'</div><div class="dash-content"><h2>Library Milestone</h2><div class="dash-number">'+n.toLocaleString()+' <span>/ '+target.toLocaleString()+'</span></div>'+bar(n,target,'goal')+goalStats(n,target)+'</div></section>':'')+(limited||settings.readingChallengeEnabled!==false?'<button data-summary="reading" class="dash-goal dash-panel dash-goal-button'+(!limited&&settings.readingGoalWidth===50?' half-goal':'')+'" onclick="go(\'goals\')"><div class="dash-emblem">'+dashIcon('tbr')+'</div><div class="dash-content"><h2>Annual Reading Challenge</h2><div class="dash-number">'+(g?c+' <span>/ '+g+'</span></div>'+bar(c,g,'goal')+goalStats(c,g,limited?null:yearNow):'Set Your '+yearNow+' Reading Goal</div><small>'+c+' books completed this year</small>')+'</div></button>':'')+homeTileMarkup()+homeShelfMarkup()+'</div><div class="dash-actions home-page-actions"><button onclick="go(\'add\')">＋ Add Book</button>'+(limited?'':'<button onclick="openCustomizeHome()">⚙ Customize Home</button>')+'</div>';const grid=document.querySelector('[data-home-grid]');if(grid){layoutHomeTiles(grid);grid.querySelectorAll('[data-home-tile]').forEach(btn=>btn.onclick=()=>openHomeTile(btn.dataset.homeTile));if(typeof ResizeObserver!=='undefined'){let prior=grid.clientWidth;const observer=new ResizeObserver(()=>{if(!grid.isConnected){observer.disconnect();return}if(grid.clientWidth!==prior){prior=grid.clientWidth;layoutHomeTiles(grid)}});observer.observe(grid)}}populateHomeShelves();if(!limited&&document.querySelector('.classic-dashboard'))bindHomeOrder(document.querySelector('.classic-dashboard'))}
 
 async function saveOrganization(key,value){const old=clone(settings);settings[key]=clone(value);if(new TextEncoder().encode(JSON.stringify(settings)).length>850000){settings=old;alert('Your organization settings are too large.');return false}if(await commit({refreshView:false})){toast('Changes Saved Successfully','success');return true}settings=old;return false}
 function orgShell(title,content){if(modal.open)closeModal();modal.innerHTML='<div class="row spread org-shell-heading"><h2>'+esc(title)+'</h2><button type="button" class="secondary" onclick="closeModal()">Close</button></div>'+content;modal.showModal();return modal}
@@ -2832,12 +2933,15 @@ async function exportLibraryFile(button,name,type,createData){
   if(current())alert('Export not completed. '+(error.message||'Please try again.'));
  }finally{button.disabled=false}
 }
-function more(){const limited=typeof freeMobile==='function'&&freeMobile();const genres={};if(!limited)owned().forEach(b=>{for(const g of genreLabels(b))genres[g]=(genres[g]||0)+1});$('#app').innerHTML=`<h2>Manage</h2>${limited?'':valueCard()+insuranceCard()}<div class="card"><h3>Personalize Your Library</h3><form id="nameForm"><label>Library Name</label><input required maxlength="100" value="${esc(settings.libraryName||"Trista's Personal Library")}"><p><button data-confirm-action>Save Name</button></p></form></div>${limited?'':`<div class="card"><h3>Collection Statistics</h3><div class="grid collection-stat-grid"><div><div class="stat">${owned().length}</div><small>Owned Books</small></div><div><div class="stat">${new Set(owned().flatMap(b=>String(b.author||'').split(',').map(a=>a.trim().toLowerCase()).filter(Boolean))).size}</div><small>Distinct Author Entries</small></div><div><div class="stat">${owned().reduce((s,b)=>s+(Number(b.pages)||0),0).toLocaleString()}</div><small>Pages Owned</small></div><div><div class="stat">${books.filter(b=>b.rating).length?(books.reduce((s,b)=>s+(b.rating||0),0)/books.filter(b=>b.rating).length).toFixed(1):'—'}</div><small>Average Rating</small></div><div><div class="stat">${owned().filter(b=>b.arc===true).length}</div><small>Advance Reader Copies</small></div></div><h3 style="margin-top:20px">Genre Breakdown</h3>${Object.entries(genres).sort((a,b)=>b[1]-a[1]).map(([g,n])=>`<button class="genre-stat" data-genre="${esc(g)}"><span>${esc(g)}</span><small>${n} · ${Math.round(n/Math.max(1,owned().length)*100)}%</small></button>${bar(n,Math.max(1,owned().length))}`).join('')||'<p class="muted">No books cataloged yet.</p>'}</div>`}<div class="card"><h3>Back Up Your Library</h3><button id="export">Export Full Backup</button> <button class="secondary" id="csv">Export CSV</button><label>Restore from a backup (replaces cloud records)</label><input type="file" id="restore" accept=".json,application/json"></div>`;$('#app').querySelectorAll('.genre-stat').forEach(btn=>btn.onclick=()=>showGenre(btn.dataset.genre));$('#nameForm').onsubmit=async e=>{e.preventDefault();const old=settings.libraryName;settings.libraryName=e.target.querySelector('input').value.trim()||"Trista's Personal Library";if(await commit())toast('Library name updated','success');else settings.libraryName=old};$('#export').onclick=e=>exportLibraryFile(e.currentTarget,'thousandth-chapter-backup.json','application/json',()=>JSON.stringify({version:1,books:books.map(withoutObsoleteNotes),settings}));$('#csv').onclick=e=>exportLibraryFile(e.currentTarget,'library.csv','text/csv',()=>libraryCsv(books,limited));$('#restore').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{await restoreLibrary(JSON.parse(await f.text()))}catch(err){alert(err.message)}}}
+function more(){const limited=typeof freeMobile==='function'&&freeMobile();const genres={};if(!limited)owned().forEach(b=>{for(const g of genreLabels(b))genres[g]=(genres[g]||0)+1});$('#app').innerHTML=`<h2>Manage</h2>${limited?'':valueCard()+insuranceCard()}<div class="card"><h3>Personalize Your Library</h3><form id="nameForm"><label>Library Name</label><input required maxlength="100" value="${esc(settings.libraryName||"Trista's Personal Library")}"><p><button data-confirm-action>Save Name</button></p></form></div>${limited?'':`<div class="card"><h3>Collection Statistics</h3><div class="grid collection-stat-grid"><div><div class="stat">${owned().length}</div><small>Owned Books</small></div><div><div class="stat">${new Set(owned().flatMap(b=>String(b.author||'').split(',').map(a=>a.trim().toLowerCase()).filter(Boolean))).size}</div><small>Distinct Author Entries</small></div><div><div class="stat">${owned().reduce((s,b)=>s+(Number(b.pages)||0),0).toLocaleString()}</div><small>Pages Owned</small></div><div><div class="stat">${books.filter(b=>b.rating).length?(books.reduce((s,b)=>s+(b.rating||0),0)/books.filter(b=>b.rating).length).toFixed(1):'—'}</div><small>Average Rating</small></div><div><div class="stat">${owned().filter(b=>b.arc===true).length}</div><small>Advance Reader Copies</small></div></div><h3 style="margin-top:20px">Genre Breakdown</h3>${Object.entries(genres).sort((a,b)=>b[1]-a[1]).map(([g,n])=>`<button class="genre-stat" data-genre="${esc(g)}"><span>${esc(g)}</span><small>${n} · ${Math.round(n/Math.max(1,owned().length)*100)}%</small></button>${bar(n,Math.max(1,owned().length))}`).join('')||'<p class="muted">No books cataloged yet.</p>'}</div>`}<div class="card"><h3>Back Up Your Library</h3><div class="backup-actions"><button id="export">Export Full Backup</button><button class="secondary" id="csv">Export CSV</button></div><label>Restore from a backup (replaces cloud records)</label><input type="file" id="restore" accept=".json,application/json"></div>`;$('#app').querySelectorAll('.genre-stat').forEach(btn=>btn.onclick=()=>showGenre(btn.dataset.genre));$('#nameForm').onsubmit=async e=>{e.preventDefault();const old=settings.libraryName;settings.libraryName=e.target.querySelector('input').value.trim()||"Trista's Personal Library";if(await commit())toast('Library name updated','success');else settings.libraryName=old};$('#export').onclick=e=>exportLibraryFile(e.currentTarget,'thousandth-chapter-backup.json','application/json',()=>JSON.stringify({version:1,books:books.map(withoutObsoleteNotes),settings}));$('#csv').onclick=e=>exportLibraryFile(e.currentTarget,'library.csv','text/csv',()=>libraryCsv(books,limited));$('#restore').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{await restoreLibrary(JSON.parse(await f.text()))}catch(err){alert(err.message)}}}
 async function restoreLibrary(data){
  if(!cloudReady||cloudBusy||pendingAdds.length||offlineSyncOwner)throw Error('Sync pending books before restoring a backup.');
  if(data?.version!==1||!Array.isArray(data.books)||!data.books.every(b=>b&&typeof b.id==='string'&&b.id.length>0&&b.id.length<=1500&&!b.id.includes('/')&&b.id!=='.'&&b.id!=='..'&&!/^__.*__$/.test(b.id)&&typeof b.title==='string'&&(!b.readings||Array.isArray(b.readings))&&(!b.rating||Number.isInteger(b.rating)&&b.rating>=1&&b.rating<=5)&&new TextEncoder().encode(JSON.stringify(b)).length<=900000)||new Set(data.books.map(b=>b.id)).size!==data.books.length)throw Error('Invalid backup or oversized book record.');
  const prefs=data.settings||{};if(typeof prefs!=='object'||Array.isArray(prefs))throw Error('Invalid library preferences.');
  const restored={...defaults(),libraryName:typeof prefs.libraryName==='string'?prefs.libraryName.slice(0,100):defaults().libraryName,ownershipGoal:Math.max(1,Number(prefs.ownershipGoal)||1000),goals:Object.fromEntries(Object.entries(prefs.goals||{}).filter(([k,v])=>/^\d{4}$/.test(k)&&Number.isFinite(Number(v))&&Number(v)>0).map(([k,v])=>[k,Number(v)]))};
+ for(const key of ['physicalGoalWidth','readingGoalWidth'])if([50,100].includes(prefs[key]))restored[key]=prefs[key];
+ if(typeof prefs.showReadingStreak==='boolean')restored.showReadingStreak=prefs.showReadingStreak;
+ if(Array.isArray(prefs.homeSummaryOrder))restored.homeSummaryOrder=[...new Set(prefs.homeSummaryOrder.filter(x=>['streak','physical','reading'].includes(x)))];
  if(typeof prefs.physicalGoalEnabled==='boolean')restored.physicalGoalEnabled=prefs.physicalGoalEnabled;if(typeof prefs.readingChallengeEnabled==='boolean')restored.readingChallengeEnabled=prefs.readingChallengeEnabled;
  if(typeof prefs.theme==='string'&&(Object.hasOwn(themes,prefs.theme)||prefs.theme==='Custom'))restored.theme=prefs.theme;
  if(Array.isArray(prefs.customTheme)&&prefs.customTheme.length===6&&prefs.customTheme.every(c=>typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)))restored.customTheme=prefs.customTheme;
@@ -2894,7 +2998,7 @@ const premiumBookKeys=[
  'boxedSet','matchingLinks','lendable'
 ];
 const premiumPreferenceKeys=['seriesSets','homeTiles','homeRows','customTheme','ownershipGoal',
- 'physicalGoalEnabled','readingChallengeEnabled','metadataDismissals'];
+ 'physicalGoalEnabled','readingChallengeEnabled','physicalGoalWidth','readingGoalWidth','showReadingStreak','homeSummaryOrder','metadataDismissals'];
 function freeBookView(original){
  const book={...original};
  for(const key of premiumBookKeys)delete book[key];
@@ -4827,6 +4931,8 @@ function profileAppearanceValues(prefs,user){
  return {userProfile:profilePrefill(user,prefs.userProfile),libraryName:prefs.libraryName||defaults().libraryName,
  theme:name,customTheme:Array.isArray(prefs.customTheme)&&prefs.customTheme.length===6?clone(prefs.customTheme):clone(themes.Classic),
  stretchCoverPhotos:prefs.stretchCoverPhotos===true,
+ physicalGoalWidth:prefs.physicalGoalWidth===50?50:100,readingGoalWidth:prefs.readingGoalWidth===50?50:100,
+ showReadingStreak:prefs.showReadingStreak??!!prefs.homeTiles?.includes('streak'),
  physicalGoalEnabled:prefs.physicalGoalEnabled!==false,readingChallengeEnabled:prefs.readingChallengeEnabled!==false,
  homeTiles:homeTileSelection(prefs),homeRows:homeRowSelection(prefs)};
 }
@@ -4840,7 +4946,7 @@ function profileAppearancePanel(){
  if(!cloudUser)return;
  const owner=cloudUser.uid,d=document.createElement('section');d.className='card profile-appearance-editor';d.dataset.profileEditor='';
  let saved=profileAppearanceValues(settings,cloudUser),draft=clone(saved),connections=[],connectionState='loading',busy=false,photoJob=0,photoBusy=false,leaving=false;
- d.innerHTML='<h3>Profile &amp; Appearance</h3><div class="profile-edit-section"><h4>Profile</h4><div class="profile-preview"></div><div class="profile-actions"><label class="profile-photo-picker secondary">Choose Photo<input type="file" accept="image/*" data-photo></label><button type="button" class="secondary" data-remove-photo data-destructive-action>Remove Photo</button></div><label>First Name<input autocomplete="given-name" maxlength="60" data-first required></label><label>Last Name<input autocomplete="family-name" maxlength="60" data-last required></label></div><div class="profile-edit-section"><h4>Appearance</h4><label>Library Name<input maxlength="100" data-library required></label><label>Theme<select data-theme>'+[...Object.keys(themes),'Custom'].map(k=>'<option value="'+esc(k)+'">'+esc(k==='Classic'?'Classic Library':k)+'</option>').join('')+'</select></label><div data-custom></div><label class="check"><input type="checkbox" data-stretch-covers> Stretch Covers To Fill Placeholders</label></div><div class="profile-edit-section"><h4>Customize Home</h4><h5>Show Goals On Home Screen</h5><label class="check"><input type="checkbox" data-physical> Physical Book Collection Goal</label><label class="check"><input type="checkbox" data-reading> Annual Reading Challenge</label><button type="button" class="secondary profile-home-option" data-tiles>Home Tiles <small data-tile-count></small></button><button type="button" class="secondary profile-home-option" data-rows>Home Book Rows <small data-row-count></small></button></div><div class="profile-edit-footer"><div class="row"><button type="button" data-save data-confirm-action>Save</button><button type="button" class="secondary" data-close>Close</button></div><p role="status" data-save-status></p></div>';
+ d.innerHTML='<h3>Profile &amp; Appearance</h3><div class="profile-edit-section"><h4>Profile</h4><div class="profile-preview"></div><div class="profile-actions"><label class="profile-photo-picker secondary">Choose Photo<input type="file" accept="image/*" data-photo></label><button type="button" class="secondary" data-remove-photo data-destructive-action>Remove Photo</button></div><label>First Name<input autocomplete="given-name" maxlength="60" data-first required></label><label>Last Name<input autocomplete="family-name" maxlength="60" data-last required></label></div><div class="profile-edit-section"><h4>Appearance</h4><label>Library Name<input maxlength="100" data-library required></label><label>Theme<select data-theme>'+[...Object.keys(themes),'Custom'].map(k=>'<option value="'+esc(k)+'">'+esc(k==='Classic'?'Classic Library':k)+'</option>').join('')+'</select></label><div data-custom></div><label class="check"><input type="checkbox" data-stretch-covers> Stretch Covers To Fill Placeholders</label></div><div class="profile-edit-section"><h4>Customize Home</h4><h5>Show On Home Screen</h5><div class="goal-choice"><label class="check"><input type="checkbox" data-physical> Physical Book Collection Goal</label><label class="goal-size">50%<input type="range" min="50" max="100" step="50" data-physical-width aria-label="Physical Book Collection Goal width">100%</label></div><div class="goal-choice"><label class="check"><input type="checkbox" data-reading> Annual Reading Challenge</label><label class="goal-size">50%<input type="range" min="50" max="100" step="50" data-reading-width aria-label="Annual Reading Challenge width">100%</label></div><label class="check"><input type="checkbox" data-streak> Reading Streak</label><button type="button" class="secondary profile-home-option" data-tiles>Home Tiles <small data-tile-count></small></button><button type="button" class="secondary profile-home-option" data-rows>Home Book Rows <small data-row-count></small></button></div><div class="profile-edit-footer"><div class="row"><button type="button" data-save data-confirm-action>Save</button><button type="button" class="secondary" data-close>Close</button></div><p role="status" data-save-status></p></div>';
  app.append(d);
  const get=k=>d.querySelector('[data-'+k+']'),dirty=()=>profileAppearanceChanged(saved,draft),validOwner=()=>cloudUser?.uid===owner&&auth.currentUser?.uid===owner;
  function update(){
@@ -4862,12 +4968,19 @@ function profileAppearancePanel(){
  }
  function fill(){
   get('first').value=draft.userProfile.firstName;get('last').value=draft.userProfile.lastName;get('library').value=draft.libraryName;
-  get('theme').value=draft.theme;get('stretch-covers').checked=draft.stretchCoverPhotos;get('physical').checked=draft.physicalGoalEnabled;get('reading').checked=draft.readingChallengeEnabled;avatar();drawCustom();update();
+  get('theme').value=draft.theme;get('stretch-covers').checked=draft.stretchCoverPhotos;get('physical').checked=draft.physicalGoalEnabled;get('reading').checked=draft.readingChallengeEnabled;
+  get('streak').checked=draft.showReadingStreak;
+  for(const key of ['physical','reading']){
+   const slider=get(key+'-width');slider.value=draft[key+'GoalWidth'];slider.setAttribute('aria-valuetext',slider.value+'%');
+   slider.oninput=slider.onchange=()=>{draft[key+'GoalWidth']=Number(slider.value);slider.setAttribute('aria-valuetext',slider.value+'%');update()};
+  }
+  avatar();drawCustom();update();
  }
  for(const [field,key] of [['first','firstName'],['last','lastName']])get(field).oninput=()=>{draft.userProfile[key]=get(field).value;avatar();update()};
  get('library').oninput=()=>{draft.libraryName=get('library').value;update()};
  get('theme').onchange=()=>{draft.theme=get('theme').value;drawCustom();applyTheme(draft,false);update()};
  get('stretch-covers').onchange=()=>{draft.stretchCoverPhotos=get('stretch-covers').checked;update()};
+ get('streak').onchange=()=>{draft.showReadingStreak=get('streak').checked;update()};
  get('physical').onchange=()=>{draft.physicalGoalEnabled=get('physical').checked;update()};
  get('reading').onchange=()=>{draft.readingChallengeEnabled=get('reading').checked;update()};
  get('photo').onchange=async()=>{const file=get('photo').files[0];get('photo').value='';if(!file)return;const job=++photoJob;photoBusy=true;update();try{const photo=await resizeProfilePhoto(file);if(job===photoJob&&d.isConnected&&validOwner()){draft.userProfile.photo=photo;avatar()}}catch(e){if(d.isConnected)toast(e.message||'Unable To Open Photo','error')}finally{if(job===photoJob){photoBusy=false;update()}}};

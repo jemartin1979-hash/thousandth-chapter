@@ -1015,3 +1015,28 @@ dialog[data-book-details] :is(.insurance-evidence,.reading-history-card) p{margi
 .streak-week b.done{color:white;background:#347441}
 .dash-shelf .dash-book>.home-book-progress{display:block;width:100%;height:6px;flex:none;border-radius:6px;overflow:hidden;margin:3px 0;background:#d9d6dc}
 .home-book-progress>i{display:block;height:100%;background:var(--green);border-radius:inherit}
+.profile-appearance-editor .goal-choice{display:flex;align-items:center;justify-content:space-between;gap:5px;margin:4px 0}
+.profile-appearance-editor .goal-choice label{margin:0;min-width:0}
+.profile-appearance-editor .goal-size{display:flex;align-items:center;gap:4px;font-size:.79rem;flex:none}
+.profile-appearance-editor .goal-size input[type=range]{width:clamp(48px,16vw,84px);min-width:0;height:28px;accent-color:var(--green);padding:0;margin:0;border:0;background:transparent}
+.classic-dashboard:has(>.half-goal){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.classic-dashboard:has(>.half-goal)>:not(.half-goal){grid-column:1/-1}
+#app .classic-dashboard>.half-goal{display:flex;align-self:stretch;padding:5px;min-width:0;background:var(--card);color:var(--ink);border:1px solid var(--line);height:auto;white-space:normal!important}
+.half-goal .dash-emblem{display:none}
+.classic-dashboard .half-goal .dash-content{min-width:0;width:100%;align-self:stretch;display:flex;flex-direction:column;justify-content:flex-start}
+#app .classic-dashboard .half-goal .dash-content>h2{background:var(--green);color:var(--headerInk);font:bold clamp(.75rem,3.27vw,1rem)/1.1 system-ui;border-radius:6px;padding:4px 2px;margin:0 0 5px;overflow-wrap:anywhere;text-align:center}
+#app .classic-dashboard .half-goal .dash-number{font-size:clamp(1.23rem,5.5vw,2rem);white-space:normal;overflow-wrap:anywhere}
+#app .classic-dashboard .half-goal .dash-number span{font-size:inherit}
+#app .classic-dashboard .half-goal .goal-stat-row{display:flex;flex-direction:column;gap:2px;text-align:center;font-size:.82rem}
+.classic-dashboard [data-summary],.classic-dashboard [data-home-tile],.classic-dashboard [data-home-row]{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+#app .classic-dashboard>.home-order-bar{position:sticky;top:var(--pinned-header-height,0px);z-index:15;grid-column:1/-1;display:flex;gap:5px;justify-content:center;padding:5px;background:var(--card);border:1px solid var(--line);border-radius:8px}
+#app .home-order-bar button{margin:0;width:auto;min-width:38px;padding:4px 10px}
+.home-ordering :is([data-summary],[data-home-tile],[data-home-row]){animation:home-wiggle .21s ease-in-out infinite alternate;cursor:grab;touch-action:none;outline:1px dashed var(--green);outline-offset:-1px}
+.home-ordering :is([data-summary],[data-home-tile],[data-home-row]):nth-child(even){animation-delay:-.18s}
+.home-ordering [data-home-row]>*{pointer-events:none}
+.home-ordering .order-selected{outline:3px solid var(--green);animation:none}
+.home-ordering .order-moving{opacity:.65;cursor:grabbing}
+@keyframes home-wiggle{from{rotate:-.65deg}to{rotate:.65deg}}
+@media(prefers-reduced-motion:reduce){.home-ordering :is([data-summary],[data-home-tile],[data-home-row]){animation:none}}
+#app .backup-actions:has(>#export){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:25rem;margin:6px auto;align-items:stretch}
+#app .backup-actions:has(>#export)>button{box-sizing:border-box;width:100%;min-width:0;min-height:26px!important;height:auto!important;white-space:normal!important;margin:0!important;padding:3px 5px!important;text-align:center;line-height:1.15!important;font-size:clamp(.78rem,3.35vw,.9rem)!important}

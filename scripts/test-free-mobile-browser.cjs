@@ -291,7 +291,8 @@ async function run(engine,platform){
    if(s.isbn==='9780061120084')s.results=[{isbn:s.isbn,title:'From catalog',author:'Example'}];
   }});
   await scan('9780061120084','.isbn-query-wrap .ttc-isbn-scan');
-  await click('#lookupResults button.book');
+  await page.locator('dialog[open] #bookform').waitFor();
+  assert.equal(await page.locator('#f-title').inputValue(),'From catalog');
   assert.ok(await page.isVisible('#saveFinish'));
   await save();await expectState(3,2);
   assert.match(await page.innerText('#rapidProgress'),/1 Added/);

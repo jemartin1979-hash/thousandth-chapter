@@ -24,6 +24,24 @@ for(const engine of [chromium,webkit]){
  const field=name=>page.locator('[name="'+name+'"]');
  const values=async(...names)=>Promise.all(names.map(n=>field(n).inputValue()));
  const position=()=>values('listeningHours','listeningMins','listeningPercent');
+ // Assert both conversions during input, before blur, normalization or saving.
+ const verifyLiveProgress=async root=>{
+  assert.equal(await root.locator('.listening-controls strong').innerText(),'Reading Progress');
+  const percent=field('listeningPercent'),minutes=field('listeningMins'),hours=field('listeningHours');
+  await percent.fill('25');
+  assert.deepEqual(await position(),['1','1','25']);
+  assert.ok(await percent.evaluate(el=>el===document.activeElement));
+  await hours.fill('2');
+  assert.equal(await percent.inputValue(),'49.59');
+  await minutes.fill('2');
+  assert.deepEqual(await position(),['2','2','50']);
+  await minutes.fill('122');
+  assert.deepEqual(await position(),['','122','50']);
+  assert.ok(await minutes.evaluate(el=>el===document.activeElement));
+  await minutes.blur();
+  assert.deepEqual(await position(),['2','2','50']);
+  await percent.fill('50');
+ };
  const edit=async()=>{await page.evaluate(()=>{if(modal.open)closeModal();editBook('a',{},true)});await form.waitFor()};
  const save=async()=>{await form.evaluate(el=>el.requestSubmit());await page.locator('.book-detail-list').waitFor()};
  const submit=async()=>{await answer('Still Listening');await log.waitFor({state:'detached'})};
@@ -38,16 +56,17 @@ for(const engine of [chromium,webkit]){
  await field('durationMins').fill('244');await field('durationMins').blur();
  assert.deepEqual(await values('durationHours','durationMins'),['4','4']);
  assert.deepEqual(await position(),['2','2','50']);
+ await verifyLiveProgress(form);
  await save();
  const details=()=>page.locator('.book-detail-list').innerText();
+ assert.match(await details(),/Reading Progress/);
  assert.match(await details(),/2 hr 2 min · 50%/);assert.match(await details(),/4 hr 4 min/);
  assert.doesNotMatch(await details(),/Pages|Current Page/);
  assert.ok(await page.evaluate(()=>!('pages' in books[0])&&!('currentPage' in books[0])));
  await page.evaluate(()=>closeModal());
  await open();
  assert.deepEqual(await position(),['2','2','50']);
- await field('listeningPercent').fill('25');
- assert.deepEqual(await position(),['1','1','25']);
+ await verifyLiveProgress(log);
  await field('listeningMins').fill('245');
  await answer('Still Listening');assert.ok(await log.isVisible());
  await field('listeningMins').fill('122');await field('listeningMins').blur();
@@ -65,7 +84,7 @@ for(const engine of [chromium,webkit]){
   for(const name of ['durationHours','durationMins','listeningHours','listeningMins','narrator','listeningPercent'])assert.ok(await field(name).isDisabled()&&!await field(name).isVisible());
  }
  await field('pages').fill('240');await field('currentPage').fill('60');await save();
- assert.doesNotMatch(await details(),/Listening Progress|Narrator|Duration/);
+ assert.doesNotMatch(await details(),/Reading Progress|Narrator|Duration/);
  assert.ok(await page.evaluate(()=>!('durationMinutes' in books[0])&&!('narrator' in books[0])&&!('listeningPercent' in books[0])&&bookCompletionPercent(books[0])===25));
  await page.evaluate(()=>closeModal());
  assert.equal(await page.evaluate(()=>books[0].status),'Reading');
@@ -89,7 +108,7 @@ for(const engine of [chromium,webkit]){
   !libraryMatches(books[0],{mode:'all',valuation:'valued'})&&!libraryMatches(books[0],{mode:'all',valuation:'missing'})&&
   !libraryCsv(books).includes('Private Shelf')&&!libraryCsv(books).includes('19.99')));
  assert.deepEqual(errors,[]);
- console.log('PASS',engine.name(),'duration, time, percent, validation, saved log, detail and format switching');
+ console.log('PASS',engine.name(),'Reading Progress updates in both directions before blur, validation, saved log, details and format switching');
  }finally{await browser.close()}
 }
 })().catch(e=>{console.error(e);process.exitCode=1});

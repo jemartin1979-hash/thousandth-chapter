@@ -20,6 +20,20 @@ async function githubTimerVerifier(keyResolver) {
       algorithms:['RS256'], issuer, audience, maxTokenAge:'5 minutes', clockTolerance:5,
       requiredClaims:['sub','iat','exp','nbf']
     });
+    // Distribution and version are derived only from signed claims. Clients
+    // cannot supply an address, device, version, platform or notification text.
+    const branch = /^refs\/heads\/(play|ios-testflight)-v(\d{1,6}\.\d{1,6}\.\d{1,6})$/.exec(payload.ref);
+    if (branch && payload.event_name === 'push' && payload.ref_type === 'branch' &&
+        payload.repository === repository && payload.repository_id === repoId &&
+        payload.repository_owner_id === ownerId && payload.aud === audience &&
+        [...subjects].some(sub=>sub.slice(0,-ref.length)+payload.ref===payload.sub) &&
+        (!payload.job_workflow_ref || payload.job_workflow_ref===payload.workflow_ref)) {
+      const allowed=branch[1]==='play'?{'android-play':'androidPlay','deploy-dev-web':'web'}:{'ios-testflight':'ios'};
+      for(const [file,channel] of Object.entries(allowed)){
+        if(payload.workflow_ref===repository+'/.github/workflows/'+file+'.yml@'+payload.ref)
+          return {channel,version:branch[2],issuedAt:payload.iat*1000};
+      }
+    }
     if (payload.aud !== audience || !subjects.has(payload.sub) || payload.repository !== repository ||
         payload.repository_id !== repoId || payload.repository_owner_id !== ownerId ||
         payload.ref !== ref || payload.ref_type !== 'branch' || payload.workflow_ref !== workflow ||
@@ -37,18 +51,25 @@ async function verify(token) {
 
 // Authentication precedes the same empty-POST, transactional lease and due work
 // used by the IAM-private endpoint. No transport can pass job or recipient data.
-function githubAlertTimer(worker, authenticate = verify) {
+function githubAlertTimer(worker, authenticate = verify, onRelease) {
   return async (request,response) => {
     const auth = request.get('authorization');
     const match = typeof auth === 'string' && auth.length < 16384 && /^Bearer ([A-Za-z0-9_.-]+)$/.exec(auth);
     if (!match) return response.status(401).end();
+    let event;
     try {
-      await authenticate(match[1]);
+      event=await authenticate(match[1]);
     } catch (error) {
       const temporary = error instanceof TypeError || error?.code === 'ERR_JWKS_TIMEOUT' || error?.code === 'ERR_JOSE_GENERIC';
       return response.status(temporary ? 503 : 401).end();
     }
     try {
+      if(event?.channel){
+        if(!onRelease)return response.status(403).end();
+        if(request.method!=='POST'||Object.keys(request.query||{}).length||request.rawBody?.length||Number(request.get('content-length'))>0)return response.status(400).end();
+        await onRelease(event);
+        return response.status(204).end();
+      }
       return await worker(request, response);
     } catch {
       console.error('Library alert timer could not finish due work.');

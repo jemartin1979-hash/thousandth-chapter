@@ -1,7 +1,8 @@
 'use strict';
+const {liveWork}=require('./live-work');
 const {createHash} = require('node:crypto');
 const {channelChoices} = require('./alert-channels');
-const WINDOW = 5 * 60 * 1000;
+
 const kinds = ['readingGoal', 'collectionGoal'];
 
 function optedIn(preferences, kind) {
@@ -41,10 +42,8 @@ function milestoneService({db, deliverAlert, project, now = Date.now}) {
     return sum;
   }
   async function enqueue(uid) {
-    const bucket = Math.floor(now() / WINDOW);
-    const id = createHash('sha256').update(JSON.stringify([uid,bucket])).digest('hex');
-    try { await db.doc('goalMilestoneWorkV1/'+id).create({uid,dueAt:(bucket+1)*WINDOW}); }
-    catch (e) { if (e.code !== 6 && e.code !== 'already-exists') throw e; }
+    const id=createHash('sha256').update('live:'+uid).digest('hex');
+    return liveWork(db,db.doc('goalMilestoneWorkV1/'+id),{uid},process,now);
   }
   async function bookEvent(event) {
     if (!active()) return;
@@ -54,7 +53,25 @@ function milestoneService({db, deliverAlert, project, now = Date.now}) {
     const increased = kinds.filter(k => after[k] > before[k]);
     if (!increased.length) return;
     const preferences = (await prefs(uid).get()).data();
-    if (increased.some(k => optedIn(preferences,k))) await enqueue(uid);
+    if (!increased.some(k => optedIn(preferences,k)))return;
+    // Only count the library when a goal might actually have been reached.
+    // Each upward change consumes the last verified gap. Replays can only
+    // advance the verification, never award a goal without checking totals.
+    const check=await db.runTransaction(async tx=>{
+      const prior=(await tx.get(state(uid))).data()||{};
+      let needed=false;
+      for(const kind of increased){
+        if(!optedIn(preferences,kind))continue;
+        const r=prior[kind];
+        if(!r||kind==='readingGoal'&&r.year!==year){needed=true;continue}
+        if(!r.enabled||r.settled)continue;
+        const gap=(r.gap||0)-(after[kind]-before[kind]);
+        if(gap<=0)needed=true;
+        tx.set(state(uid),{[kind]:{...r,gap:Math.max(0,gap)}},{merge:true});
+      }
+      return needed;
+    });
+    if(check)await enqueue(uid);
   }
   async function preferencesEvent(event) {
     if (!active()) return;
@@ -79,7 +96,7 @@ function milestoneService({db, deliverAlert, project, now = Date.now}) {
       const sum = enabled.length ? await totals(tx,uid,year) : {};
       return Object.fromEntries(changed.map(k => {
         const n = target(library.data(),k,year);
-        return [k,{at:micros(stamp),key:key(k,year,n),year,enabled:enabled.includes(k),settled:!n || !(sum[k] < n)}];
+        return [k,{at:micros(stamp),key:key(k,year,n),year,gap:Math.max(0,n-(sum[k]||0)),enabled:enabled.includes(k),settled:!n || !(sum[k] < n)}];
       }));
     }, options);
     await db.runTransaction(async tx => {
@@ -112,7 +129,7 @@ function milestoneService({db, deliverAlert, project, now = Date.now}) {
       const sum = await totals(tx,uid,year);
       // An account that already opted in before deployment gets a baseline, not historical awards.
       const initial = Object.fromEntries(missing.map(({kind,n,eventId})=>
-        [kind,{at:-1,key:eventId,year,enabled:true,settled:sum[kind]>=n}]));
+        [kind,{at:-1,key:eventId,year,enabled:true,gap:Math.max(0,n-sum[kind]),settled:sum[kind]>=n}]));
       return {alerts:pending.filter(alert=>sum[alert.kind] >= alert.n),initial};
     }, {readOnly:true});
     if (Object.keys(initial).length) await db.runTransaction(async tx=>{
@@ -129,14 +146,14 @@ function milestoneService({db, deliverAlert, project, now = Date.now}) {
       });
     }
     // All writes after the end of this window enqueue into a different document.
-    await item.ref.delete();
+    if(!item.data().pass)await item.ref.delete();
   }
   async function flush() {
     if (!active()) return;
     const due = await db.collection('goalMilestoneWorkV1').where('dueAt','<=',now()).limit(100).get();
     let failure;
     for (const item of due.docs) {
-      try { await process(item); } catch (e) { failure ||= e; }
+      try { if(item.data().pass)await liveWork(db,item.ref,null,process,now);else await process(item); } catch (e) { failure ||= e; }
     }
     if (failure) throw failure;
   }

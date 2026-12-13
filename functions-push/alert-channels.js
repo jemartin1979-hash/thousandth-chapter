@@ -47,9 +47,10 @@ function alertBody(kind,count) {
 // Only trusted backend event handlers can reach this dispatcher. Recipient addresses
 // and installed device tokens are always resolved server side.
 function alertDispatcher({db,sendPush,now}) {
-  return async function deliverAlert({uid,kind,eventId,emailEventId,platform,distribution,counts,body,route,allowEmail=true,allowPush=true}) {
+  return async function deliverAlert({uid,kind,eventId,emailEventId,platform,distribution,counts,body,route,allowEmail=true,allowPush=true,triggerAt}) {
     if(!Object.hasOwn(templates,kind)||!uid||!eventId) throw Error('Invalid alert event.');
     const detail=notificationRoute(route),personalized=notificationText(body);
+    const triggeredAt=Number.isFinite(triggerAt)?triggerAt:now();
     const key=hash(JSON.stringify([uid,kind,eventId]));
     const log=db.doc('alertDeliveriesV2/'+key);
     const prefs=db.doc('users/'+uid+'/preferences/notifications');
@@ -62,7 +63,7 @@ function alertDispatcher({db,sendPush,now}) {
       // Invitation email is handled by the connection creation/resend callable.
       const email=choices.email && allowEmail && kind!=='invitation' && (!counts || counts.email>0);
       const permitted=grant.data()?.enabled===true;
-      if(!previous)tx.set(log,{kind,push:permitted&&push,email:permitted&&email,createdAt:now()});
+      if(!previous)tx.set(log,{kind,triggeredAt,push:permitted&&push,email:permitted&&email,createdAt:now()});
       return {push:permitted&&push&&previous?.push!==false,email:permitted&&email&&previous?.email!==false,
         createdAt:previous?.createdAt??now()};
     });
@@ -78,7 +79,7 @@ function alertDispatcher({db,sendPush,now}) {
         const receipt=db.doc('alertPushReceiptsV2/'+hash(key+':'+device.id));
         const reserved=await db.runTransaction(async tx=>{
           if((await tx.get(receipt)).exists)return false;
-          tx.set(receipt,{createdAt:now(),outcome:'reserved'});return true;
+          tx.set(receipt,{createdAt:now(),triggeredAt,submittedAt:now(),outcome:'reserved'});return true;
         });
         if(!reserved)return;
         let accepted;
@@ -105,7 +106,7 @@ function alertDispatcher({db,sendPush,now}) {
       await db.runTransaction(async tx=>{
         const [old,global,account]=await Promise.all([tx.get(job),tx.get(quota),tx.get(personal)]);
         if(old.exists)return;
-        const record={type:'libraryAlert',uid,kind,createdAt:now(),attempt:0};
+        const record={type:'libraryAlert',uid,kind,triggeredAt,createdAt:now(),attempt:0};
         if(counts)record.count=counts.email;
         if((global.data()?.count||0)>=80||(account.data()?.count||0)>=20){
           tx.set(job,{...record,status:'limited'});return;

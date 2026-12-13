@@ -194,13 +194,13 @@ function lendingService({db,HttpsError,project,readSubscriptionAccess,now=Date.n
      const transition=j.transition||(j.expected===r.revision?r.status:'');
      const bookLabel=title?'“'+title+'”':'a book';
      const body=name?(j.kind==='loanRequest'?name+' requested to borrow '+bookLabel+'.':j.kind==='loanChanged'?name+' '+(changes[transition]||'updated the loan for')+' '+bookLabel+'.':bookLabel+' '+(j.kind==='loanDue'?'is due today':'is overdue')+' · '+name+'.'):undefined;
-     await deliverAlert({uid:j.recipient,kind:j.kind,eventId:item.id,body,route:{loanId:j.loanId,direction}});
+     await deliverAlert({uid:j.recipient,kind:j.kind,eventId:item.id,triggerAt:j.dueAt,body,route:{loanId:j.loanId,direction}});
     }
     await item.ref.delete();
  }
  async function immediateEvent(event,deliverAlert){
   if(project()!=='thousandth-chapter-dev')return;
-  const item=event.data?.after;if(!item?.data()?.immediate||event.data.before?.exists)return;
+  const item=event.data?.after;if(!item?.data()||(!item.data().immediate&&!(item.data().dueAt<=now()))||event.data.before?.exists)return;
   const current=await item.ref.get();if(current.exists)await dispatchJob(current,deliverAlert);
  }
  async function flush(deliverAlert){

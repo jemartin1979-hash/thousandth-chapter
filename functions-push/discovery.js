@@ -1,4 +1,5 @@
 'use strict';
+const {liveWork}=require('./live-work');
 const {createHash}=require('node:crypto');
 const {channelChoices}=require('./alert-channels');
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
@@ -23,8 +24,8 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now}){
  const eligible=r=>r?.status==='accepted'&&r.guestUid&&r.ownerUid&&r.ownerUid!==r.guestUid&&r.collections?.includes('owned');
  async function enqueue(id,r){
   if(!eligible(r)||!await opted(r.guestUid))return;
-  const bucket=Math.floor(now()/300000),ref=work.doc(hash([id,r.guestUid,r.acceptedAt,bucket]));
-  try{await ref.create({id,guest:r.guestUid,owner:r.ownerUid,acceptedAt:r.acceptedAt,dueAt:(bucket+1)*300000})}catch(e){if(e.code!==6&&e.code!=='already-exists')throw e}
+  const ref=work.doc(hash(['live',id,r.guestUid,r.acceptedAt]));
+  await liveWork(db,ref,{id,guest:r.guestUid,owner:r.ownerUid,acceptedAt:r.acceptedAt},scan,now);
  }
  async function byUser(uid,direction){
   const rows=await root.where(direction,'==',uid).limit(200).get();
@@ -51,7 +52,7 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now}){
  async function scan(item){
   const {id,guest,owner,acceptedAt}=item.data(),ref=root.doc(id);
   const valid=r=>eligible(r)&&r.guestUid===guest&&r.ownerUid===owner&&r.acceptedAt===acceptedAt;
-  if(!await opted(guest)||!(await grant(owner).get()).data()?.enabled||!valid((await ref.get()).data())){await item.ref.delete();return}
+  if(!await opted(guest)||!(await grant(owner).get()).data()?.enabled||!valid((await ref.get()).data())){if(!item.data().pass)await item.ref.delete();return}
   const [wishes,inventory]=await Promise.all([books(guest).where('wishlist','==',true).select('title','author','isbn','format').limit(10000).get(),books(owner).where('owned','==',true).select('title','author','isbn','format','borrowed').limit(10000).get()]);
   const editions=new Map(),works=new Map();
   for(const d of inventory.docs){if(d.data().borrowed)continue;const x=discoveryIdentity(d.data());if(x.isbn&&!editions.has(x.isbn))editions.set(x.isbn,d);if(x.work&&!works.has(x.work))works.set(x.work,d)}
@@ -77,13 +78,13 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now}){
    await deliverAlert({uid:guest,kind:'wishlistMatch',eventId:'discovery:'+item.id});
    for(let i=0;i<fresh.length;i+=400){const batch=db.batch();for(const receipt of fresh.slice(i,i+400))batch.set(receipt,{createdAt:now()});await batch.commit()}
   }
-  await item.ref.delete();
+  if(!item.data().pass)await item.ref.delete();
  }
  async function flush(){
   if(!enabled())return;
   const due=await work.where('dueAt','<=',now()).limit(10).get();
   let failure;
-  for(const item of due.docs){try{await scan(item)}catch(e){failure||=e}}
+  for(const item of due.docs){try{if(item.data().pass)await liveWork(db,item.ref,null,scan,now);else await scan(item)}catch(e){failure||=e}}
   if(failure)throw failure;
  }
  return {bookEvent,connectionEvent,preferenceEvent,flush};

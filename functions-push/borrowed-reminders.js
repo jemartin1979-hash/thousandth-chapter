@@ -25,12 +25,13 @@ function borrowedReminders({db,deliverAlert,now=Date.now}) {
     if(before?.borrowed===after?.borrowed && before?.returnDueDate===after?.returnDueDate && before?.returnDueZone===after?.returnDueZone) return;
     if(!before?.returnDueDate && !after?.returnDueDate) return;
     const job=queue.doc(createHash('sha256').update(uid+'/'+bookId).digest('hex'));
-    await db.runTransaction(async tx=>{
+    const due=await db.runTransaction(async tx=>{
       const book=(await tx.get(db.doc('users/'+uid+'/books/'+bookId))).data();
       const dueAt=reminderTime(book);
       if(dueAt===null || dueAt+15*3600000<=now()) tx.delete(job);
-      else tx.set(job,{uid,bookId,date:book.returnDueDate,dueAt});
+      else {tx.set(job,{uid,bookId,date:book.returnDueDate,dueAt});return dueAt}
     });
+    if(Number.isFinite(due)&&due<=now())await flush();
   }
   async function flush() {
     const pending=await queue.where('dueAt','<=',now()).orderBy('dueAt').limit(100).get();
@@ -38,7 +39,7 @@ function borrowedReminders({db,deliverAlert,now=Date.now}) {
       const {uid,bookId,date,dueAt}=job.data();
       const book=(await db.doc('users/'+uid+'/books/'+bookId).get()).data();
       if(reminderTime(book)===dueAt && book.returnDueDate===date && now()<dueAt+15*3600000) {
-        await deliverAlert({uid,kind:'borrowedDue',eventId:bookId+'/'+date});
+        await deliverAlert({uid,kind:'borrowedDue',eventId:bookId+'/'+date,triggerAt:dueAt});
       }
       await db.runTransaction(async tx=>{
         const latest=await tx.get(job.ref);

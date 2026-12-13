@@ -36,6 +36,7 @@ const db = {doc,collection,runTransaction:async(fn,options)=>{
   const when=options?.readTime?.toMillis() ?? time;
   return fn({
     get:async r=>r.read?r.read(when):snapshot(r.path,when),
+    delete:r=>write(r.path,undefined),
     set:(r,data,opts)=>write(r.path,opts?.merge?{...value(r.path,time),...data}:data)
   });
 }};
@@ -64,13 +65,15 @@ async function advance() {time+=5*60*1000;await service.flush();}
   await book('two',{owned:true,readings:date('2026')});
   await book('three',{owned:true});
   // The preferences event arrives after the two book events. Baseline reads use the opt-in snapshot.
-  await service.preferencesEvent(enable);
+  failOnce=true;
+  await assert.rejects(service.preferencesEvent(enable),/temporary/);
+  assert.equal((await db.collection('goalMilestoneWorkV1').get()).docs.length,1);
+  await service.flush();
+  assert.equal(deliveries.size,2,'no timer or clock advance for milestone recovery');
   const beforeBulk=bookScans;
   for (let i=0;i<120;i++) await book('bulk'+i,{owned:true});
   assert.equal(bookScans,beforeBulk,'no book collection scan inside a book trigger');
-  assert.equal((await db.collection('goalMilestoneWorkV1').get()).docs.length,1);
-  failOnce=true;
-  await assert.rejects(advance(),/temporary/);
+  assert.equal((await db.collection('goalMilestoneWorkV1').get()).docs.length,0);
   await service.flush();
   assert.deepEqual([...deliveries.values()].sort(),['collectionGoal','readingGoal']);
   assert.ok(deliveries.has('u/reading:2026:2') && deliveries.has('u/collection:3'));
@@ -83,20 +86,20 @@ async function advance() {time+=5*60*1000;await service.flush();}
   await book('bulk0',{owned:true,title:'Renamed'});await advance();
   assert.equal(deliveries.size,2);
   await service.preferencesEvent(change(library,{ownershipGoal:1000,goals:{2026:3}}));
-  await book('audio',{owned:true,format:'Audiobook',readings:date('2026')});
   const disable=change(prefs,{readingGoal:false,collectionGoal:false,email_collectionGoal:true});
   await service.preferencesEvent(disable);
+  await book('audio',{owned:true,format:'Audiobook',readings:date('2026')});
   await service.preferencesEvent(enable); // Delayed replay must not undo an opt-out.
   await advance();assert.equal(deliveries.size,2);
   await service.preferencesEvent(change(prefs,{readingGoal:true,collectionGoal:false,email_collectionGoal:true}));
   await advance();assert.equal(deliveries.size,2,'re-enabling does not announce the existing 3 readings');
   await service.preferencesEvent(change(library,{ownershipGoal:1000,goals:{2026:4,2027:1}}));
-  await book('another-read',{readings:date('2026')});
-  write('approvedUsers/u',{enabled:false});await advance();assert.equal(deliveries.size,2);
+  write('approvedUsers/u',{enabled:false});await book('another-read',{readings:date('2026')});
+  await advance();assert.equal(deliveries.size,2);
   write('approvedUsers/u',{enabled:true});
   time=Date.UTC(2027,0,2);
   await book('new-year',{readings:date('2027')});
-  await advance();assert.ok(deliveries.has('u/reading:2027:1'));
+  assert.ok(deliveries.has('u/reading:2027:1'),'new year sent immediately');await advance();
 
   // Existing users without server-side goal state start from their current totals.
   write('goalMilestoneStatesV1/u',undefined);

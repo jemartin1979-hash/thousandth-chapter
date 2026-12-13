@@ -23,6 +23,13 @@ test('accepts the exact signed scheduled or dispatched workflow on main',async (
     .setProtectedHeader({alg:'RS256',kid:'test'}).sign(signer);
   assert.equal(await authenticate(await sign()), time);
   assert.equal(await authenticate(await sign({sub:'repo:'+repository+':ref:'+ref,event_name:'workflow_dispatch'})), time);
+  for(const [file,branch,channel] of [['android-play','play','androidPlay'],['deploy-dev-web','play','web'],['ios-testflight','ios-testflight','ios']]){
+    const ref='refs/heads/'+branch+'-v1.23.3';
+    const release={ref,sub:'repo:'+repository+':ref:'+ref,workflow_ref:repository+'/.github/workflows/'+file+'.yml@'+ref,event_name:'push'};
+    assert.deepEqual(await authenticate(await sign(release)),{channel,version:'1.23.3',issuedAt:time*1000});
+    for(const bad of [{ref:'refs/heads/main'},{event_name:'pull_request'},{workflow_ref:claims.workflow_ref},{repository_id:'999'},{sub:claims.sub}])
+      await assert.rejects(authenticate(await sign({...release,...bad})));
+  }
   const badClaims = [
     {iss:'https://example.net'},{aud:'unrelated'},{aud:[claims.aud,'another-service']},{sub:'arbitrary'},
     {repository:'somebody-else/thousandth-chapter'},{repository_id:'1234'},{repository_owner_id:'1234'},

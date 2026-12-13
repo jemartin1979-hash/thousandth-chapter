@@ -102,7 +102,7 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
   if((await db.doc('pushEventDeliveriesV1/'+hash(eventId)).get()).exists)return;
   const name=await notificationProfile(db,actor),library=notificationText((after||before)?.libraryName);
   const body=name?({invitation:name+' invited you to connect'+(library?' to '+library:'')+'.',accepted:name+' accepted your library invitation.',revoked:name+' revoked your access'+(library?' to '+library:'')+'.',disconnected:name+' disconnected from your shared library.'})[kind]:undefined;
-  await deliverAlert({uid,kind,eventId,body,route:{connectionId:event.params.id}});
+  await deliverAlert({uid,kind,eventId,body,triggerAt:stamp,route:{connectionId:event.params.id}});
  }
  async function bookEvent(event){
   if(project()!=='thousandth-chapter-dev')return;
@@ -135,19 +135,21 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
     // Preserve the first creation event for this stable copy and recipient. A replay
     // can retry its original delivery, but a delete/recreate cannot send it again.
     if(original.exists&&original.data()?.eventId!==event.id)return false;
-    if(saved.exists){if(!original.exists)tx.set(identity,{eventId:event.id,createdAt:now()});return saved.data()?.immediatePush===true}
+    if(saved.exists){if(!original.exists)tx.set(identity,{eventId:event.id,createdAt:now()});return {push:saved.data()?.immediatePush===true,email:saved.data()?.immediateEmail===true}}
     const channels=channelChoices(preferences.data(),'bookAdded');
     tx.set(identity,{eventId:event.id,createdAt:now()});
-    tx.set(log,{kind:'bookAdded',createdAt:now(),immediatePush:channels.push});
-    if(item.exists||!channels.email||group.data()?.closed)return channels.push;
+    const digestEmail=preferences.data()?.bookAddedDigest===true;
+    const direct={push:channels.push,email:channels.email&&!digestEmail};
+    tx.set(log,{kind:'bookAdded',createdAt:now(),immediatePush:direct.push,immediateEmail:direct.email});
+    if(!digestEmail||item.exists||!channels.email||group.data()?.closed)return direct;
     const counts=group.data()?.counts||{push:0,email:0};
     tx.set(bookReceipt,{createdAt:now()});
     tx.set(digest,{uid:guest,ownerUid:uid,connectionId:snapshot.id,acceptedAt:connection.acceptedAt,
      collections:[...new Set([...(group.data()?.collections||[]),...added.filter(list=>connection.collections.includes(list)&&record[list]===true)])],counts:{push:counts.push,email:counts.email+1},
      dueAt:(bucket+1)*DIGEST_WINDOW});
-    return channels.push;
+    return direct;
    });
-   if(immediate){
+   if(immediate?.push||immediate?.email){
     // Recheck live sharing before exposing a title or authorizing replay.
     const [live,liveBook]=await Promise.all([snapshot.ref.get(),book.get()]);
     const connection=live.data(),record=liveBook.data();
@@ -156,7 +158,7 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
     const name=await notificationProfile(db,uid),title=notificationText(record.title),library=notificationText(connection.libraryName);
     const labels=scopes.map(k=>({owned:'Owned',tbr:'To Be Read',wishlist:'Wishlist'})[k]).join(', ');
     const body=name?name+' added '+(title?'“'+title+'”':'a book')+' to '+labels+(library?' in '+library:'')+' shared with you.':undefined;
-    await deliverAlert({uid:guest,kind:'bookAdded',eventId:'book-immediate:'+event.id,allowEmail:false,counts:{push:1,email:0},body,route:{connectionId:snapshot.id,bookId}});
+    await deliverAlert({uid:guest,kind:'bookAdded',eventId:'book-immediate:'+event.id,allowPush:immediate.push,allowEmail:immediate.email,triggerAt:stamp,counts:{push:1,email:1},body,route:{connectionId:snapshot.id,bookId}});
    }
   }
  }

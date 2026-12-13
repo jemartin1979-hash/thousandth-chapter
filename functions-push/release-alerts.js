@@ -17,13 +17,13 @@ function wantsUpdates(prefs) {
   return choices.email || choices.push;
 }
 
-async function availableRelease(fetchImpl = fetch) {
+async function availableRelease(fetchImpl = fetch, signal) {
   const get = url => fetchImpl(url, {signal: AbortSignal.timeout(10000), headers:{'User-Agent':'The-Thousandth-Chapter'}});
   const response = await get(hosting + '/update-policy.json');
   if (!response.ok) throw Error('Release policy temporarily unavailable.');
   const policy = await response.json();
   if (!semver.test(policy.latest) || typeof policy.beta !== 'boolean') throw Error('Invalid release policy.');
-  const version = policy.latest;
+  const version = signal?.version || policy.latest;
   // The store markers are created only after the internal track commit or confirmed TestFlight delivery.
   const urls = {
     web: hosting + '/sw.js',
@@ -32,7 +32,7 @@ async function availableRelease(fetchImpl = fetch) {
     androidDev: repository + '/releases/tags/android-dev-v' + version
   };
   const ready = {};
-  await Promise.all(distributions.map(async channel => {
+  await Promise.all((signal?[signal.channel]:distributions).map(async channel => {
     try {
       const r = await get(urls[channel]);
       if (!r.ok) return;
@@ -48,6 +48,12 @@ async function availableRelease(fetchImpl = fetch) {
     } catch { /* Other distributions may already be confirmed. Retry this one on the next check. */ }
   }));
   const versions={};
+  if(signal){
+    if(!ready[signal.channel]||signal.channel==='web'&&policy.latest!==version||older(version,policy.latest))
+      throw Error('Availability is not yet confirmed.');
+    versions[signal.channel]=version;
+    return {policy,ready,versions};
+  }
   // iOS readiness is independent of the web release, and only signed-off, unexpired
   // build-specific markers created after App Store Connect confirmation are used.
   try {
@@ -73,7 +79,7 @@ function eligibleChannels(rows, release, now) {
   return [...result];
 }
 
-function releaseAlerts({db, deliverAlert, fetchRelease = availableRelease, now = Date.now}) {
+function releaseAlerts({db, deliverAlert, fetchRelease = signal=>availableRelease(fetch,signal), now = Date.now}) {
   const members = db.collection('requiredUpdateSubscribersV1');
   async function preferencesEvent(event) {
     if (event.params.preferenceId !== 'notifications') return;
@@ -105,30 +111,52 @@ function releaseAlerts({db, deliverAlert, fetchRelease = availableRelease, now =
     })));
     await control.set(page.docs.length===100?{cursor:page.docs.at(-1).id,nextSweep:0}:{cursor:'',nextSweep:stamp+7*day});
   }
-  async function flush() {
-    const stamp = now();
-    await seedDefaultSubscribers(stamp);
-    const pending = await members.where('checkAfter','<=',stamp).orderBy('checkAfter').limit(100).get();
-    if (pending.empty) return;
-    const release = await fetchRelease();
-    const processMember = async member => {
-      const uid = member.id;
-      const [prefs, grant] = await Promise.all([db.doc('users/'+uid+'/preferences/notifications').get(), db.doc('approvedUsers/'+uid).get()]);
-      if (!grant.data()?.enabled || !wantsUpdates(prefs.data())) { await member.ref.delete(); return; }
-      const installs = await db.collection('users/'+uid+'/alertInstallations').orderBy('seenAt','desc').limit(30).get();
-      for (const distribution of eligibleChannels(installs.docs.map(s=>s.data()), release, stamp)) {
-        const version = release.versions?.[distribution]||release.policy.latest;
-        await deliverAlert({uid, kind:'requiredUpdate', eventId:distribution+'/'+version, emailEventId:'update/'+version,
-          platform:distribution.startsWith('android')?'android':distribution, distribution,route:{releaseVersion:version}});
+  // A signed publication wakes just that platform. A completed watermark
+  // keeps scheduled recovery from scanning every subscriber on idle ticks.
+  async function publish(channel, version, policy, triggerAt) {
+    if (!distributions.includes(channel)||!semver.test(version)) throw Error('Invalid availability marker.');
+    const marker=db.doc('releaseAlertWatermarksV1/'+channel);
+    const prior=(await marker.get()).data()?.version;
+    if(prior===version||older(version,prior))return;
+    const release={policy,ready:{[channel]:true},versions:{[channel]:version}};
+    let cursor,failed=false;
+    do {
+      let q=members.orderBy('__name__').limit(100);
+      if(cursor)q=q.startAfter(cursor);
+      const page=await q.get();
+      for(let start=0;start<page.docs.length;start+=12){
+        const batch=await Promise.allSettled(page.docs.slice(start,start+12).map(async member=>{
+          const uid=member.id;
+          const installs=await db.collection('users/'+uid+'/alertInstallations').orderBy('seenAt','desc').limit(30).get();
+          if(!eligibleChannels(installs.docs.map(x=>x.data()),release,now()).includes(channel))return;
+          // The dispatcher revalidates the live grant and preferences and checks
+          // each current device again. All platforms share a single email key.
+          await deliverAlert({uid,kind:'requiredUpdate',eventId:channel+'/'+version,emailEventId:'update/'+version,
+            platform:channel.startsWith('android')?'android':channel,distribution:channel,route:{releaseVersion:version},triggerAt});
+        }));
+        if(batch.some(x=>x.status==='rejected'))failed=true;
       }
-      await member.ref.update({checkAfter:stamp+3600000});
-    };
-    for (let i=0; i<pending.docs.length; i+=10) {
-      const batch = await Promise.allSettled(pending.docs.slice(i,i+10).map(processMember));
-      // A failed subscriber remains due; continue servicing the other accounts.
-      for (const result of batch) if (result.status==='rejected') console.error('Required update delivery will retry.');
-    }
+      cursor=page.docs.length===100?page.docs.at(-1):null;
+    }while(cursor);
+    if(failed)throw Error('Some release notifications need recovery.');
+    await db.runTransaction(async tx=>{
+      const last=(await tx.get(marker)).data()?.version;
+      if(!last||older(last,version))tx.set(marker,{version,triggerAt,completedAt:now()});
+    });
   }
-  return {preferencesEvent, flush};
+  async function announce(signal){
+    const release=await fetchRelease(signal);
+    if(!release.ready[signal.channel]||(release.versions?.[signal.channel]||release.policy.latest)!==signal.version)throw Error('Distribution still pending.');
+    await publish(signal.channel,signal.version,release.policy,signal.issuedAt||now());
+  }
+  async function flush(){
+    const stamp=now();
+    await seedDefaultSubscribers(stamp);
+    const release=await fetchRelease();
+    const checks=await Promise.allSettled(distributions.filter(k=>release.ready[k]).map(k=>
+      publish(k,release.versions?.[k]||release.policy.latest,release.policy,stamp)));
+    if(checks.some(x=>x.status==='rejected'))throw Error('Release recovery incomplete.');
+  }
+  return {preferencesEvent,flush,announce};
 }
 module.exports = {availableRelease, eligibleChannels, releaseAlerts};

@@ -53,7 +53,7 @@ map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:tru
  const flush=async()=>{now+=600000;await flushDigests();};
  const prefs='users/b/preferences/notifications';
  map.set('users/a/preferences/notifications',{bookAdded:false});
- map.set(prefs,{email_bookAdded:true});
+ map.set(prefs,{email_bookAdded:true,bookAddedDigest:true});
  await bookChange('private',undefined,{owned:true});
  await bookChange('shared',undefined,{owned:true,tbr:true,wishlist:true});
  await bookChange('shared',undefined,{owned:true,tbr:true,wishlist:true});
@@ -96,6 +96,14 @@ map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:tru
  await deliverAlert({uid,kind:'requiredUpdate',eventId:'v2-ios',emailEventId:'v2',platform:'ios',distribution:'ios',route:{releaseVersion:'1.22.8'}});
  await deliverAlert({uid,kind:'requiredUpdate',eventId:'v2-android',emailEventId:'v2',platform:'android',distribution:'androidPlay',route:{releaseVersion:'1.22.8'}});
  assert.equal(queued().length,3);assert.equal(sent.length,afterEnabled+1);assert.equal(sent.at(-1).token,b);assert.equal(sent.at(-1).data.releaseVersion,'1.22.8');await callable({...request(uid,'register',b),data:{...request(uid,'register',b).data,version:'1.22.8',build:61}});await deliverAlert({uid,kind:'requiredUpdate',eventId:'v2-ios',emailEventId:'v2',platform:'ios',distribution:'ios',route:{releaseVersion:'1.22.8'}});assert.equal(sent.length,afterEnabled+1);
+ map.set(prefs,{email_bookAdded:true,bookAdded:false});
+ map.set('libraryConnectionsV1/connection',sharing);
+ const count=queued().length;
+ await bookChange('mail-now',undefined,{tbr:true});
+ await bookChange('mail-now',undefined,{tbr:true});
+ assert.equal(queued().length,count+1,'one immediate email job without waiting for a timer');
+ assert.equal(sent.length,afterEnabled+1,'email-only sharing does not push');
+ await flush();assert.equal(queued().length,count+1);
  await call('a','unregister',a);now+=61000;
  await assert.rejects(call('a','test',a),{code:'failed-precondition'});
  await call('b','register',a);await assert.rejects(call('a','test',a),{code:'failed-precondition'});

@@ -80,4 +80,7 @@ exports.claimTesterApproval = onCall({region:'us-central1',maxInstances:3,timeou
 });
 
 const {githubAlertTimer}=require('./github-alert-timer');
-exports.githubLibraryAlertTimer=onRequest({...workerOptions,invoker:'public'},githubAlertTimer(processDueAlerts));
+exports.githubLibraryAlertTimer=onRequest({...workerOptions,invoker:'public'},githubAlertTimer(processDueAlerts,undefined,async event=>{
+ if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')throw Error('Wrong project');
+ await alertJobs().releases.announce(event);
+}));

@@ -5,6 +5,7 @@ const {getFirestore,FieldValue,FieldPath,Filter}=require('firebase-admin/firesto
 const {sharedEvents}=require('../functions-push/shared-changes');
 const {profileConnections}=require('../functions-push/connections');
 const {connectionHandler}=require('../functions/connections');
+const {subscriptionAccessReader}=require('../functions-push/subscription-access');
 assert.match(process.env.FIRESTORE_EMULATOR_HOST||'',/^(localhost|127\.0\.0\.1):\d+$/);
 const app=initializeApp({projectId:'demo-ttc-subscriptions'},'sharing-emulator');
 const db=getFirestore(app);
@@ -50,6 +51,7 @@ async function change(bookId,book){
  await db.doc('libraryLoansV1/test').set({ownerUid:owner,bookId:'b'});
  await events.loan({data:{after:{data:()=>({kind:'loanRequest',loanId:'test'})}}});
  assert.notEqual((await list()).head,loanBefore.head);
+ await measureTraffic();
  const before=await link.get();await link.update({collections:['wishlist']});
  const now=await list();assert.notEqual(now.grant,first.grant);
  await assert.rejects(()=>fetchSince(first),e=>e.code==='permission-denied');
@@ -60,3 +62,60 @@ async function change(bookId,book){
  await assert.rejects(()=>fetchSince(now),e=>e.code==='permission-denied');
  console.log('PASS shared grants, unchanged sessions, late delivery, loan markers, deletion, permission change and revocation');
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>deleteApp(app));
+
+// Count admin SDK document results (minimum one per query) at the emulator.
+// This is a repeatable regression budget, not a production billing estimate.
+async function measureTraffic(){
+ for(const uid of [owner,guest]){
+  await db.doc('subscriptionEntitlements/'+uid).set({store:'ttc-beta',environment:'production',source:'billing',plan:'lifetime',revoked:false});
+  await db.doc('users/'+uid+'/preferences/library').set({libraryName:'Test'});
+ }
+ for(let block=0;block<700;block+=350){
+  const batch=db.batch();
+  for(let i=block;i<block+350;i++)batch.set(books.doc('book-'+String(i).padStart(3,'0')),{title:'Book '+i,owned:true});
+  await batch.commit();
+ }
+ let reads=0,bookDocs=0;
+ const count=async (read,isBooks)=>{
+  const snap=await read;reads+=Math.max(1,snap.size??1);
+  if(isBooks)bookDocs+=snap.size??1;
+  return snap;
+ };
+ const isBook=ref=>ref.path?.startsWith('users/'+owner+'/books/');
+ const wrap=(q,isBooks=false)=>({
+  doc:id=>wrap(q.doc(id),isBooks),where:(...args)=>wrap(q.where(...args),isBooks),
+  orderBy:(...args)=>wrap(q.orderBy(...args),isBooks),limit:n=>wrap(q.limit(n),isBooks),
+  startAfter:x=>wrap(q.startAfter(x),isBooks),get:()=>count(q.get(),isBooks),raw:q,isBooks
+ });
+ const metered={doc:path=>wrap(db.doc(path)),collection:path=>wrap(db.collection(path),path===books.path),
+  runTransaction:fn=>db.runTransaction(tx=>fn({get:r=>count(tx.get(r.raw||r),r.isBooks||isBook(r.raw||r))}))};
+ const params={...options,db:metered,readSubscriptionAccess:subscriptionAccessReader(metered)};
+ const access=profileConnections(params),read=connectionHandler(params);
+ const renew=async smart=>(await access(request(guest,{action:'list',...(smart?{sharedSync:1}:{})}))).connections[0];
+ const page=fields=>read(request(guest,{action:'view',id,...fields}));
+ // Replay one observed 10-minute trace from the old client's virtual clock.
+ for(let step=0;step<40;step++){
+  await renew(false);
+  let cursor=null;
+  do{const response=await page({cursor});cursor=response.nextCursor}while(step%5===0&&cursor);
+ }
+ const baseline={reads,bookDocs};
+ assert.ok(baseline.bookDocs>=6560);
+ reads=bookDocs=0;
+ let prior;
+ for(let i=0;i<10;i++){
+  const next=(await renew(true)).sync;
+  if(prior)assert.deepEqual(next,prior);
+  prior=next;
+ }
+ const warm={reads,bookDocs};
+ assert.equal(bookDocs,0);assert.ok(reads<=80);
+ await change('book-649',{title:'Edited book',owned:true});
+ reads=bookDocs=0;
+ const current=(await renew(true)).sync;
+ assert.notEqual(current.head,prior.head);
+ const response=await page({grant:prior.grant,after:prior.at});
+ assert.equal(response.books.length,1);assert.equal(response.books[0].title,'Edited book');
+ assert.equal(bookDocs,1);
+ console.log('SHARING_READ_TEST',JSON.stringify({baseline,warm,oneEdit:{reads,bookDocs}}));
+}

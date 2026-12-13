@@ -1154,13 +1154,12 @@ dialog[data-book-details] :is(.insurance-evidence,.reading-history-card) p{margi
 .book-rating-line .book-chevron{display:flex;align-items:center;justify-content:center;height:21px;font-family:Arial,sans-serif;font-size:22px;line-height:1}
 .book-rating-line .completed-date{line-height:1.2}
 .book-info>.collection-pill-group{clear:both}
-.book-info>.collection-pill-group .book-badge{padding:3px 5px;font-size:clamp(10px,2.94vw,12px)}
+.collection-pill-group .book-badge{padding:3px 5px;font-size:clamp(10px,2.94vw,12px)}
 .book-info>.collection-pill-group .collection-pill-row{gap:3px}
 .book-rating-line>.stars .star-strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;width:min(100%,103px);max-width:100%}
 .book-rating-line>.stars .star-shape{width:100%;min-width:0;height:auto;aspect-ratio:1}
 :is(.book-info,.connected-book summary) :is(.shared-author-match,.shared-book-match) svg{width:16px;height:16px}
 :is(.book-info,.connected-book summary) small{font-size:.82rem;line-height:1.22}
-.connected-book summary .book-badge{font-size:.72rem;padding:2px 5px}
 :is(#app,dialog) .book-info>.thought-bubble{float:right;display:inline-flex;align-items:center;justify-content:center;width:32px;height:30px;min-height:30px!important;background:none!important;border:none!important;box-shadow:none!important;margin:0 0 2px 3px!important;padding:2px!important}
 :is(#app,dialog) .book-info>.thought-bubble{color:var(--ttc-card-foreground,var(--ink))!important}
 .thought-bubble svg{width:16px;height:16px}
@@ -1176,15 +1175,24 @@ dialog.thoughts-dialog .thoughts-heading button{color:inherit!important;backgrou
 .thoughts-art :is(.cover-wrap,.coverlarge,.cover,.cover-fallback){width:100%!important;height:100%!important;max-width:100%}
 dialog.thoughts-dialog .thoughts-summary h3{padding:0;background:none;color:inherit;font:700 1.31rem/1.2 Georgia,serif;text-align:left;margin:0}
 .thoughts-summary p{margin:4px 0 9px}
-.thoughts-summary .book-badge{font-size:.76rem}
 .thoughts-body blockquote{margin:14px 1px 5px;font:1.06rem/1.45 Georgia,serif;white-space:pre-wrap;overflow-wrap:anywhere}
 [data-book-thoughts] dd{white-space:pre-wrap;overflow-wrap:anywhere}
 #app .book .completed-date{flex:none;width:max-content;max-width:none;white-space:nowrap;font-size:clamp(10px,3.15vw,.82rem)}
 .connected-book[open]>summary .book-chevron{transform:rotate(90deg)}
 
 .book-symbol{width:1.16em;height:1.16em;display:inline-block;vertical-align:-.18em;flex:none;margin-right:4px}
-.pill.book-badge.activity-badge:not(.collectible-pill){background:linear-gradient(to right,#fff0a1 0 var(--book-percent),white var(--book-percent) 100%)!important;color:black!important;box-shadow:inset 0 0 0 1px #c5ad55}
-.book-badge.activity-badge small{display:inline!important;color:inherit!important;font:400 .94em/1.2 Arial,sans-serif!important;margin-left:4px}
+.reading-tag{display:flex;align-items:center;max-width:100%;margin-top:3px}
+.reading-tag>.pill{margin:0}
+.pill.book-badge.activity-badge:not(.collectible-pill){
+ display:inline-flex;flex-direction:row;align-items:center;justify-content:center;
+ font:600 clamp(10px,2.94vw,12px)/1.2 system-ui,sans-serif;
+ padding:3px 5px;white-space:nowrap;letter-spacing:normal;text-transform:none;
+ background:linear-gradient(to right,#fff0a1 0 var(--book-percent),white var(--book-percent) 100%)!important;color:black!important;box-shadow:inset 0 0 0 1px #c5ad55}
+.book-badge.activity-badge small{display:inline!important;color:inherit!important;font:400 .94em/1.2 Arial,sans-serif!important;margin:0 0 0 4px;opacity:1;min-height:0;overflow:visible}
+.organization-books:has(.reading-tag){grid-template-columns:repeat(auto-fill,minmax(116px,1fr))}
+.organization-books .dash-book>.reading-tag{display:flex;overflow:visible}
+:is(#app,dialog) .ttc-shelf-covers .ttc-shelf-book:has(.reading-tag){max-width:118px;padding-inline:0!important}
+.daily-results .reading-tag{justify-content:center}
 
 [data-home-row][hidden],[data-slider-section][hidden]{display:none!important}
 .dash-shelf .dash-book>.slider-progress{height:17px;width:100%;display:flex;align-items:center;color:var(--green);flex:none;margin:0 0 4px}

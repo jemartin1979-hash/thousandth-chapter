@@ -51,7 +51,7 @@ for(const engine of [chromium,webkit]){
   assert.equal(await field('replacementValue').isDisabled(),!valuation);
   assert.equal(await form.locator('[data-insurance-edit]').isVisible(),valuation);
  };
- const submit=async()=>{await answer('Still Listening');await log.waitFor({state:'detached'})};
+ const submit=async()=>{await answer('Still Reading');await log.waitFor({state:'detached'})};
  await open();
  await field('listeningPercent').fill('50');
  assert.deepEqual(await position(),['','','50']);
@@ -80,7 +80,7 @@ for(const engine of [chromium,webkit]){
  assert.deepEqual(await position(),['2','2','50']);
  await verifyLiveProgress(log);
  await field('listeningMins').fill('245');
- await answer('Still Listening');assert.ok(await log.isVisible());
+ await answer('Still Reading');assert.ok(await log.isVisible());
  await field('listeningMins').fill('122');await field('listeningMins').blur();
  assert.deepEqual(await position(),['2','2','50']);
  await submit();

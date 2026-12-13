@@ -9,7 +9,7 @@
 .v122-stat strong{font-size:1.3rem;overflow-wrap:anywhere}.v122-stat small{font-size:.76rem}
 .v122-group{margin:12px 0;padding:12px;border:1px solid var(--gold);border-radius:12px}
 .v122-group h3{margin:0 0 8px}.v122-book{display:inline-flex;align-items:center;text-align:left;gap:8px;max-width:100%;min-width:180px;margin:4px;padding:8px;border-radius:10px}
-.v122-book img{width:34px;height:50px;object-fit:cover}.v122-book span{display:flex;flex-direction:column}.v122-book small{font-size:.75rem;opacity:.75}
+.v122-book img{width:34px;height:50px;object-fit:cover}.v122-book>span{display:flex;flex-direction:column}.v122-book small{font-size:.75rem;opacity:.75}
 .v122-shelf{display:flex;flex-wrap:wrap;gap:6px}.v122-bars{display:grid;gap:8px}
 .v122-bar{display:grid;grid-template-columns:minmax(75px,1fr) minmax(70px,2fr) 32px;gap:8px;align-items:center;font-size:.85rem}
 .v122-bar div{height:9px;background:var(--card);border-radius:6px;overflow:hidden;border:1px solid var(--gold)}
@@ -73,3 +73,6 @@ dialog.rank-all[open]{display:flex;flex-direction:column;gap:8px;max-height:84dv
 .rank-all .rank-results{overflow:auto;min-height:0;flex:0 1 auto;overscroll-behavior:contain}
 dialog.rank-full-name{position:fixed;inset:auto 0 auto 0;margin:0 auto;width:fit-content;max-width:86vw;max-height:75vh;border-radius:10px;padding:12px;overflow-wrap:anywhere;box-shadow:0 3px 18px #0004}
 .rank-full-name::backdrop{background:transparent}
+
+.v122-shelf:has(.reading-tag){grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
+.v122-shelf:has(.reading-tag) .v122-shelf-book{height:auto;min-height:174px}

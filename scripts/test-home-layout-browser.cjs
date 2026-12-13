@@ -86,13 +86,13 @@ for(const engine of [chromium,webkit]){
    assert.equal(await log.locator('.daily-results button').count(),0);
    await log.locator('input[type=search]').fill('Sample');await log.locator('.daily-results button').click();
   }else await answer('Yes');
-  assert.deepEqual(await log.locator('.daily-actions button').allTextContents(),['Still Listening','Finished','Did Not Finish']);
+  assert.deepEqual(await log.locator('.daily-actions button').allTextContents(),['Still Reading','Finished','Did Not Finish']);
   const date=log.locator('input[type=date]');
   assert.equal(await date.inputValue(),dates[index]);
   assert.equal(await date.getAttribute('max'),dates[6]);
   if(index!==4){await cancel();continue}
   await date.fill(dates[3]);await log.locator('[name=listeningPercent]').fill('17');
-  await log.getByRole('button',{name:'Still Listening',exact:true}).click();
+  await log.getByRole('button',{name:'Still Reading',exact:true}).click();
   await log.waitFor({state:'detached'});
   assert.deepEqual(await page.evaluate(()=>Object.keys(books[0].readings[0].daily)),[dates[3]]);
   assert.equal(await page.evaluate(()=>settings.readingAnswers[today()]),undefined);

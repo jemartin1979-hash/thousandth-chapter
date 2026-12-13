@@ -9,7 +9,11 @@ const ctx=vm.createContext({known,money,esc,clone:structuredClone,URL,TextEncode
  physical:()=>rows,total:(rows,key)=>rows.reduce((n,b)=>n+(known(b[key])?Number(b[key]):0),0),
  downloadFile:(name,data,type)=>{download={name,data,type}},$:()=>null,alert:message=>{throw Error(message)},
  requestAnimationFrame:callback=>callback(),editBook:(...args)=>{edited=args},settings:{libraryName:'Private Library'},books:[]});
-vm.runInContext(block,ctx);
+const badges=[source.match(/^const media=.*$/m)[0],
+ source.slice(source.indexOf('function bookCompletionPercent('),source.indexOf('function homeBookProgress(')),
+ source.slice(source.indexOf('const badgeSymbols='),source.indexOf('function bookCollectionPills('))].join('\n');
+vm.runInContext(badges+'\n'+block,ctx);
+assert.match(ctx.insuranceBookRows([{id:'reading',status:'Reading',currentPage:90,pages:150}]),/>Reading<small>60%/);
 const previous={id:'one',replacementValue:'20',cover:'preserve-cover',signaturePhoto:'preserve-signature'};
 const next={...previous,replacementValue:'25'};
 ctx.recordInsuranceValuation(previous,next,'2026-12-09T20:00:00Z');

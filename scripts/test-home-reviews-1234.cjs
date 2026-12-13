@@ -32,7 +32,7 @@ test('Review stays separate, handles long text literally and restores focus',()=
  close.onclick();assert.equal(focus,1);assert.ok(dialog.removed);
  assert.doesNotMatch(ctx.bookRow({...book,notes:'  '}),/thought-bubble/);
 });
-test('Reading and listening share a slider with independent bars. Empty selections recover',()=>{
+test('Print and audio share a Reading slider with independent bars. Empty selections recover',()=>{
  const {ctx,label,shelf,el}=setup();
  ctx.populateHomeShelves();
  assert.equal(label.textContent,'Currently Reading');
@@ -55,6 +55,16 @@ test('Reading and listening share a slider with independent bars. Empty selectio
  assert.match(ctx.connectedBookRow({readingStatus:true,format:'Paperback'}),/>Reading<\/span>/);
  assert.match(ctx.collectionPill('Currently Reading'),/>Reading<\/span>/);
  assert.match(ctx.collectionPill('Currently Listening'),/>Reading<\/span>/);
+ assert.match(ctx.collectionPill('Listening'),/>Reading<\/span>/);
+ assert.match(shelf.innerHTML,/aria-label="40% read"/);
+ assert.doesNotMatch(shelf.innerHTML,/listening|listened/i);
+ assert.match(ctx.connectedBookRow({sharedReading:true,format:'Audiobook'}),/>Reading<\/span>/);
+ assert.doesNotMatch(ctx.connectedBookRow({sharedReading:true,format:'Audiobook',listeningPercent:45}),/45%/);
+ const grant={id:'a',direction:'incoming',status:'accepted',collections:['owned']};
+ const projected={sharedReading:true,readingStatus:true,format:'Audiobook'};
+ assert.doesNotMatch(ctx.connectedBookRow(projected,[],grant),/activity-badge/);
+ grant.collections.push('readingStatus');
+ assert.match(ctx.connectedBookRow(projected,[],grant),/activity-badge/);
  assert.match(badges,/--book-percent:72%/);
  assert.match(badges,/--book-percent:40%/);
  assert.match(shelf.innerHTML,/width:40%/);assert.match(shelf.innerHTML,/width:72%/);

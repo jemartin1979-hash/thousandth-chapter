@@ -111,10 +111,11 @@
   }
   return {rows:seriesCandidates(group,items,own()),limited,message:''};
  }
- function card(b){return '<button type="button" class="v122-book" data-v122-book="'+safe(id(b))+'">'+(b.cover&&/^(https:\/\/|data:image\/(jpeg|png|webp);base64,)/i.test(b.cover)?'<img src="'+safe(b.cover)+'" loading="lazy" alt="">':'<span aria-hidden="true">▤</span>')+'<span><strong>'+safe(b.title||'Untitled')+'</strong><small>'+safe(b.author||'')+'</small></span></button>'}
+ const readingTag=b=>typeof compactReadingBadge==='function'?compactReadingBadge(b):'';
+ function card(b){return '<button type="button" class="v122-book" data-v122-book="'+safe(id(b))+'">'+(b.cover&&/^(https:\/\/|data:image\/(jpeg|png|webp);base64,)/i.test(b.cover)?'<img src="'+safe(b.cover)+'" loading="lazy" alt="">':'<span aria-hidden="true">▤</span>')+'<span><strong>'+safe(b.title||'Untitled')+'</strong><small>'+safe(b.author||'')+'</small>'+readingTag(b)+'</span></button>'}
  function shelfCard(b){
   const image=b.cover&&/^(https:\/\/|data:image\/(jpeg|png|webp);base64,)/i.test(b.cover)?'<img src="'+safe(b.cover)+'" alt="" loading="lazy">':'<span class="v122-shelf-fallback" aria-hidden="true">▤</span>';
-  return '<button type="button" class="v122-shelf-book" data-v122-book="'+safe(id(b))+'">'+image+'<strong>'+safe(b.title||'Untitled')+'</strong><small>'+safe(b.author||'')+'</small></button>';
+  return '<button type="button" class="v122-shelf-book" data-v122-book="'+safe(id(b))+'">'+image+'<strong>'+safe(b.title||'Untitled')+'</strong><small>'+safe(b.author||'')+'</small>'+readingTag(b)+'</button>';
  }
  function tabs(){return '<div class="v122-tabs" role="tablist">'+[['overview','Insights'],['duplicates','Duplicates'],['series','Series'],['shelves','Bookshelves'],['valuation','Valuation'],['catalog','Catalog Health'],['notifications','Notifications'],['drafts','Offline Drafts']].map(([k,v])=>'<button type="button" data-v122-tab="'+k+'">'+v+'</button>').join('')+'</div>'}
  function stat(label,value){return '<div class="v122-stat"><strong>'+safe(value)+'</strong><small>'+safe(label)+'</small></div>'}

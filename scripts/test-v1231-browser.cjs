@@ -173,6 +173,57 @@ for(const engine of [chromium,webkit]){
  assert.equal(await page.locator('#healthScope,#healthCategory').count(),0);
  await page.check('#healthOnlyMissing');
  assert.ok(await page.isChecked('#healthOnlyMissing'));
+ // Older library records should benefit without being edited or re-saved.
+ await page.addScriptTag({path:'v122-intelligence.js'});
+ const review=async(rows,free=false)=>page.evaluate(({rows,free})=>{
+  const app=document.getElementById('app');app.replaceChildren();
+  mobileAccess=free?{mode:'free',owner:cloudUser.uid}:null;
+  healthField='';healthOnlyMissing=false;
+  books=rows.map(b=>({id:b.title,author:'Reader',published:'2024',cover:'cover.jpg',owned:true,genre:'History',readings:[],...b}));
+  const before=JSON.stringify(books);
+  healthPanel();
+  if(!free){
+   TTCCollectionIntelligence.panel();
+   const rail=document.createElement('div');app.append(rail);
+   TTCCollectionIntelligence.mount(document.getElementById('collectionIntelligencePage'),rail);
+   const picker=rail.querySelector('select');picker.value='catalog';picker.dispatchEvent(new Event('change'));
+  }
+  if(JSON.stringify(books)!==before)throw Error('Review changed a stored book');
+ },{rows,free});
+ const audio={title:'Audio',format:'Audiobook'},print={title:'Print',format:'Paperback'};
+ const auditRow=label=>page.locator('#healthGroups .audit-row').filter({has:page.getByText(label,{exact:true})});
+ const catalogISBN=()=>page.locator('.v122-stat').filter({hasText:'Missing ISBN'}).locator('strong').textContent();
+ const digital=[audio,{title:'Kindle',format:'Kindle eBook',edition:'Revised'},
+  {title:'Amazon',format:'eBook',digitalPlatform:'Kindle Unlimited',edition:'Revised'},
+  {title:'ASIN',format:'eBook',asin:'B012345678',edition:'Revised'}];
+ await review(digital);
+ assert.match(await page.locator('#healthTotals').innerText(),/100% core details complete/);
+ assert.equal(await auditRow('Valid ISBN').count(),0);
+ assert.equal(await auditRow('Edition').locator('.audit-count').textContent(),'0 missing ›');
+ assert.equal(await catalogISBN(),'0');
+ assert.equal(await page.locator('.v122-content [data-v122-book]').count(),0);
+ await review([...digital,print,{title:'Invalid',format:'Audiobook',isbn:'9780306406158'},
+  {title:'Valid',format:'Audiobook',isbn:'9780306406157'},
+  {title:'Exempt',format:'Hardcover',noISBN:true,edition:'First'}]);
+ // Four details for each of five exempt copies, five for each other copy. Two ISBNs need attention.
+ assert.match(await page.locator('#healthTotals').innerText(),/94% core details complete/);
+ assert.equal(await catalogISBN(),'1');
+ await page.locator('[data-v122-picker]').selectOption('audit');
+ assert.equal(await auditRow('Valid ISBN').locator('.audit-count').textContent(),'2 to review ›');
+ await auditRow('Valid ISBN').click();
+ const resultIDs=()=>page.locator('#healthResults [data-book]').evaluateAll(els=>els.map(el=>el.dataset.book));
+ assert.deepEqual(await resultIDs(),['Print','Invalid']);
+ await auditRow('Edition').click();
+ assert.deepEqual(await resultIDs(),['Print']);
+ await review([audio,{title:'Invalid',format:'Audiobook',isbn:'9780306406158'}]);
+ assert.equal(await auditRow('Valid ISBN').locator('.audit-count').textContent(),'1 invalid ›');
+ assert.equal(await auditRow('Edition').count(),0);
+ assert.equal(await catalogISBN(),'0');
+ await review(digital,true);
+ assert.match(await page.locator('#app').innerText(),/100% core details complete/);
+ assert.equal(await page.locator('[data-free-fix]').count(),0);
+ await review([audio,print],true);
+ assert.match(await page.locator('[data-free-fix]').innerText(),/Print · Valid ISBN/);
  assert.deepEqual(errors,[]);
  console.log('PASS',engine.name(),'goals, audiobook log, all-record health, compact layout');
  }finally{await browser.close()}

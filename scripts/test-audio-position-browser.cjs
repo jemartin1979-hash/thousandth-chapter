@@ -67,6 +67,13 @@ for(const engine of [chromium,webkit]){
    assert.ok(metrics.padding<=8&&metrics.font>=16&&metrics.height>=40,selector+' should stay compact and readable '+JSON.stringify(metrics));
   }
  };
+ const checkIdentifierControls=async(optional,audio)=>{
+  assert.equal(await form.locator('label[for="f-isbn"]').textContent(),optional?'ISBN (Optional)':'ISBN');
+  assert.equal(await form.locator('label[for="f-edition"]').textContent(),audio?'Edition (Optional)':'Edition');
+  assert.equal(await field('noISBN').isVisible(),!optional);
+  assert.equal(await field('noISBN').isChecked(),false);
+  assert.equal(await field('isbn').isEnabled(),true);
+ };
  const submit=async()=>{await answer('Still Reading');await log.waitFor({state:'detached'})};
  await open();
  await field('listeningPercent').fill('50');
@@ -74,6 +81,7 @@ for(const engine of [chromium,webkit]){
  await submit();
  await page.evaluate(()=>{books[0].pages=350;books[0].currentPage=100});
  await edit();
+ await checkIdentifierControls(true,true);
  for(const name of ['pages','currentPage'])assert.equal(await field(name).isVisible(),false);
  await prices(true,false);
  await field('price').fill('12.50');
@@ -86,6 +94,8 @@ for(const engine of [chromium,webkit]){
  const details=()=>page.locator('.book-detail-list').innerText();
  assert.match(await details(),/Reading Progress/);
  assert.match(await details(),/Purchase Price/);
+ assert.doesNotMatch(await details(),/No ISBN Issued/);
+ assert.equal(await page.evaluate(()=>books[0].noISBN),false);
  assert.doesNotMatch(await details(),/Replacement Cost|Market Value|Original Retail Price/);
  assert.equal(await page.locator('.insurance-evidence').count(),0);
  assert.match(await details(),/2 hr 2 min · 50%/);assert.match(await details(),/4 hr 4 min/);
@@ -110,6 +120,7 @@ for(const engine of [chromium,webkit]){
  for(const format of ['Paperback','eBook','Kindle eBook']){
   await field('format').selectOption({label:format});
   await prices(true,format==='Paperback');
+  await checkIdentifierControls(format==='Kindle eBook',false);
   for(const name of ['pages','currentPage'])assert.ok(await field(name).isVisible());
   for(const name of ['durationHours','durationMins','listeningHours','listeningMins','narrator','listeningPercent'])assert.ok(await field(name).isDisabled()&&!await field(name).isVisible());
  }
@@ -146,6 +157,20 @@ for(const engine of [chromium,webkit]){
   !libraryCsv(books).includes('Private Shelf')&&!libraryCsv(books).includes('19.99')));
  await page.evaluate(()=>{closeModal();editBook(null,{format:'Paperback',language:'English'})});
  await checkEditorSpacing();
+ await checkIdentifierControls(false,false);
+ await field('noISBN').check();
+ await field('format').selectOption({label:'Audiobook'});
+ assert.ok(await field('noISBN').isVisible()&&await field('isbn').isDisabled());
+ await field('noISBN').uncheck();
+ await checkIdentifierControls(true,true);
+ await field('isbn').fill('9780306406157');
+ await field('edition').fill('Unabridged');
+ await field('format').selectOption({label:'eBook'});
+ await field('digitalPlatform').fill('Kindle+');await checkIdentifierControls(true,false);
+ await field('digitalPlatform').fill('Kobo');await checkIdentifierControls(false,false);
+ await field('asin').fill('B012345678');await checkIdentifierControls(true,false);
+ await field('format').selectOption({label:'Hardcover'});await checkIdentifierControls(false,false);
+ assert.deepEqual(await values('isbn','edition'),['9780306406157','Unabridged']);
  assert.deepEqual(errors,[]);
  console.log('PASS',engine.name(),'Reading Progress updates in both directions before blur, validation, saved log, details and format switching');
  }finally{await browser.close()}

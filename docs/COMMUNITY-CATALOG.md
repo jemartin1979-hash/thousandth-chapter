@@ -4,7 +4,11 @@ This work pairs the app changes in `fix/isbn-cover-recovery` with the Firebase f
 
 ## Library Score
 
-Keep the five scoring fields: **Title, Author(s), Valid ISBN, Genre / Categories, and Format**. Reading Status remains optional and does not affect that score. Completeness scoring and evidence used to identify a book are separate decisions.
+Collection Health scores **Title, Author(s), Publication Date, Cover Photo** and **Valid ISBN** when applicable. Edition and Reading Status are outside the score.
+
+- Skip blank ISBNs for audiobooks, Kindle and Amazon eBooks, and eBooks with a ten-character alphanumeric ASIN. Skip blank Edition in audiobook field review. Other eBooks and print books retain the manual ISBN exemption.
+- Check a supplied ISBN even on a format that permits a blank one. An ASIN signals the platform and stays in its own field. Its shape alone cannot verify a title.
+- Apply these rules when reviewing existing and new records. Keep the reader’s explicit “No ISBN Issued” setting independent. Never infer the absence of an ISBN from a publisher name or ISBN prefix. Catalog identification and linking continue to use the original metadata.
 
 ## Agreed Add-Book Flow
 

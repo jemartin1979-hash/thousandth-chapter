@@ -43,7 +43,7 @@ for(const engine of [chromium,webkit]){
 
  const dragHome=async(from,to,hold)=>{
   const x=await page.locator(from).boundingBox();await page.mouse.move(x.x+x.width/2,x.y+18);await page.mouse.down();
-  if(hold)await page.locator('.home-order-bar').waitFor();
+  if(hold)await page.locator(from+'.order-held').waitFor();
   const y=await page.locator(to).boundingBox();await page.mouse.move(y.x+y.width/2,y.y+20,{steps:6});await page.mouse.up();
  };
  assert.equal(await dash.locator(':scope > [data-home-tile]').count(),3);
@@ -55,6 +55,8 @@ for(const engine of [chromium,webkit]){
  assert.deepEqual(await tileOrder(),['physical','tbr','wishlist']);
  await dragHome('[data-home-row="0"]','[data-home-row="1"]',true);
  await dragHome('[data-home-tile=physical]','[data-home-tile=tbr]',false);
+ assert.deepEqual(await tileOrder(),['physical','tbr','wishlist'],'a new drag requires a new hold even in edit mode');
+ await dragHome('[data-home-tile=physical]','[data-home-tile=tbr]',true);
  await dash.locator('[data-save]').click();
  assert.deepEqual(await page.evaluate(()=>settings.homeRows.map(r=>r.kind)),['recent','reading']);
  assert.deepEqual(await tileOrder(),['tbr','physical','wishlist']);

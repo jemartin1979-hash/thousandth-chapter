@@ -431,6 +431,7 @@ function bindHomeOrder(root){
   document.removeEventListener('visibilitychange',hide);
   if(d.frame!=null)cancelAnimationFrame(d.frame);
   if(d.id!=null&&root.hasPointerCapture?.(d.id))root.releasePointerCapture(d.id);
+  d.el.classList.remove('order-held');
   d.target?.classList.remove('drop-before','drop-after');
   if(d.slot){
    d.slot.remove();d.el.classList.remove('order-moving');
@@ -564,12 +565,12 @@ function bindHomeOrder(root){
  }
  function mouseUp(e){if(e.button===0&&drag&&drag.touchId==null)drop()}
  function pointerUp(e){if(drag?.id===e.pointerId&&drag.touchId==null)drop()}
- function pointerCancel(e){if(drag?.id===e.pointerId&&drag.touchId==null)end()}
+ function pointerCancel(e){if(drag?.id===e.pointerId&&(!drag.held||drag.touchId==null))end()}
  function hide(){if(document.hidden)end()}
  function begin(el,point,id){
   if(!el||drag||saving||!valid())return;
   const box=el.getBoundingClientRect(),x=point.clientX,y=point.clientY;
-  const d=drag={el,id,x,y,startX:x,startY:y,grabX:x-box.left,grabY:y-box.top};
+  const d=drag={el,id,x,y,startX:x,startY:y,grabX:x-box.left,grabY:y-box.top,startScroll:scroll.scrollTop};
   suppress=false;
   window.addEventListener('pointermove',pointerMove,true);
   window.addEventListener('pointerup',pointerUp,true);
@@ -579,11 +580,13 @@ function bindHomeOrder(root){
   document.addEventListener('visibilitychange',hide);
   const hold=()=>{
    if(drag!==d)return;
-   if(!valid()||saving)return end();
+   if(!valid()||saving||Math.abs(scroll.scrollTop-d.startScroll)>1)return end();
    start(el);suppress=true;d.held=true;
+   el.classList.add('order-held');
    if(id!=null)try{root.setPointerCapture(id)}catch{}
   };
-  if(bar)hold();else timer=setTimeout(hold,480);
+  // Editing persists across gestures. Permission to drag lasts for one hold.
+  timer=setTimeout(hold,480);
  }
  root.addEventListener('pointerdown',e=>{
   if(!e.isPrimary||e.button!==0)return;
@@ -597,7 +600,7 @@ function bindHomeOrder(root){
  // Keep the original touch as the owner, even if a WebView cancels pointer
  // capture when the finger crosses the scroll shell. Normal swipes stay native.
  root.addEventListener('touchstart',e=>{
-  if(e.touches.length!==1)return;
+  if(e.touches.length!==1)return end();
   const touch=e.changedTouches[0];
   if(!drag)begin(itemAt(e),touch,null);
   if(drag&&drag.touchId==null)drag.touchId=touch.identifier;
@@ -605,7 +608,8 @@ function bindHomeOrder(root){
  function finger(e){return drag?.touchId!=null&&Array.from(e.changedTouches).find(t=>t.identifier===drag.touchId)}
  root.addEventListener('touchmove',e=>{
   const point=finger(e);if(!point)return;
-  if(drag.held&&e.cancelable)e.preventDefault();
+  if(e.touches.length!==1||!e.cancelable)return end();
+  if(drag.held)e.preventDefault();
   track(point);
  },{passive:false,capture:true});
  root.addEventListener('touchend',e=>{

@@ -41,13 +41,17 @@ async function exercise(browser,platform){
   const send=(type,x,y)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:x==null?[]:[{x,y,id:10}]});
   const move=(x,y)=>touch?send('touchMove',x,y):page.mouse.move(x,y);
   const up=()=>touch?send('touchEnd'):page.mouse.up();
-  const press=async selector=>{
+  const down=async selector=>{
    const item=page.locator(selector);
    await item.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
    const box=await item.boundingBox(),x=Math.round(box.x+box.width/2),y=Math.round(box.y+box.height/2);
    if(touch)await send('touchStart',x,y);
    else{await page.mouse.move(x,y);await page.mouse.down()}
-   await page.locator(selector+'.order-selected').waitFor();
+   return {x,y};
+  };
+  const press=async selector=>{
+   await down(selector);
+   await page.locator(selector+'.order-held').waitFor();
   };
   const scrollTop=()=>page.evaluate(()=>homeScroll.scrollTop);
   const still=async()=>{
@@ -56,7 +60,7 @@ async function exercise(browser,platform){
    assert.ok(Math.abs(a-await scrollTop())<=1,'scroll continued without an edge hold');
   };
   const clear=async()=>{
-   await page.waitForFunction(()=>!document.querySelector('.home-order-slot,.order-moving,.drop-before,.drop-after'));
+   await page.waitForFunction(()=>!document.querySelector('.order-held,.home-order-slot,.order-moving,.drop-before,.drop-after'));
    await still();
   };
   const tile='[data-home-tile=physical]',slider='[data-home-row="1"]',goal='[data-summary=physical]';
@@ -77,6 +81,26 @@ async function exercise(browser,platform){
   await up();await clear();
   assert.equal((await order()).at(-1),'t:physical');
   await page.locator('[data-undo]').click();assert.deepEqual(await order(),original);
+  // Shaking and selection must not turn an ordinary swipe into a drag.
+  // Pause mid-swipe past the hold delay, then move again before letting go.
+  if(touch){
+   for(const selector of [tile,goal,'[data-summary=streak]',slider]){
+    const {x,y}=await down(selector),before=await scrollTop();
+    const direction=before>220?1:-1;
+    await move(x,y+direction*28);
+    await move(x,y+direction*75);
+    await page.waitForTimeout(550);
+    await move(x,y+direction*100);
+    await page.waitForTimeout(120);
+    const after=await scrollTop();
+    assert.ok((before-after)*direction>25,selector+' must allow native page scrolling during layout editing: '+before+' to '+after);
+    assert.equal(await page.locator('.order-held,.order-moving,.home-order-slot').count(),0,selector+' swipe must not lift a feature');
+    await up();await clear();
+    assert.deepEqual(await order(),original);
+    assert.ok(await page.locator('[data-undo]').isDisabled(),'scrolling must not create an undo step');
+    assert.ok(await page.locator('.home-order-bar').isVisible());
+   }
+  }
   await press(slider);await move(190,2);await page.waitForFunction(()=>homeScroll.scrollTop===0);
   await up();await clear();assert.equal((await order())[0],'s:1');
   await page.locator('[data-undo]').click();
@@ -84,11 +108,13 @@ async function exercise(browser,platform){
   else{
    // Inject cancellation separately from the automation driver's mouse,
    // which cannot emulate a hardware release outside a blurred WebView.
-   await page.locator(goal).evaluate(el=>{
+   await page.locator(goal).evaluate(async el=>{
     el.scrollIntoView({block:'center',behavior:'instant'});
     const r=el.getBoundingClientRect();
     const fire=(name,x,y)=>el.dispatchEvent(new PointerEvent(name,{bubbles:true,pointerId:42,isPrimary:true,button:0,buttons:1,clientX:x,clientY:y}));
-    fire('pointerdown',r.left+r.width/2,r.top+r.height/2);fire('pointermove',180,741);
+    fire('pointerdown',r.left+r.width/2,r.top+r.height/2);
+    await new Promise(resolve=>setTimeout(resolve,550));
+    fire('pointermove',180,741);
    });
   }
   await page.waitForFunction(()=>homeScroll.scrollTop>140);

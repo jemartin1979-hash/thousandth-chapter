@@ -60,6 +60,14 @@ for(const engine of [chromium,webkit]){
   assert.ok(aligned,'Account header and status sizes at '+width);
  }
  await page.setViewportSize({width:360,height:800});
+ const sample=await page.evaluate(()=>{
+  const prior=settings.homeTiles;settings.homeTiles=['streak'];
+  const tile=homeReadingStreak();settings.homeTiles=prior;
+  return {tile,icons:[0,1,2,4,7,14,29,30,365].map(streakIcon),paper:homeBookProgress({format:'Paperback',pages:200,currentPage:50}),audio:homeBookProgress({format:'Audiobook',listeningPercent:62}),unknown:homeBookProgress({currentPage:10})};
+ });
+ assert.match(sample.tile,/Reading Streak/);
+ assert.deepEqual(sample.icons,['☹️','🌱','📖','⭐','🔥','🔥🔥','🔥🔥','🔥🔥🔥','🔥🔥🔥']);
+ assert.match(sample.paper,/width:25%/);assert.match(sample.audio,/width:62%/);assert.equal(sample.unknown,'');
  const badges=await page.evaluate(()=>{
   const node=document.createElement('div');document.body.append(node);
   const labels=['Owned','Physical','Hardcover','Paperback','Mass market paperback','Audiobook','eBook','Kindle eBook','Other','Read','Currently Reading','Borrowed','Book Club','TBR','Wishlist','Lendable'];

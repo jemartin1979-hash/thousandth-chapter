@@ -1006,3 +1006,12 @@ dialog[data-book-details] :is(.insurance-evidence,.reading-history-card) p{margi
 .beta-member-profile .member-heading{display:flex;align-items:flex-start;gap:4px;line-height:20px}
 .beta-member-profile .member-heading>strong{flex:1;min-width:0;overflow-wrap:anywhere}
 #app .beta-access .member-heading .beta-plan-label[data-account-plan]{flex:none;margin:0 0 0 auto;height:20px;max-height:20px;padding:0 4px;gap:2px;font-size:11px}
+
+#app .classic-dashboard>.home-streak{width:100%;box-sizing:border-box;margin:0}
+.home-streak .row{display:flex;justify-content:space-between;align-items:center;gap:4px;margin:0;flex-wrap:wrap}
+.home-streak button{width:auto;margin:0}
+.home-streak .streak-week{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font:bold .83rem system-ui;margin:5px 0}
+.streak-week b{display:grid;place-items:center;margin:2px auto 0;width:1.5em;height:1.5em;border-radius:50%;background:var(--line)}
+.streak-week b.done{color:white;background:#347441}
+.dash-shelf .dash-book>.home-book-progress{display:block;width:100%;height:6px;flex:none;border-radius:6px;overflow:hidden;margin:3px 0;background:#d9d6dc}
+.home-book-progress>i{display:block;height:100%;background:var(--green);border-radius:inherit}

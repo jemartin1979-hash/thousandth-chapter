@@ -61,3 +61,38 @@ test('catalog checks server access before looking up an ISBN or reading private 
  assert.equal((await proposal()).status,'underReview');
  assert.ok(reads.includes('users/tester/books/book'));
 });
+
+test('owner reviews a public starter once, scoped submissions stay private and can be found after verification',async()=>{
+ const data=new Map(),auth={uid:'u',token:{email_verified:true}};
+ let consent={},owner=false;
+ const snapshot=k=>({id:k.split('/').pop(),data:()=>data.get(k)});
+ const db={
+  doc:path=>({get:async()=>({data:()=>path.includes('/books/')?privateBook:path.includes('preferences/')?consent:{enabled:true}})}),
+  collection:name=>({
+   doc:id=>{const k=name+'/'+id;return {k,get:async()=>snapshot(k),create:async v=>{if(data.has(k))throw {code:6};data.set(k,v)}}},
+   where:(field,op,value)=>{const docs=[...data.keys()].filter(k=>k.startsWith(name+'/')&&data.get(k)[field]===value).map(snapshot);
+    return {limit:()=>({get:async()=>({docs})}),count:()=>({get:async()=>({data:()=>({count:docs.length})})})}}
+  }),
+  runTransaction:fn=>fn({get:ref=>ref.get(),set:({k},v)=>data.set(k,{...data.get(k),...v}),update:({k},v)=>data.set(k,{...data.get(k),...v})})
+ };
+ const catalog=service({db,project:()=>'thousandth-chapter-dev',ownerCheck:()=>{if(!owner)throw Error('owner only')},fetcher:async()=>({ok:false}),readAccess:async()=>({canChangeBooks:true,premiumFeatures:['fullLookup','cloudBackupAndSync']}),HttpsError:class extends Error{constructor(code,msg){super(msg);this.code=code}}});
+ const review=(action,id)=>catalog.review({auth,data:{action,id}});
+ const propose=()=>catalog.proposeOwnBook({auth,data:{bookId:'b',expectedIsbn:isbn}});
+ await assert.rejects(review('list'),/owner only/);
+ await assert.rejects(review('queueStarter'),/owner only/);
+ await assert.rejects(propose(),{code:'failed-precondition'});
+ consent={selectedBook:'b',isbn};
+ assert.equal((await propose()).status,'underReview');
+ assert.equal((await propose()).status,'alreadySubmitted');
+ owner=true;await review('queueStarter');await review('queueStarter');
+ const list=await review('list');
+ assert.equal(list.items.length,2);assert.equal(list.verified,0);
+ const local=list.items.find(x=>x.record.isbn===isbn);
+ assert.deepEqual(local.record,bibliographic(privateBook));
+ await review('reject',local.id);
+ const first=list.items.find(x=>x.record.isbn==='9781982146702');
+ await review('verify',first.id);
+ assert.equal((await review('list')).verified,1);
+ assert.equal((await catalog.lookup({auth,data:{isbn:first.record.isbn}})).books[0].title,'The Great Gatsby');
+ await assert.rejects(review('reject',first.id),{code:'not-found'});
+});

@@ -91,20 +91,38 @@ function service({db,HttpsError,project,ownerCheck,readAccess,fetcher=fetch,now=
   const access=await readAccess(request);
   if(!access.premiumFeatures.includes('cloudBackupAndSync'))fail('permission-denied','Cloud contributions require Premium.');
   const [pref,snap]=await Promise.all([db.doc('users/'+uid+'/preferences/communityCatalog').get(),db.doc('users/'+uid+'/books/'+id).get()]);
-  if(pref.data()?.enabled!==true)fail('failed-precondition','Community catalog participation is not enabled.');
+  if(pref.data()?.enabled!==true&&pref.data()?.selectedBook!==id)fail('failed-precondition','Community catalog participation is not enabled.');
   const raw=snap.data(),record=bibliographic(raw);if(!record?.title||!record.author||raw.demo===true)return {status:'ineligible'};
+  if(request.data.expectedIsbn&&isbn13(request.data.expectedIsbn)!==record.isbn)fail('failed-precondition','Book changed. Refresh before contributing.');
+  if(pref.data()?.enabled!==true&&pref.data()?.isbn!==record.isbn)fail('failed-precondition','Confirm this edition first.');
   // Anonymous deduplication. No account, library, private record identifiers,
   // personal photographs, notes, ratings, history, or prices enter this collection.
   const digest=createHash('sha256').update(JSON.stringify(record)).digest('hex'),ref=reviews.doc(digest);
-  try{await ref.create({status:'underReview',record,createdAt:now()})}catch(e){if(e.code!==6&&e.code!=='already-exists')throw e}
+  try{await ref.create({status:'underReview',record,createdAt:now()})}catch(e){
+   if(e.code!==6&&e.code!=='already-exists')throw e;
+   return {status:'alreadySubmitted'};
+  }
   return {status:'underReview'};
  }
  async function review(request){
-  assertProject();await ownerCheck(request);const id=request.data?.id;
+  assertProject();await ownerCheck(request);
+  if(request.data?.action==='list'){
+   const [pending,total]=await Promise.all([reviews.where('status','==','underReview').limit(15).get(),editions.where('status','==','verified').count().get()]);
+   return {verified:total.data().count,items:pending.docs.map(d=>({id:d.id,record:bibliographic(d.data().record)})).filter(x=>x.record?.title&&x.record.author)};
+  }
+  if(request.data?.action==='queueStarter'){
+   // Public edition confirmed against the publisher, independent of any personal library.
+   const record={isbn:'9781982146702',title:'The Great Gatsby',author:'F. Scott Fitzgerald',format:'Mass market paperback',publisher:'Pocket Books',published:'2020-11-17'};
+   const id=createHash('sha256').update(JSON.stringify(record)).digest('hex');
+   try{await reviews.doc(id).create({record,status:'underReview',createdAt:now(),source:'https://www.simonandschuster.com/books/The-Great-Gatsby/F-Scott-Fitzgerald/9781982146702'})}
+   catch(e){if(e.code!==6&&e.code!=='already-exists')throw e;return {status:'alreadySubmitted'}}
+   return {status:'underReview'};
+  }
+  const id=request.data?.id;
   if(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id))fail('invalid-argument','Invalid catalog proposal.');
   const ref=reviews.doc(id),proposal=(await ref.get()).data();if(!proposal||proposal.status!=='underReview')fail('not-found','Review proposal unavailable.');
   const incoming=bibliographic(proposal.record);if(!incoming?.title||!incoming.author)fail('invalid-argument','Incomplete edition identity.');
-  if(request.data.action==='reject'){await ref.set({status:'rejected'},{merge:true});return {status:'rejected'}}
+  if(request.data.action==='reject'){await db.runTransaction(async tx=>{if((await tx.get(ref)).data()?.status!=='underReview')fail('failed-precondition','Proposal already reviewed.');tx.update(ref,{status:'rejected'})});return {status:'rejected'}}
   if(request.data.action!=='verify')fail('invalid-argument','Choose verify or reject.');
   const isbn=incoming.isbn,urls=[['openlibrary','https://openlibrary.org/api/books?bibkeys=ISBN:'+isbn+'&jscmd=data&format=json'],['google','https://www.googleapis.com/books/v1/volumes?q=isbn:'+isbn+'&maxResults=5']];
   const sources=await Promise.allSettled(urls.map(async ([provider,url])=>{

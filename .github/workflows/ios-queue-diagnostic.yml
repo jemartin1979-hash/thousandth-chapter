@@ -1,0 +1,26 @@
+name: Inspect beta build queues
+on:
+  push:
+    branches: ['diagnostics/macos-v1.23.4']
+    paths: ['.github/workflows/ios-queue-diagnostic.yml']
+permissions:
+  actions: read
+  checks: read
+jobs:
+  read-status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read runner assignments and job annotations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for run in 49142348012 49142348026 49143055740 49143396578 49081816608; do
+            echo "Run $run"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --jq '.jobs[] | select(.name | contains("Android") | not) | [.id,.name,.status,.conclusion,.labels,.created_at,.started_at,.completed_at, .runner_group_name] | @json'
+            for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --jq '.jobs[] | select(.name | contains("Android") | not) | .id'); do
+              gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[] | [.title, .message[0:800]] | @json'
+              gh api "repos/$GITHUB_REPOSITORY/check-runs/$id" --jq '[.output.title,.output.summary[0:600]] | @json'
+            done
+          done

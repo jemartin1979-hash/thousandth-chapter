@@ -1001,3 +1001,4 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 #app .reading-panel>.row{gap:4px;font-size:.88rem}
 #app .audit-summary{display:flex;justify-content:space-between;flex-wrap:wrap;font-size:.83rem;gap:3px}
 #app .score-panel .check{font-size:.85rem;margin:4px 0}
+#app .archived-library #testerPlan{position:static;display:flex}

@@ -2135,7 +2135,7 @@ function initializePinnedHeader(){
  if(!header?.getBoundingClientRect)return;
  const measure=()=>document.documentElement.style.setProperty('--ttc-main-header-height',Math.ceil(header.getBoundingClientRect().height)+'px');
  measure();
- if(typeof ResizeObserver==='function')new ResizeObserver(measure).observe(header);
+ if(typeof ResizeObserver==='function')new ResizeObserver(measure).observe(header,{box:'border-box'});
  window.addEventListener('resize',measure);
 }
 function initializeIOSLayout(){
@@ -3013,7 +3013,7 @@ const valuationFields=[
  'valuationSource','valuationDate','valuationNotes','valuationHistory','insuranceDocuments'
 ];
 function ownsCopy(b){return b.owned===true&&!b.borrowed}
-function canValueCopy(b){return ownsCopy(b)&&media(b)==='physical'}
+function canValueCopy(b){return ownsCopy(b)&&!b.wishlist&&!!String(b.format||'').trim()&&media(b)==='physical'}
 function canRecordPrice(b){return !b.borrowed&&!b.wishlist}
 function applyOwnership(book,previous){
  // Do not expose dormant data or overwrite it when an unrelated field is saved.
@@ -7481,7 +7481,7 @@ function bindReadingDialog(dialog,result){
  function schedule(){if(!frame)frame=requestAnimationFrame(fit)}
  dialog.style.bottom='auto';dialog.style.margin='0 auto';
  const observer=header&&typeof ResizeObserver==='function'?new ResizeObserver(schedule):null;
- observer?.observe(header);
+ observer?.observe(header,{box:'border-box'});
  for(const [target,name] of [[window.visualViewport,'resize'],[window.visualViewport,'scroll'],[window,'resize'],[window,'ttc-android-ime'],[dialog,'focusin']])
   target?.addEventListener(name,schedule,{signal:events.signal});
  fit();

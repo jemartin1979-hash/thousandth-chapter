@@ -29,6 +29,23 @@ const script=fs.readFileSync('app.js','utf8').split('acknowledgeTestingNotice().
     }
    });
    await page.locator('[data-v122-picker]').selectOption('overview');
+   const headers=page.locator('.v122-content[data-section=overview] h3.rank-heading');
+   for(const width of [320,768,360]){
+    await page.setViewportSize({width,height:800});
+    const positions=await headers.evaluateAll(rows=>rows.map(row=>{
+     const bounds=row.getBoundingClientRect(),style=getComputedStyle(row);
+     const title=row.querySelector('span'),button=row.querySelector('button');
+     return {offset:title.getBoundingClientRect().left-bounds.left-parseFloat(style.paddingLeft),
+      align:getComputedStyle(title).textAlign,
+      end:button?bounds.right-button.getBoundingClientRect().right-parseFloat(style.paddingRight):null};
+    }));
+    assert.equal(positions.length,5);
+    assert.ok(positions.some(p=>p.end===null)&&positions.some(p=>p.end!==null));
+    for(const p of positions){
+     assert.ok(Math.abs(p.offset)<1&&p.align==='left','Left-aligned Insights title '+JSON.stringify(p));
+     if(p.end!==null)assert.ok(Math.abs(p.end)<1,'Right-aligned Show All '+JSON.stringify(p));
+    }
+   }
    await page.locator('[data-rank=ins-authors]').click();
    const d=page.locator('.rank-all');
    assert.equal(await d.locator('.rank-name').count(),12);

@@ -71,8 +71,15 @@ async function exercise(browser,platform,width,height){
  }finally{await page.close()}
 }
 (async()=>{
+ const failures=[];
  for(const [engine,platforms] of [[webkit,[['ios',400,838],['ios',768,1024],['web',390,844]]],[chromium,[['android',360,800],['web',1280,850]]]]){
   const browser=await engine.launch();
-  try{for(const args of platforms)await exercise(browser,...args)}finally{await browser.close()}
+  try{
+   for(const args of platforms){
+    try{await exercise(browser,...args)}
+    catch(err){console.error(engine.name(),...args,err);failures.push(args.join(' '))}
+   }
+  }finally{await browser.close()}
  }
+ if(failures.length)throw Error('Reading dialog checks failed for '+failures.join(', '));
 })().catch(err=>{console.error(err);process.exitCode=1});

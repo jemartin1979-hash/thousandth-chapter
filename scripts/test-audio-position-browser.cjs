@@ -90,6 +90,7 @@ for(const engine of [chromium,webkit]){
  await field('listeningPercent').fill('75');await submit();
  assert.ok(await page.evaluate(()=>books[0].listeningMinutes==null&&books[0].listeningPercent===75));
  await edit();assert.deepEqual(await position(),['3','3','75']);
+ await field('format').selectOption({index:0});await prices(true,false);
  for(const format of ['Paperback','eBook','Kindle eBook']){
   await field('format').selectOption({label:format});
   await prices(true,format==='Paperback');

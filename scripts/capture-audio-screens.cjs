@@ -93,5 +93,24 @@ const {chromium}=require('playwright'),fs=require('node:fs');
   await page.evaluate(()=>{document.getElementById('app').replaceChildren();profileAppearancePanel()});
   await page.locator('[data-rows]').click();await shot('preferences');
  });
+ await step('insights',async()=>{
+  await page.locator('dialog[open] [data-cancel], dialog[open] button:has-text("Cancel")').first().click();
+  await page.addScriptTag({path:'v122-intelligence.js'});
+  await page.evaluate(()=>{
+   const authors=['Nora Vale','Emil Shaw','June Lake','Sage Hill','Iris Reed','Nick Bell','Wren Hart','Cora Day','Lane West','Anne Park','Mina Hale','Kit Finch'];
+   books=authors.map((author,i)=>({id:'title'+i,title:'Book '+(i+1),author,format:'Paperback',owned:true,demo:true,
+    genre:['Mystery','Fiction','Historical Fiction','Romance'][i%4],genreManual:true,
+    added:today(),readings:i<2?[{finished:today()}]:[]}));
+   tab='more';moreTab='health';
+   document.getElementById('app').innerHTML='<h2>Manage</h2>';
+   TTCCollectionIntelligence.panel();organizeMore();
+  });
+  await page.locator('[data-v122-picker]').selectOption('overview');
+  await page.evaluate(()=>{
+   const top=document.querySelector('body > header').offsetHeight+document.querySelector('.more-rail').offsetHeight;
+   window.scrollBy(0,document.querySelector('.rank-heading').getBoundingClientRect().top-top-9);
+  });
+  await shot('insights');
+ });
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -1141,12 +1141,20 @@ dialog[data-book-details] :is(.insurance-evidence,.reading-history-card) p{margi
 :is(#app,dialog) .book[data-book],:is(#app,dialog) .connected-book>summary>.row{display:flex;align-items:center;gap:7px;flex-wrap:nowrap}
 :is(#app,dialog) :is(.book[data-book],details.connected-book)+:is(.book[data-book],details.connected-book){border-top:1px solid var(--line)!important}
 .book-info,.connected-book summary .row>div:nth-child(2){min-width:0;flex:1;overflow-wrap:anywhere}
-.book-info>strong,.book-info>small,.book-info>.stars{display:block}
-.book-info>.stars .star-strip{gap:2px;max-width:100%}
-.book-info>.stars .star-shape{width:19px;min-width:0;flex-shrink:1}
+.book-info>strong,.book-info>small{display:block}
+.book-rating-line{clear:both;display:flex;align-items:center;gap:6px;min-width:0;width:100%}
+.book-rating-line>small,.book-rating-line>.stars{min-width:0;flex:1}
+.book-rating-line>.stars{display:flex;align-items:center;line-height:1}
+.book-rating-line .book-chevron{display:flex;align-items:center;justify-content:center;height:21px;font-family:Arial,sans-serif;font-size:22px;line-height:1}
+.book-rating-line .completed-date{line-height:1.2}
+.book-info>.collection-pill-group{clear:both}
+.book-info>.collection-pill-group .book-badge{padding:3px 5px;font-size:clamp(10px,2.94vw,12px)}
+.book-info>.collection-pill-group .collection-pill-row{gap:3px}
+.book-rating-line>.stars .star-strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;width:min(100%,103px);max-width:100%}
+.book-rating-line>.stars .star-shape{width:100%;min-width:0;height:auto;aspect-ratio:1}
 :is(.book-info,.connected-book summary) :is(.shared-author-match,.shared-book-match) svg{width:16px;height:16px}
 :is(.book-info,.connected-book summary) small{font-size:.82rem;line-height:1.22}
-:is(.book-info,.connected-book summary) .collection-pill{font-size:.72rem;padding:2px 5px}
+.connected-book summary .book-badge{font-size:.72rem;padding:2px 5px}
 :is(#app,dialog) .book-info>.thought-bubble{float:right;display:inline-flex;align-items:center;justify-content:center;width:32px;height:30px;min-height:30px!important;background:none!important;border:none!important;box-shadow:none!important;margin:0 0 2px 3px!important;padding:2px!important}
 .thought-bubble svg{width:26px;height:25px}
 [data-book-thoughts] dd{white-space:pre-wrap;overflow-wrap:anywhere}

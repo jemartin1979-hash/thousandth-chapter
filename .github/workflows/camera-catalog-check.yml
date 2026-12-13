@@ -23,6 +23,17 @@ jobs:
         run: node --test scripts/test-replacement-quote.cjs
       - run: npm run build
       - run: npx playwright install --with-deps chromium webkit
+      - name: Verify five-book rows and date alignment
+        env:
+          TTC_ROW_PREVIEW: "1"
+        run: node scripts/test-book-rating-rows.cjs
+      - name: Save the sample reading layout for review
+        if: always() && hashFiles('book-rows.png') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: book-rows
+          path: book-rows.png
+          retention-days: 1
       - name: Open and review captured photos on phone-sized screens
         run: node scripts/test-photo-browser.cjs
       - name: Verify staged Profile and Appearance settings

@@ -624,7 +624,14 @@ function openBookThoughts(event,button){
 function bookRow(b,completed){
  const indicators=typeof sharedMatchMarkup==='function'&&typeof sharedOwnershipIndex==='function'?sharedMatchMarkup(b,sharedOwnershipIndex()):{book:'',author:''};
  const thoughts=String(b.notes??'').trim()?'<button type="button" class="thought-bubble" aria-label="View Thoughts And Feelings" onclick="openBookThoughts(event,this)"><svg aria-hidden="true" viewBox="0 0 32 30"><path fill="#9577c1" d="M16 1C7 1 1 6 1 13c0 4 2 7 6 10l-2 6 9-4h2c9 0 15-5 15-12S25 1 16 1"/><g fill="white"><circle cx="9" cy="13" r="2"/><circle cx="16" cy="13" r="2"/><circle cx="23" cy="13" r="2"/></g></svg></button>':'';
- const contents=cover(b)+'<span class="book-info">'+thoughts+'<strong>'+esc(b.title)+indicators.book+'</strong><small>'+esc(b.author||'Unknown author')+indicators.author+'</small>'+(b.rating?'<span class="stars">'+ratingStars(b.rating,false,b.rating>4?5:4)+'</span>':'')+'<span class="collection-pill-group">'+bookCollectionPills(b)+'</span></span>'+(typeof completed==='string'?'<time class="completed-date">'+esc(new Date(completed+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}))+'</time>':'')+'<span class="book-chevron" aria-hidden="true">›</span>';
+ const date=typeof completed==='string'?'<time class="completed-date">'+esc(new Date(completed+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}))+'</time>':'';
+ const end=date+'<span class="book-chevron" aria-hidden="true">›</span>';
+ const author='<small>'+esc(b.author||'Unknown author')+indicators.author+'</small>';
+ // Give the title, review and badges the full text width. Only the rating
+ // shares a line with the date and chevron. Unrated copies keep the author there.
+ const middle=Number(b.rating)>0?author+'<span class="book-rating-line"><span class="stars">'+ratingStars(b.rating)+'</span>'+end+'</span>':
+  '<span class="book-rating-line">'+author+end+'</span>';
+ const contents=cover(b)+'<span class="book-info">'+thoughts+'<strong>'+esc(b.title)+indicators.book+'</strong>'+middle+'<span class="collection-pill-group">'+bookCollectionPills(b)+'</span></span>';
  if(!thoughts&&!indicators.book&&!indicators.author)return '<button class="book" data-book="'+esc(b.id)+'" onclick="editBook(this.dataset.book)">'+contents+'</button>';
  // Use a focusable container rather than nesting action buttons inside a button.
  return '<div class="book book-has-matches" tabindex="0" role="group" aria-label="'+esc(b.title)+'" data-book="'+esc(b.id)+'" onclick="editBook(this.dataset.book)" onkeydown="if(event.target===this&&(event.key===\'Enter\'||event.key===\' \')){event.preventDefault();editBook(this.dataset.book)}">'+contents+'</div>';

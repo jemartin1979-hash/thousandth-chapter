@@ -177,7 +177,7 @@ function cover(b,large=false,{preview=false}={}){const fallback=b.demo?coverArt(
   return wrapper+'<svg class="cover '+(large?'coverlarge':'')+'" viewBox="0 0 '+f.w+' '+f.h+'"'+(stretch?' preserveAspectRatio="none"':'')+' role="img" aria-label="'+label+'"><svg width="'+f.w+'" height="'+f.h+'" overflow="hidden"><image x="'+(-f.x)+'" y="'+(-f.y)+'" width="'+f.width+'" height="'+f.height+'" preserveAspectRatio="none" href="'+esc(b.cover)+'" onerror="const outer=this.closest(&quot;.cover-wrap&quot;);outer.firstElementChild.style.display=&quot;none&quot;;outer.lastElementChild.hidden=false"/></svg></svg><div class="cover-fallback" hidden>'+fallback+'</div></div>';
  }
  return '<div class="cover-wrap" style="--cover-zoom:'+crop.zoom+';--cover-x:'+crop.x+'%;--cover-y:'+crop.y+'%"><img class="cover '+(large?'coverlarge':'')+'" src="'+esc(b.cover)+'"'+(stretch?' style="object-fit:fill"':'')+' alt="'+esc((b.title||'Book')+' cover')+'" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><div class="cover-fallback" hidden>'+fallback+'</div></div>'}
-function render(){if(typeof readOnlyArchive==='function'&&readOnlyArchive())return renderAnnualArchive();yearNow=new Date().getFullYear();applyTheme();document.querySelector('header small').textContent=settings.libraryName||"Trista's Personal Library";const tabs=[['home','⌂','Home'],['library','▤','Library'],['add','＋','Add'],['goals','☆','Goals'],['more','☰','Manage']];$('#nav').innerHTML=tabs.map(([id,i,t])=>`<button class="${tab===id?'active':''}" data-tab="${id}"><b>${dashIcon(id)}</b>${t}</button>`).join('');$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.tab));({home,library,add,goals,more}[tab]||home)();if(tab==='more'&&globalThis.Capacitor?.isNativePlatform?.()&&freeMobile()){freeManagePanel();updatePanel();feedbackPanel();aboutPanel();organizeMore();}else if(tab==='more'){cloudPanel();invitationPanel();profileAppearancePanel();importPanel();bulkPanel();coverPanel();healthPanel();updatePanel();pushPanel();connectedLibrariesPanel();feedbackPanel();aboutPanel();globalThis.TTCCollectionIntelligence?.panel?.();organizeMore();}else if(tab==='home'){const p=document.createElement('p');p.id='cloudStatus';p.className='muted sync-footer';p.hidden=true;$('#app').append(p);status()}updateOfflineReview();if(typeof showFreeTransfer==='function')showFreeTransfer();if(typeof showBillingGrace==='function')showBillingGrace()}
+function render(){if(typeof rankSources==='object'){rankSources.clear();document.querySelectorAll('dialog.rank-all,dialog.rank-full-name').forEach(d=>d.close())}if(typeof readOnlyArchive==='function'&&readOnlyArchive())return renderAnnualArchive();yearNow=new Date().getFullYear();applyTheme();document.querySelector('header small').textContent=settings.libraryName||"Trista's Personal Library";const tabs=[['home','⌂','Home'],['library','▤','Library'],['add','＋','Add'],['goals','☆','Goals'],['more','☰','Manage']];$('#nav').innerHTML=tabs.map(([id,i,t])=>`<button class="${tab===id?'active':''}" data-tab="${id}"><b>${dashIcon(id)}</b>${t}</button>`).join('');$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.tab));({home,library,add,goals,more}[tab]||home)();if(tab==='more'&&globalThis.Capacitor?.isNativePlatform?.()&&freeMobile()){freeManagePanel();updatePanel();feedbackPanel();aboutPanel();organizeMore();}else if(tab==='more'){cloudPanel();invitationPanel();profileAppearancePanel();importPanel();bulkPanel();coverPanel();healthPanel();updatePanel();pushPanel();connectedLibrariesPanel();feedbackPanel();aboutPanel();globalThis.TTCCollectionIntelligence?.panel?.();organizeMore();}else if(tab==='home'){const p=document.createElement('p');p.id='cloudStatus';p.className='muted sync-footer';p.hidden=true;$('#app').append(p);status()}updateOfflineReview();if(typeof showFreeTransfer==='function')showFreeTransfer();if(typeof showBillingGrace==='function')showBillingGrace()}
 const ttcNavigationStack=[];let ttcNavigationOwner='',ttcRestoringNavigation=false,ttcPageState=null;
 function ttcScrollRoot(){return document.getElementById('ios-scroll-shell')||document.getElementById('android-scroll-shell')||document.scrollingElement}
 function ttcSnapshot(){return {tab,moreTab,listMode,librarySource,libraryFilters:clone(libraryFilters),healthScope,healthCategory,healthField,healthPage,healthSection:globalThis.TTCCollectionIntelligence?.section?.()||'audit',year:document.getElementById('year')?.value||'',scroll:ttcScrollRoot()?.scrollTop||0}}
@@ -372,48 +372,69 @@ function bindHomeOrder(root){
  for(const key of new Set([...preference,'streak','physical','reading'])){
   const item=groups.find(el=>el.dataset.summary===key);if(item)root.insertBefore(item,firstOther);
  }
- function pairGoals(){
-  const halves=list(0).filter(el=>el.classList.contains('half-goal'));
-  if(halves.length===2&&halves[0].nextElementSibling!==halves[1])halves[0].after(halves[1]);
+ // A single stream of direct children lets goals, tiles and sliders mix.
+ const all=()=>[...root.querySelectorAll(selectors.join(','))];
+ const visible=()=>all().filter(x=>!x.hidden);
+ if(grid)grid.replaceWith(...list(1));
+ root.classList.add('home-layout');
+ const id=el=>{
+  const row=originalRows[Number(el.dataset.homeRow)];
+  return el.dataset.homeTile?'tile:'+el.dataset.homeTile:el.dataset.summary?'summary:'+el.dataset.summary:'row:'+row.source+':'+row.kind;
+ };
+ const nodes=new Map(all().map(el=>[id(el),el]));
+ const snapshot=()=>all().map(el=>({key:id(el),column:Number(el.dataset.column)||0}));
+ const baseline=snapshot(),history=[];
+ function restore(entries){
+  const left=new Map(nodes);
+  for(const record of entries){
+   const el=left.get(record?.key);if(!el)continue;
+   el.dataset.column=el.dataset.homeTile&&[1,2,3].includes(record.column)?record.column:0;
+   root.append(el);left.delete(record.key);
+  }
+  for(const el of left.values())root.append(el);
  }
- pairGoals();
+ if(Array.isArray(settings.homeLayout))restore(settings.homeLayout);
+ const originalLayout=JSON.stringify(snapshot());
  const valid=()=>root.isConnected&&owner&&cloudUser?.uid===owner&&readingEligible(owner);
  const order=i=>list(i).map(el=>el.dataset[types[i]]);
  const initial=types.map((_,i)=>order(i).join(','));
  let timer,drag,active,bar,saving=false,suppress=false;
  function pick(el){
   active?.classList.remove('order-selected');active=el;el.classList.add('order-selected');
-  const i=selectors.findIndex(q=>el.matches(q)),items=list(i);
+  const items=visible();
   bar.querySelector('[data-back]').disabled=el===items[0];
   bar.querySelector('[data-next]').disabled=el===items.at(-1);
+  bar.querySelector('[data-undo]').disabled=!history.length;
+  bar.querySelector('[data-col]').hidden=!el.dataset.homeTile;
+  bar.querySelector('[data-col]').textContent=Number(el.dataset.column)?'Col '+el.dataset.column:'Auto';
+ }
+ function record(){
+  history.push(snapshot());if(history.length>50)history.shift();
  }
  function move(el,to){
-  const i=selectors.findIndex(q=>el.matches(q)),items=list(i),from=items.indexOf(el);
+  const items=visible(),from=items.indexOf(el);
   if(from<0||to<0||to>=items.length||to===from)return;
-  if(i===1){
-   items.splice(from,1);items.splice(to,0,el);
-   grid.replaceChildren(...items);layoutHomeTiles(grid);
-  }else if(to<from)items[to].before(el);else items[to].after(el);
-  if(i===0){
-   if(el.dataset.summary==='streak'&&to===1&&items.filter(x=>x.classList.contains('half-goal')).length===2){
-    if(from===0)items.at(-1).after(el);else items[0].before(el);
-   }
-   pairGoals();
-  }
+  record();
+  if(el.dataset.homeTile)el.dataset.column=0;
+  if(to<from)items[to].before(el);else items[to].after(el);
   pick(el);
  }
  function end(){
-  clearTimeout(timer);drag?.el.classList.remove('order-moving');drag=null;
+  clearTimeout(timer);drag?.el.classList.remove('order-moving');
+  drag?.target?.classList.remove('drop-before','drop-after');drag=null;
  }
  function start(el){
   if(!valid()||saving)return;
   if(!bar){
    root.classList.add('home-ordering');
    bar=document.createElement('div');bar.className='home-order-bar';
-   bar.innerHTML='<button type="button" data-back aria-label="Move earlier">↑</button><button type="button" data-next aria-label="Move later">↓</button><button type="button" class="secondary" data-cancel>Cancel</button><button type="button" data-confirm-action data-save>Save</button>';
+   bar.innerHTML='<button type="button" data-undo aria-label="Undo">↶</button><button type="button" data-reset>Reset</button><button type="button" data-col aria-label="Change tile column">Auto</button><button type="button" data-back aria-label="Move earlier">↑</button><button type="button" data-next aria-label="Move later">↓</button><button type="button" class="secondary" data-cancel>Cancel</button><button type="button" data-confirm-action data-save>Save</button>';
    root.prepend(bar);
+   bar.querySelector('[data-undo]').onclick=()=>{if(history.length){restore(history.pop());pick(active)}};
+   bar.querySelector('[data-reset]').onclick=()=>{record();restore(baseline);pick(active)};
+   bar.querySelector('[data-col]').onclick=()=>{record();active.dataset.column=((Number(active.dataset.column)||0)+1)%4;pick(active)};
    for(const [key,step] of [['back',-1],['next',1]])bar.querySelector('[data-'+key+']').onclick=()=>{
-    const i=selectors.findIndex(q=>active.matches(q));move(active,list(i).indexOf(active)+step);active.scrollIntoView({block:'nearest'});
+    move(active,visible().indexOf(active)+step);active.scrollIntoView({block:'nearest'});
    };
    bar.querySelector('[data-cancel]').onclick=()=>{if(!saving)home()};
    bar.querySelector('[data-save]').onclick=async()=>{
@@ -423,6 +444,7 @@ function bindHomeOrder(root){
     if(initial[0]!==order(0).join(','))changed.homeSummaryOrder=order(0);
     if(initial[1]!==order(1).join(','))changed.homeTiles=order(1);
     if(initial[2]!==order(2).join(','))changed.homeRows=order(2).map(n=>originalRows[Number(n)]);
+    if(originalLayout!==JSON.stringify(snapshot()))changed.homeLayout=snapshot();
     if(!Object.keys(changed).length)return home();
     saving=true;bar.querySelectorAll('button').forEach(b=>b.disabled=true);
     settings={...previous,...changed};
@@ -453,10 +475,22 @@ function bindHomeOrder(root){
   const delta=Math.hypot(e.clientX-drag.x,e.clientY-drag.y);
   if(!drag.held){if(delta>9)end();return}
   if(delta<8)return;
-  const {el}=drag,i=selectors.findIndex(q=>el.matches(q));
-  const target=document.elementFromPoint(e.clientX,e.clientY)?.closest(selectors[i]);
+  const {el}=drag;
+  const target=document.elementFromPoint(e.clientX,e.clientY)?.closest(selectors.join(','));
   el.classList.add('order-moving');
-  if(target&&target!==el&&root.contains(target))move(el,list(i).indexOf(target));
+  drag.target?.classList.remove('drop-before','drop-after');
+  drag.target=null;
+  if(target&&target!==el&&root.contains(target)){
+   drag.target=target;
+   target.classList.add(visible().indexOf(target)<visible().indexOf(el)?'drop-before':'drop-after');
+  }
+  const scroll=root.closest('#ios-scroll-shell,#android-scroll-shell')||document.scrollingElement;
+  const bounds=scroll===document.scrollingElement?{top:0,bottom:innerHeight}:scroll.getBoundingClientRect();
+  if(e.clientY<bounds.top+64)scroll.scrollTop-=18;
+  if(e.clientY>bounds.bottom-76)scroll.scrollTop+=18;
+ });
+ root.addEventListener('pointerup',e=>{
+  if(drag?.held&&drag.id===e.pointerId&&drag.target)move(drag.el,visible().indexOf(drag.target));
  });
  root.addEventListener('touchmove',e=>{if(drag?.held&&e.cancelable)e.preventDefault()},{passive:false});
  for(const type of ['pointercancel','pointerup','lostpointercapture'])root.addEventListener(type,e=>{if(drag?.id===e.pointerId&&(type!=='lostpointercapture'||e.target===root))end()});
@@ -700,6 +734,41 @@ function collectionPillRows(items){
 function bookCollectionPills(b){return collectionPillRows([
  ['Owned',b.owned&&!b.borrowed], [b.format||'Physical',true], ['Read',b.status==='Finished'], [media(b)==='audio'?'Currently Listening':'Currently Reading',b.status==='Reading','',bookCompletionPercent(b)??0], ['Borrowed',b.borrowed], ['Book Club',b.bookClub], ['TBR',b.tbr], ['Wishlist',b.wishlist], ['✒ Signed Copy',b.signed,'signed'], ['First Edition',b.firstEdition,'first'], ['ARC',b.arc===true,'arc'], ['Lendable',lendableCopy(b)]
  ])}
+function editionAddress(value){
+ try{
+  const s=String(value||'').trim(),url=new URL(s);
+  return /^https:\/\//i.test(s)&&!url.username&&!url.password&&s.length<=2048?url.href:'';
+ }catch{return ''}
+}
+function editionAction(b,details=false){
+ if(!b.owned||b.borrowed||!['ebook','audio'].includes(media(b))||!b.id)return '';
+ const audio=media(b)==='audio',type=audio?'Audiobook':'eBook',url=editionAddress(b.editionUrl);
+ const icon=bookBadgeIcon(audio?'audiobook':'ebook');
+ const launch=url?'<a class="edition-launch" aria-label="Open '+type+'" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'" onclick="event.stopPropagation()">'+icon+(details?'Open '+type:'')+'</a>':'';
+ if(!details)return launch;
+ const edit='<button type="button" class="secondary" data-edition="'+esc(b.id)+'" onclick="editEditionAddress(this.dataset.edition)">'+(url?'Edit Link':icon+'Add '+type+' Link')+'</button>';
+ return '<div class="row edition-links">'+launch+edit+'</div>';
+}
+function editEditionAddress(id){
+ const b=books.find(row=>row.id===id),owner=cloudUser?.uid;
+ if(!b||!owner||!b.owned||b.borrowed||!['ebook','audio'].includes(media(b))||readOnlyArchive())return;
+ const {dialog,finish}=openPhotoDialog('Title Link','<form><label>Paste the HTTPS share link for this edition<input type="url" maxlength="2048" placeholder="https://" autocomplete="off"></label><p>Leave blank to remove the link. Your device may open the provider’s website.</p><p role="alert"></p><div class="row"><button data-confirm-action>Save</button></div></form>');
+ const form=dialog.querySelector('form'),input=form.querySelector('input'),info=form.querySelector('[role=alert]');
+ input.value=b.editionUrl||'';
+ form.onsubmit=async e=>{
+  e.preventDefault();const url=editionAddress(input.value);
+  if(input.value.trim()&&!url){info.textContent='Use a complete HTTPS link without login details.';return}
+  if(owner!==cloudUser?.uid||!books.includes(b))return finish();
+  if(cloudBusy||pendingAdds.length){info.textContent='Finish syncing before changing this link.';return}
+  const previous=b.editionUrl;form.querySelector('button').disabled=true;
+  if(url)b.editionUrl=url;else delete b.editionUrl;
+  if(!await commit({refreshView:false})){
+   if(previous)b.editionUrl=previous;else delete b.editionUrl;
+   form.querySelector('button').disabled=false;return;
+  }
+  finish();if(owner===cloudUser?.uid){render();if(modal.open&&modal.dataset.bookDetails===id)viewBook(id);toast('Title link saved','success')}
+ };
+}
 function openBookThoughts(event,button){
  event.stopPropagation();
  event.preventDefault();
@@ -734,8 +803,9 @@ function bookRow(b,completed){
  // shares a line with the date and chevron. Unrated copies keep the author there.
  const middle=Number(b.rating)>0?author+'<span class="book-rating-line"><span class="stars">'+ratingStars(b.rating)+'</span>'+end+'</span>':
   '<span class="book-rating-line">'+author+end+'</span>';
- const contents=cover(b)+'<span class="book-info">'+thoughts+'<strong>'+esc(b.title)+indicators.book+'</strong>'+middle+'<span class="collection-pill-group">'+bookCollectionPills(b)+'</span></span>';
- if(!thoughts&&!indicators.book&&!indicators.author)return '<button class="book" data-book="'+esc(b.id)+'" onclick="editBook(this.dataset.book)">'+contents+'</button>';
+ const launch=typeof editionAction==='function'?editionAction(b):'';
+ const contents=cover(b)+'<span class="book-info">'+thoughts+launch+'<strong>'+esc(b.title)+indicators.book+'</strong>'+middle+'<span class="collection-pill-group">'+bookCollectionPills(b)+'</span></span>';
+ if(!thoughts&&!launch&&!indicators.book&&!indicators.author)return '<button class="book" data-book="'+esc(b.id)+'" onclick="editBook(this.dataset.book)">'+contents+'</button>';
  // Use a focusable container rather than nesting action buttons inside a button.
  return '<div class="book book-has-matches" tabindex="0" role="group" aria-label="'+esc(b.title)+'" data-book="'+esc(b.id)+'" onclick="editBook(this.dataset.book)" onkeydown="if(event.target===this&&(event.key===\'Enter\'||event.key===\' \')){event.preventDefault();editBook(this.dataset.book)}">'+contents+'</div>';
 }
@@ -2891,7 +2961,7 @@ function viewBook(id){
  const original=books.find(x=>x.id===id);if(!original)return;
  const archived=typeof readOnlyArchive==='function'&&readOnlyArchive();
  const limited=archived||typeof freeMobile==='function'&&freeMobile(),b=limited?freeBookView(original):original;
- modal.dataset.bookDetails=id;modal.dataset.bookEditor='';modal.oninput=modal.onchange=modal.oncancel=null;modal.style.maxHeight=modal.style.top=modal.style.bottom=modal.style.margin='';modal.innerHTML='<div class="book-actions row spread"><h2>Book Details</h2><div class="row"><button id="editDetails">Edit</button><button class="secondary" onclick="closeModal()">Close</button></div></div><div class="row detail-hero">'+bookDetailsCover(b)+'<div class="detail-identity"><div class="detail-identity-label">Title:</div><h2>'+esc(b.title||'Untitled')+'</h2><div class="detail-identity-label">Author:</div><p>'+esc(b.author||'Unknown author')+'</p></div></div><div class="collection-pill-group detail-badges">'+bookCollectionPills(b)+'</div><div class="detail-rating"><h3>Personal Rating: <span class="personal-rating-number">'+quarterRating(b.rating).toFixed(2)+' / 5.00</span></h3>'+ratingStars(b.rating)+'</div><section class="community-rating"><h3>Community Rating: Not Available Yet</h3><p class="muted">Community ratings are coming soon. An average will appear after at least 5 different readers contribute a rating.</p></section><dl class="book-detail-list">'+bookDetailFields(b)+(known(b.durationMinutes)&&Number(b.durationMinutes)>0?'<div><dt>Audiobook Duration</dt><dd>'+durationText(b.durationMinutes)+'</dd></div>':'')+'</dl>'+(b.signaturePhoto?'<h3>Signature Photo</h3>'+signaturePhotoImage(b.signaturePhoto):'')+(limited?'<h3>Reading Dates</h3>':insuranceEvidenceSummary(b)+'<section class="card reading-history-card"><h3>Reading History</h3>')+((limited?(b.readings||[]).slice(-1):b.readings||[]).map(x=>'<p>'+esc(x.started||'Unknown start')+' → '+esc(x.finished||'In progress')+(!limited&&x.note?' · '+esc(x.note):'')+'</p>').join('')||'<p class="muted">No reading dates recorded.</p>')+(limited?'':'</section>');if(archived)$('#editDetails').remove();else $('#editDetails').onclick=()=>editBook(id,{},true);const coverButton=modal.querySelector('[data-enlarge-cover]');if(coverButton)coverButton.onclick=()=>openBookCoverPreview(b);if(!limited){bindInsuranceDetails(modal,b);if(typeof bindManualBookMatching==='function')bindManualBookMatching(modal,b);}modal.querySelectorAll('[data-open-set]').forEach(btn=>btn.onclick=()=>editSeriesSet(btn.dataset.openSet));bookDialogLayout()}
+ modal.dataset.bookDetails=id;modal.dataset.bookEditor='';modal.oninput=modal.onchange=modal.oncancel=null;modal.style.maxHeight=modal.style.top=modal.style.bottom=modal.style.margin='';modal.innerHTML='<div class="book-actions row spread"><h2>Book Details</h2><div class="row"><button id="editDetails">Edit</button><button class="secondary" onclick="closeModal()">Close</button></div></div><div class="row detail-hero">'+bookDetailsCover(b)+'<div class="detail-identity"><div class="detail-identity-label">Title:</div><h2>'+esc(b.title||'Untitled')+'</h2><div class="detail-identity-label">Author:</div><p>'+esc(b.author||'Unknown author')+'</p></div></div><div class="collection-pill-group detail-badges">'+bookCollectionPills(b)+'</div>'+(!limited&&typeof editionAction==='function'?editionAction(b,true):'')+'<div class="detail-rating"><h3>Personal Rating: <span class="personal-rating-number">'+quarterRating(b.rating).toFixed(2)+' / 5.00</span></h3>'+ratingStars(b.rating)+'</div><section class="community-rating"><h3>Community Rating: Not Available Yet</h3><p class="muted">Community ratings are coming soon. An average will appear after at least 5 different readers contribute a rating.</p></section><dl class="book-detail-list">'+bookDetailFields(b)+(known(b.durationMinutes)&&Number(b.durationMinutes)>0?'<div><dt>Audiobook Duration</dt><dd>'+durationText(b.durationMinutes)+'</dd></div>':'')+'</dl>'+(b.signaturePhoto?'<h3>Signature Photo</h3>'+signaturePhotoImage(b.signaturePhoto):'')+(limited?'<h3>Reading Dates</h3>':insuranceEvidenceSummary(b)+'<section class="card reading-history-card"><h3>Reading History</h3>')+((limited?(b.readings||[]).slice(-1):b.readings||[]).map(x=>'<p>'+esc(x.started||'Unknown start')+' → '+esc(x.finished||'In progress')+(!limited&&x.note?' · '+esc(x.note):'')+'</p>').join('')||'<p class="muted">No reading dates recorded.</p>')+(limited?'':'</section>');if(archived)$('#editDetails').remove();else $('#editDetails').onclick=()=>editBook(id,{},true);const coverButton=modal.querySelector('[data-enlarge-cover]');if(coverButton)coverButton.onclick=()=>openBookCoverPreview(b);if(!limited){bindInsuranceDetails(modal,b);if(typeof bindManualBookMatching==='function')bindManualBookMatching(modal,b);}modal.querySelectorAll('[data-open-set]').forEach(btn=>btn.onclick=()=>editSeriesSet(btn.dataset.openSet));bookDialogLayout()}
 async function bookActionConfirm(title,message){const {dialog,result,finish}=openPhotoDialog(title,'<div class="book-action-message"><p></p><div class="row"><button type="button" class="secondary" data-no>No</button><button type="button" class="danger" data-yes>Yes</button></div></div>');dialog.querySelector('[data-cancel]').hidden=true;dialog.querySelector('p').textContent=message;dialog.querySelector('[data-no]').onclick=()=>finish(false);dialog.querySelector('[data-yes]').onclick=()=>finish(true);return await result===true}
 function readingRecordedPopup(){const {dialog,finish}=openPhotoDialog('Success','<div class="reading-success"><p>Reading session was successfully recorded.</p><button type="button" data-ok data-confirm-action>OK</button></div>');dialog.querySelector('[data-cancel]').hidden=true;dialog.querySelector('[data-ok]').onclick=()=>finish(true);dialog.classList.add('reading-success-dialog')}
 function withoutObsoleteNotes(book){const {wishNotes,...rest}=book;return rest}
@@ -3196,7 +3266,7 @@ function genrePie(reads){if(!reads.length)return '';const counts=new Map();for(c
  return '<div class="genre-line"><span>'+esc(g)+'</span><span class="genre-track"><i style="width:'+pct+'%;background:'+colors[i%colors.length]+'"></i></span><strong aria-label="'+n+' ('+Math.round(pct)+'%)">'+Math.round(pct)+'%</strong></div>'
 }).join('')}
 function bindGoalDirtyState(form,base){const input=form?.querySelector?.('input'),button=form?.querySelector?.('button');if(!input||!button)return;const update=()=>{button.disabled=Number(input.value)===Number(base)||!input.checkValidity()};input.addEventListener('input',update);update()}
-function goals(){yearNow=new Date().getFullYear();if(typeof freeMobile==='function'&&freeMobile())return freeGoals();const years=[...new Set([...Array.from({length:11},(_,i)=>yearNow+i),...Object.keys(settings.goals).map(Number),...books.flatMap(b=>(b.readings||[]).filter(r=>r.finished).map(r=>Number(r.finished.slice(0,4))))])].filter(Number.isFinite).sort((a,b)=>b-a);$('#app').innerHTML=`<h2 class="ttc-compact-page-heading">My Goals</h2><div class="card goal-card"><h3>Library Milestone</h3><label>Physical Library Goal</label><form id="ownershipForm" class="row"><input style="flex:1" type="number" min="1" max="100000" required value="${settings.ownershipGoal}"><button data-confirm-action>Save</button></form><div class="stat">${physical().length} / ${settings.ownershipGoal}</div>${bar(physical().length,settings.ownershipGoal,'goal')}${goalStats(physical().length,settings.ownershipGoal)}</div><div class="card goal-card"><h3>Annual Reading Challenge</h3><div class="goal-controls"><label for="year">Select Year</label><label for="bookGoal">Book Goal</label><select id="year">${years.map(y=>`<option ${y===yearNow?'selected':''}>${y}</option>`).join('')}</select><div id="goalSlot"></div></div><div id="goalContent"></div></div><div id="goalReports"></div>`;if(typeof bindGoalDirtyState==='function')bindGoalDirtyState($('#ownershipForm'),settings.ownershipGoal);if($('#ownershipForm'))$('#ownershipForm').onsubmit=async e=>{e.preventDefault();const old=settings.ownershipGoal;settings.ownershipGoal=Number(e.target.querySelector('input').value);if(await commit())toast('Goal updated','success');else settings.ownershipGoal=old};function update(){const y=Number($('#year').value),r=completions(y),g=goal(y),months=Array(12).fill(0);r.forEach(x=>months[Number(x.finished.slice(5,7))-1]++);const elapsed=y===yearNow?(Date.now()-new Date(y,0,1))/(new Date(y+1,0,1)-new Date(y,0,1)):y<yearNow?1:0,expected=Math.floor(g*elapsed);$('#goalContent').innerHTML=`<div class="stat" style="margin-top:15px">${g?r.length+' / '+g:r.length+' completed · No goal recorded'}</div>${g?bar(r.length,g,'goal'):''}${g?goalStats(r.length,g,y):'<p class="muted">'+(y<yearNow?'Year Complete · No Goal Recorded':'Set Your Reading Goal')+'</p>'}`;$('#goalReports').innerHTML=`<section class="year-books card"><h3>${y} Year In Books</h3><div class="year-books-grid"><div><div class="year-books-total">${r.length.toLocaleString()}</div><strong>Completed Readings</strong></div><div><div class="year-books-total">${r.reduce((s,x)=>s+(Number(x.book.pages)||0),0).toLocaleString()}</div><strong>Pages Read</strong>${(()=>{const missing=new Set(r.filter(x=>!known(x.book.pages)||Number(x.book.pages)<=0).map(x=>x.book.id)).size;return missing?'<small class="year-books-warning">'+missing+' Book'+(missing===1?'':'s')+' Without<br><span>Page Count!</span></small>':''})()}</div><div><div class="year-books-total">${(()=>{const known=r.map(x=>Number(x.book.pages)).filter(n=>n>0);return known.length?Math.round(known.reduce((a,b)=>a+b,0)/known.length):'—'})()}</div><strong>Avg. Pages</strong></div></div></section><section class="card"><h3>Genres Read</h3>${genrePie(r)}</section><section class="card"><h3>Monthly Reading</h3><div class="month-bars">${months.map((n,i)=>`<div title="${new Date(2020,i,1).toLocaleString('en',{month:'long'})}"><b>${n}</b><i style="height:${n*54/Math.max(1,...months)}px"></i>${'JFMAMJJASOND'[i]}</div>`).join('')}</div></section><section class="card"><h3>Completed Books</h3>${r.slice().sort((a,b)=>b.finished.localeCompare(a.finished)).map(x=>bookRow(x.book,x.finished)).join('')||'<p class="muted">Nothing recorded yet.</p>'}</section>`;$('#goalSlot').innerHTML=`<form id="annualForm" class="row"><input id="bookGoal" type="number" min="1" max="10000" required value="${g||''}"><button data-confirm-action>Save</button></form>`;
+function goals(){yearNow=new Date().getFullYear();if(typeof freeMobile==='function'&&freeMobile())return freeGoals();const years=[...new Set([...Array.from({length:11},(_,i)=>yearNow+i),...Object.keys(settings.goals).map(Number),...books.flatMap(b=>(b.readings||[]).filter(r=>r.finished).map(r=>Number(r.finished.slice(0,4))))])].filter(Number.isFinite).sort((a,b)=>b-a);$('#app').innerHTML=`<h2 class="ttc-compact-page-heading">My Goals</h2><div class="card goal-card"><h3>Library Milestone</h3><label>Physical Library Goal</label><form id="ownershipForm" class="row"><input style="flex:1" type="number" min="1" max="100000" required value="${settings.ownershipGoal}"><button data-confirm-action>Save</button></form><div class="stat">${physical().length} / ${settings.ownershipGoal}</div>${bar(physical().length,settings.ownershipGoal,'goal')}${goalStats(physical().length,settings.ownershipGoal)}</div><div class="card goal-card"><h3>Annual Reading Challenge</h3><div class="goal-controls"><label for="year">Select Year</label><label for="bookGoal">Book Goal</label><select id="year">${years.map(y=>`<option ${y===yearNow?'selected':''}>${y}</option>`).join('')}</select><div id="goalSlot"></div></div><div id="goalContent"></div></div><div id="goalReports"></div>`;if(typeof bindGoalDirtyState==='function')bindGoalDirtyState($('#ownershipForm'),settings.ownershipGoal);if($('#ownershipForm'))$('#ownershipForm').onsubmit=async e=>{e.preventDefault();const old=settings.ownershipGoal;settings.ownershipGoal=Number(e.target.querySelector('input').value);if(await commit())toast('Goal updated','success');else settings.ownershipGoal=old};function update(){const y=Number($('#year').value),r=completions(y),g=goal(y),months=Array(12).fill(0);r.forEach(x=>months[Number(x.finished.slice(5,7))-1]++);const elapsed=y===yearNow?(Date.now()-new Date(y,0,1))/(new Date(y+1,0,1)-new Date(y,0,1)):y<yearNow?1:0,expected=Math.floor(g*elapsed);$('#goalContent').innerHTML=`<div class="stat" style="margin-top:15px">${g?r.length+' / '+g:r.length+' completed · No goal recorded'}</div>${g?bar(r.length,g,'goal'):''}${g?goalStats(r.length,g,y):'<p class="muted">'+(y<yearNow?'Year Complete · No Goal Recorded':'Set Your Reading Goal')+'</p>'}`;$('#goalReports').innerHTML=`<section class="year-books card"><h3>${y} Year In Books</h3><div class="year-books-grid"><div><div class="year-books-total">${r.length.toLocaleString()}</div><strong>Completed</strong></div><div><div class="year-books-total">${r.reduce((s,x)=>s+(Number(x.book.pages)||0),0).toLocaleString()}</div><strong>Pages Read</strong></div><div><div class="year-books-total">${(()=>{const known=r.map(x=>Number(x.book.pages)).filter(n=>n>0);return known.length?Math.round(known.reduce((a,b)=>a+b,0)/known.length):'—'})()}</div><strong>Avg. Pages</strong></div></div>${(()=>{const missing=new Set(r.filter(x=>!known(x.book.pages)||Number(x.book.pages)<=0).map(x=>x.book.id)).size;return missing?'<small class="year-books-warning">'+missing+' Book'+(missing===1?'':'s')+' Without Page Count!</small>':''})()}</section><section class="card"><h3>Genres Read</h3>${genrePie(r)}</section><section class="card"><h3>Monthly Reading</h3><div class="month-bars">${months.map((n,i)=>`<div title="${new Date(2020,i,1).toLocaleString('en',{month:'long'})}"><b>${n}</b><i style="height:${n*54/Math.max(1,...months)}px"></i>${'JFMAMJJASOND'[i]}</div>`).join('')}</div></section><section class="card"><h3>Completed Books</h3>${r.slice().sort((a,b)=>b.finished.localeCompare(a.finished)).map(x=>bookRow(x.book,x.finished)).join('')||'<p class="muted">Nothing recorded yet.</p>'}</section>`;$('#goalSlot').innerHTML=`<form id="annualForm" class="row"><input id="bookGoal" type="number" min="1" max="10000" required value="${g||''}"><button data-confirm-action>Save</button></form>`;
 if(typeof bindGoalDirtyState==='function')bindGoalDirtyState($('#annualForm'),g);$('#annualForm').onsubmit=async e=>{e.preventDefault();if(y<yearNow&&!confirm('Change the recorded reading goal for '+y+'?'))return;const old=clone(settings.goals);settings.goals[y]=Number(e.target.querySelector('input').value);if(await commit()){if($('#year')){$('#year').value=String(y);update()}toast('Reading goal updated','success')}else settings.goals=old}}if($('#year')){$('#year').onchange=update;update()}if(typeof readingPanel==='function')readingPanel()}
 function downloadFile(name,data,type){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 async function exportLibraryFile(button,name,type,createData){
@@ -3215,7 +3285,68 @@ async function exportLibraryFile(button,name,type,createData){
   if(current())alert('Export not completed. '+(error.message||'Please try again.'));
  }finally{button.disabled=false}
 }
-function more(){const limited=typeof freeMobile==='function'&&freeMobile();const genres={};if(!limited)owned().forEach(b=>{for(const g of genreLabels(b))genres[g]=(genres[g]||0)+1});$('#app').innerHTML=`<h2>Manage</h2>${limited?'':valueCard()+insuranceCard()}<div class="card"><h3>Personalize Your Library</h3><form id="nameForm"><label>Library Name</label><input required maxlength="100" value="${esc(settings.libraryName||"Trista's Personal Library")}"><p><button data-confirm-action>Save Name</button></p></form></div>${limited?'':`<div class="card"><h3>Collection Statistics</h3><div class="grid collection-stat-grid"><div><div class="stat">${owned().length}</div><small>Owned Books</small></div><div><div class="stat">${new Set(owned().flatMap(b=>String(b.author||'').split(',').map(a=>a.trim().toLowerCase()).filter(Boolean))).size}</div><small>Distinct Author Entries</small></div><div><div class="stat">${owned().reduce((s,b)=>s+(Number(b.pages)||0),0).toLocaleString()}</div><small>Pages Owned</small></div><div><div class="stat">${books.filter(b=>b.rating).length?(books.reduce((s,b)=>s+(b.rating||0),0)/books.filter(b=>b.rating).length).toFixed(1):'—'}</div><small>Average Rating</small></div><div><div class="stat">${owned().filter(b=>b.arc===true).length}</div><small>Advance Reader Copies</small></div></div></div><div class="card"><h3>Genre Breakdown</h3>${Object.entries(genres).sort((a,b)=>b[1]-a[1]).map(([g,n])=>`<button class="genre-stat" data-genre="${esc(g)}"><span>${esc(g)}</span><small>${n} · ${Math.round(n/Math.max(1,owned().length)*100)}%</small></button>${bar(n,Math.max(1,owned().length))}`).join('')||'<p class="muted">No books cataloged yet.</p>'}</div>`}<div class="card"><h3>Back Up Your Library</h3><div class="backup-actions"><button id="export">Export Full Backup</button><button class="secondary" id="csv">Export CSV</button></div><label>Restore from a backup (replaces cloud records)</label><input type="file" id="restore" accept=".json,application/json"></div>`;$('#app').querySelectorAll('.genre-stat').forEach(btn=>btn.onclick=()=>showGenre(btn.dataset.genre));$('#nameForm').onsubmit=async e=>{e.preventDefault();const old=settings.libraryName;settings.libraryName=e.target.querySelector('input').value.trim()||"Trista's Personal Library";if(await commit())toast('Library name updated','success');else settings.libraryName=old};$('#export').onclick=e=>exportLibraryFile(e.currentTarget,'thousandth-chapter-backup.json','application/json',()=>JSON.stringify({version:1,books:books.map(withoutObsoleteNotes),settings}));$('#csv').onclick=e=>exportLibraryFile(e.currentTarget,'library.csv','text/csv',()=>libraryCsv(books,limited));$('#restore').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{await restoreLibrary(JSON.parse(await f.text()))}catch(err){alert(err.message)}}}
+// Keep the full ranked source for each section. The page and dialog use the
+// same denominator, independent of filtering and the ten-row preview.
+const rankSources=new Map();
+function rankRows(model,list){
+ const {genres,peak}=model;
+ if(!list.length)return '<p class="muted">No Results Found!</p>';
+ return '<div class="rank-body">'+list.map(([name,n])=>{
+  const pct=Math.min(100,Math.round(n*100/peak)),label=esc(name);
+  if(genres)return '<div><button class="genre-stat" type="button" data-genre="'+label+'"><span>'+label+'</span><small>'+n+' · '+pct+'%</small></button>'+bar(n,peak)+'</div>';
+  return '<div class="v122-bar"><button type="button" class="rank-name" aria-label="'+label+'" onclick="showRankName(this)">'+label+'</button><div><i style="width:'+pct+'%"></i></div><b>'+n+'</b></div>';
+ }).join('')+'</div>';
+}
+function rankedSection(key,title,search,items,total){
+ const list=items.slice().sort((a,b)=>b[1]-a[1]),more=list.length>10;
+ const model={title,search,list,genres:key==='genres-owned',peak:Math.max(1,total??list[0]?.[1]??1)};
+ rankSources.set(key,model);
+ if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>fitRankNames(document));
+ return '<h3 class="rank-heading"'+(model.genres?' data-stat-title="Genre Breakdown"':'')+'><span>'+esc((more?'Top 10 ':'')+title)+'</span>'+
+  (more?'<button type="button" data-rank="'+esc(key)+'" onclick="openRanks(this)">Show All</button>':'')+'</h3>'+
+  (list.length?rankRows(model,list.slice(0,10)):'<p class="muted">No recorded information yet.</p>');
+}
+function fitRankNames(root){
+ for(const el of root.querySelectorAll('.rank-name')){
+  const width=el.clientWidth,label=el.getAttribute('aria-label');
+  if(!width||el._rankWidth===width)continue;
+  el._rankWidth=width;el.textContent=label;if(el.scrollWidth<=width)continue;
+  const letters=Array.from(label);let low=0,high=letters.length;
+  const shorten=k=>letters.slice(0,k).join('').trimEnd()+'....';
+  while(low<high){
+   const middle=Math.ceil((low+high)/2);el.textContent=shorten(middle);
+   if(el.scrollWidth>width)high=middle-1;else low=middle;
+  }
+  el.textContent=shorten(low);
+ }
+}
+function showRankName(el){
+ const pop=document.createElement('dialog');pop.className='rank-full-name';
+ pop.textContent=el.getAttribute('aria-label');pop.setAttribute('aria-label',pop.textContent);
+ document.body.append(pop);
+ pop.onclose=()=>pop.remove();pop.onclick=e=>{e.stopPropagation();pop.close()};
+ pop.showModal();
+ const bounds=el.getBoundingClientRect(),height=pop.offsetHeight;
+ pop.style.top=Math.max(8,Math.min(innerHeight-height-8,bounds.bottom+6))+'px';
+}
+function openRanks(btn){
+ const model=rankSources.get(btn.dataset.rank);if(!model)return;
+ const d=document.createElement('dialog');d.className='rank-all';d.setAttribute('aria-label',model.title);
+ d.innerHTML='<div class="row spread"><h2>'+esc(model.title)+'</h2><button type="button">Close</button></div><input type="search" autocomplete="off" aria-label="Search '+esc(model.search)+'" placeholder="Search '+esc(model.search)+'"><small role="status"></small><div class="rank-results"></div>';
+ const list=d.querySelector('.rank-results'),search=d.querySelector('input');
+ function update(){
+  const query=search.value.toLocaleLowerCase().trim();
+  const found=model.list.filter(([label])=>String(label).toLocaleLowerCase().includes(query));
+  d.querySelector('small').textContent=(query?found.length+' of ':'')+model.list.length+' '+model.search;
+  list.innerHTML=rankRows(model,found);list.scrollTop=0;fitRankNames(list);
+ }
+ search.oninput=update;d.querySelector('button').onclick=()=>d.close();
+ list.onclick=e=>{const row=e.target.closest('[data-genre]');if(row){d.close();showGenre(row.dataset.genre)}};
+ d.onclose=()=>{d.remove();if(btn.isConnected)btn.focus({preventScroll:true})};
+ document.body.append(d);d.showModal();update();
+}
+
+function more(){const limited=typeof freeMobile==='function'&&freeMobile();const genres=Object.create(null);if(!limited)owned().forEach(b=>{for(const g of genreLabels(b))genres[g]=(genres[g]||0)+1});$('#app').innerHTML=`<h2>Manage</h2>${limited?'':valueCard()+insuranceCard()}<div class="card"><h3>Personalize Your Library</h3><form id="nameForm"><label>Library Name</label><input required maxlength="100" value="${esc(settings.libraryName||"Trista's Personal Library")}"><p><button data-confirm-action>Save Name</button></p></form></div>${limited?'':`<div class="card"><h3>Collection Statistics</h3><div class="grid collection-stat-grid"><div><div class="stat">${owned().length}</div><small>Owned<br>Books</small></div><div><div class="stat">${new Set(owned().flatMap(b=>String(b.author||'').split(',').map(a=>a.trim().toLowerCase()).filter(Boolean))).size}</div><small>Distinct<br>Authors</small></div><div><div class="stat">${books.filter(b=>b.rating).length?(books.reduce((s,b)=>s+(b.rating||0),0)/books.filter(b=>b.rating).length).toFixed(1):'—'}</div><small>Average<br>Rating</small></div></div></div><div class="card">${rankedSection('genres-owned','Genres','Genres',Object.entries(genres),owned().length)}</div>`}<div class="card"><h3>Back Up Your Library</h3><div class="backup-actions"><button id="export">Export Full Backup</button><button class="secondary" id="csv">Export CSV</button></div><label>Restore from a backup (replaces cloud records)</label><input type="file" id="restore" accept=".json,application/json"></div>`;$('#app').querySelectorAll('.genre-stat').forEach(btn=>btn.onclick=()=>showGenre(btn.dataset.genre));$('#nameForm').onsubmit=async e=>{e.preventDefault();const old=settings.libraryName;settings.libraryName=e.target.querySelector('input').value.trim()||"Trista's Personal Library";if(await commit())toast('Library name updated','success');else settings.libraryName=old};$('#export').onclick=e=>exportLibraryFile(e.currentTarget,'thousandth-chapter-backup.json','application/json',()=>JSON.stringify({version:1,books:books.map(withoutObsoleteNotes),settings}));$('#csv').onclick=e=>exportLibraryFile(e.currentTarget,'library.csv','text/csv',()=>libraryCsv(books,limited));$('#restore').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{await restoreLibrary(JSON.parse(await f.text()))}catch(err){alert(err.message)}}}
 async function restoreLibrary(data){
  if(!cloudReady||cloudBusy||pendingAdds.length||offlineSyncOwner)throw Error('Sync pending books before restoring a backup.');
  if(data?.version!==1||!Array.isArray(data.books)||!data.books.every(b=>b&&typeof b.id==='string'&&b.id.length>0&&b.id.length<=1500&&!b.id.includes('/')&&b.id!=='.'&&b.id!=='..'&&!/^__.*__$/.test(b.id)&&typeof b.title==='string'&&(!b.readings||Array.isArray(b.readings))&&(!b.rating||Number.isInteger(b.rating)&&b.rating>=1&&b.rating<=5)&&new TextEncoder().encode(JSON.stringify(b)).length<=900000)||new Set(data.books.map(b=>b.id)).size!==data.books.length)throw Error('Invalid backup or oversized book record.');
@@ -3223,6 +3354,7 @@ async function restoreLibrary(data){
  const restored={...defaults(),libraryName:typeof prefs.libraryName==='string'?prefs.libraryName.slice(0,100):defaults().libraryName,ownershipGoal:Math.max(1,Number(prefs.ownershipGoal)||1000),goals:Object.fromEntries(Object.entries(prefs.goals||{}).filter(([k,v])=>/^\d{4}$/.test(k)&&Number.isFinite(Number(v))&&Number(v)>0).map(([k,v])=>[k,Number(v)]))};
  for(const key of ['physicalGoalWidth','readingGoalWidth'])if([50,100].includes(prefs[key]))restored[key]=prefs[key];
  for(const key of ['showReadingStreak','trackReadingLog'])if(typeof prefs[key]==='boolean')restored[key]=prefs[key];
+ if(Array.isArray(prefs.homeLayout))restored.homeLayout=prefs.homeLayout.filter(x=>typeof x?.key==='string'&&x.key.length<130).slice(0,200).map(x=>({key:x.key,column:[1,2,3].includes(x.column)?x.column:0}));
  if(Array.isArray(prefs.homeSummaryOrder))restored.homeSummaryOrder=[...new Set(prefs.homeSummaryOrder.filter(x=>['streak','physical','reading'].includes(x)))];
  if(typeof prefs.physicalGoalEnabled==='boolean')restored.physicalGoalEnabled=prefs.physicalGoalEnabled;if(typeof prefs.readingChallengeEnabled==='boolean')restored.readingChallengeEnabled=prefs.readingChallengeEnabled;
  if(typeof prefs.theme==='string'&&(Object.hasOwn(themes,prefs.theme)||prefs.theme==='Custom'))restored.theme=prefs.theme;
@@ -3309,7 +3441,7 @@ const premiumBookKeys=[
  'boxedSet','matchingLinks','lendable'
 ];
 const premiumPreferenceKeys=['seriesSets','homeTiles','homeRows','bookSliderDisplay','customTheme','ownershipGoal',
- 'physicalGoalEnabled','readingChallengeEnabled','physicalGoalWidth','readingGoalWidth','showReadingStreak','trackReadingLog','homeSummaryOrder','metadataDismissals'];
+ 'physicalGoalEnabled','readingChallengeEnabled','physicalGoalWidth','readingGoalWidth','showReadingStreak','trackReadingLog','homeSummaryOrder','homeLayout','metadataDismissals'];
 function freeBookView(original){
  const book={...original};
  for(const key of premiumBookKeys)delete book[key];
@@ -4705,7 +4837,7 @@ async function refreshSnapshot(owner){
  }
 }
 function refreshWouldInterruptEdit(){
- if(modal.open&&!modal.dataset.bookDetails||document.querySelector('dialog[open] .daily-body'))return true;
+ if(modal.open&&!modal.dataset.bookDetails||document.querySelector('dialog[open] .daily-body')||document.querySelector('.home-ordering,dialog.sharing-options[open],dialog.rank-all[open]'))return true;
  const profile=document.querySelector('[data-profile-editor]');
  return !!(profile&&!profile.hidden&&profile._hasUnsaved?.()||document.activeElement?.matches('input,textarea,select'))
 }
@@ -4938,6 +5070,40 @@ function profilePrefill(user,p){
  return {firstName:(parts.shift()||'').slice(0,60),lastName:parts.join(' ').slice(0,60),photo:''};
 }
 function profileAvatar(p){const el=document.createElement('span');el.className='profile-avatar';if(profilePhotoValid(p?.photo)){const img=document.createElement('img');img.src=p.photo;img.alt='';el.append(img)}else{el.textContent=profileComplete(p)?Array.from(p.firstName.trim())[0]+Array.from(p.lastName.trim())[0]:'●';el.setAttribute('aria-hidden','true')}return el}
+async function takeProfileSelfie(){
+ const {dialog,result,finish}=openPhotoDialog('Take Selfie','<div class="selfie"><video muted autoplay playsinline></video><img hidden alt="Your selfie"><p role="status">Opening front camera…</p><div class="row"><button disabled data-capture>Take Photo</button><button class="secondary" hidden data-retake>Retake</button><button hidden data-use>Use Photo</button></div></div>');
+ const find=s=>dialog.querySelector(s),video=find('video'),preview=find('img'),capture=find('[data-capture]'),retake=find('[data-retake]'),use=find('[data-use]'),info=find('[role=status]');
+ let stream,photo;
+ function stop(){stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null}
+ const hide=()=>{if(document.hidden)finish()};
+ document.addEventListener('visibilitychange',hide);
+ result.finally(()=>{stop();document.removeEventListener('visibilitychange',hide)});
+ async function start(){
+  capture.disabled=true;capture.hidden=false;retake.hidden=use.hidden=preview.hidden=true;video.hidden=false;
+  info.textContent='Opening front camera…';
+  try{
+   stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{exact:'user'}},audio:false});
+   if(!dialog.open){stop();return}
+   if(stream.getVideoTracks()[0]?.getSettings?.().facingMode==='environment')throw Error();
+   video.srcObject=stream;await video.play();capture.disabled=false;info.textContent='';
+  }catch{
+   stop();video.hidden=capture.hidden=true;retake.hidden=false;retake.textContent='Try Again';
+   info.textContent='Front camera unavailable. Check camera permissions or choose a photo.';
+  }
+ }
+ capture.onclick=async()=>{
+  if(!video.videoWidth||!video.videoHeight)return;
+  capture.disabled=true;
+  const c=document.createElement('canvas'),side=Math.min(video.videoWidth,video.videoHeight);
+  c.width=c.height=Math.min(800,side);
+  c.getContext('2d').drawImage(video,(video.videoWidth-side)/2,(video.videoHeight-side)/2,side,side,0,0,c.width,c.height);
+  stop();preview.src=c.toDataURL('image/jpeg',.9);
+  photo=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg',.9));
+  video.hidden=capture.hidden=true;preview.hidden=retake.hidden=use.hidden=false;retake.textContent='Retake';
+ };
+ use.onclick=()=>finish(photo);retake.onclick=start;start();
+ return result;
+}
 function resizeProfilePhoto(file){
  return new Promise((resolve,reject)=>{
   if(!file||!file.type.startsWith('image/')||file.size>20*1024*1024){reject(Error('Choose an image smaller than 20 MB.'));return}
@@ -4960,12 +5126,13 @@ async function saveUserProfile(user,profile){
 }
 function buildProfileForm(user,setup=false){
  const d=document.createElement('div');d.className='card profile-card';
- d.innerHTML='<h3>'+ (setup?'Create Your Profile':'My Profile')+'</h3><p>First and last name are required. Your photo is optional. Your name and photo are visible to the beta administrator, your library connections and people you invite to view your library.</p><form class="profile-form"><div class="profile-preview"></div><div class="profile-actions"><label class="profile-photo-picker secondary">Choose Photo<input name="photoFile" type="file" accept="image/*"></label><button type="button" class="secondary" data-remove-photo data-destructive-action>Remove Photo</button></div><label>First Name <span aria-hidden="true">*</span><input name="firstName" autocomplete="given-name" maxlength="60" required></label><label>Last Name <span aria-hidden="true">*</span><input name="lastName" autocomplete="family-name" maxlength="60" required></label><p role="alert" class="profile-message"></p><div class="profile-submit-actions"><button type="submit" class="primary" data-confirm-action>'+(setup?'Continue':'Save Profile')+'</button></div></form>';
+ d.innerHTML='<h3>'+ (setup?'Create Your Profile':'My Profile')+'</h3><p>First and last name are required. Your photo is optional. Your name and photo are visible to the beta administrator, your library connections and people you invite to view your library.</p><form class="profile-form"><div class="profile-photo-row"><div class="profile-preview"></div><div class="profile-actions"><label class="profile-photo-picker secondary">Choose Photo<input name="photoFile" type="file" accept="image/*"></label><button type="button" class="secondary" data-selfie>Take Selfie</button><button type="button" class="secondary" data-remove-photo data-destructive-action>Remove Photo</button></div></div><div class="profile-name-row"><label>First Name <span aria-hidden="true">*</span><input name="firstName" autocomplete="given-name" maxlength="60" required></label><label>Last Name <span aria-hidden="true">*</span><input name="lastName" autocomplete="family-name" maxlength="60" required></label></div><p role="alert" class="profile-message"></p><div class="profile-submit-actions"><button type="submit" class="primary" data-confirm-action>'+(setup?'Continue':'Save Profile')+'</button></div></form>';
  const f=d.querySelector('form'),p=profilePrefill(user,settings.userProfile),msg=f.querySelector('.profile-message'),remove=f.querySelector('[data-remove-photo]'),submit=f.querySelector('[type="submit"]');
  let photo=p.photo,photoJob=0;f.elements.firstName.value=p.firstName;f.elements.lastName.value=p.lastName;
- function preview(){f.querySelector('.profile-preview').replaceChildren(profileAvatar({firstName:f.elements.firstName.value,lastName:f.elements.lastName.value,photo}));remove.hidden=!photo}
+ function preview(){f.querySelector('.profile-preview').replaceChildren(profileAvatar({firstName:f.elements.firstName.value,lastName:f.elements.lastName.value,photo}));remove.disabled=!photo}
  f.elements.firstName.oninput=preview;f.elements.lastName.oninput=preview;preview();
  const loadPhoto=async file=>{const job=++photoJob;submit.disabled=true;msg.textContent='';try{const v=await resizeProfilePhoto(file);if(job===photoJob){photo=v;preview()}}catch(e){if(job===photoJob)msg.textContent=e.message}finally{if(job===photoJob)submit.disabled=false}};
+ f.querySelector('[data-selfie]').onclick=async()=>{const file=await takeProfileSelfie();if(file&&d.isConnected)loadPhoto(file)};
  f.elements.photoFile.onchange=()=>{const file=f.elements.photoFile.files[0];f.elements.photoFile.value='';if(file)loadPhoto(file)};
  remove.onclick=()=>{photoJob++;photo='';submit.disabled=false;preview()};
  // Offer the provider picture only by explicit choice; re-encode locally instead of sharing a tracking URL.
@@ -5415,7 +5582,7 @@ function pendingApprovalScreen(user){
 }
 function loginScreen(message=''){
  cloudReady=false;document.querySelector('header small').textContent='Your Personal Library';applyRememberedTheme();$('#nav').innerHTML='';
- $('#app').innerHTML='<h2>The Thousandth Chapter</h2><div class="card"><h3>Welcome to Your Library</h3><p>Use the same account on your iPhone and computer.</p><form id="loginForm"><div id="loginPasswordError" class="login-password-error" role="alert" hidden><strong>INCORRECT PASSWORD</strong><small>Check your email address and password.</small></div><label>Email</label><input id="loginEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required><p><label><input type="checkbox" id="showPassword"> Show password</label></p><p><button data-confirm-action>Sign in</button> <button type="button" class="secondary" id="resetPassword">Forgot password?</button></p></form><p id="emailLoginAvailability" role="status" hidden></p><div id="providerLogin"></div><p id="loginMessage" role="status"></p><small>Version 1.23.3</small></div>';
+ $('#app').innerHTML='<h2>The Thousandth Chapter</h2><div class="card"><h3>Welcome to Your Library</h3><p>Use the same account on your iPhone and computer.</p><form id="loginForm"><div id="loginPasswordError" class="login-password-error" role="alert" hidden><strong>INCORRECT PASSWORD</strong><small>Check your email address and password.</small></div><label>Email</label><input id="loginEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required><p><label><input type="checkbox" id="showPassword"> Show password</label></p><p><button data-confirm-action>Sign in</button> <button type="button" class="secondary" id="resetPassword">Forgot password?</button></p></form><p id="emailLoginAvailability" role="status" hidden></p><div id="providerLogin"></div><p id="loginMessage" role="status"></p><small>Version 1.23.4</small></div>';
  $('#loginMessage').textContent=message;
  const form=$('#loginForm'),submit=form.querySelector('button'),availability=$('#emailLoginAvailability');
  let signingIn=false;
@@ -5694,7 +5861,7 @@ function profileAppearancePanel(){
  if(!cloudUser)return;
  const owner=cloudUser.uid,d=document.createElement('section');d.className='card profile-appearance-editor';d.dataset.profileEditor='';
  let saved=profileAppearanceValues(settings,cloudUser),draft=clone(saved),connections=[],connectionState='loading',busy=false,photoJob=0,photoBusy=false,leaving=false;
- d.innerHTML='<h3>Profile &amp; Appearance</h3><div class="profile-edit-section"><h4>Profile</h4><div class="profile-preview"></div><div class="profile-actions"><label class="profile-photo-picker secondary">Choose Photo<input type="file" accept="image/*" data-photo></label><button type="button" class="secondary" data-remove-photo data-destructive-action>Remove Photo</button></div><label>First Name<input autocomplete="given-name" maxlength="60" data-first required></label><label>Last Name<input autocomplete="family-name" maxlength="60" data-last required></label>'+
+ d.innerHTML='<h3>Profile &amp; Appearance</h3><div class="profile-edit-section"><h4>Profile</h4><div class="profile-photo-row"><div class="profile-preview"></div><div class="profile-actions"><label class="profile-photo-picker secondary">Choose Photo<input type="file" accept="image/*" data-photo></label><button type="button" class="secondary" data-selfie>Take Selfie</button><button type="button" class="secondary" data-remove-photo data-destructive-action>Remove Photo</button></div></div><div class="profile-name-row"><label>First Name<input autocomplete="given-name" maxlength="60" data-first required></label><label>Last Name<input autocomplete="family-name" maxlength="60" data-last required></label></div>'+
   '<label class="check"><input type="checkbox" data-track-reading-log aria-describedby="readingLogHint"> Track Reading Log</label>'+
   '<small id="readingLogHint">Turn off to stop daily prompts and hide the log and streak. Your reading history stays saved.</small>'+
   '</div><div class="profile-edit-section"><h4>Appearance</h4><label>Library Name<input maxlength="100" data-library required></label><label>Theme<select data-theme>'+[...Object.keys(themes),'Custom'].map(k=>'<option value="'+esc(k)+'">'+esc(k==='Classic'?'Classic Library':k)+'</option>').join('')+'</select></label><div data-custom></div><label class="check"><input type="checkbox" data-stretch-covers> Stretch Covers To Fill Placeholders</label></div><div class="profile-edit-section"><h4>Customize Home</h4><h5>Show On Home Screen</h5><div class="goal-choice"><label class="check"><input type="checkbox" data-physical> Physical Book Collection Goal</label></div><div class="goal-choice"><label class="check"><input type="checkbox" data-reading> Annual Reading Challenge</label></div><div class="goal-choice"><label class="goal-size">Goal Width &nbsp; 50%<input type="range" min="50" max="100" step="50" data-goals-width aria-label="Home goal width">100%</label></div><label class="check"><input type="checkbox" data-streak> Reading Streak</label><button type="button" class="secondary profile-home-option" data-tiles>Home Page Tiles <small data-tile-count></small></button><button type="button" class="secondary profile-home-option" data-rows>Home Page Book Sliders <small data-row-count></small></button></div>'+
@@ -5721,7 +5888,7 @@ function profileAppearancePanel(){
   get('row-count').textContent=draft.homeRows.length+' Selected';
   get('streak').disabled=busy||!draft.trackReadingLog;
   get('streak').checked=draft.trackReadingLog&&draft.showReadingStreak;
-  get('remove-photo').hidden=!draft.userProfile.photo;
+  get('remove-photo').disabled=!draft.userProfile.photo||photoBusy||busy;get('selfie').disabled=photoBusy||busy;
  }
  function avatar(){d.querySelector('.profile-preview').replaceChildren(profileAvatar(draft.userProfile))}
  function drawCustom(){
@@ -5750,7 +5917,9 @@ function profileAppearancePanel(){
  get('streak').onchange=()=>{draft.showReadingStreak=get('streak').checked;update()};
  get('physical').onchange=()=>{draft.physicalGoalEnabled=get('physical').checked;update()};
  get('reading').onchange=()=>{draft.readingChallengeEnabled=get('reading').checked;update()};
- get('photo').onchange=async()=>{const file=get('photo').files[0];get('photo').value='';if(!file)return;const job=++photoJob;photoBusy=true;update();try{const photo=await resizeProfilePhoto(file);if(job===photoJob&&d.isConnected&&validOwner()){draft.userProfile.photo=photo;avatar()}}catch(e){if(d.isConnected)toast(e.message||'Unable To Open Photo','error')}finally{if(job===photoJob){photoBusy=false;update()}}};
+ get('photo').onchange=()=>{const file=get('photo').files[0];get('photo').value='';applyPicture(file)};
+ get('selfie').onclick=async()=>{const file=await takeProfileSelfie();if(validOwner()&&d.isConnected)applyPicture(file)};
+ const applyPicture=async(file)=>{if(!file)return;const job=++photoJob;photoBusy=true;update();try{const photo=await resizeProfilePhoto(file);if(job===photoJob&&d.isConnected&&validOwner()){draft.userProfile.photo=photo;avatar()}}catch(e){if(d.isConnected)toast(e.message||'Unable To Open Photo','error')}finally{if(job===photoJob){photoBusy=false;update()}}};
  function confirmRemoval(){
   const box=orgShell('Confirm Removal','<p>Are you sure you want to remove your profile photo?</p><div class="row"><button type="button" data-yes data-destructive-action>Yes</button><button type="button" class="secondary" data-no>No</button></div>');
   box.querySelector('[data-no]').onclick=()=>closeModal();
@@ -5872,7 +6041,7 @@ const shareChoices=[['owned','Inventory'],['tbr','TBR'],['wishlist','Wishlist'],
 async function connectionCall(data,owner=cloudUser?.uid){
  const f=await firebaseModule('functions');
  if(!owner||cloudUser?.uid!==owner||auth.currentUser?.uid!==owner)throw Error('Account changed');
- const result=await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),(['list','leave','revoke','editCollections','editRole','editBorrowing','homeRow'].includes(data.action)||String(data.action).startsWith('loan')?'libraryProfileConnections':'libraryConnections'))(data);
+ const result=await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),(['list','leave','revoke','setAccess','editCollections','editRole','editBorrowing','homeRow'].includes(data.action)||String(data.action).startsWith('loan')?'libraryProfileConnections':'libraryConnections'))(data);
  if(cloudUser?.uid!==owner||auth.currentUser?.uid!==owner)throw Error('Account changed');return result.data;
 }
 function canShareBack(item,connections){return item.direction==='incoming'&&item.status==='accepted'&&!connections.some(c=>c.direction==='outgoing'&&normalizedEmail(c.recipientEmail)===normalizedEmail(item.ownerEmail)&&['accepted','pending'].includes(c.status))}
@@ -5908,12 +6077,12 @@ function connectedLibrariesPanel(){
      if(canShareBack(item,result.connections))card.append(button('Share My Library Back',()=>openConnectionInvite(item.ownerEmail),'primary'));
      if(item.direction==='incoming'&&item.status==='accepted'){const actions=document.createElement('div');actions.className='connection-actions';actions.append(button('Open In Library',()=>{librarySource=item.id;libraryFilters={};go('library')},'primary'),button('Remove Connection',()=>change(item.id,'leave','Remove this connection?'),'secondary','destructive'));card.append(actions)}
      if(item.direction==='outgoing'&&item.status==='pending'){const delivery=document.createElement('p');delivery.className='muted';delivery.textContent=item.emailStatus==='sent'?'E-mail: Sent':item.emailStatus==='skipped'?'No invitation email was sent.':item.emailStatus==='sending'?'Email delivery not confirmed.':'Email not sent or not confirmed.';card.append(delivery,button('Resend Email',async()=>{if(busy)return;busy=true;info.textContent='Sending email…';try{const r=await call({action:'resend',id:item.id});busy=false;await load();info.textContent=r.emailStatus==='sent'?'E-mail: Sent':r.emailStatus==='skipped'?'No invitation email was sent.':r.emailStatus==='limited'?'Email limit reached. Wait at least ten minutes before retrying.':'Invitation remains pending; email not confirmed.'}catch(e){info.textContent=e.message}finally{busy=false}},'secondary','affirmative'))}
-     if(item.direction==='outgoing'&&item.status==='accepted'){const actions=document.createElement('div');actions.className='connection-actions';actions.append(button('Edit Shared Lists',()=>editSharedLists(item)),button('Revoke Access',()=>change(item.id,'revoke','Remove this invitation or access?'),'danger'));const role=document.createElement('div');role.className='connection-contributor-action';role.append(button(item.role==='contributor'?'Remove Contributor Editing':'Allow Contributor Editing',()=>changeRole(item),'secondary',item.role==='contributor'?'destructive':'affirmative'));card.append(actions,role);
-      if(item.collections.includes('owned')){
-       const borrowing=button(item.borrowingAllowed?'Remove Borrowing Permission':'Allow Borrowing',()=>changeBorrowing(item),'secondary',item.borrowingAllowed?'destructive':'affirmative');
-       borrowing.setAttribute('aria-label',(item.borrowingAllowed?'Remove Borrowing Permission For ':'Allow Borrowing For ')+name.textContent);
-       card.append(borrowing);
+     if(item.direction==='outgoing'&&['accepted','paused'].includes(item.status)){
+      const actions=document.createElement('div');actions.className='connection-actions permissions';
+      for(const mode of ['Edit','Access','Contribute','Borrowing']){
+       const b=button(mode,()=>permissionDialog(item,mode,name.textContent));b.disabled=item.status==='paused'&&mode!=='Access';actions.append(b);
       }
+      card.append(actions);
      }else if(item.direction==='outgoing')card.append(button('Remove Invitation',()=>change(item.id,'revoke','Remove this invitation or access?'),'danger'));
      section.append(card);
     }
@@ -5923,33 +6092,51 @@ function connectedLibrariesPanel(){
  }
  d._loadConnections=load;
  d.querySelector('#connectInvite').onclick=()=>openConnectionInvite();
- async function changeBorrowing(item){
+ function permissionDialog(item,mode,name){
   if(busy||!same())return;
-  const allowed=item.borrowingAllowed!==true;
-  busy=true;info.textContent='Updating borrowing permission…';
-  try{
-   await call({action:'editBorrowing',id:item.id,allowed});
-   connectedCache?.invalidate();startConnectedCache()?.refresh();busy=false;lastList='';await load();
-   if(d.isConnected)toast(allowed?'Borrowing allowed':'Borrowing permission removed','success');
-  }catch(e){info.textContent=e.message||'Could not update borrowing permission.'}
-  finally{busy=false}
- }
- async function changeRole(item){
-  if(busy||!same())return;
-  const role=item.role==='contributor'?'viewer':'contributor';
-  if(!confirm(role==='contributor'?'Allow this person to edit shared public book details? They cannot modify private notes, ownership, ratings, photos or valuations.':'Remove editing permission and return this person to read-only access?'))return;
-  busy=true;info.textContent='Updating contributor permissions…';
-  try{await call({action:'editRole',id:item.id,role});connectedCache?.invalidate();startConnectedCache()?.refresh();busy=false;lastList='';await load();if(d.isConnected)toast('Shared access role updated','success')}
-  catch(e){info.textContent=e.message||'Could not update contributor permissions.'}
-  finally{busy=false}
- }
- function editSharedLists(item){
-  if(busy||!same())return;
-  modal.innerHTML='<h2>Edit Shared Lists</h2><form><p>Choose which lists this connected reader may view. Changes take effect without a new invitation.</p><fieldset><legend>Collections to share</legend>'+shareChoices.map(([key,label])=>'<label class="check"><input type="checkbox" name="collections" value="'+key+'" '+(item.collections.includes(key)?'checked':'')+'> '+label+'</label>').join('')+'</fieldset><p role="alert"></p><div class="editor-action-bar row" data-edit-actions><button type="submit" data-confirm-action>Save Changes</button><button type="button" class="secondary" data-cancel>Cancel</button></div></form>';
-  if(!modal.open)modal.showModal();modal.scrollTop=0;
-  const form=modal.querySelector('form'),message=form.querySelector('[role="alert"]'),submit=form.querySelector('[type="submit"]');
-  form.querySelector('[data-cancel]').onclick=()=>closeModal();
-  form.onsubmit=async e=>{e.preventDefault();if(busy||!same())return;const collections=new FormData(form).getAll('collections');if(!collections.length){message.textContent='Select at least one list, or revoke access instead.';return}busy=true;submit.disabled=true;try{await call({action:'editCollections',id:item.id,collections});if(form.isConnected)closeModal();busy=false;lastList='';await load();if(d.isConnected)toast('Shared lists updated','success')}catch(e){if(form.isConnected)message.textContent=e.message||'Unable to update shared lists.'}finally{busy=false;submit.disabled=false}};
+  const lists=mode==='Edit',access=mode==='Access',role=mode==='Contribute',inventory=item.collections.includes('owned');
+  const options=lists?shareChoices:access?[['accepted','Allow Access'],['paused','Temporarily Revoke Access'],['revoke','Permanently Revoke Access']]:
+   role?[['contributor','Allow Contributions'],['viewer','Do Not Allow Contributions']]:[['yes','Allow Borrowing'],['no','Do Not Allow Borrowing']];
+  const value=access?item.status:role?item.role:item.borrowingAllowed?'yes':'no';
+  const before=lists?options.filter(([k])=>item.collections.includes(k)).map(([k])=>k):[value];
+  const note=lists?'Choose the lists this reader can see. Removing Inventory also turns off borrowing.':
+   access?'A pause keeps the current lists and permissions until you restore access. Permanent removal requires a new invitation.':
+   role?'Contributors can correct shared book details. Your notes, ratings, ownership and reading history stay private.':
+   inventory?'Allow this reader to request new loans from your Inventory. Existing loans stay unchanged.':'Share Inventory before allowing new borrowing requests.';
+  const popup=document.createElement('dialog');
+  popup.className='sharing-options';popup.setAttribute('aria-label',mode+' · '+name);
+  popup.innerHTML='<h2>'+esc(lists?'Edit Shared Lists':mode)+'</h2><strong>'+esc(name)+'</strong><p>'+esc(note)+'</p><form>'+
+   options.map(([k,label])=>'<label class="check"><input type="'+(lists?'checkbox':'radio')+'" name="option" value="'+esc(k)+'" '+
+    (before.includes(k)?'checked ':'')+(mode==='Borrowing'&&k==='yes'&&!inventory?'disabled':'')+'>'+esc(label)+'</label>').join('')+
+   '<p role="alert"></p><div class="permission-footer"><button data-confirm-action disabled>Apply</button><button type="button" class="secondary">Close</button></div></form>';
+  const form=popup.querySelector('form'),message=form.querySelector('[role=alert]'),apply=form.querySelector('button');
+  const choices=()=>new FormData(form).getAll('option');
+  function update(){
+   const picked=choices();
+   apply.disabled=busy||!picked.length||JSON.stringify(picked)===JSON.stringify(before);
+   message.textContent=!picked.length?'Choose at least one list. To stop sharing, use Access.':'';
+   apply.classList.toggle('danger',picked[0]==='revoke');
+  }
+  form.onchange=update;
+  form.querySelector('[type=button]').onclick=()=>{if(!busy)popup.close()};
+  popup.oncancel=e=>{if(busy)e.preventDefault()};
+  popup.onclose=()=>popup.remove();
+  form.onsubmit=async e=>{
+   e.preventDefault();if(!same()||busy||apply.disabled)return;
+   const selected=choices(),pick=selected[0];
+   if(access&&pick==='revoke'&&!confirm('Permanently remove access for '+name+'? A new invitation will be required.'))return;
+   const payload=lists?{action:'editCollections',collections:selected}:access?pick==='revoke'?{action:'revoke'}:{action:'setAccess',status:pick}:
+    role?{action:'editRole',role:pick}:{action:'editBorrowing',allowed:pick==='yes'};
+   busy=true;apply.disabled=true;
+   try{
+    await call({id:item.id,...payload});popup.close();
+    if(!same())return;
+    connectedCache?.invalidate();startConnectedCache()?.refresh();busy=false;lastList='';await load();
+    if(d.isConnected)toast('Sharing settings updated','success');
+   }catch(error){busy=false;update();message.textContent=error.message||'Unable to update permissions.'}
+   finally{busy=false}
+  };
+  document.body.append(popup);popup.showModal();
  }
  function openConnectionInvite(email=''){
   if(busy)return;
@@ -5977,7 +6164,7 @@ function openCustomizeHome(){if(freeMobile())return alert('Custom Home layouts r
 function openMore(t){if(t==='health'&&globalThis.TTCCollectionIntelligence?.open)return globalThis.TTCCollectionIntelligence.open();go('more',t)}
 function organizeMore(){const app=$('#app'),cards=[...app.children].filter(x=>x.classList.contains('card'));const tabs=[['account','Account & Updates'],['health','Collection Health'],['statistics','Statistics & Value'],['insurance','Insurance Center'],['profile','Profile & Appearance'],['sharing','Sharing & Invitations'],['backup','Backup & Data'],['feedback','Feedback & Support'],['about','About']];if(typeof freeMobile==='function'&&freeMobile()){
  for(let i=tabs.length-1;i>=0;i--)if(!['account','health','profile','backup','feedback','about'].includes(tabs[i][0]))tabs.splice(i,1);
-}if(cards.some(c=>c._loadBeta))tabs.push(['beta','Admin Panel']);const sectionByHeading={'Free Account':'account','Admin Panel':'beta','Library Valuation':'statistics','Insurance Center':'insurance','Personalize Your Library':'profile','Collection Statistics':'statistics','Genre Breakdown':'statistics','Back Up Your Library':'backup','Import':'backup','Cloud Account':'account','My Profile':'profile','Profile & Appearance':'profile','My Invitations':'sharing','Appearance & Themes':'profile','Customize Home':'profile','Demo Library & Protected Reset':'backup','Book Covers':'health','Collection Health':'health','Application Updates':'account','Notifications':'account','Connected Libraries':'sharing','Users With Access To My Library':'sharing','Feedback & Support':'feedback','About The Thousandth Chapter':'about','Collection Intelligence':'health'};cards.forEach(c=>{const title=c.querySelector('h3');c.dataset.moreSection=sectionByHeading[title?.querySelector?.('span:first-child')?.textContent||title?.textContent]||'profile'});const ordered=['Collection Statistics','Genre Breakdown','Library Valuation','My Profile','Personalize Your Library','Appearance & Themes','Customize Home'];for(const heading of ordered){const card=cards.find(c=>c.querySelector('h3')?.textContent===heading);if(card&&card.parentNode===app)app.append(card)}const nav=document.createElement('div');nav.className='manage-menu-list';nav.id='moreTabList';nav.setAttribute('aria-label','Manage sections');nav.hidden=true;nav.innerHTML=tabs.map(([k,l])=>'<button type="button" data-more="'+k+'">'+l+'</button>').join('');
+}if(cards.some(c=>c._loadBeta))tabs.push(['beta','Admin Panel']);const sectionByHeading={'Free Account':'account','Admin Panel':'beta','Library Valuation':'statistics','Insurance Center':'insurance','Personalize Your Library':'profile','Collection Statistics':'statistics','Genre Breakdown':'statistics','Back Up Your Library':'backup','Import':'backup','Cloud Account':'account','My Profile':'profile','Profile & Appearance':'profile','My Invitations':'sharing','Appearance & Themes':'profile','Customize Home':'profile','Demo Library & Protected Reset':'backup','Book Covers':'health','Collection Health':'health','Application Updates':'account','Notifications':'account','Connected Libraries':'sharing','Users With Access To My Library':'sharing','Feedback & Support':'feedback','About The Thousandth Chapter':'about','Collection Intelligence':'health'};cards.forEach(c=>{const title=c.querySelector('h3');c.dataset.moreSection=sectionByHeading[title?.dataset?.statTitle||title?.querySelector?.('span:first-child')?.textContent||title?.textContent]||'profile'});const ordered=['Collection Statistics','Genre Breakdown','Library Valuation','My Profile','Personalize Your Library','Appearance & Themes','Customize Home'];for(const heading of ordered){const card=cards.find(c=>(c.querySelector('h3')?.dataset?.statTitle||c.querySelector('h3')?.textContent)===heading);if(card&&card.parentNode===app)app.append(card)}const nav=document.createElement('div');nav.className='manage-menu-list';nav.id='moreTabList';nav.setAttribute('aria-label','Manage sections');nav.hidden=true;nav.innerHTML=tabs.map(([k,l])=>'<button type="button" data-more="'+k+'">'+l+'</button>').join('');
  const h=[...app.children].find(c=>c.tagName==='H2'),rail=document.createElement('div'),heading=document.createElement('div'),menu=document.createElement('button');rail.className='more-rail';heading.className='manage-menu-heading';menu.type='button';menu.textContent='Menu ▾';menu.setAttribute('aria-label','Menu');menu.setAttribute('aria-controls',nav.id);menu.setAttribute('aria-expanded','false');if(h)heading.append(h);heading.append(menu);rail.append(heading,nav);app.prepend(rail);
  const picker=app.querySelector('.admin-picker');
  if(picker){
@@ -6079,7 +6266,7 @@ function renderRequiredUpdate(){clearTimeout(requiredGateTimer);if(!requiredUpda
  }
 }
 async function refreshWebUpdate(){if(globalThis.Capacitor?.isNativePlatform?.())return;await loadUpdatePolicy();try{const res=await fetch('sw.js?check='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!res.ok)return;const version=(await res.text()).match(/thousandth-chapter-v([0-9.]+)/)?.[1];webAvailableVersion=version&&compareUpdateVersions(version,nativeUpdateVersion)>0?version:'';const button=document.querySelector('#checkAppUpdate');if(button)setUpdateButton(button,webAvailableVersion?'Update Now':'Check For Updates',!!webAvailableVersion);if(!version||compareUpdateVersions(version,nativeUpdateVersion)<=0){clearRequiredUpdate('web');return}if(!updateRequired('web',nativeUpdateVersion)){clearRequiredUpdate('web');toast('Version '+version+' is available in Manage → Account & Updates');return}queueRequiredUpdate('web','Version '+version+' is available.',async()=>{const reg=await navigator.serviceWorker?.getRegistration();if(reg)await reg.update();const url=new URL(location.href);url.searchParams.set('update',Date.now());location.replace(url.href)})}catch{}}
-const nativeUpdateVersion='1.23.3';
+const nativeUpdateVersion='1.23.4';
 const iosInstalledBuild=0;
 const iosTestFlightDistribution=false;
 const playDistribution=false;
@@ -6574,7 +6761,7 @@ initializePinnedHeader();
 const pushCategories = {
  invitation: 'New Library Invitations',
  accepted: 'Accepted Library Invitations',
- revoked: 'Shared Library Access Revoked',
+ revoked: 'Shared Library Access Changes',
  disconnected: 'Someone Leaves Your Library',
  bookAdded: 'Shared Book Additions',
  requiredUpdate: 'Required App Updates',
@@ -6705,7 +6892,7 @@ async function refreshNativePush(){
  if((await plugin.checkPermissions()).receive!=='granted'){await disableNativePush(uid);showPushStatus('Notifications are blocked in your device settings.');return}
  const {token}=await plugin.getToken();await registerPushToken(uid,token);
 }
-const nativePushKinds={test:'This is your test notification.',invitation:'You have a new library connection invitation.',accepted:'A library connection invitation was accepted.',revoked:'Access to a shared library has ended.',disconnected:'A user disconnected from your shared library.',bookAdded:'A list shared with you has new books.',requiredUpdate:'A required update is available for The Thousandth Chapter.',readingGoal:'You reached a reading goal milestone!',collectionGoal:'You reached a physical collection goal milestone!',borrowedDue:'A borrowed book is due today. Open your library to see it.',wishlistMatch:'A book on your wishlist is available in a connected library.',testerRequest:'A verified reader is awaiting beta approval.',loanRequest:'A connected reader requested to borrow a book.',loanChanged:'A borrowing or lending request has been updated.',loanDue:'A connected-library loan is due today.',loanOverdue:'A connected-library loan is overdue.'};
+const nativePushKinds={sharingChanged:'Your shared library permissions have changed.',test:'This is your test notification.',invitation:'You have a new library connection invitation.',accepted:'A library connection invitation was accepted.',revoked:'Access to a shared library has ended.',disconnected:'A user disconnected from your shared library.',bookAdded:'A list shared with you has new books.',requiredUpdate:'A required update is available for The Thousandth Chapter.',readingGoal:'You reached a reading goal milestone!',collectionGoal:'You reached a physical collection goal milestone!',borrowedDue:'A borrowed book is due today. Open your library to see it.',wishlistMatch:'A book on your wishlist is available in a connected library.',testerRequest:'A verified reader is awaiting beta approval.',loanRequest:'A connected reader requested to borrow a book.',loanChanged:'A borrowing or lending request has been updated.',loanDue:'A connected-library loan is due today.',loanOverdue:'A connected-library loan is overdue.'};
 const pushChannelId='ttc_library_alerts';
 function androidLocalNotifications(){return isAndroidNative()?globalThis.Capacitor?.Plugins?.LocalNotifications:null}
 async function prepareAndroidPushChannel(){
@@ -6737,7 +6924,7 @@ function openPushDestination(value,history=false){
  const {kind,connectionId,bookId,loanId,direction}=data;
  if((kind==='bookAdded'||kind==='wishlistMatch')&&connectionId){
   librarySource=connectionId;libraryFilters={mode:'all',page:1,notificationTarget:true,...(bookId?{notificationBookId:bookId}:{sort:'recent'})};go('library');
- }else if(['invitation','accepted','revoked','disconnected','bookAdded'].includes(kind))openMore('sharing');
+ }else if(['invitation','accepted','revoked','sharingChanged','disconnected','bookAdded'].includes(kind))openMore('sharing');
  else if(kind==='requiredUpdate'){openMore('account');if(typeof findIOSUpdate==='function'&&isIOSNative())findIOSUpdate(true).catch(()=>{})}
  else if(kind==='test'&&!history)openMore('account');
  else if(kind==='borrowedDue'){if(bookId&&typeof books!=='undefined'&&books.some(b=>b.id===bookId&&b.borrowed))viewBook(bookId);else showList('borrowed')}

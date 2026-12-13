@@ -34,7 +34,7 @@ for(const engine of [chromium,webkit]){
    assert.equal(Math.abs(x.y-y.y)<2,a===50&&b===50);
    assert.equal(await second.locator('.goal-pace').count(),a===50&&b===50?0:1);
    assert.ok(await dash.evaluate(d=>d.scrollWidth<=d.clientWidth+1));
-   assert.ok(await dash.locator('.dash-panel,.home-tile-grid').evaluateAll(nodes=>nodes.length>=5&&nodes.every(el=>{
+   assert.ok(await dash.locator('.dash-panel').evaluateAll(nodes=>nodes.length>=4&&nodes.every(el=>{
     const css=getComputedStyle(el);return css.borderTopStyle==='solid'&&css.borderTopWidth==='1px';
    })));
   }
@@ -46,6 +46,8 @@ for(const engine of [chromium,webkit]){
   if(hold)await page.locator('.home-order-bar').waitFor();
   const y=await page.locator(to).boundingBox();await page.mouse.move(y.x+y.width/2,y.y+20,{steps:6});await page.mouse.up();
  };
+ assert.equal(await dash.locator(':scope > [data-home-tile]').count(),3);
+ assert.equal(await dash.locator('[data-home-grid]').count(),0);
  const tileOrder=()=>dash.locator('[data-home-tile]').evaluateAll(els=>els.map(el=>el.dataset.homeTile));
  await dragHome('[data-home-tile=physical]','[data-home-tile=wishlist]',true);
  assert.deepEqual(await tileOrder(),['tbr','wishlist','physical']);
@@ -122,7 +124,7 @@ for(const engine of [chromium,webkit]){
  });
  await openPrefs();
  const pref=page.locator('[data-profile-editor]'),toggle=pref.getByRole('checkbox',{name:'Track Reading Log',exact:true}),streak=pref.locator('[data-streak]');
- const savePrefs=async()=>{await pref.locator('[data-save]').click();await page.waitForFunction(()=>document.querySelector('[data-save-status]').textContent==='All Changes Saved')};
+ const savePrefs=async()=>{await pref.locator('[data-save]').click();await page.waitForFunction(()=>document.querySelector('[data-profile-editor] [data-save]').disabled && !document.querySelector('[data-save-status]'))};
  assert.ok(await toggle.isChecked()&&await streak.isChecked());
  await toggle.uncheck();assert.ok(await streak.isDisabled());
  assert.equal(await page.evaluate(()=>settings.trackReadingLog),undefined);
@@ -159,7 +161,7 @@ for(const engine of [chromium,webkit]){
   assert.ok(buttons.every(Boolean),JSON.stringify(buttons));
  }
  await page.locator('[data-more="statistics"]').evaluate(el=>el.click());
- assert.deepEqual(await page.locator('#app > [data-more-section="statistics"]:visible > h3').allTextContents(),['Collection Statistics','Genre Breakdown','Library Valuation']);
+ assert.deepEqual(await page.locator('#app > [data-more-section="statistics"]:visible > h3').allTextContents(),['Collection Statistics','Genres','Library Valuation']);
  await page.setViewportSize({width:390,height:800});
  await page.evaluate(()=>{
   tab='add';window.simulatedCode='';window.signals=[];window.releaseCount=0;
@@ -176,10 +178,14 @@ for(const engine of [chromium,webkit]){
  assert.equal(await page.locator('#bulk,[data-free-camera]').count(),0);
  assert.ok(await page.evaluate(()=>{
   const button=document.querySelector('.lookup-submit button').getBoundingClientRect();
-  const counts=document.querySelector('#rapidProgress').getBoundingClientRect();
+  const counts=document.querySelector('#rapidPanel').getBoundingClientRect();
   return button.bottom<=counts.top&&Math.abs(button.left+button.right-counts.left-counts.right)<2;
  }));
  const camera=page.locator('#singleBookScan video');
+ const toggleScanner=page.locator('#rapidToggle');
+ assert.equal(await camera.count(),0);
+ assert.equal(await toggleScanner.textContent(),'Open Scanner');
+ await toggleScanner.click();
  await camera.waitFor();
  assert.equal(await page.locator('#app #cloudStatus').count(),0);
  for(const [width,height] of [[320,568],[390,844],[768,1024]]){
@@ -205,9 +211,9 @@ for(const engine of [chromium,webkit]){
  assert.equal(await page.evaluate(()=>releaseCount),1);
  await page.evaluate(()=>window.simulatedCode='');
  await page.locator('#quickSkip').click();
- await page.evaluate(()=>add());
- await camera.waitFor();
- await page.locator('#singleBookScan #scanCancel').click();
+ await page.evaluate(()=>{endRapid();add()});
+ await toggleScanner.click();await camera.waitFor();
+ assert.equal(await toggleScanner.textContent(),'Close Scanner');await toggleScanner.click();
  assert.equal(await camera.count(),0);
  await page.setViewportSize({width:390,height:800});
  await scan.click();

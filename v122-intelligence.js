@@ -1,6 +1,7 @@
 /* v1.22.0 Collection Intelligence — candidate; no remote mutations. */
 'use strict';
 (function(){
+ if(typeof window.addEventListener==='function')window.addEventListener('resize',()=>{if(typeof fitRankNames==='function')fitRankNames(document)});
  const norm=s=>String(s??'').normalize('NFKC').toLocaleLowerCase().replace(/[\p{P}\p{S}]/gu,' ').replace(/\s+/g,' ').trim();
  const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const amount=n=>Number(n||0).toLocaleString('en-US',{style:'currency',currency:'USD'});
@@ -131,7 +132,10 @@
    const completed=configured.filter(set=>set?.contentsConfirmed===true&&Array.isArray(set.members)&&set.members.length>0&&set.members.every(m=>a.some(b=>b.id===m.bookId&&isOwned(b)))).length;
    const ordered=frequency(owned.flatMap(b=>authorEntries(b.author)));
    const first=p.filter(b=>b.firstEdition),signed=p.filter(b=>b.signed);
-   return '<div class="v122-stats">'+stat('Owned Books',owned.length)+stat('Physical Books',p.length)+stat('Digital Books',owned.length-p.length)+stat('Wishlist',a.filter(b=>b.wishlist).length)+stat('To Be Read',a.filter(b=>b.tbr).length)+stat('Signed Copies',signed.length)+stat('First Editions',first.length)+stat('Authors',new Set(owned.flatMap(b=>authorEntries(b.author)).map(norm).filter(Boolean)).size)+stat('Finished Books',done.length)+stat('Average Rating',ratings.length?(ratings.reduce((t,b)=>t+Number(b.rating),0)/ratings.length).toFixed(2):'—')+stat('Tracked Series',seriesGroups(owned).length)+stat('Verified Complete Sets',completed)+'</div><h3>Top Genres</h3>'+bars(genres.slice(0,12))+'<h3>Most Collected Authors</h3>'+bars(ordered.slice(0,12))+'<h3>Reading By Year</h3>'+bars(byYear.slice(0,12))+'<h3>Reading Sessions By Month</h3>'+bars(byMonth.slice(-18))+'<h3>Books Added By Month</h3>'+bars(additions.slice(-18));
+   return '<div class="v122-stats">'+stat('Owned Books',owned.length)+stat('Physical Books',p.length)+stat('Digital Books',owned.length-p.length)+stat('Wishlist',a.filter(b=>b.wishlist).length)+stat('To Be Read',a.filter(b=>b.tbr).length)+stat('Signed Copies',signed.length)+stat('First Editions',first.length)+stat('Authors',new Set(owned.flatMap(b=>authorEntries(b.author)).map(norm).filter(Boolean)).size)+stat('Finished Books',done.length)+stat('Average Rating',ratings.length?(ratings.reduce((t,b)=>t+Number(b.rating),0)/ratings.length).toFixed(2):'—')+stat('Tracked Series',seriesGroups(owned).length)+stat('Complete Sets',completed)+'</div>'+
+    rankedSection('ins-genres','Genres','Genres',genres)+rankedSection('ins-authors','Most Collected Authors','Authors',ordered)+
+    rankedSection('ins-years','Reading By Year','Years',byYear)+rankedSection('ins-months','Reading Sessions By Month','Months',byMonth)+
+    rankedSection('ins-added','Books Added By Month','Months',additions);
   }
   if(kind==='duplicates'){
    const groups=dups(a),marked=duplicateReviews(),unreviewed=groups.filter(g=>!marked[dupGroupId(g)]),reviewed=groups.filter(g=>marked[dupGroupId(g)]);

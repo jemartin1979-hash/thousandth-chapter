@@ -7,7 +7,7 @@ assert.ok(!editor.includes('Mark Acquired'));assert.ok(!editor.includes('name="w
 assert.ok(editor.indexOf('name="format"')<editor.indexOf('id="digitalBookFields"'));
 assert.match(editor,/\['eBook','Kindle eBook','Audiobook'\]\.includes/);
 assert.ok(editor.indexOf('Optional Valuation')>editor.indexOf('Reading History'));
-assert.match(src,/class="year-books-total"/);assert.match(src,/Completed Readings/);
+assert.match(src,/class="year-books-total"/);assert.match(src,/<strong>Completed<\/strong>/);assert.doesNotMatch(src,/Without<br><span>Page Count!/);
 const context=vm.createContext({Date,Number,compareUpdateVersions:(a,b)=>{let aa=a.split('.').map(Number),bb=b.split('.').map(Number);for(let i=0;i<3;i++)if(aa[i]!==bb[i])return Math.sign(aa[i]-bb[i]);return 0},nativeUpdateVersion:'1.17.1',iosInstalledBuild:22});
 vm.runInContext(get('function latestTestFlightMarker(', 'async function openTestFlight('),context);
 const stamp=Date.now(),t=Math.floor(stamp/1000),rows=[{ref:'refs/tags/testflight-ready-v1.17.2-b23-t'+t},{ref:'refs/tags/testflight-ready-v1.18.0'},{ref:'refs/tags/testflight-ready-v9.0.0-b99-t1'}];

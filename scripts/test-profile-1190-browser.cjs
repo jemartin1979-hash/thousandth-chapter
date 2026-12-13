@@ -6,6 +6,7 @@ const code=extract('function sharedGoalWidth(','function home(){')+extract('cons
 function fixture(){
  const $=s=>document.querySelector(s),clone=x=>JSON.parse(JSON.stringify(x)),esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const themes={Classic:['#183b28','#b58b43','#f3ead6','#183526','#f8efd9','#fff0d0'],Lavender:['#69528e','#b17caa','#f7efff','#36274c','#fffaff','#ffffff']};
+ const books=[],fitSliderCaptions=()=>{};
  const defaults=()=>({libraryName:'My Library',goals:{2026:50}});
  const cloudUser={uid:'owner'},auth={currentUser:cloudUser},cloudBusy=false,offlineSyncOwner=null,pendingAdds=[],offlineCached=false;
  let settings={...defaults(),theme:'Lavender',userProfile:{firstName:'Sample',lastName:'Reader',photo:''}},writes=0,failSave=false,left=false;
@@ -35,11 +36,11 @@ async function check(browser,platform){
  assert(await save.isEnabled());
  await editor.getByRole('checkbox',{name:'Physical Book Collection Goal'}).check();
  assert(await save.isDisabled());
- await editor.getByRole('button',{name:/Home Tiles/}).click();
+ await editor.getByRole('button',{name:/Home Page Tiles/}).click();
  await dialog.getByRole('button',{name:'Apply',exact:true}).click();
  assert(await save.isDisabled());
  assert.match(await notice.innerText(),/No Changes To Apply/);
- await editor.getByRole('button',{name:/Home Tiles/}).click();
+ await editor.getByRole('button',{name:/Home Page Tiles/}).click();
  await dialog.getByRole('checkbox',{name:'Virtual Bookshelf',exact:true}).check();
  await dialog.getByRole('button',{name:'Apply',exact:true}).click();
  assert(await save.isEnabled());
@@ -52,7 +53,7 @@ async function check(browser,platform){
  }
  await editor.getByRole('checkbox',{name:'Reading Streak',exact:true}).check();
  assert.equal(await notice.evaluate(el=>getComputedStyle(el).pointerEvents),'none','Notifications must not intercept clicks');
- await editor.getByRole('button',{name:/Home Book Rows/}).click();
+ await editor.getByRole('button',{name:/Home Page Book Sliders/}).click();
  await dialog.getByRole('checkbox',{name:'Wishlist',exact:true}).check();
  await dialog.locator('select').selectOption('a'.repeat(64));
  assert.equal(await dialog.getByRole('checkbox').count(),2);
@@ -62,7 +63,7 @@ async function check(browser,platform){
  await dialog.getByRole('button',{name:'Apply',exact:true}).click();
  assert(await save.isEnabled());
  assert.equal(await page.evaluate(()=>settings.homeRows),undefined);
- await editor.getByRole('button',{name:/Home Book Rows/}).click();
+ await editor.getByRole('button',{name:/Home Page Book Sliders/}).click();
  await dialog.getByRole('checkbox',{name:'Wishlist',exact:true}).uncheck();
  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
  await page.evaluate(()=>{failSave=true});

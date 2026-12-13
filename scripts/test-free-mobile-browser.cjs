@@ -253,7 +253,8 @@ async function run(engine,platform){
  const scan=async(code,selector='#bookform .ttc-isbn-scan')=>{
   await page.evaluate(code=>{window.simulatedCode=code},code);
   await click(selector);
-  await page.waitForFunction(()=>!document.querySelector('dialog[open] #camera'));
+  if(selector.startsWith('.isbn-query-wrap'))await page.waitForFunction(()=>!document.querySelector('#singleBookScan video')&&!!document.querySelector('#lookupResults button'));
+  else await page.waitForFunction(()=>!document.querySelector('dialog[open] #camera'));
  };
  try{
   await boot();
@@ -261,8 +262,9 @@ async function run(engine,platform){
   await label('.isbn-query-wrap + [data-free-scans]',0);
   assert.equal(await page.locator('#bulk').count(),0);
   await click('.isbn-query-wrap .ttc-isbn-scan');
-  await label('.ttc-scan-heading + [data-free-scans]',0);
-  await click('#scanCancel');await expectState(0,0);
+  await page.locator('#singleBookScan video').waitFor();
+  await label('.isbn-query-wrap + [data-free-scans]',0);
+  await click('#rapidToggle');await expectState(0,0);
   await manual();await label('#bookform [data-free-scans]',0);
   await scan('9780306406157');
   await page.evaluate(()=>closeModal());

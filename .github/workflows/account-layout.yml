@@ -1,0 +1,19 @@
+name: Account layout checks
+on:
+  push:
+    branches: ['check-account-layout-1232']
+permissions:
+  contents: read
+jobs:
+  layout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.57.0
+      - run: npx playwright install --with-deps chromium webkit
+      - run: node scripts/test-v1231-browser.cjs
+      - run: node scripts/test-feature-admin-browser.cjs

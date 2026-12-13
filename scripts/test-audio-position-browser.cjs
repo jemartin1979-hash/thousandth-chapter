@@ -48,7 +48,7 @@ for(const engine of [chromium,webkit]){
  assert.deepEqual(await position(),['2','2','50']);
  await field('listeningPercent').fill('25');
  assert.deepEqual(await position(),['1','1','25']);
- await field('listeningHours').fill('0');await field('listeningMins').fill('245');
+ await field('listeningMins').fill('245');
  await answer('Still Listening');assert.ok(await log.isVisible());
  await field('listeningMins').fill('122');await field('listeningMins').blur();
  assert.deepEqual(await position(),['2','2','50']);

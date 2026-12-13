@@ -1,6 +1,6 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const src=fs.readFileSync('app.js','utf8');
-const segment=src.slice(src.indexOf('const defaults='),src.indexOf('async function importLegacy'));
+const segment=src.slice(src.indexOf('const ownershipFields='),src.indexOf('const replacementGrades='))+src.slice(src.indexOf('const defaults='),src.indexOf('async function importLegacy'));
 const isbn=src.slice(src.indexOf('function cleanISBN('),src.indexOf('async function fetchJSON('));
 const media=src.slice(src.indexOf('const media='),src.indexOf('const physical='));
 const copies=x=>JSON.parse(JSON.stringify(x));

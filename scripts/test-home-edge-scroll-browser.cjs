@@ -25,7 +25,7 @@ async function exercise(browser,platform){
     app.before(shell);shell.append(app);window.homeScroll=shell;
    }else window.homeScroll=document.scrollingElement;
    window.dragTrace=[];
-   for(const type of ['pointerdown','pointerup','pointermove','pointercancel','lostpointercapture','blur']){
+   for(const type of ['pointerdown','pointerup','pointermove','pointercancel','mouseup','lostpointercapture','blur']){
     window.addEventListener(type,e=>{dragTrace.push([type,e.pointerId,e.buttons,e.clientY,e.target.className]);if(dragTrace.length>9)dragTrace.shift()});
    }
    initializePinnedHeader();

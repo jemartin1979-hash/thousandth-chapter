@@ -1092,7 +1092,7 @@ dialog[data-book-details] :is(.insurance-evidence,.reading-history-card) p{margi
  pointer-events:none;cursor:grabbing;opacity:.9;box-shadow:0 5px 16px #0003
 }
 .home-order-slot{pointer-events:none;border-radius:8px;background:color-mix(in srgb,var(--green) 10%,transparent)}
-.home-ordering{overflow-anchor:none}
+.home-ordering{overflow-anchor:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 @keyframes home-wiggle{from{rotate:-.65deg}to{rotate:.65deg}}
 @media(prefers-reduced-motion:reduce){.home-ordering :is([data-summary],[data-home-tile],[data-home-row]){animation:none}}
 #app .backup-actions:has(>#export){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:25rem;margin:6px auto;align-items:stretch}

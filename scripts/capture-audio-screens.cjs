@@ -46,33 +46,33 @@ const {chromium}=require('playwright'),fs=require('node:fs');
  await shot('home');
  await step('library',async()=>{
   await page.evaluate(()=>{listMode='all';libraryFilters={mode:'all'};tab='library';render()});
-  await shot('library','[data-book="a"]','start');
+  await shot('library','[data-book="a"]','center');
  });
  await step('editor',async()=>{
   await edit('a');await shot('editor','[data-time=duration]');
-  await page.locator('[name=durationHours]').fill('0');await page.locator('[name=durationMins]').fill('244');
+  await page.locator('[name=durationMins]').fill('244');
   await shot('minutes','[data-time=duration]');
   await page.locator('[name=durationMins]').blur();
-  await page.locator('[name=format]').selectOption({label:'Paperback'});await shot('print','[name=pages]');
-  await page.locator('[name=format]').selectOption({label:'eBook'});await shot('ebook','[name=pages]');
-  await edit('d');await shot('borrow-edit','[name=borrowedSource]');
+  await page.locator('[name=format]').selectOption({label:'Paperback'});await page.locator('[name=pages]').fill('320');await page.locator('[name=currentPage]').fill('96');await shot('print','[name=format]','center');
+  await page.locator('[name=format]').selectOption({label:'eBook'});await page.locator('[name=pages]').fill('280');await page.locator('[name=currentPage]').fill('210');await shot('ebook','[name=format]','center');
+  await edit('d');await shot('borrow-audio','[data-time=duration]');await shot('borrow-edit','[name=borrowedSource]');
  });
  await step('details',async()=>{
   await details('a');await shot('book');await shot('details','.book-detail-list');
   await details('d');await shot('borrow','.book-detail-list');
  });
  await step('log',async()=>{
-  await close();await page.evaluate(()=>{tab='goals';render();openReading(today(),true)});
+  await close();await page.evaluate(()=>{tab='goals';goals();document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));openReading(today(),true)});
   const log=page.locator('dialog[open] .daily-body');
   await log.getByRole('button',{name:'Yes',exact:true}).click();
   await shot('log');
   await log.locator('[name=listeningPercent]').fill('25');await shot('quarter');
-  await log.locator('[name=listeningHours]').fill('0');await log.locator('[name=listeningMins]').fill('122');await shot('raw');
+  await log.locator('[name=listeningMins]').fill('122');await shot('raw');
   await log.locator('[name=listeningMins]').blur();await shot('half');
-  await log.locator('[name=listeningMins]').fill('245');await log.getByRole('button',{name:'Still Listening'}).click();await shot('invalid');
+  
   await page.locator('dialog[open] [data-cancel]').click();
   await page.evaluate(()=>{const el=document.querySelector('.reading-panel details');if(el)el.open=true});
-  await shot('history','.reading-panel');await shot('year','.year-books','start');
+  await shot('history','.reading-panel');await shot('year','.year-books','center');
   await page.evaluate(()=>{delete books[0].durationMinutes;openReading(today(),true)});
   await log.getByRole('button',{name:'Yes',exact:true}).click();await shot('unknown');
   await page.locator('dialog[open] [data-cancel]').click();
@@ -84,7 +84,7 @@ const {chromium}=require('playwright'),fs=require('node:fs');
   await shot('shared');
  });
  await step('audit',async()=>{
-  await close();await page.evaluate(()=>{document.getElementById('app').replaceChildren();healthPanel()});
+  await close();await page.evaluate(()=>{document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab==='more'));document.getElementById('app').replaceChildren();healthPanel()});
   await shot('health','.audit-group:has-text("Digital & Audiobook Details")');
  });
  await step('preferences',async()=>{

@@ -425,6 +425,7 @@ function bindHomeOrder(root){
   const d=drag;drag=null;if(!d)return;
   window.removeEventListener('pointermove',pointerMove,true);
   window.removeEventListener('pointerup',pointerUp,true);
+  window.removeEventListener('mouseup',mouseUp,true);
   window.removeEventListener('pointercancel',pointerCancel,true);
   window.removeEventListener('blur',end);
   document.removeEventListener('visibilitychange',hide);
@@ -556,7 +557,12 @@ function bindHomeOrder(root){
   if(box.top<top||box.height>bottom-top)scroll.scrollTop+=box.top-top;
   else if(box.bottom>bottom)scroll.scrollTop+=box.bottom-bottom;
  }
- function pointerMove(e){if(drag?.id===e.pointerId&&drag.touchId==null)track(e)}
+ function pointerMove(e){
+  if(!drag||drag.id!==e.pointerId||drag.touchId!=null)return;
+  if(e.pointerType==='mouse'&&!(e.buttons&1))return end();
+  track(e);
+ }
+ function mouseUp(e){if(e.button===0&&drag&&drag.touchId==null)drop()}
  function pointerUp(e){if(drag?.id===e.pointerId&&drag.touchId==null)drop()}
  function pointerCancel(e){if(drag?.id===e.pointerId&&drag.touchId==null)end()}
  function hide(){if(document.hidden)end()}
@@ -567,6 +573,7 @@ function bindHomeOrder(root){
   suppress=false;
   window.addEventListener('pointermove',pointerMove,true);
   window.addEventListener('pointerup',pointerUp,true);
+  if(point.pointerType==='mouse')window.addEventListener('mouseup',mouseUp,true);
   window.addEventListener('pointercancel',pointerCancel,true);
   window.addEventListener('blur',end);
   document.addEventListener('visibilitychange',hide);
@@ -579,7 +586,10 @@ function bindHomeOrder(root){
   if(bar)hold();else timer=setTimeout(hold,480);
  }
  root.addEventListener('pointerdown',e=>{
-  if(e.isPrimary&&e.button===0)begin(itemAt(e),e,e.pointerId);
+  if(!e.isPrimary||e.button!==0)return;
+  const el=itemAt(e);
+  if(el&&bar&&e.pointerType==='mouse')e.preventDefault();
+  begin(el,e,e.pointerId);
  });
  // A capture change alone is not a release. The window listeners continue
  // tracking the original pointer through transient WebView capture changes.
@@ -841,7 +851,7 @@ function collectionPillRows(items){
  return (regular.length?'<span class="collection-pill-row">'+regular.join('')+'</span>':'')+(collectible.length?'<span class="collection-pill-row collectible-pill-row">'+collectible.join('')+'</span>':'');
 }
 function bookCollectionPills(b){const held=b.owned&&!b.borrowed;return collectionPillRows([
- ['Owned',b.owned&&!b.borrowed], [b.format||'Physical',true], ['Read',b.status==='Finished'], [media(b)==='audio'?'Currently Listening':'Currently Reading',b.status==='Reading','',bookCompletionPercent(b)??0], ['Borrowed',b.borrowed], ['Book Club',b.bookClub], ['TBR',b.tbr], ['Wishlist',b.wishlist], ['✒ Signed Copy',held&&b.signed,'signed'], ['First Edition',held&&b.firstEdition,'first'], ['ARC',held&&b.arc===true,'arc'], ['Lendable',lendableCopy(b)]
+ ['Owned',b.owned&&!b.borrowed], [b.format||'Physical',true], ['Read',b.status==='Finished'], [media(b)==='audio'?'Currently Listening':'Currently Reading',b.status==='Reading','',bookCompletionPercent(b)], ['Borrowed',b.borrowed], ['Book Club',b.bookClub], ['TBR',b.tbr], ['Wishlist',b.wishlist], ['✒ Signed Copy',held&&b.signed,'signed'], ['First Edition',held&&b.firstEdition,'first'], ['ARC',held&&b.arc===true,'arc'], ['Lendable',lendableCopy(b)]
  ])}
 function editionAddress(value){
  try{
@@ -2634,7 +2644,9 @@ function openPhotoDialog(title, content) {
     resolveValue(value);
   }
   function parentClosed() { finish(); }
-  modal.addEventListener('close',parentClosed);
+  // The previous book dialog can still have a queued close event when a
+  // standalone dialog (for example the reading log) opens on the same tick.
+  if(modal.open)modal.addEventListener('close',parentClosed);
   dialog.querySelector('[data-cancel]').onclick=()=>finish();
   dialog.oncancel=e=>{e.preventDefault();finish()};
   return {dialog,result,finish};
@@ -2895,7 +2907,10 @@ function bindTimeFields(box,changed){
   minutes.value=n==null?'':n%60;
   minutes.setCustomValidity('');
  };
- function input(){
+ function input(event){
+  // A minute count over 59 is an absolute time, including when replacing
+  // progress that already had hours filled in.
+  if(event.target===minutes&&Number(minutes.value)>=60&&minutes.validity.stepMismatch===false)hours.value='';
   const n=read();
   minutes.setCustomValidity(n>599999?'Enter a time under 10,000 hours.':'');
   changed?.();
@@ -2959,8 +2974,9 @@ function bindBookFormat(form,book){
  const pages=form.elements.pages,current=form.elements.currentPage,narrator=form.elements.narrator;
  const totalBox=form.querySelector('[data-time="duration"]');
  const durationLabel=totalBox.previousElementSibling;
- // Keep the complete audio editor together immediately below Format.
- form.elements.format.after(durationLabel,totalBox,narrator.previousElementSibling,narrator);
+ // Put the applicable pair of book length and progress fields directly below Format.
+ form.elements.format.after(pages.previousElementSibling,pages,current.previousElementSibling,current,
+  durationLabel,totalBox,narrator.previousElementSibling,narrator);
  narrator.insertAdjacentHTML('afterend',listeningFields());
  const total=bindTimeFields(totalBox,()=>position.refresh());
  const position=bindListening(form,()=>total.read());
@@ -3001,7 +3017,7 @@ function applyOwnership(book,previous){
   if(previous&&Object.hasOwn(previous,key))book[key]=previous[key];
   else delete book[key];
  }
- book.lendable=false;
+ if(book.lendable)book.lendable=false;
  return book;
 }
 function syncOwnership(form,owned){
@@ -3511,7 +3527,6 @@ form.onsubmit=async e=>{
  values.borrowedSource=''; values.returnDueDate=''; values.returnDueZone='';
 }if(values.owned&&values.wishlist){if(!confirm('This record is both Owned and on your Wishlist. Keep it Owned and remove it from the Wishlist? To keep a desired additional copy, add a separate Wishlist record.'))return;values.wishlist=false;}values.title=values.title.trim();values.author=[...new Map(String(values.author||'').split(',').map(a=>a.trim()).filter(Boolean).map(a=>[a.toLowerCase(),a])).values()].join(', ');if(!values.title)return alert('Enter a title.');if(!values.owned&&!values.tbr&&!values.wishlist&&!values.borrowed&&!values.bookClub&&!['Finished','Reading'].includes(values.status)&&!confirm('Save without a collection or read status?'))return;const other=books.find(x=>x.id!==id&&values.isbn&&normISBN(x.isbn)===normISBN(values.isbn));if(other&&!confirm('This ISBN is already logged. Save another copy?'))return;if(values.status==='Finished')values.tbr=false;if(existing&&b.owned&&!b.borrowed&&media(b)==='physical'&&(!values.owned||values.borrowed||media(values)!=='physical')){try{await checkLoanBeforeRemovingCopy(id)}catch(e){return alert(e.message||'Unable to check open loans.')}}const next={...b,...values,genreManual:true,id:id||uid(),cover:currentCover,coverZoom:crop.zoom,coverX:crop.x,coverY:crop.y,signaturePhoto,rating,readings,added:b.added||new Date().toISOString()};if(replacementQuote)next.replacementQuote=replacementQuote;else delete next.replacementQuote;
  if(limited){
-  keepPremiumBookFields(next,existing);
   if(freeDates){
    const prior=existing?.readings||[];
    next.readings=[...prior.slice(0,-1),{...prior.at(-1),...freeDates}];
@@ -3521,8 +3536,9 @@ form.onsubmit=async e=>{
   try{next.insuranceDocuments=getInsuranceDocuments();recordInsuranceValuation(existing?b:null,next);validateInsuranceDocuments(next.insuranceDocuments,next);}catch(e){return alert(e.message);}
  }
  formatSpecificBook(next);applyOwnership(next,existing);
+ if(limited)keepPremiumBookFields(next,existing);
  if(frame)next.catalogCoverFrame=frame;else delete next.catalogCoverFrame;delete next.wishNotes;const before=physical().length,previous=books,previousSettings=clone(settings);let nextSets;try{if(!freeMobile()&&(existing||navigator.onLine!==false&&!offlineCached&&!pendingAdds.length))nextSets=syncBookSetDraft(next,existing?b:null)}catch(e){return alert(e.message)}if(nextSets)settings.seriesSets=nextSets;
- if(limited&&next.shelf&&next.shelf!==existing?.shelf&&!settings.virtualShelves?.includes(next.shelf)){
+ if(limited&&ownsCopy(next)&&next.shelf&&next.shelf!==existing?.shelf&&!settings.virtualShelves?.includes(next.shelf)){
   settings.virtualShelves=[...(settings.virtualShelves||[]),next.shelf];
  }
  const scan=isbnField.dataset.scannedIsbn;
@@ -4641,13 +4657,15 @@ function mergeBookCopies(local,remote,choices={}){
  for(const k of keys){if(k==='id'||k==='added')continue;const l=local[k],r=remote[k];if(k==='readings'){const rows=[...(r||[])];for(const x of l||[])if(!rows.some(y=>equalCanonical(x,y)))rows.push(x);out[k]=rows;continue}if(k==='genres'){out[k]=[...new Set([...(r||[]),...(l||[])])];continue}if(choices[k]==='local'||choices[k]!=='cloud'&&mergeEmpty(r)&&!mergeEmpty(l)){if(l===undefined)delete out[k];else out[k]=clone(l)}}
  out.genres=[...new Set([...bookGenres(remote),...bookGenres(local)])];out.genre=out.genres.join(', ');if(choices.cover==='local'||mergeEmpty(remote.cover)&&!mergeEmpty(local.cover)){for(const key of ['coverZoom','coverX','coverY','catalogCoverFrame'])if(local[key]!==undefined)out[key]=local[key];else delete out[key]}
  if(out.borrowed&&out.owned)out.borrowed=false;
- return out;
+ return applyOwnership(formatSpecificBook(out),remote);
 }
-function mergeFieldDisplay(k,v){if(mergeEmpty(v))return 'Not entered';if(k==='cover'||k==='signaturePhoto')return 'Photo available';if(typeof v==='boolean')return v?'Yes':'No';return typeof v==='object'?JSON.stringify(v):String(v)}
+function mergeFieldDisplay(k,v){if(mergeEmpty(v))return 'Not entered';if(k==='durationMinutes'||k==='listeningMinutes')return durationText(v);if(k==='listeningPercent')return v+'%';if(k==='cover'||k==='signaturePhoto')return 'Photo available';if(typeof v==='boolean')return v?'Yes':'No';return typeof v==='object'?JSON.stringify(v):String(v)}
 function openOfflineReview(){
  const entry=offlineConflicts.values().next().value;if(!entry)return;
  const local=entry.local;let remote=entry.matches[0];modal.innerHTML='<div class="book-actions row spread"><h2>Review Duplicate Book</h2><button class="secondary" id="closeOfflineReview">Later</button></div><p>This book was saved on this device and may already exist in your cloud library. Select the cloud copy you want to compare.</p><label>Cloud copy</label><select id="offlineMatch">'+entry.matches.map((b,i)=>'<option value="'+i+'">'+esc(b.title+' · '+(b.author||'Unknown author')+' · '+(b.format||'Unknown format')+' · '+(b.isbn||b.id))+'</option>').join('')+'</select><div id="offlineComparison"></div><p class="muted">Keep Device Copy replaces the selected cloud record. Keep Cloud Copy discards the pending device record. Merge combines missing details, genres and reading history; choose the values to retain for conflicting fields.</p><div class="row"><button id="keepDevice" data-confirm-action>Keep Device Copy</button><button id="keepCloud" class="secondary" data-confirm-action>Keep Cloud Copy</button><button id="mergeCopies" data-confirm-action>Merge Copies</button><button id="keepBoth" class="secondary" data-confirm-action>Keep Both (Separate Copies)</button></div><p id="offlineReviewStatus" role="status"></p>';
- const compare=()=>{remote=entry.matches[Number($('#offlineMatch').value)||0];const keys=[...new Set([...Object.keys(local),...Object.keys(remote)])].filter(k=>!['id','added','readings','genres','genre','coverZoom','coverX','coverY','genreManual'].includes(k)&&!equalCanonical(local[k],remote[k]));$('#offlineComparison').innerHTML='<div class="grid"><div><strong>Device Copy</strong><p>'+cover(local)+' '+esc(local.title)+'</p></div><div><strong>Cloud Copy</strong><p>'+cover(remote)+' '+esc(remote.title)+'</p></div></div>'+keys.map(k=>'<label>'+esc(k.replace(/([A-Z])/g,' $1'))+'</label><select data-merge-field="'+esc(k)+'"><option value="cloud" '+(!mergeEmpty(remote[k])?'selected':'')+'>Cloud: '+esc(mergeFieldDisplay(k,remote[k]))+'</option><option value="local" '+(mergeEmpty(remote[k])?'selected':'')+'>Device: '+esc(mergeFieldDisplay(k,local[k]))+'</option></select>').join('')};
+ const compare=()=>{remote=entry.matches[Number($('#offlineMatch').value)||0];
+ const device=applyOwnership(formatSpecificBook({...local})),cloud=applyOwnership(formatSpecificBook({...remote}));
+ const keys=[...new Set([...Object.keys(device),...Object.keys(cloud)])].filter(k=>!['id','added','readings','genres','genre','coverZoom','coverX','coverY','genreManual'].includes(k)&&!equalCanonical(device[k],cloud[k]));$('#offlineComparison').innerHTML='<div class="grid"><div><strong>Device Copy</strong><p>'+cover(local)+' '+esc(local.title)+'</p></div><div><strong>Cloud Copy</strong><p>'+cover(remote)+' '+esc(remote.title)+'</p></div></div>'+keys.map(k=>'<label>'+esc(k==='durationMinutes'?'Audiobook Duration':k==='listeningMinutes'?'Listening Progress':k.replace(/([A-Z])/g,' $1'))+'</label><select data-merge-field="'+esc(k)+'"><option value="cloud" '+(!mergeEmpty(cloud[k])?'selected':'')+'>Cloud: '+esc(mergeFieldDisplay(k,cloud[k]))+'</option><option value="local" '+(mergeEmpty(cloud[k])?'selected':'')+'>Device: '+esc(mergeFieldDisplay(k,device[k]))+'</option></select>').join('')};
  $('#offlineMatch').onchange=compare;compare();$('#closeOfflineReview').onclick=()=>closeModal();
  const choose=async action=>{const choices=Object.fromEntries([...modal.querySelectorAll('[data-merge-field]')].map(e=>[e.dataset.mergeField,e.value]));const buttons=[...modal.querySelectorAll('button,select')];buttons.forEach(e=>e.disabled=true);try{await resolveOfflineDuplicate(local,remote,action,choices);closeModal();render();toast('Duplicate resolved and synced','success');syncPendingBooks()}catch(e){$('#offlineReviewStatus').textContent='Not resolved: '+e.message+' Your device copy is retained.';buttons.forEach(e=>e.disabled=false)}};
  $('#keepDevice').onclick=()=>choose('device');$('#keepCloud').onclick=()=>choose('cloud');$('#mergeCopies').onclick=()=>choose('merge');$('#keepBoth').onclick=()=>choose('both');

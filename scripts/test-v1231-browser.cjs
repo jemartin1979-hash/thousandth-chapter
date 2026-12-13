@@ -85,9 +85,10 @@ for(const engine of [chromium,webkit]){
    viewBook(filled?'b':'a');
   },filled);
   const headers=await page.locator('#modal :is(.insurance-evidence,.reading-history-card,.manual-match-card)>h3').evaluateAll(nodes=>nodes.map(n=>[n.textContent,getComputedStyle(n).borderRadius,getComputedStyle(n).textAlign,getComputedStyle(n).backgroundColor]));
-  assert.deepEqual(headers.map(h=>h[0]),['Private Supporting Records','Reading History','Book Matching']);
+  assert.deepEqual(headers.map(h=>h[0]),[...(filled?[]:['Private Supporting Records']),'Reading History','Book Matching']);
   assert.ok(headers.every(h=>h[1]==='6px'&&h[2]==='center'&&h[3]===headers[0][3]));
-  assert.ok((await page.locator('.insurance-evidence').innerText()).includes(filled?'Test receipt':'No supporting records added.'));
+  if(filled)assert.equal(await page.locator('.insurance-evidence').count(),0,'Wishlist record must not expose private receipts');
+  else assert.match(await page.locator('.insurance-evidence').innerText(),/No supporting records added/);
   assert.equal((await page.locator('.reading-history-card').innerText()).includes('No reading dates recorded.'),!filled);
   await page.evaluate(()=>new Promise(resolve=>{modal.addEventListener('close',()=>resolve(),{once:true});modal.close()}));
  }

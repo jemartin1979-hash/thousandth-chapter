@@ -33,6 +33,23 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()
   const emailHash=hash(email),stamp=now();
   if(data.action==='list'){
    if(!await hasConnectionAccess(uid))fail('permission-denied','Connected Libraries requires Premium.');
+   if(data.sharedSync===1){
+    // Only incoming, active grants. Never return another account's marker path
+    // or use cached client permissions to establish authorization.
+    const links=await root.where('guestUid','==',uid).limit(200).get();
+    const {sharedHead}=require('./shared-changes');
+    const incoming=await Promise.all(links.docs.map(async doc=>{
+     const r=doc.data();
+     if(r.status!=='accepted'||r.guestUid!==uid||!Array.isArray(r.collections)||!r.ownerUid)return null;
+     if((await approved(r.ownerUid).get()).data()?.enabled!==true||!await hasConnectionAccess(r.ownerUid))return null;
+     const [pref,sync]=await Promise.all([db.doc('users/'+r.ownerUid+'/preferences/library').get(),sharedHead(db,doc)]);
+     const p=pref.data()||{};
+     return {id:doc.id,direction:'incoming',status:'accepted',libraryName:String(p.libraryName||r.libraryName||'Personal Library').slice(0,100),
+      ownerEmail:r.ownerEmail,collections:r.collections,role:r.role==='contributor'?'contributor':'viewer',
+      borrowingAllowed:r.borrowingAllowed===true&&r.collections.includes('owned'),profile:publicProfile(p.userProfile),sync};
+    }));
+    return {sharedSync:1,connections:incoming.filter(Boolean).sort((a,b)=>a.libraryName.localeCompare(b.libraryName))};
+   }
    const snaps=await Promise.all([root.where('ownerUid','==',uid),root.where('recipientHash','==',emailHash),root.where('guestUid','==',uid)].map(q=>q.limit(200).get()));
    const rows=new Map();
    for(const snap of snaps)for(const doc of snap.docs){

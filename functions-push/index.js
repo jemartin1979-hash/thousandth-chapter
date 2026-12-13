@@ -9,13 +9,15 @@ const {pushService}=require('./push');
 initializeApp();
 const service=()=>pushService({db:getFirestore(),messaging:getMessaging(),HttpsError,project:()=>process.env.GCLOUD_PROJECT});
 exports.nativePush=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:30},request=>service().callable(request));
-exports.notifyLibraryConnectionPush=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:60,retry:true,document:'libraryConnectionsV1/{id}'},async event=>{await finishJobs([service().event(event),alertJobs().discovery.connectionEvent(event)])});
+const sharedEvents=require('./shared-changes').sharedEvents({db:getFirestore,serverTimestamp:()=>FieldValue.serverTimestamp()});
+const betaSync=(kind,event)=>process.env.GCLOUD_PROJECT==='thousandth-chapter-dev'?sharedEvents[kind](event):undefined;
+exports.notifyLibraryConnectionPush=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:60,retry:true,document:'libraryConnectionsV1/{id}'},async event=>{await finishJobs([service().event(event),alertJobs().discovery.connectionEvent(event),betaSync('connection',event)])});
 const {borrowedReminders} = require('./borrowed-reminders');
 const {releaseAlerts} = require('./release-alerts');
 const {milestoneService} = require('./milestones');
 const {discoveryAlerts}=require('./discovery');
 const {OWNER_UID}=require('./beta-owner');
-exports.notifyLoanWork=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:120,retry:true,document:'libraryLoanWorkV1/{id}'},event=>lending().immediateEvent(event,service().deliverAlert));
+exports.notifyLoanWork=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:120,retry:true,document:'libraryLoanWorkV1/{id}'},event=>finishJobs([lending().immediateEvent(event,service().deliverAlert),betaSync('loan',event)]));
 exports.notifyNewTesterRequest=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:60,retry:true,document:'accessRequests/{id}'},async event=>{
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev'||event.data?.after.data()?.ownerAlertPending!==true||event.data.before.data()?.ownerAlertPending===true)return;
  const ref=event.data.after.ref,current=(await ref.get()).data();
@@ -43,7 +45,7 @@ const recordBookChange=require('./book-changes').bookChangeRecorder({
 exports.notifySharedBookPush=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:120,retry:true,document:'users/{uid}/books/{bookId}'},async event=>{
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
  const {alerts,loans,goals,discovery}=alertJobs();
- await finishJobs([recordBookChange(event),alerts.bookEvent(event),loans.bookEvent(event),goals.bookEvent(event),discovery.bookEvent(event)]);
+ await finishJobs([recordBookChange(event),alerts.bookEvent(event),loans.bookEvent(event),goals.bookEvent(event),discovery.bookEvent(event),betaSync('book',event)]);
 });
 exports.trackLibraryAlertPreferences=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:120,retry:true,document:'users/{uid}/preferences/{preferenceId}'},async event=>{
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;

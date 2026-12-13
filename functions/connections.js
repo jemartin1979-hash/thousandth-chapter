@@ -173,16 +173,44 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
   if(data.action==='view'){
    const cursor=data.cursor;if(cursor!=null&&(typeof cursor!=='string'||!cursor.length||cursor.length>1500||cursor.includes('/')||cursor==='.'||cursor==='..'))error('invalid-argument','Invalid page.');
    return db.runTransaction(async tx=>{
-    const row=(await tx.get(ref)).data();
+    const grantSnap=await tx.get(ref),row=grantSnap.data();
     if(!row||row.status!=='accepted'||row.guestUid!==uid||!await canConnect(tx,uid)||!await canConnect(tx,row.ownerUid))error('permission-denied','Connection unavailable.');
     const selected=COLLECTIONS.filter(k=>Array.isArray(row.collections)&&row.collections.includes(k));
     if(!selected.length)error('permission-denied','No collections are currently shared.');
-    const filters=selected.map(k=>Filter.where(k,'==',true));
-    let query=db.collection('users/'+row.ownerUid+'/books').where(filters.length===1?filters[0]:Filter.or(...filters)).orderBy(FieldPath.documentId());
-    if(cursor)query=query.startAfter(cursor);
-    const snap=await tx.get(query.limit(31)),docs=snap.docs.slice(0,30),prefs=await tx.get(db.doc('users/'+row.ownerUid+'/preferences/library'));
+    const source=db.collection('users/'+row.ownerUid+'/books'),delta=data.after!=null;
+    const key=id=>digest(data.id+'|'+id);
+    let grant,docs,more=false,removed=[];
+    if(data.grant!=null||delta){
+     const t=grantSnap.updateTime;
+     grant=digest([data.id,t.seconds,t.nanoseconds].join(':'));
+     if(data.grant!==grant)error('permission-denied','Sharing access changed.');
+    }
+    if(delta){
+     const after=data.after;
+     if(cursor!=null||!Number.isSafeInteger(after)||after<0)error('invalid-argument','Invalid shared checkpoint.');
+     const {Timestamp}=require('firebase-admin/firestore');
+     const last=new Timestamp(Math.floor(after/1000000),after%1000000*1000);
+     const index=db.collection('sharedChangesV1/'+grant+'/books');
+     const marks=await tx.get(index.where('at','>',last).limit(31));
+     if(marks.size>30)return {reset:true};
+     const current=await Promise.all(marks.docs.map(m=>tx.get(source.doc(m.id))));
+     // Deleted or newly private records are only represented by an opaque
+     // removal key. Never replay a former version of a projected book.
+     docs=current.filter(d=>{
+      if(d.exists&&selected.some(k=>d.data()[k]===true))return true;
+      removed.push(key(d.id));return false;
+     });
+    }else{
+     const filters=selected.map(k=>Filter.where(k,'==',true));
+     let query=source.where(filters.length===1?filters[0]:Filter.or(...filters)).orderBy(FieldPath.documentId());
+     if(cursor)query=query.startAfter(cursor);
+     const snap=await tx.get(query.limit(31));
+     docs=snap.docs.slice(0,30);more=snap.docs.length>30;
+    }
+    const prefs=await tx.get(db.doc('users/'+row.ownerUid+'/preferences/library'));
     const books=await Promise.all(docs.map(async d=>{
      const b=d.data(),out=projectBook(b,selected);out.sharedRecordId=d.id;
+     if(grant)out.sharedSyncKey=key(d.id);
      if(!out.updatedAt&&typeof d.updateTime?.toDate==='function')out.updatedAt=d.updateTime.toDate().toISOString();
      if(row.role==='contributor'){out.sharedBookId=d.id;out.sharedRevision=publicRevision(b)}
      if(row.borrowingAllowed===true&&eligibleForLoan(b,selected)){
@@ -195,7 +223,9 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
     // Keep callable results comfortably below its response limit even for manual photos.
     let bytes=0,count=0;
     for(const book of books){const size=Buffer.byteLength(JSON.stringify(book),'utf8');if(count&&bytes+size>5*1024*1024)break;bytes+=size;count++}
-    return {libraryName:String(prefs.data()?.libraryName||row.libraryName||'Personal Library').slice(0,100),collections:selected,books:books.slice(0,count),nextCursor:count>0&&(count<docs.length||snap.docs.length>30)?docs[count-1].id:null};
+    if(delta&&count<books.length)return {reset:true};
+    return {libraryName:String(prefs.data()?.libraryName||row.libraryName||'Personal Library').slice(0,100),collections:selected,books:books.slice(0,count),
+     ...(grant?{grant}:{}),...(delta?{delta:true,removed}:{}),nextCursor:count>0&&(count<docs.length||more)?docs[count-1].id:null};
    });
   }
   error('invalid-argument','Unknown connection action.');

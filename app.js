@@ -6177,7 +6177,7 @@ function organizeMore(){const app=$('#app'),cards=[...app.children].filter(x=>x.
   observer.observe(rail);const banner=document.querySelector('header');if(banner)observer.observe(banner);
  }
  function dismissOutside(e){if(!rail.isConnected||!nav.contains(e.target)&&!menu.contains(e.target))toggleMenu(false)}
- function toggleMenu(open){nav.hidden=!open;menu.textContent=open?'Menu ▴':'Menu ▾';menu.setAttribute('aria-expanded',String(open));if(open)document.addEventListener('click',dismissOutside,true);else document.removeEventListener('click',dismissOutside,true)}
+ function toggleMenu(open){nav.hidden=!open;menu.textContent=open?'Menu ▴':'Menu ▾';menu.setAttribute('aria-expanded',String(open));if(open){nav.scrollTop=0;document.addEventListener('click',dismissOutside,true)}else document.removeEventListener('click',dismissOutside,true)}
  menu.onclick=()=>toggleMenu(nav.hidden);rail.addEventListener('keydown',e=>{if(e.key==='Escape'&&!nav.hidden){toggleMenu(false);menu.focus();e.stopPropagation()}});
  function select(k){moreTab=k;if(h)h.textContent='Manage > '+(tabs.find(([key])=>key===k)?.[1]||'Account & Updates');cards.forEach(c=>{c.hidden=c.dataset.moreSection!==k});nav.querySelectorAll('button').forEach(b=>{const active=b.dataset.more===k;b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false')});if(k!=='profile')applyTheme();globalThis.TTCCollectionIntelligence?.mount?.(k==='health'?cards.find(c=>c.id==='collectionIntelligencePage'):null,rail);if(k==='sharing')refreshSharing();if(k==='beta')cards.find(c=>c.dataset.moreSection==='beta')?._loadBeta?.();if(k==='account'){
   cards.find(c=>c._recoverSync)?._recoverSync();

@@ -11,7 +11,7 @@ const ownBooks=makeBooks(63),sharedBooks=makeBooks(49,true);
 const helpers=src.match(/^const media=.*$/m)[0]+'\n'+src.match(/^const shareChoices=.*$/m)[0]+'\n'+
  section('function lendableCopy(','function loanActions(')+section('function normalizedGenre(','function showGenre(')+
  section('function cleanISBN(','let googleBooksRetryAt=')+section('function discoveryIdentity(','async function addSharedToList(')+
- section('function collectionPill(','function showList(')+section('function connectedBookRow(','// Account-scoped,')+
+ section('function bookCompletionPercent(','function homeBookProgress(')+section('const badgeSymbols=','function showList(')+section('function connectedBookRow(','// Account-scoped,')+
  section('function initializePinnedHeader(){','function initializeIOSLayout(){')+
  section('function libraryMatches(','\nlet rapid=');
 const mock=[

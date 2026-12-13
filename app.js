@@ -534,7 +534,7 @@ function sharedOwnershipIndicators(b,index){
  if(!b)return {book:false,author:false};
  const key=discoveryIdentity(b),authorKeys=String(b.author||'').split(',').map(sharedAuthorKey).filter(Boolean),local=index.local||[];
  const shared=b.sourceId?[]:index.shared||[];
- const manual=typeof manuallyMatched==='function'&&(b.sourceId?local:shared).some(other=>manuallyMatched(b,other));
+ const manual=typeof manuallyMatched==='function'&&(b.sourceId?local:shared.concat(local)).some(other=>other!==b&&manuallyMatched(b,other));
  if(!b.sourceId)return {book:!!manual||shared.some(other=>other.owned===true&&discoveryMatch(b,other)),author:authorKeys.some(author=>shared.some(other=>String(other.author||'').split(',').map(sharedAuthorKey).includes(author)))};
  return {book:!!manual||b.owned===true&&b.borrowed!==true&&!!((key.isbn&&index.isbn.has(key.isbn))||(key.work&&index.work.has(key.work))),author:authorKeys.some(author=>index.authors.has(author))};
 }
@@ -1448,15 +1448,15 @@ function catalogFieldPresent(value){return value!==undefined&&value!==null&&Stri
 function catalogCoverFromProvider(value){
  try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&((u.hostname==='covers.openlibrary.org'&&/^\/b\/(?:id|isbn)\//.test(u.pathname))||(['books.google.com','books.googleusercontent.com'].includes(u.hostname)&&u.pathname==='/books/content'))?u.href:''}catch{return ''}
 }
-async function ttcCatalogLookup(q,mode,authorInput,isbn){
- if(typeof cloudUser==='undefined'||!cloudUser?.uid||typeof auth==='undefined'||auth.currentUser?.uid!==cloudUser.uid||typeof firebaseModule!=='function'||navigator.onLine===false)return [];
+async function ttcCatalogLookup(q,mode,authorInput,isbn,strict=false){
+ if(typeof cloudUser==='undefined'||!cloudUser?.uid||typeof auth==='undefined'||auth.currentUser?.uid!==cloudUser.uid||typeof firebaseModule!=='function'||navigator.onLine===false){if(strict)throw Error('Offline');return []}
  const uid=cloudUser.uid,terms=searchTerms(q,mode,authorInput);
  try{
   const f=await firebaseModule('functions');
   const reply=await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),'ttcCatalogLookup',{timeout:7000})({isbn:isbn||'',title:isbn?'':terms.title||(!terms.author?q:''),author:isbn?'':terms.author||''});
   if(cloudUser?.uid!==uid||auth.currentUser?.uid!==uid||!Array.isArray(reply.data?.books))return [];
   return reply.data.books.slice(0,8).filter(x=>x&&typeof x.title==='string'&&x.title&&validISBN(cleanISBN(x.isbn||''))&&(!isbn||normISBN(x.isbn)===isbn)).map(book=>({book,source:{libraryName:'TTC Catalog'},score:0}));
- }catch{return []}
+ }catch(error){if(strict)throw error;return []}
 }
 async function sharedBookPrefill(entry){
  const info={};for(const key of ttcCatalogFields)if(catalogFieldPresent(entry.book[key]))info[key]=entry.book[key];
@@ -2397,7 +2397,7 @@ function bindReplacementQuote(form,b,markDirty,lookup=requestReplacementQuote){
 function bookDetailFields(b){return [...fields.filter(([k])=>k!=='title'&&k!=='author'),['format','Format'],['digitalPlatform','Digital Platform'],['asin','ASIN'],['narrator','Narrator'],['borrowedSource','Borrowed From'],['returnDueDate','Return Due Date'],['status','Reading Status'],['priority','Priority'],['currentPage','Current Page'],['signedBy','Signed By'],['signatureType','Signature Type'],['signedDate','Date Signed'],['signingEvent','Signing Event'],['signatureNotes','Signature Notes'],['price','Purchase Price'],['retailValue','Original Retail Price'],['marketValue','Market Value'],['replacementValue','Replacement Cost'],['valuationSource','Valuation Source'],['valuationDate','Valuation Date'],['valuationNotes','Valuation Notes'],['notes','My Thoughts and Feelings'],['quotes','Favorite Quotes']].filter(([k])=>k==='isbn'&&isbnNotIssued(b)||b[k]!=null&&String(b[k]).trim()!=='').map(([k,l])=>'<div><dt>'+esc(l)+'</dt><dd>'+esc(k==='isbn'&&isbnNotIssued(b)?'No ISBN Issued':k==='genre'?bookGenres(b).join(', '):['price','retailValue','marketValue','replacementValue'].includes(k)?(String(b[k]).trim()!==''&&Number.isFinite(Number(b[k]))?Number(b[k]).toLocaleString('en-US',{style:'currency',currency:'USD'}):'Not Available'):b[k])+(k==='isbn'&&!isbnNotIssued(b)?((typeof validISBN==='function'&&typeof cleanISBN==='function'&&validISBN(cleanISBN(b[k])))?'<span class="isbn-verification valid" role="img" aria-label="Valid ISBN" title="Valid ISBN"> ✓</span>':'<span class="isbn-verification invalid" role="img" aria-label="Invalid ISBN" title="Invalid ISBN"> ✕</span>'):'')+'</dd></div>').join('')+linkedSets(b.id).map(s=>'<div><dt>'+esc(setKind(s)==='box'?'Boxed Set':'Series Checklist')+'</dt><dd><button type="button" class="secondary" data-open-set="'+esc(s.id)+'">'+esc(s.name)+'</button></dd></div>').join('')+(!linkedSets(b.id,'box').length&&b.boxedSet?'<div><dt>Boxed Set</dt><dd>'+esc(b.boxedSet)+'</dd></div>':'')+replacementEvidenceHtml(b)}
 async function openManualBookMatching(id){
  const owner=cloudUser?.uid,original=books.find(b=>b.id===id);
- if(!owner||!original||!cloudReady)return;
+ if(!owner||!original||!cloudReady)return alert('Connect to your cloud account to manage matches.');
  const cache=startConnectedCache();if(cache&&navigator.onLine!==false)try{await cache.refresh()}catch{}
  if(cloudUser?.uid!==owner||!modal.open||modal.dataset.bookDetails!==id)return;
  const {dialog,result,finish}=openPhotoDialog('Book Matching','<label for="manualMatchSearch">Search Title, Author Or ISBN</label><input type="search" id="manualMatchSearch" enterkeyhint="search"><div class="row"><button type="button" class="secondary" data-search-catalog>Search TTC Catalog</button></div><p role="status" data-match-status></p><div data-manual-links></div><div data-manual-matches></div>');
@@ -2420,18 +2420,50 @@ async function openManualBookMatching(id){
   if(!current())return;
   const own=books.find(b=>b.id===id),links=manualMatchingLinks(own),query=cleanSearchText(search.value),isbn=validISBN(cleanISBN(search.value))?normISBN(search.value):'';
   linked.replaceChildren();out.replaceChildren();
-  for(const ref of links){const match=resolve(ref),line=document.createElement('div');line.className='manual-match-row';const text=document.createElement('span');text.textContent=match?match.title+' · '+(match.author||''):'Linked Record No Longer Available';const remove=document.createElement('button');remove.type='button';remove.dataset.destructiveAction='';remove.textContent='Remove Link';remove.onclick=()=>save(ref,true);line.append(text,remove);linked.append(line)}
-  const source=rows().filter(b=>{const ref=matchingReference(b);return ref&&!links.some(x=>sameMatchingReference(x,ref))&&(!query||cleanSearchText([b.title,b.author,b.isbn].join(' ')).includes(query)||isbn&&discoveryIdentity(b).isbn===isbn)});
-  for(const b of source.sort((a,b)=>Number(!!discoveryMatch(original,b))-Number(!!discoveryMatch(original,a))).slice(0,40)){const row=document.createElement('div');row.className='manual-match-row';const label=document.createElement('span');label.textContent=[b.title,b.author,b.format,b.isbn,b.sourceId==='catalog'?'TTC Catalog':b.sourceName||'My Personal Library'].filter(Boolean).join(' · ');const button=document.createElement('button');button.type='button';button.dataset.confirmAction='';button.textContent='Link';button.onclick=()=>save(matchingReference(b),false);row.append(label,button);out.append(row)}
+  for(const ref of links){const match=resolve(ref),line=document.createElement('div');line.className='manual-match-row';const text=document.createElement('span');text.textContent=match?match.title+' · '+(match.author||''):ref.source==='catalog'?'TTC Catalog · ISBN '+ref.id:'Linked Record No Longer Available';const remove=document.createElement('button');remove.type='button';remove.dataset.destructiveAction='';remove.textContent='Remove Link';remove.onclick=()=>save(ref,true);line.append(text,remove);linked.append(line)}
+  const source=rows().filter(b=>{const ref=matchingReference(b);return ref&&!links.some(x=>sameMatchingReference(x,ref))&&(!query||b.sourceId==='catalog'||search.value===original.title&&discoveryMatch(original,b)||cleanSearchText([b.title,b.author,b.isbn].join(' ')).includes(query)||isbn&&discoveryIdentity(b).isbn===isbn)});
+  for(const b of source.sort((a,b)=>Number(discoveryMatch(original,b)==='edition')-Number(discoveryMatch(original,a)==='edition')||Number(!!discoveryMatch(original,b))-Number(!!discoveryMatch(original,a))).slice(0,40)){const row=document.createElement('div');row.className='manual-match-row';const label=document.createElement('span');label.textContent=[b.title,b.author,b.format,b.isbn,b.sourceId==='catalog'?'TTC Catalog':b.sourceName||'My Personal Library'].filter(Boolean).join(' · ');const button=document.createElement('button');button.type='button';button.dataset.confirmAction='';button.textContent='Link';button.onclick=()=>save(matchingReference(b),false);row.append(label,button);out.append(row)}
   if(!source.length)out.textContent='No Results Found!';
  }
- const searchCatalog=async()=>{if(!current()||busy)return;status.textContent='Searching TTC Catalog…';const q=search.value.trim(),isbn=validISBN(cleanISBN(q))?normISBN(q):null;const found=await ttcCatalogLookup(q,isbn?'isbn':'auto','',isbn);if(!current())return;external=found.map(x=>({...x.book,sourceId:'catalog'}));status.textContent=external.length?'':'No TTC Catalog Match Found';draw()};
- search.addEventListener('input',draw);search.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();search.blur();draw()}});
- dialog.querySelector('[data-search-catalog]').onclick=searchCatalog;
- draw();await result;if(cloudUser?.uid===owner&&modal.open&&modal.dataset.bookDetails===id)viewBook(id);
+ let sequence=0;
+ const searchCatalog=async(initial=false)=>{
+  if(!current()||busy)return;
+  const q=initial&&discoveryIdentity(original).isbn||search.value.trim(),isbn=validISBN(cleanISBN(q))?normISBN(q):null;
+  if(!isbn&&q.length<3){status.textContent='Enter at least three characters.';return}
+  const token=++sequence;
+  status.textContent='Searching TTC Catalog…';
+  try{
+   const found=await ttcCatalogLookup(q,isbn?'isbn':'auto','',isbn,true);
+   if(!current()||token!==sequence)return;
+   external=found.map(x=>({...x.book,sourceId:'catalog'}));
+   status.textContent=external.length?'':'No TTC Catalog Match Found';draw();
+  }catch{if(current()&&token===sequence)status.textContent='TTC Catalog unavailable. Your library matches are still shown.'}
+ };
+ search.addEventListener('input',()=>{sequence++;external=[];status.textContent='';draw()});
+ search.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();search.blur();draw();searchCatalog()}});
+ dialog.querySelector('[data-search-catalog]').onclick=()=>searchCatalog();
+ const edition=discoveryIdentity(original).isbn;
+ if(edition&&original.title&&original.author&&!original.demo){
+  const submit=document.createElement('button');submit.type='button';submit.textContent='Suggest This Edition';
+  dialog.querySelector('[data-search-catalog]').after(submit);
+  submit.onclick=async()=>{
+   if(!current()||busy||!confirm('Send this edition’s ISBN, title, author and other bibliographic fields for catalog review? Personal photos, history, ratings, notes and prices stay private.'))return;
+   busy=true;sequence++;submit.disabled=true;status.textContent='Submitting edition…';
+   try{
+    await sdk.setDoc(sdk.doc(store,'users',owner,'preferences','communityCatalog'),{selectedBook:id,isbn:edition},{merge:true});
+    if(!current())return;
+    const response=await catalogAction('ttcCatalogPropose',{bookId:id,expectedIsbn:edition});
+    if(current())status.textContent=({underReview:'Submitted for review.',alreadySubmitted:'Already submitted.'})[response.status]||'Check the saved ISBN, title and author.';
+   }catch{if(current())status.textContent='Could not submit. Check cloud sync and retry.'}
+   finally{busy=false;submit.disabled=false}
+  };
+ }
+ draw();if(edition&&navigator.onLine!==false)searchCatalog(true);
+ await result;if(cloudUser?.uid===owner&&modal.open&&modal.dataset.bookDetails===id)viewBook(id);
 }
 function bindManualBookMatching(root,b){
- const box=document.createElement('section');box.className='card manual-match-card';const title=document.createElement('h3');title.textContent='Book Matching';const status=document.createElement('p');status.textContent=manualMatchingLinks(b).length?'Manually Linked · '+manualMatchingLinks(b).length:'Not Manually Linked';const button=document.createElement('button');button.type='button';button.dataset.confirmAction='';button.textContent='Manage Matching Books';button.onclick=()=>openManualBookMatching(b.id);box.append(title,status,button);root.append(box);
+ const box=document.createElement('section');box.className='card manual-match-card';const title=document.createElement('h3');title.textContent='Book Matching';const status=document.createElement('p');const linked=manualMatchingLinks(b).length,automatic=books.filter(x=>x.id!==b.id).concat(authorizedMatchingRows()).filter(x=>discoveryMatch(b,x)||manuallyMatched(b,x)).length;
+ status.textContent=[automatic?automatic+' Library Match'+(automatic===1?'':'es'):'',linked?'Manually Linked · '+linked:''].filter(Boolean).join(' · ')||'No Library Matches Yet';const button=document.createElement('button');button.type='button';button.dataset.confirmAction='';button.textContent='Manage Matching Books';button.onclick=()=>openManualBookMatching(b.id);box.append(title,status,button);root.append(box);
 }
 function bookDetailsCover(book){
  const thumbnail=cover(book,true);
@@ -2447,6 +2479,7 @@ function openBookCoverPreview(book){
    const ratio=frame?frame.width/frame.height:image.naturalWidth/image.naturalHeight;
    if(Number.isFinite(ratio)&&ratio>0)image.parentElement.style.setProperty('--preview-ratio',String(ratio));
   };
+  if(image.tagName==='IMG')image.loading='eager';
   if(image.tagName==='IMG'&&!image.complete)image.addEventListener('load',fit,{once:true});
   else fit();
  }
@@ -4159,13 +4192,51 @@ function bindFeatureAvailabilityAdmin(container,{user,current,request,adminBusy=
  const initial=currentFeatureAvailability();for(const key of keys)form.elements[key].checked=initial.flags[key];sync();
  return {refresh:load,sync,dirty,reset:()=>{if(base)adopt(base,false);sync()}};
 }
+async function catalogAction(name,data){
+ const f=await firebaseModule('functions');
+ return (await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),name,{timeout:35000})(data)).data;
+}
+function catalogReviewPanel(user){
+ const section=document.createElement('section');
+ section.innerHTML='<h4>TTC Catalog</h4><button type="button">Refresh Catalog</button><p role="status"></p><div></div>';
+ const refresh=section.querySelector('button'),status=section.querySelector('p'),results=section.querySelector('div');
+ const current=()=>section.isConnected&&cloudUser?.uid===user.uid&&isBetaOwner(cloudUser);
+ let pending=false;
+ async function load(action='list',id){
+  if(pending||!current())return;
+  pending=true;refresh.disabled=true;results.replaceChildren();status.textContent='Checking catalog…';
+  try{
+   let message='';
+   if(action!=='list'){
+    const reply=await catalogAction('ttcCatalogReview',{action,id});
+    message=({verified:'Edition published.',rejected:'Submission rejected.',conflictReview:'Conflict held for review.',alreadySubmitted:'Already submitted.',underReview:'Queued for review.'})[reply.status]||'';
+   }
+   if(!current())return;
+   const response=await catalogAction('ttcCatalogReview',{action:'list'});
+   if(!current())return;
+   status.textContent=message+' '+response.verified+' verified editions · '+response.items.length+' waiting on this page';
+   function control(parent,title,run){
+    const btn=document.createElement('button');btn.type='button';btn.textContent=title;btn.onclick=run;parent.append(btn);
+   }
+   if(!response.verified&&!response.items.length)control(results,'Queue The Great Gatsby · 9781982146702',()=>load('queueStarter'));
+   for(const {id,record} of response.items){
+    const row=document.createElement('div');row.className='card';
+    const detail=document.createElement('p');detail.textContent=Object.entries(record).map(([k,v])=>k+' · '+v).join(' / ');row.append(detail);
+    control(row,'Verify And Publish',()=>{if(confirm('Publish this edition to TTC Catalog?'))load('verify',id)});
+    control(row,'Reject',()=>{if(confirm('Reject this submission?'))load('reject',id)});results.append(row);
+   }
+  }catch{if(current())status.textContent='Catalog review unavailable. Refresh to retry.'}
+  finally{pending=false;refresh.disabled=false}
+ }
+ refresh.onclick=()=>load();return section;
+}
 function invitationPanel(){
  const user=cloudUser;
  if(!isBetaOwner(user))return;
  const card=document.createElement('section');
  card.className='card';
  card.innerHTML=`<h3>Admin Panel</h3>
- <select class="admin-picker" aria-label="Admin section"><option>App Access</option><option>Tester Approvals</option><option>Invitation History</option><option>Registration Settings</option><option>Feature Availability</option></select>
+ <select class="admin-picker" aria-label="Admin section"><option>App Access</option><option>Tester Approvals</option><option>Invitation History</option><option>Registration Settings</option><option>Feature Availability</option><option>TTC Catalog</option></select>
  <section class="beta-access"><div class="beta-access-header"><h4>App Access</h4>
  <button type="button" class="secondary" data-refresh>Refresh List</button></div>
  <div data-plan-counts aria-live="polite"></div><p data-status role="status" aria-live="polite"></p>
@@ -4196,6 +4267,7 @@ function invitationPanel(){
   const group=document.createElement('div');
   group.append(...card.querySelectorAll(selector));card.append(group);return group;
  });
+ const queue=catalogReviewPanel(user);groups.push(queue);card.append(queue);
  card.append(status);
  let selected=0;
  function selectPanel(){
@@ -4286,6 +4358,11 @@ function invitationPanel(){
   const sub=member.subscription;
   if(!Object.hasOwn(plans,sub?.plan)){note(item,'Plan unavailable. Refresh to retry.');return}
   const label=note(item,plans[sub.plan].replace(/ (Limited )?Account$/,'').replace(' Limited',''),'beta-plan-label');label.dataset.accountPlan=sub.plan;
+  const details=item.querySelector('.beta-member-profile')?.lastElementChild;
+  if(details?.firstElementChild){
+   const line=document.createElement('div');line.className='member-heading';
+   details.prepend(line);line.append(line.nextElementSibling,label);
+  }
   if(sub.paidThroughMs)note(item,'Access through '+new Date(sub.paidThroughMs).toLocaleDateString());
   if(sub.archive==='annual')note(item,'Annual plan expired · Read-only library');
   if(sub.archive==='monthly')note(item,'Free limits apply · Saved collection retained');

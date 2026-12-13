@@ -138,6 +138,17 @@ const lavender = new Function(themeSource + ';return themes.Lavender')();
         assert.match(await people.nth(1).innerText(),/longmailbox/);
         assert.match(await people.nth(1).innerText(),/Approved/);
         assert.ok(await people.evaluateAll(rows=>rows.every(row=>row.scrollWidth<=row.clientWidth+1 && row.getBoundingClientRect().right<=innerWidth)));
+        for(const width of [320,375,768]){
+          await page.setViewportSize({width,height:812});
+          assert.ok(await people.nth(1).evaluate(el=>{
+            const name=el.querySelector('.member-heading strong'),badge=el.querySelector('[data-account-plan]');
+            const saved=name.textContent;name.textContent='A Very Long Example Display Name';
+            const a=name.getBoundingClientRect(),b=badge.getBoundingClientRect(),right=el.getBoundingClientRect().right;
+            name.textContent=saved;
+            return b.height<=parseFloat(getComputedStyle(name).lineHeight)&&Math.abs(a.top-b.top)<1&&Math.abs(b.right-right)<2&&b.left>=a.right&&right<=innerWidth;
+          }),String(width));
+        }
+        await page.setViewportSize({width:375,height:812});
         const plan=admin.locator('select[data-change-plan]');
         const updatePlan=admin.getByRole('button',{name:'Update Plan',exact:true});
         const totals=admin.locator('[data-plan-counts]');

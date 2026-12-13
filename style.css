@@ -1000,3 +1000,7 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 .collection-pill-row .pill:not(.collectible-pill){background:var(--book-badge,#dddce7)!important;color:#232030!important}
 dialog[data-book-details] :is(.insurance-evidence,.reading-history-card,.manual-match-card){padding:7px;margin-block:6px}
 dialog[data-book-details] :is(.insurance-evidence,.reading-history-card) p{margin:3px 0;overflow-wrap:anywhere}
+.beta-member-profile>div:last-child{flex:1}
+.beta-member-profile .member-heading{display:flex;align-items:flex-start;gap:4px;line-height:20px}
+.beta-member-profile .member-heading>strong{flex:1;min-width:0;overflow-wrap:anywhere}
+#app .beta-access .member-heading .beta-plan-label[data-account-plan]{flex:none;margin:0 0 0 auto;height:20px;max-height:20px;padding:0 4px;gap:2px;font-size:11px}

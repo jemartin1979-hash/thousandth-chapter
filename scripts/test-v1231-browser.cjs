@@ -16,6 +16,26 @@ for(const engine of [chromium,webkit]){
   books=[{id:'a',title:'Sample',author:'Test',format:'Audiobook',status:'Reading',readings:[],owned:true},{id:'b',title:'Other',author:'Test',format:'Paperback',status:'Finished',wishlist:true,readings:[{started:today(),finished:today()}]}];
   commit=async()=>true;render=()=>goals();goals();
  });
+ await page.evaluate(()=>{
+  window.originalLookup=ttcCatalogLookup;window.originalCache=startConnectedCache;
+  startConnectedCache=()=>null;
+  const isbn='9781982146702';
+  books.push({id:'match',title:'Different Title',author:'Example',isbn,owned:true});
+  books[0].isbn=isbn;books[0].matchingLinks=[{source:'catalog',id:isbn}];
+  ttcCatalogLookup=async()=>[{book:{isbn,title:'The Great Gatsby',author:'F. Scott Fitzgerald'}}];
+  viewBook('a');
+ });
+ await page.locator('.manual-match-card button').click();
+ await page.getByText(/Different Title · Example/).waitFor();
+ await page.locator('[data-manual-links]').getByText(/The Great Gatsby/).waitFor();
+ await page.evaluate(()=>{ttcCatalogLookup=async()=>{throw Error('offline')}});
+ await page.locator('#manualMatchSearch').fill('9781982146702');await page.locator('#manualMatchSearch').press('Enter');
+ await page.locator('[data-match-status]').filter({hasText:/unavailable/}).waitFor();
+ await page.locator('.book-photo-dialog [data-cancel]').click();
+ await page.evaluate(()=>new Promise(resolve=>{
+  ttcCatalogLookup=window.originalLookup;startConnectedCache=window.originalCache;books.pop();delete books[0].isbn;delete books[0].matchingLinks;
+  modal.addEventListener('close',()=>resolve(),{once:true});modal.close();
+ }));
  const badges=await page.evaluate(()=>{
   const node=document.createElement('div');document.body.append(node);
   const labels=['Owned','Physical','Hardcover','Paperback','Mass market paperback','Audiobook','eBook','Kindle eBook','Other','Read','Currently Reading','Borrowed','Book Club','TBR','Wishlist','Lendable'];
@@ -34,7 +54,7 @@ for(const engine of [chromium,webkit]){
   assert.ok(headers.every(h=>h[1]==='6px'&&h[2]==='center'&&h[3]===headers[0][3]));
   assert.ok((await page.locator('.insurance-evidence').innerText()).includes(filled?'Test receipt':'No supporting records added.'));
   assert.equal((await page.locator('.reading-history-card').innerText()).includes('No reading dates recorded.'),!filled);
-  await page.evaluate(()=>modal.close());
+  await page.evaluate(()=>new Promise(resolve=>{modal.addEventListener('close',()=>resolve(),{once:true});modal.close()}));
  }
  for(const framed of [false,true]){
   await page.evaluate(framed=>{

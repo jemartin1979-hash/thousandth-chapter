@@ -74,11 +74,20 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()
     return {...picked,truncated:picked.truncated||snap.docs.length>cap,libraryName:String(pref.data()?.libraryName||r.libraryName||'Personal Library').slice(0,100)};
    });
   }
-  if(!['leave','revoke','editCollections','editRole','editBorrowing'].includes(data.action)||typeof data.id!=='string'||!/^[a-f0-9]{64}$/.test(data.id))fail('invalid-argument','Invalid connection action.');
+  if(!['setAccess','leave','revoke','editCollections','editRole','editBorrowing'].includes(data.action)||typeof data.id!=='string'||!/^[a-f0-9]{64}$/.test(data.id))fail('invalid-argument','Invalid connection action.');
   const ref=root.doc(data.id);
   return db.runTransaction(async tx=>{
    const [snap,grant]=await Promise.all([tx.get(ref),tx.get(approved(uid))]),r=snap.data();
    if(!r||grant.data()?.enabled!==true)fail('permission-denied','Connection unavailable.');
+   if(data.action==='setAccess'){
+    if(r.ownerUid!==uid||!r.guestUid||!['accepted','paused'].includes(r.status)||!['accepted','paused'].includes(data.status))
+     fail('permission-denied','Only the library owner can pause or restore an accepted connection.');
+    if(data.status==='accepted'&&((await tx.get(approved(r.guestUid))).data()?.enabled!==true||
+      !await hasConnectionAccess(uid,tx)||!await hasConnectionAccess(r.guestUid,tx)))
+     fail('permission-denied','Both readers need active library access to resume sharing.');
+    if(data.status!==r.status)tx.set(ref,{...r,status:data.status,accessUpdatedAt:stamp});
+    return {status:data.status};
+   }
    if(['editRole','editCollections'].includes(data.action)&&(r.ownerUid!==uid||!r.guestUid||
     !await hasConnectionAccess(uid,tx)||!await hasConnectionAccess(r.guestUid,tx))){
     fail('permission-denied','Connected Libraries requires Premium for both accounts.');
@@ -92,7 +101,7 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()
     if(data.allowed&&(!await hasConnectionAccess(uid,tx)||!await hasConnectionAccess(r.guestUid,tx))){
      fail('permission-denied','Borrowing requires Premium for both accounts.');
     }
-    if(r.borrowingAllowed!==data.allowed)tx.set(ref,{...r,borrowingAllowed:data.allowed});
+    if(r.borrowingAllowed!==data.allowed)tx.set(ref,{...r,borrowingAllowed:data.allowed,borrowingUpdatedAt:stamp});
     return {borrowingAllowed:data.allowed};
    }
    if(data.action==='editRole'){
@@ -110,7 +119,7 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()
    }
    const revoke=data.action==='revoke'&&r.ownerUid===uid,leave=data.action==='leave'&&r.status==='accepted'&&r.guestUid===uid;
    if(!revoke&&!leave)fail('permission-denied','Connection unavailable.');
-   if(r.status==='accepted'){
+   if(['accepted','paused'].includes(r.status)){
     const recipient=revoke?r.guestUid:r.ownerUid;
     if(recipient&&recipient!==uid)tx.set(db.doc('libraryDisconnectEventsV1/'+disconnectKey(data.id,r)),{actorUid:uid,recipientUid:recipient,action:data.action,createdAt:stamp});
    }

@@ -80,7 +80,25 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
   if(project()!=='thousandth-chapter-dev')return;
   const before=event.data?.before.data(),after=event.data?.after.data();
   let uid,kind,stamp,actor;
-  if(!after&&before?.status==='accepted'){
+  // These changes share the existing access-change channel preferences.
+  if(before&&after&&['accepted','paused'].includes(before.status)&&['accepted','paused'].includes(after.status)&&
+     before.ownerUid===after.ownerUid&&before.guestUid===after.guestUid&&before.acceptedAt===after.acceptedAt){
+   const changes=[];
+   if(before.status!==after.status)changes.push(after.status==='paused'?'temporarily paused your access':'restored your access');
+   if(before.role!==after.role)changes.push(after.role==='contributor'?'allowed contributions':'turned off contributions');
+   if(JSON.stringify(before.collections)!==JSON.stringify(after.collections))changes.push('updated the lists shared with you');
+   if(!!before.borrowingAllowed!==!!after.borrowingAllowed)changes.push(after.borrowingAllowed?'allowed borrowing':'turned off borrowing');
+   if(!changes.length||!after.guestUid||after.ownerUid===after.guestUid||!await approved(after.guestUid))return;
+   const live=(await db.doc('libraryConnectionsV1/'+event.params.id).get()).data();
+   if(!live||['status','guestUid','ownerUid','acceptedAt','createdAt','role','collections','borrowingAllowed'].some(k=>JSON.stringify(after[k])!==JSON.stringify(live[k])))return;
+   const owner=(await notificationProfile(db,after.ownerUid)||'The owner').slice(0,100);
+   const library=(notificationText(after.libraryName)||'Shared Library').slice(0,100);
+   const body=owner+' '+changes.join(' and ')+' for '+library+'.';
+   await deliverAlert({uid:after.guestUid,kind:'sharingChanged',eventId:event.params.id+':sharing:'+event.id,
+    body,route:{connectionId:event.params.id}});
+   return;
+  }
+  if(!after&&['accepted','paused'].includes(before?.status)){
    // Only an authenticated, transactional removal identifies the actor. Legacy deletions
    // without a marker must not send a potentially self-directed notification.
    const marker=(await db.doc('libraryDisconnectEventsV1/'+disconnectKey(event.params.id,before)).get()).data();

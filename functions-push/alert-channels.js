@@ -4,6 +4,7 @@ const hash=value=>createHash('sha256').update(value).digest('hex');
 const templates = {
   invitation: 'You have a new library connection invitation.',
   accepted: 'A library connection invitation was accepted.',
+  sharingChanged: 'Your shared library permissions have changed.',
   revoked: 'Access to a shared library has ended.',
   disconnected: 'A user disconnected from your shared library.',
   bookAdded: 'A list shared with you has new books.',
@@ -57,7 +58,7 @@ function alertDispatcher({db,sendPush,now}) {
     const approval=db.doc('approvedUsers/'+uid);
     const enabled=await db.runTransaction(async tx=>{
       const [prior,settings,grant]=await Promise.all([tx.get(log),tx.get(prefs),tx.get(approval)]);
-      const choices=channelChoices(settings.data(),kind);
+      const choices=channelChoices(settings.data(),kind==='sharingChanged'?'revoked':kind);
       const previous=prior.data();
       const push=choices.push && allowPush && platform!=='web' && (!counts || counts.push>0);
       // Invitation email is handled by the connection creation/resend callable.
@@ -98,7 +99,7 @@ function alertDispatcher({db,sendPush,now}) {
       if(!enabled.email)return;
       const emailKey=emailEventId ? hash(JSON.stringify([uid,kind,emailEventId])) : key;
       // The existing secret-bound email function listens to this private collection.
-      // The job contains a recipient UID and fixed template identifier only.
+      // Access notices use only the server-generated, bounded plain-text description.
       const job=db.doc('adminEmailIssues/library-alert-'+emailKey);
       const day=new Date(now()).toISOString().slice(0,10);
       const quota=db.doc('alertEmailLimitsV2/'+day);
@@ -107,6 +108,7 @@ function alertDispatcher({db,sendPush,now}) {
         const [old,global,account]=await Promise.all([tx.get(job),tx.get(quota),tx.get(personal)]);
         if(old.exists)return;
         const record={type:'libraryAlert',uid,kind,triggeredAt,createdAt:now(),attempt:0};
+        if((kind==='sharingChanged'||kind==='revoked')&&personalized)record.sharingNotice=personalized;
         if(counts)record.count=counts.email;
         if((global.data()?.count||0)>=80||(account.data()?.count||0)>=20){
           tx.set(job,{...record,status:'limited'});return;

@@ -37,10 +37,13 @@ async function finishJobs(tasks) {
  const failed=results.find(result=>result.status==='rejected');
  if(failed)throw failed.reason;
 }
+const recordBookChange=require('./book-changes').bookChangeRecorder({
+ db:getFirestore,serverTimestamp:()=>FieldValue.serverTimestamp()
+});
 exports.notifySharedBookPush=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:120,retry:true,document:'users/{uid}/books/{bookId}'},async event=>{
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
  const {alerts,loans,goals,discovery}=alertJobs();
- await finishJobs([alerts.bookEvent(event),loans.bookEvent(event),goals.bookEvent(event),discovery.bookEvent(event)]);
+ await finishJobs([recordBookChange(event),alerts.bookEvent(event),loans.bookEvent(event),goals.bookEvent(event),discovery.bookEvent(event)]);
 });
 exports.trackLibraryAlertPreferences=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:120,retry:true,document:'users/{uid}/preferences/{preferenceId}'},async event=>{
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;

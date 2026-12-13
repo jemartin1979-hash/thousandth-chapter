@@ -23,6 +23,17 @@ const accepted={ownerUid:'a',ownerEmail:'a@example.com',recipientEmail:'b@exampl
  await assert.rejects(call('b','revoke',key),{code:'permission-denied'});
  await assert.rejects(call('a','list',undefined,false),{code:'permission-denied'});
  rows.set('approvedUsers/a',{enabled:false});assert.equal((await call('b','list')).connections[0].profile,null);rows.set('approvedUsers/a',{enabled:true});
+ const access=(uid,status)=>handler({auth:{uid,token:{email_verified:true,email:uid+'@example.com'}},data:{action:'setAccess',status,id:key}});
+ await assert.rejects(access('b','paused'),{code:'permission-denied'});
+ await assert.rejects(access('c','accepted'),{code:'permission-denied'});
+ await access('a','paused');
+ assert.deepEqual((await call('b','list')).connections,[]);
+ assert.equal((await call('a','list')).connections[0].status,'paused');
+ rows.set('approvedUsers/b',{enabled:false});await assert.rejects(access('a','accepted'),{code:'permission-denied'});
+ rows.set('approvedUsers/b',{enabled:true});await access('a','accepted');
+ assert.deepEqual(rows.get(path).collections,accepted.collections);
+ await access('a','paused');await call('a','revoke',key);assert(!rows.has(path));
+ await assert.rejects(access('a','accepted'),{code:'permission-denied'});rows.set(path,accepted);
  await call('b','leave',key);assert(!rows.has(path));assert.deepEqual(rows.get('libraryDisconnectEventsV1/'+disconnectKey(key,accepted)),{actorUid:'b',recipientUid:'a',action:'leave',createdAt:now});
  rows.set(path,{...accepted,createdAt:now-50,acceptedAt:now-20});const row=rows.get(path);await call('a','revoke',key);assert.deepEqual(rows.get('libraryDisconnectEventsV1/'+disconnectKey(key,row)),{actorUid:'a',recipientUid:'b',action:'revoke',createdAt:now});
  const pending={...accepted,status:'pending',guestUid:'',expiresAt:now+1000};rows.set('libraryConnectionsV1/'+otherKey,pending);

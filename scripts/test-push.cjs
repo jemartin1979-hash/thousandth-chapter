@@ -108,6 +108,18 @@ map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:tru
  await assert.rejects(call('a','test',a),{code:'failed-precondition'});
  await call('b','register',a);await assert.rejects(call('a','test',a),{code:'failed-precondition'});
  await call('a','unregister',a);await call('b','test',a);assert.equal(sent.at(-1).token,a);
+ const paused={...accepted,status:'paused'};
+ const notice={id:'permission-1',params:e.params,data:{before:{data:()=>accepted},after:{data:()=>paused}}};
+ map.set('libraryConnectionsV1/connection',paused);
+ map.set('users/b/preferences/notifications',{revoked:true,email_revoked:false});
+ const n=sent.length,mail=queued().length;
+ await event(notice);const delivered=sent.length-n;await event(notice);
+ assert.ok(delivered>0);assert.equal(new Set(sent.slice(n).map(m=>m.token)).size,delivered);
+ assert.equal(sent.length,n+delivered);assert.match(sent.at(-1).notification.body,/temporarily paused/);assert.equal(queued().length,mail);
+ map.set('users/b/preferences/notifications',{revoked:false,email_revoked:true});
+ map.set('libraryConnectionsV1/connection',accepted);
+ await event({...notice,id:'permission-2',data:{before:notice.data.after,after:notice.data.before}});
+ assert.equal(sent.length,n+delivered);assert.match(queued().at(-1).sharingNotice,/restored/);
  map.set('approvedUsers/b',{enabled:false});await assert.rejects(call('b','test',a),{code:'permission-denied'});await call('b','unregister',a);
  assert(sent.every(m=>Object.keys(m.data).every(k=>['kind','recipientUid','connectionId','bookId','loanId','direction','releaseVersion'].includes(k))&&typeof m.data.recipientUid==='string'&&!('email' in m.data)));
  console.log('PASS: push approval, token ownership, test rate limit, invitation targeting, duplicate suppression, acceptance, revocation, shared-list additions and generic payloads');

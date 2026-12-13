@@ -198,6 +198,7 @@ async function adminAlert(kind,eventId){
   await record.set({status,providerId,updatedAt:FieldValue.serverTimestamp()},{merge:true});
 }
 const accountAlertText={
+ sharingChanged:'Your shared library permissions have changed.',
  accepted:'A library connection invitation was accepted.',
  revoked:'Access to a shared library has ended.',
  disconnected:'A user disconnected from your shared library.',
@@ -231,9 +232,12 @@ async function sendOptionalAlert(id,incoming){
    if(error.code==='auth/user-not-found')return null;
    throw error;
   })]);
- if(grant.data()?.enabled!==true||(prefs.data()?.['email_'+kind]!==true&&(kind!=='requiredUpdate'||prefs.data()?.['email_'+kind]===false))||!user||user.disabled||!user.email||!user.emailVerified)return finish('skipped');
+ const preferenceKind=kind==='sharingChanged'?'revoked':kind;
+ if(grant.data()?.enabled!==true||(prefs.data()?.['email_'+preferenceKind]!==true&&(kind!=='requiredUpdate'||prefs.data()?.['email_'+kind]===false))||!user||user.disabled||!user.email||!user.emailVerified)return finish('skipped');
  const count=current.count;
- const body=kind==='bookAdded'&&Number.isSafeInteger(count)&&count>0?
+ const notice=['sharingChanged','revoked'].includes(kind)&&typeof current.sharingNotice==='string'?
+  current.sharingNotice.replace(/[\x00-\x1f\x7f]/g,' ').slice(0,360):'';
+ const body=notice?notice:kind==='bookAdded'&&Number.isSafeInteger(count)&&count>0?
   (count===1?'One book was added to a list shared with you.':count+' books were added to lists shared with you.'):accountAlertText[kind];
  const response=await fetch('https://api.resend.com/emails',{
   method:'POST',signal:AbortSignal.timeout(12000),

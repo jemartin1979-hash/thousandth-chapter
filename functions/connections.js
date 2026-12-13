@@ -86,7 +86,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
     if(recipientUid&&!await canConnect(tx,recipientUid))error('failed-precondition','The address must belong to a verified, approved member.');
     if(grant.data()?.enabled!==true||!await hasPremium(uid,tx))error('permission-denied','Connected Libraries requires an approved Premium account.');
     const old=prior.data();
-    if(old&&(old.status==='accepted'||(old.status==='pending'&&old.expiresAt>stamp)))error('already-exists','A connection or active invitation already exists.');
+    if(old&&(['accepted','paused'].includes(old.status)||(old.status==='pending'&&old.expiresAt>stamp)))error('already-exists','A connection or active invitation already exists.');
     if((budget.data()?.count||0)>=10)error('resource-exhausted','Daily connection invitation limit reached.');
     if(!old&&existing.size>=50)error('resource-exhausted','You have reached the 50-connection limit. Remove an old connection first.');
     const libraryName=String(prefs.data()?.libraryName||'Personal Library').slice(0,100);

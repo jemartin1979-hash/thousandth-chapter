@@ -127,9 +127,16 @@ const {chromium}=require('playwright'),fs=require('node:fs');
    connectionCall=async({action})=>({connections:action==='list'?[{id:'a'.repeat(64),recipientEmail:'reader@example.com',status:'accepted',direction:'outgoing',role:'viewer',collections:['owned']}]:[]});
    more();
    if(section==='profile')profileAppearancePanel();
-   if(section==='health'){healthPanel();TTCCollectionIntelligence.panel()}
+   if(section==='health'){
+    if(!books.some(b=>b.id==='second'))books.push({...books[1],id:'second'});
+    healthPanel();TTCCollectionIntelligence.panel()
+   }
    if(section==='sharing')connectedLibrariesPanel();
-   if(section==='account')updatePanel();
+   if(section==='account'){
+    cloudUser.providerData=[{providerId:'password'}];
+    watchPushPreferences=()=>{};pushPreferences={ready:true,uid:cloudUser.uid,values:{}};
+    status('Cloud synced');updatePanel();pushPanel();cloudPanel();
+   }
    if(section==='feedback')feedbackPanel();
    if(section==='about')aboutPanel();
    if(section==='backup')importPanel();
@@ -172,8 +179,10 @@ const {chromium}=require('playwright'),fs=require('node:fs');
  await step('collections-menu',async()=>{await show('library');await edit('b');await page.locator('#bookCollectionsSummary').click();await shot('lists')});
  await step('library-tools',async()=>{await show('library');await shot('library-tools');await page.evaluate(()=>{connectionCall=async()=>({loans:[],next:''});openLending()});await shot('loans')});
  await step('invite',async()=>{await manage('sharing');await page.locator('#connectInvite').click();await shot('invite')});
- await step('push',async()=>{await manage('account');await page.evaluate(()=>{watchPushPreferences=()=>{};pushPreferences={ready:true,uid:cloudUser.uid,values:{}};pushPanel();organizeMore()});await shot('notifications')});
- await step('account-sync',async()=>{await manage('account');await page.evaluate(()=>{needsCloudRecovery=()=>false;cloudPanel();organizeMore()});await shot('sync')});
+ await step('alerts',async()=>{await manage('account');await shot('sync');await shot('notifications','#pushCategories','center')});
+ await step('cover',async()=>{await show('library');await edit('b');await page.locator('#setCoverPhoto').click();await shot('cover-source')});
+ await step('sliders',async()=>{await manage('profile');await shot('slider-display','[data-rows]','center');await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));await shot('choices')});
+ await step('review',async()=>{await show('goals');await page.evaluate(()=>{books[0].status='Reading';openReading(today(),true)});const log=page.locator('dialog[open] .daily-body');await log.getByRole('button',{name:'Yes',exact:true}).click();await log.getByRole('button',{name:'Finished',exact:true}).click();await shot('finish')});
  await step('valuation-edit',async()=>{await show('library');await edit('b');await shot('physical-value','[name=marketValue]')});
  await step('login',async()=>{await reset();await page.evaluate(()=>{readRegistration=async()=>'approval';loginScreen()});await shot('welcome')});
  }finally{await browser.close()}

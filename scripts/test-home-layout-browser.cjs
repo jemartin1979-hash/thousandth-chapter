@@ -33,6 +33,9 @@ for(const engine of [chromium,webkit]){
    assert.ok(Math.abs(x.width-(a===50&&b===50?(z.width-8)/2:z.width))<2&&Math.abs(y.width-(b===50&&a===50?(z.width-8)/2:z.width))<2,JSON.stringify({x,y,z}));
    assert.equal(Math.abs(x.y-y.y)<2,a===50&&b===50);
    assert.ok(await dash.evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+   assert.ok(await dash.locator('.dash-panel,.home-tile-grid').evaluateAll(nodes=>nodes.length>=5&&nodes.every(el=>{
+    const css=getComputedStyle(el);return css.borderTopStyle==='solid'&&css.borderTopWidth==='1px';
+   })));
   }
  }
  await page.setViewportSize({width:375,height:1020});
@@ -52,6 +55,25 @@ for(const engine of [chromium,webkit]){
  await dash.locator('[data-save]').click();
  assert.deepEqual(await page.evaluate(()=>settings.homeRows.map(r=>r.kind)),['recent','reading']);
  assert.deepEqual(await tileOrder(),['tbr','physical','wishlist']);
+ // Both filled and missed Home days must survive book selection. Save a
+ // different past day using the calendar without recording anything for today.
+ const days=dash.locator('[data-reading-day]');
+ assert.equal(await days.count(),7);
+ const dates=await days.evaluateAll(nodes=>nodes.map(n=>n.dataset.readingDay));
+ const log=page.locator('dialog[open] .daily-body');
+ for(const index of [6,4]){
+  await days.nth(index).click();
+  await log.getByRole('button',{name:'Yes',exact:true}).click();
+  const date=log.locator('input[type=date]');
+  assert.equal(await date.inputValue(),dates[index]);
+  assert.equal(await date.getAttribute('max'),dates[6]);
+  if(index===6){await page.locator('dialog[open] [data-cancel]').click();continue}
+  await date.fill(dates[3]);await log.locator('input[type=number]').fill('17');
+  await log.getByRole('button',{name:'Still Listening',exact:true}).click();
+  await log.waitFor({state:'detached'});
+  assert.deepEqual(await page.evaluate(()=>Object.keys(books[0].readings[0].daily)),[dates[3]]);
+  assert.equal(await page.evaluate(()=>settings.readingAnswers[today()]),undefined);
+ }
  await page.evaluate(()=>{settings.showReadingStreak=false;home()});
  assert.equal(await dash.locator('.home-streak').count(),0);
  await page.evaluate(()=>{tab='more';moreTab='backup';more();importPanel();bulkPanel();organizeMore()});
@@ -68,13 +90,15 @@ for(const engine of [chromium,webkit]){
  assert.deepEqual(await page.locator('#app > [data-more-section="statistics"]:visible > h3').allTextContents(),['Collection Statistics','Genre Breakdown','Library Valuation']);
  await page.setViewportSize({width:390,height:800});
  await page.evaluate(()=>{
-  tab='add';add();window.simulatedCode='';
+  tab='add';window.simulatedCode='';window.signals=[];window.releaseCount=0;
+  const feedback=scanFeedback;scanFeedback=ok=>{signals.push(ok);feedback(ok)};
   sharedLookupCandidates=ttcCatalogLookup=async()=>[];
   fetchSearchBatch=async s=>{s.sources.forEach(p=>p.done=true);s.results=[{title:'Pride and Prejudice',author:'Jane Austen',format:'Paperback',isbn:s.isbn,cover:'icon-192.png'}]};
-  Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia:async()=>({getVideoTracks:()=>[{readyState:'live'}],getTracks:()=>[]})}});
+  Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia:async()=>({getVideoTracks:()=>[{readyState:'live'}],getTracks:()=>[{stop(){releaseCount++}}]})}});
   Object.defineProperty(HTMLMediaElement.prototype,'srcObject',{configurable:true,set(){}});
   HTMLMediaElement.prototype.play=async()=>{};
   window.BarcodeDetector=class {async detect(){return simulatedCode?[{rawValue:simulatedCode}]:[]}};
+  add();
  });
  const scan=page.locator('.isbn-query-wrap .ttc-isbn-scan');
  assert.equal(await page.locator('#bulk,[data-free-camera]').count(),0);
@@ -83,6 +107,37 @@ for(const engine of [chromium,webkit]){
   const counts=document.querySelector('#rapidProgress').getBoundingClientRect();
   return button.bottom<=counts.top&&Math.abs(button.left+button.right-counts.left-counts.right)<2;
  }));
+ const camera=page.locator('#singleBookScan video');
+ await camera.waitFor();
+ assert.equal(await page.locator('#app #cloudStatus').count(),0);
+ for(const [width,height] of [[320,568],[390,844],[768,1024]]){
+  await page.setViewportSize({width,height});
+  await page.waitForFunction(()=>{const main=document.querySelector('#app'),el=document.querySelector('#singleBookScan video'),nav=document.querySelector('#nav');
+   const v=el.getBoundingClientRect(),bottom=nav.getBoundingClientRect().top||innerHeight;
+   return v.height>60&&v.bottom<=bottom+1&&main.scrollHeight<=main.clientHeight+1&&main.scrollWidth<=main.clientWidth+1;
+  },null,{timeout:3200});
+ }
+ const guide=page.locator('#singleBookScan .scan-guide');
+ assert.equal(await guide.evaluate(el=>getComputedStyle(el).color),'rgb(255, 255, 255)');
+ assert.notEqual(await guide.locator('i').evaluate(el=>getComputedStyle(el).boxShadow),'none');
+ await page.evaluate(()=>window.simulatedCode='9780141439519');
+ await page.locator('#singleBookScan .scan-invalid').waitFor();
+ assert.equal(await guide.evaluate(el=>getComputedStyle(el).color),'rgb(255, 53, 53)');
+ await page.waitForTimeout(450);
+ assert.deepEqual(await page.evaluate(()=>signals),[false]);
+ await page.evaluate(()=>window.simulatedCode='9780141439518');
+ await page.locator('#singleBookScan .scan-success').waitFor();
+ assert.equal(await guide.evaluate(el=>getComputedStyle(el).color),'rgb(53, 250, 124)');
+ await page.locator('#quickFinish').waitFor();
+ assert.deepEqual(await page.evaluate(()=>signals),[false,true]);
+ assert.equal(await page.evaluate(()=>releaseCount),1);
+ await page.evaluate(()=>window.simulatedCode='');
+ await page.locator('#quickSkip').click();
+ await page.evaluate(()=>add());
+ await camera.waitFor();
+ await page.locator('#singleBookScan #scanCancel').click();
+ assert.equal(await camera.count(),0);
+ await page.setViewportSize({width:390,height:800});
  await scan.click();
  await page.waitForSelector('#camera');
  await page.evaluate(()=>window.simulatedCode='9780141439518');

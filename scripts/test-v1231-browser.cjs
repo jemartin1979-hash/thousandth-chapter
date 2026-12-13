@@ -50,7 +50,7 @@ for(const engine of [chromium,webkit]){
     return getComputedStyle(h).textAlign==='left'&&Math.abs(l.left-box.left-6)<1&&l.right<=r.left&&Math.abs(box.right-r.right-6)<1&&r.right<=innerWidth&&r.height<=26;
    });
    const status=card.querySelector('#cloudStatus'),logout=card.querySelector('#cloudLogout');
-   const heights=['Cloud Synced','Disconnected'].every(text=>{
+   const heights=['Synced','Disconnected'].every(text=>{
     status.textContent=text;
     return status.offsetHeight===26&&status.offsetHeight===logout.offsetHeight&&status.scrollWidth<=status.clientWidth;
    });
@@ -118,7 +118,7 @@ for(const engine of [chromium,webkit]){
  }
  const click=name=>page.getByRole('button',{name,exact:true}).click();
  await click('Log Reading');await click('Yes');
- await page.locator('.daily-body input').fill('42');await click('Still Listening');
+ await page.locator('.daily-body input[type=number]').fill('42');await click('Still Listening');
  assert.equal(await page.evaluate(()=>books[0].listeningPercent),42);
  assert.equal(await page.evaluate(()=>readingCalendar(books).size),1);
  await page.evaluate(()=>{document.querySelector('#app').replaceChildren();healthPanel()});

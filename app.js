@@ -177,7 +177,7 @@ function cover(b,large=false,{preview=false}={}){const fallback=b.demo?coverArt(
   return wrapper+'<svg class="cover '+(large?'coverlarge':'')+'" viewBox="0 0 '+f.w+' '+f.h+'"'+(stretch?' preserveAspectRatio="none"':'')+' role="img" aria-label="'+label+'"><svg width="'+f.w+'" height="'+f.h+'" overflow="hidden"><image x="'+(-f.x)+'" y="'+(-f.y)+'" width="'+f.width+'" height="'+f.height+'" preserveAspectRatio="none" href="'+esc(b.cover)+'" onerror="const outer=this.closest(&quot;.cover-wrap&quot;);outer.firstElementChild.style.display=&quot;none&quot;;outer.lastElementChild.hidden=false"/></svg></svg><div class="cover-fallback" hidden>'+fallback+'</div></div>';
  }
  return '<div class="cover-wrap" style="--cover-zoom:'+crop.zoom+';--cover-x:'+crop.x+'%;--cover-y:'+crop.y+'%"><img class="cover '+(large?'coverlarge':'')+'" src="'+esc(b.cover)+'"'+(stretch?' style="object-fit:fill"':'')+' alt="'+esc((b.title||'Book')+' cover')+'" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><div class="cover-fallback" hidden>'+fallback+'</div></div>'}
-function render(){if(typeof readOnlyArchive==='function'&&readOnlyArchive())return renderAnnualArchive();yearNow=new Date().getFullYear();applyTheme();document.querySelector('header small').textContent=settings.libraryName||"Trista's Personal Library";const tabs=[['home','⌂','Home'],['library','▤','Library'],['add','＋','Add'],['goals','☆','Goals'],['more','☰','Manage']];$('#nav').innerHTML=tabs.map(([id,i,t])=>`<button class="${tab===id?'active':''}" data-tab="${id}"><b>${dashIcon(id)}</b>${t}</button>`).join('');$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.tab));({home,library,add,goals,more}[tab]||home)();if(tab==='more'&&globalThis.Capacitor?.isNativePlatform?.()&&freeMobile()){freeManagePanel();updatePanel();feedbackPanel();aboutPanel();organizeMore();}else if(tab==='more'){cloudPanel();invitationPanel();profileAppearancePanel();importPanel();bulkPanel();coverPanel();healthPanel();updatePanel();pushPanel();connectedLibrariesPanel();feedbackPanel();aboutPanel();globalThis.TTCCollectionIntelligence?.panel?.();organizeMore();}else if(tab==='home'){const p=document.createElement('p');p.id='cloudStatus';p.className='muted sync-footer';p.hidden=true;$('#app').append(p);status(cloudStatus)}updateOfflineReview();if(typeof showFreeTransfer==='function')showFreeTransfer();if(typeof showBillingGrace==='function')showBillingGrace()}
+function render(){if(typeof readOnlyArchive==='function'&&readOnlyArchive())return renderAnnualArchive();yearNow=new Date().getFullYear();applyTheme();document.querySelector('header small').textContent=settings.libraryName||"Trista's Personal Library";const tabs=[['home','⌂','Home'],['library','▤','Library'],['add','＋','Add'],['goals','☆','Goals'],['more','☰','Manage']];$('#nav').innerHTML=tabs.map(([id,i,t])=>`<button class="${tab===id?'active':''}" data-tab="${id}"><b>${dashIcon(id)}</b>${t}</button>`).join('');$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.tab));({home,library,add,goals,more}[tab]||home)();if(tab==='more'&&globalThis.Capacitor?.isNativePlatform?.()&&freeMobile()){freeManagePanel();updatePanel();feedbackPanel();aboutPanel();organizeMore();}else if(tab==='more'){cloudPanel();invitationPanel();profileAppearancePanel();importPanel();bulkPanel();coverPanel();healthPanel();updatePanel();pushPanel();connectedLibrariesPanel();feedbackPanel();aboutPanel();globalThis.TTCCollectionIntelligence?.panel?.();organizeMore();}else if(tab==='home'){const p=document.createElement('p');p.id='cloudStatus';p.className='muted sync-footer';p.hidden=true;$('#app').append(p);status()}updateOfflineReview();if(typeof showFreeTransfer==='function')showFreeTransfer();if(typeof showBillingGrace==='function')showBillingGrace()}
 const ttcNavigationStack=[];let ttcNavigationOwner='',ttcRestoringNavigation=false,ttcPageState=null;
 function ttcScrollRoot(){return document.getElementById('ios-scroll-shell')||document.getElementById('android-scroll-shell')||document.scrollingElement}
 function ttcSnapshot(){return {tab,moreTab,listMode,librarySource,libraryFilters:clone(libraryFilters),healthScope,healthCategory,healthField,healthPage,healthSection:globalThis.TTCCollectionIntelligence?.section?.()||'audit',year:document.getElementById('year')?.value||'',scroll:ttcScrollRoot()?.scrollTop||0}}
@@ -215,7 +215,9 @@ function homeReadingStreak(){
  const label=n=>n+' '+(n===1?'Day':'Days');
  return '<section class="card home-streak" data-summary="streak"><h3>Reading Streak</h3><div class="row spread"><strong><span aria-hidden="true">'+streakIcon(stats.current)+'</span> '+label(stats.current)+'</strong><b>Best: '+label(stats.longest)+'</b></div><div class="streak-week">'+dates.map(d=>{
   const checked=days.has(d);
-  return '<div aria-label="'+d+(checked?' logged':' not logged')+'">'+'SMTWTFS'[new Date(d+'T12:00:00Z').getUTCDay()]+'<b class="'+(checked?'done':'')+'">'+(checked?'✓':'–')+'</b></div>';
+  const label=new Date(d+'T12:00:00Z').toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',year:'numeric',timeZone:'UTC'});
+  return '<button type="button" data-reading-day="'+d+'" aria-label="Log reading for '+esc(label)+(checked?', logged':', not logged')+'" onclick="openReading(this.dataset.readingDay,true)">'+
+   'SMTWTFS'[new Date(d+'T12:00:00Z').getUTCDay()]+'<b aria-hidden="true" class="'+(checked?'done':'')+'">'+(checked?'✓':'–')+'</b></button>';
  }).join('')+'</div><div class="row spread"><span>'+(logged?'✓ Logged Today':'Not Logged Today')+'</span><button type="button" onclick="openReading(today(),true)">'+(logged?'Reading Log':'Log Reading')+'</button></div></section>';
 }
 function homeBookProgress(b){
@@ -1125,14 +1127,80 @@ function library(){
 let rapid={added:0,duplicates:0,review:0},rapidActive=false,lookupSequence=0;
 function rapidSummary(){const el=document.getElementById('rapidProgress');if(el)el.textContent=rapid.added+' Added · '+rapid.duplicates+' Duplicate · '+rapid.review+' Unmatched';if(!cloudUser?.uid)return;try{const key='ttc-rapid-progress:'+cloudUser.uid;if(rapidActive)localStorage.setItem(key,JSON.stringify(rapid));else localStorage.removeItem(key)}catch{}}
 function endRapid(){if(rapidActive){stopScan();rapidActive=false;rapidSummary()}}
+// Reuse the ISBN reader without opening a dialog. Keep the controls above
+// the camera and replace only the preview with results after a single scan.
+function mountBookScanner(){
+ const app=$('#app'),stage=$('#addBookStage'),container=$('#singleBookScan'),out=$('#lookupResults');
+ const form=$('#lookup'),query=$('#query'),mode=$('#lookupMode');
+ const owner=cloudUser?.uid,nav=$('#nav'),header=document.querySelector('body>header');
+ const shell=app.closest('#ios-scroll-shell,#android-scroll-shell');
+ const current=()=>stage.isConnected&&tab==='add'&&cloudUser?.uid===owner;
+ let scanning=false,generation=-1;
+ function fit(){
+  const space=shell?shell.clientHeight:Math.min(window.innerHeight,nav?.getBoundingClientRect().top||window.innerHeight)-(header?.getBoundingClientRect().height||0);
+  app.style.setProperty('--add-height',Math.floor(space)+'px');
+ }
+ const sizes=new ResizeObserver(fit);
+ for(const el of [shell,nav,header])if(el)sizes.observe(el);
+ window.addEventListener('resize',fit);fit();
+ function stop(){
+  if(scanning){scanning=false;if(generation===scanGeneration)stopScan()}
+  container.replaceChildren();
+ }
+ function idle(message=''){
+  stop();
+  if(!current()||freeScansFull())return;
+  if(message){
+   const label=document.createElement('p');label.className='muted';label.setAttribute('role','status');
+   label.textContent=message;container.append(label);
+  }
+  const reopen=document.createElement('button');
+  reopen.type='button';reopen.textContent='Open Scanner';reopen.onclick=open;
+  container.append(reopen);
+ }
+ function open(){
+  if(!current()||rapidActive||document.hidden||document.querySelector('dialog[open]'))return;
+  if(freeScansFull()){container.hidden=true;return}
+  if(!navigator.mediaDevices?.getUserMedia)return idle('Camera unavailable. You can still search or enter a book manually.');
+  if(scanning)return;
+  scanning=true;
+  startScan({container,inline:true,claim:id=>{generation=id},failed:()=>idle('Camera unavailable. Check camera access or search manually.'),finish:isbn=>{
+   if(!current()||!scanning)return;
+   if(!isbn)return idle();
+   stop();
+   query.value=isbn;query.dataset.scannedIsbn=isbn;mode.value='isbn';mode.onchange?.();
+   if(books.some(b=>b.isbn&&normISBN(b.isbn)===isbn))rapid.duplicates++;
+   rapidSummary();out.textContent='Looking up ISBN…';
+   lookup(isbn,'isbn','',isbn,true);
+  }});
+ }
+ const suspend=()=>{if(scanning)idle()};
+ form.addEventListener('focusin',suspend);
+ form.addEventListener('input',suspend);
+ form.addEventListener('submit',suspend,true);
+ form.querySelector('.ttc-isbn-scan')?.addEventListener('click',suspend,true);
+ $('.add-book-actions').addEventListener('click',suspend,true);
+ document.addEventListener('visibilitychange',suspend);
+ window.addEventListener('pagehide',suspend);
+ const observer=new MutationObserver(()=>{
+  if(!current()){
+   observer.disconnect();sizes.disconnect();window.removeEventListener('resize',fit);
+   document.removeEventListener('visibilitychange',suspend);window.removeEventListener('pagehide',suspend);
+   if(scanning&&generation===scanGeneration)stop();
+  }else if(document.querySelector('dialog[open]')||out.childNodes.length)suspend();
+ });
+ observer.observe(app,{childList:true});observer.observe(out,{childList:true});
+ observer.observe(document.body,{attributes:true,subtree:true,attributeFilter:['open']});
+ if(!rapidActive&&!document.hidden&&!document.querySelector('dialog[open]'))open();else idle();
+}
 function add(){
  if(readOnlyArchive())return renderAnnualArchive();
  if(freeMobile()&&books.length>=freeMobileLimits.books){
-  $('#app').innerHTML='<h2 class="ttc-compact-page-heading">Add A Book</h2><p id="cloudStatus" class="muted" role="status">'+esc(freeLibraryStatus())+'</p><div class="card"><p>'+esc(freeBookLimitMessage)+'</p><button type="button" id="openFullLibrary">View Library</button></div>';
-  addFreeScanLabel($('#cloudStatus'));
+  $('#app').innerHTML='<h2 class="ttc-compact-page-heading">Add A Book</h2><div class="card"><p>'+esc(freeBookLimitMessage)+'</p><button type="button" id="openFullLibrary">View Library</button></div>';
+  addFreeScanLabel($('#app .ttc-compact-page-heading'),true);
   $('#openFullLibrary').onclick=()=>showList('all');return;
  }
- $('#app').innerHTML=`<h2 class="ttc-compact-page-heading">Add A Book</h2><p class="muted" id="cloudStatus" role="status">${esc(syncLabel())}</p><div class="card" id="onlineBookLookup"><h3>Find A Book Online</h3><form id="lookup"><select id="lookupMode"><option value="auto">Automatic search</option><option value="isbn">ISBN</option><option value="title">Title</option><option value="title-author">Title and author</option><option value="author">Author</option><option value="asin">ASIN</option></select><div class="isbn-query-wrap"><input id="query" aria-label="Search query" required placeholder="ISBN, title, author, ASIN or link"><span id="queryISBNStatus" class="isbn-query-status" role="status" hidden></span></div><input id="queryAuthor" aria-label="Author" placeholder="Author" hidden><p class="lookup-submit"><button>Search Book Databases</button></p></form><p id="rapidProgress" role="status"></p><div id="lookupResults"></div></div><div class="add-book-actions"><button type="button" class="secondary" onclick="editBook(null)">Enter Book Manually</button><button type="button" class="secondary" onclick="editSeriesSet()">Add Series / Boxed Set</button></div>`;const mode=$('#lookupMode'),author=$('#queryAuthor'),query=$('#query');query.setAttribute('enterkeyhint','search');author.setAttribute('enterkeyhint','search');attachISBNScanIcon(query,null,()=>{
+ $('#app').innerHTML=`<h2 class="ttc-compact-page-heading">Add A Book</h2><div class="card" id="onlineBookLookup"><h3>Find A Book Online</h3><form id="lookup"><select id="lookupMode"><option value="auto">Automatic search</option><option value="isbn">ISBN</option><option value="title">Title</option><option value="title-author">Title and author</option><option value="author">Author</option><option value="asin">ASIN</option></select><div class="isbn-query-wrap"><input id="query" aria-label="Search query" required placeholder="ISBN, title, author, ASIN or link"><span id="queryISBNStatus" class="isbn-query-status" role="status" hidden></span></div><input id="queryAuthor" aria-label="Author" placeholder="Author" hidden><p class="lookup-submit"><button>Search Book Databases</button></p></form><p id="rapidProgress" role="status"></p></div><div class="add-book-actions"><button type="button" class="secondary" onclick="editBook(null)">Enter Book Manually</button><button type="button" class="secondary" onclick="editSeriesSet()">Add Series / Boxed Set</button></div><div id="addBookStage"><div id="lookupResults"></div><section id="singleBookScan" aria-label="Single book scanner"></section></div>`;const mode=$('#lookupMode'),author=$('#queryAuthor'),query=$('#query');query.setAttribute('enterkeyhint','search');author.setAttribute('enterkeyhint','search');attachISBNScanIcon(query,null,()=>{
   if(!rapidActive)rapid={added:0,duplicates:0,review:0};
   lookupSequence++;rapidActive=true;rapidSummary();startScan();
  });
@@ -1146,7 +1214,7 @@ function add(){
   $('.add-book-actions button:last-child').remove();
  }
  const isbnIndicator=$('#queryISBNStatus');function updateQueryISBN(){const enabled=mode.value==='isbn',valid=/^[0-9Xx\s-]+$/.test(query.value)&&validISBN(cleanISBN(query.value));isbnIndicator.hidden=!enabled;query.classList.toggle('isbn-query-active',enabled);isbnIndicator.textContent=valid?'✓':'✕';isbnIndicator.classList.toggle('isbn-valid',valid);isbnIndicator.setAttribute('aria-label',valid?'Valid ISBN':'Incomplete or invalid ISBN')}query.addEventListener('input',updateQueryISBN);updateQueryISBN();for(const field of [query,author])field.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing){event.preventDefault();field.blur();$('#lookup').requestSubmit()}});mode.onchange=()=>{const both=mode.value==='title-author';author.hidden=!both;author.required=both;query.placeholder=both?'Book title':freeMobile()?(mode.value==='isbn'?'Scanned ISBN':'Title or author'):'ISBN, title, author, ASIN or link';updateQueryISBN()};$('#lookup').onsubmit=e=>{e.preventDefault();if(document.activeElement===query||document.activeElement===author)document.activeElement.blur();lookup(query.value,mode.value,author.hidden?'':author.value,query.dataset.scannedIsbn)};
-rapidSummary()}
+rapidSummary();mountBookScanner()}
 function cleanISBN(s){return String(s).replace(/[^0-9X]/gi,'').toUpperCase()}
 function validISBN(s){if(/^97[89]\d{10}$/.test(s))return [...s].reduce((a,c,i)=>a+Number(c)*(i%2?3:1),0)%10===0;if(/^\d{9}[\dX]$/.test(s))return [...s].reduce((a,c,i)=>a+(c==='X'?10:Number(c))*(10-i),0)%11===0;return false}
 function normISBN(s){s=cleanISBN(s);if(s.length===10&&validISBN(s)){let p='978'+s.slice(0,9);return p+((10-[...p].reduce((a,c,i)=>a+Number(c)*(i%2?3:1),0)%10)%10)}return s}
@@ -1610,7 +1678,7 @@ async function sharedBookPrefill(entry){
  }catch{/* Verified edition data remains usable if catalogs fail. */}
  return info;
 }
-async function lookup(q,mode='auto',authorInput='',scannedIsbn=''){
+async function lookup(q,mode='auto',authorInput='',scannedIsbn='',singleScan=false){
  const out=$('#lookupResults'),seq=++lookupSequence;if(!out)return;q=String(q).trim();const raw=cleanISBN(q),isbn=(mode==='isbn'||mode==='auto'||mode==='asin')&&/^[0-9X\s-]+$/i.test(q)&&validISBN(raw)?normISBN(raw):null;
  if(!q){out.textContent='Enter a book title, author or ISBN.';return}
  scannedIsbn=isbn&&isbn===scannedIsbn?isbn:'';
@@ -1645,7 +1713,7 @@ async function lookup(q,mode='auto',authorInput='',scannedIsbn=''){
   }
  }
  const terms=searchTerms(q,mode,String(authorInput).trim());
- const s={q,...terms,mode,isbn,scannedIsbn,identifier,out,seq,results:[],sources:(identifier?['openlibrary']:['google','openlibrary']).map(name=>({name,offset:0,done:false,failed:false})),page:1,busy:false,aliasChecked:false};activeBookSearch=s;
+ const s={q,...terms,mode,isbn,scannedIsbn,singleScan,identifier,out,seq,results:[],sources:(identifier?['openlibrary']:['google','openlibrary']).map(name=>({name,offset:0,done:false,failed:false})),page:1,busy:false,aliasChecked:false};activeBookSearch=s;
  await showSearchPage(s,1);
 }
 async function showSearchPage(s,page,retry=false){
@@ -1692,10 +1760,22 @@ async function showSearchPage(s,page,retry=false){
   }
   if(!searchCurrent(s))return;
   s.page=Math.min(page,Math.max(1,Math.ceil(s.results.length/SEARCH_PAGE_SIZE)));
-  if(s.page===1&&s.isbn&&s.scannedIsbn&&rapidActive&&!s.results.length&&!s.unmatchedCounted&&s.sources.every(p=>!p.failed)){s.unmatchedCounted=true;rapid.review++;rapidSummary()}
+  if(s.page===1&&s.isbn&&s.scannedIsbn&&(rapidActive||s.singleScan)&&!s.results.length&&!s.unmatchedCounted&&s.sources.every(p=>!p.failed)){s.unmatchedCounted=true;rapid.review++;rapidSummary()}
   s.visibleThrough=Math.max(s.visibleThrough||0,s.page*SEARCH_PAGE_SIZE);
-  renderSearchPage(s);if(searchCurrent(s)){s.out.scrollIntoView?.({block:'start',behavior:page===1?'smooth':'auto'});}
+  renderSearchPage(s);
+  if(searchCurrent(s)){
+   if(s.out.closest?.('#addBookStage'))s.out.scrollTop=0;
+   else s.out.scrollIntoView?.({block:'start',behavior:page===1?'smooth':'auto'});
+   if(s.singleScan&&s.scannedIsbn&&s.results.length===1&&normISBN(s.results[0].isbn||'')===s.scannedIsbn&&!modal.open){
+    s.singleScan=false;
+    reviewSingleScan(s);
+   }
+  }
  }finally{s.busy=false}
+}
+function reviewSingleScan(s){
+ if(freeMobile())editBook(null,s.results[0],false,true,s.scannedIsbn);
+ else quickReview(s.results[0],true);
 }
 function renderSearchPage(s){
  const {out,q,mode,isbn,results,page}=s,start=(page-1)*SEARCH_PAGE_SIZE,visible=results.slice(start,start+SEARCH_PAGE_SIZE),pages=Math.max(1,Math.ceil(results.length/SEARCH_PAGE_SIZE)),more=searchHasMore(s),failed=s.sources.some(p=>p.failed);
@@ -1816,23 +1896,82 @@ function scanIntoIsbn(input,onScan){
  if(!input?.isConnected)return;
  if(freeScansFull())return alert(freeScanLimitMessage);
  const d=document.createElement('dialog');d.setAttribute('aria-label','Scan ISBN');document.body.append(d);d.showModal();const finish=isbn=>{stopScan();d.close();d.remove();if(isbn&&input.isConnected){input.dataset.scannedIsbn=isbn;input.value=isbn;input.dispatchEvent(new Event('input',{bubbles:true}));onScan?.()}};d.oncancel=e=>{e.preventDefault();finish()};startScan({container:d,finish});}
+// Use short local tones. Mobile browsers can require a user gesture to
+// unlock audio, so prepare on Add navigation / scanner activation.
+let isbnAudio=null;
+function prepareScanAudio(){
+ const Audio=window.AudioContext||window.webkitAudioContext;
+ if(!Audio)return;
+ try{
+  if(!isbnAudio||isbnAudio.state==='closed')isbnAudio=new Audio();
+  if(isbnAudio.state==='suspended')isbnAudio.resume().catch(()=>{});
+ }catch{/* Colour and vibration still work without audio. */}
+}
+function scanFeedback(valid){
+ try{navigator.vibrate?.(valid?65:[65,40,65])}catch{}
+ try{
+  const ctx=isbnAudio;
+  if(ctx?.state!=='running')return;
+  const tone=(type,hz,delay,length,volume)=>{
+   const osc=ctx.createOscillator(),gain=ctx.createGain(),at=ctx.currentTime+delay;
+   osc.type=type;osc.frequency.value=hz;gain.gain.setValueAtTime(0,at);
+   gain.gain.linearRampToValueAtTime(volume,at+.01);
+   gain.gain.exponentialRampToValueAtTime(.0001,at+length);
+   osc.connect(gain);gain.connect(ctx.destination);
+   osc.onended=()=>{osc.disconnect();gain.disconnect()};
+   osc.start(at);osc.stop(at+length+.01);
+  };
+  if(valid){tone('sine',880,0,.22,.17);tone('sine',1318.51,.085,.29,.13)}
+  else tone('sawtooth',125,0,.24,.14);
+ }catch{/* Audio is optional. */}
+}
 async function startScan(target=null,attempt=0){
  if(freeScansFull()){target?.finish();return alert(freeScanLimitMessage)}
  if(!target&&freeMobile()&&books.length>=freeMobileLimits.books)return alert(freeBookLimitMessage);
  pauseScan();clearTimeout(scanIdle);const generation=scanGeneration;
  const container=target?.container||modal,scanEl=id=>container.querySelector('#'+id);
- container.innerHTML='<div class="row spread ttc-scan-heading"><h2>Scan ISBN</h2><button type="button" class="secondary" id="scanCancel">Cancel</button></div><div class="scan-preview"><video id="camera" autoplay muted playsinline></video><div class="scan-guide" aria-hidden="true"><i></i></div></div><p id="scanmsg" role="status">Opening Camera…</p><div class="row"><button type="button" class="secondary ttc-flash" id="scanTorch" aria-label="Flash Unavailable" disabled>⚡̸</button></div>';
- addFreeScanLabel(container.querySelector('.ttc-scan-heading'));
- if(!container.open)container.showModal();container.scrollTop=0;
+ const inline=!!target?.inline;
+ target?.claim?.(generation);
+ prepareScanAudio();
+ const preview='<div class="scan-preview"><video id="camera" autoplay muted playsinline></video><div class="scan-guide" aria-hidden="true"><i></i></div></div>';
+ const controls='<p id="scanmsg" role="status">Opening Camera…</p><button type="button" class="secondary ttc-flash" id="scanTorch" aria-label="Flash Unavailable" disabled>⚡̸</button>';
+ container.innerHTML=inline?preview+controls+'<button type="button" id="scanCancel" aria-label="Close Scanner">×</button>':
+  '<div class="row spread ttc-scan-heading"><h2>Scan ISBN</h2><button type="button" class="secondary" id="scanCancel">Cancel</button></div>'+preview+controls;
+ if(!inline)addFreeScanLabel(container.querySelector('.ttc-scan-heading'));
+ if(!inline&&!container.open)container.showModal();
+ container.scrollTop=0;
  const video=scanEl('camera'),msg=scanEl('scanmsg'),guide=container.querySelector('.scan-guide'),torch=scanEl('scanTorch');scanEl('scanCancel').onclick=()=>{if(target)return target.finish();endRapid();closeModal()};
  let active=true,accepted=false,torchOn=false,flashMode='auto';try{flashMode=localStorage.getItem('ttc-scanner-flash')||'auto'}catch{}
  scanStop=()=>{active=false;video.srcObject=null};
- const live=()=>active&&generation===scanGeneration;
- function recover(error){if(!live()||!container.open)return;const denied=/NotAllowed|Permission|SecurityError/i.test((error?.name||'')+' '+(error?.message||''));stopScan();const retryGeneration=scanGeneration;if(!denied&&attempt<2){msg.textContent='Reconnecting Camera…';setTimeout(()=>{if(container.open&&retryGeneration===scanGeneration&&!document.hidden)startScan(target,attempt+1)},700*(attempt+1))}else msg.textContent='Camera unavailable: '+(error?.message||'Unable to start camera.')+scanPermissionHelp()+' You can enter the ISBN manually.';}
+ const live=()=>active&&generation===scanGeneration&&(inline?container.isConnected&&tab==='add'&&!document.hidden:container.open);
+ function recover(error){
+  if(!live())return;
+  const denied=/NotAllowed|Permission|SecurityError/i.test((error?.name||'')+' '+(error?.message||''));
+  if(inline)return target.failed();
+  stopScan();const retryGeneration=scanGeneration;
+  if(!denied&&attempt<2){
+   msg.textContent='Reconnecting Camera…';
+   setTimeout(()=>{if(container.open&&retryGeneration===scanGeneration&&!document.hidden)startScan(target,attempt+1)},700*(attempt+1));
+  }else msg.textContent='Camera unavailable: '+(error?.message||'Unable to start camera.')+scanPermissionHelp()+' You can enter the ISBN manually.';
+ }
+ let lastBad='',lastSeen=0,clearInvalid;
+ const hint=inline?'':'Align the ISBN barcode inside the guide.';
+ function invalid(code){
+  const now=Date.now(),repeat=lastBad===code&&now-lastSeen<1400;
+  lastBad=code;lastSeen=now;
+  if(!repeat)scanFeedback(false);
+  guide.classList.add('scan-invalid');msg.textContent='Invalid ISBN';
+  clearTimeout(clearInvalid);
+  clearInvalid=setTimeout(()=>{if(live()&&!accepted){guide.classList.remove('scan-invalid');msg.textContent=hint}},900);
+ }
  const found=s=>{
-  if(!live()||accepted||!validISBN(cleanISBN(s)))return;
-  accepted=true;const isbn=normISBN(s);guide.classList.add('scan-success');msg.textContent='ISBN Scanned: '+isbn;
-  try{navigator.vibrate?.(65)}catch{}
+  if(!live()||accepted||!s)return;
+  const code=String(s).trim();
+  if(!code)return;
+  if(!/^(?:97[89][0-9]{10}|[0-9]{9}[0-9X])$/i.test(code)||!validISBN(code)){invalid(code);return}
+  accepted=true;clearTimeout(clearInvalid);const isbn=normISBN(code);
+  guide.classList.remove('scan-invalid');guide.classList.add('scan-success');
+  msg.textContent='ISBN Scanned: '+isbn;scanFeedback(true);
   setTimeout(()=>{if(!live())return;if(target){target.finish(isbn);return}closeModal(rapidActive);if(tab!=='add')go('add');$('#query').value=isbn;$('#query').dataset.scannedIsbn=isbn;$('#lookupMode').value='isbn';$('#lookupMode').onchange?.();if(rapidActive&&books.some(b=>b.isbn&&normISBN(b.isbn)===isbn)){rapid.duplicates++;rapidSummary()}lookup(isbn,'isbn','',isbn)},350);
  };
  try{
@@ -1850,10 +1989,10 @@ async function startScan(target=null,attempt=0){
   }
   if(caps.torch===true||Array.isArray(caps.torch)&&caps.torch.includes(true)||typeof track.getSettings?.().torch==='boolean'){torch.disabled=false;const drawFlash=()=>{torch.setAttribute('aria-label','Flash '+flashMode);torch.textContent=flashMode==='auto'?'⚡ A':flashMode==='on'?'⚡':'⚡̸';torch.classList.toggle('ttc-flash-on',flashMode==='on')};const setLight=async on=>{if(torchOn===on)return;try{await track.applyConstraints({advanced:[{torch:on}]});torchOn=on}catch{msg.textContent='Flashlight unavailable on this camera.'}};drawFlash();await setLight(flashMode==='on');torch.onclick=async()=>{flashMode=flashMode==='auto'?'on':flashMode==='on'?'off':'auto';try{localStorage.setItem('ttc-scanner-flash',flashMode)}catch{}drawFlash();await setLight(flashMode==='on')};}
   track.addEventListener?.('ended',()=>recover(Error('Camera stream interrupted.')),{once:true});let lastFrame=video.currentTime,lastFrameAt=Date.now(),lastLightAt=0,darkFrames=0;const lightProbe=document.createElement('canvas');lightProbe.width=24;lightProbe.height=18;const lightCtx=lightProbe.getContext('2d',{willReadFrequently:true});
-  let detector=null,reader=null;if('BarcodeDetector' in window){try{detector=new BarcodeDetector({formats:['ean_13']})}catch{}}
+  let detector=null,reader=null;if('BarcodeDetector' in window){try{detector=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e']})}catch{try{detector=new BarcodeDetector({formats:['ean_13']})}catch{}}}
   if(!detector){msg.textContent='Loading barcode reader…';if(!window.ZXingBrowser)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='zxing-browser.min.js';script.onload=resolve;script.onerror=()=>reject(Error('Barcode reader unavailable'));document.head.append(script);setTimeout(()=>reject(Error('Barcode reader load timed out')),15000)});if(!live())return;reader=new ZXingBrowser.BrowserMultiFormatReader()}
-  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});msg.textContent='Align the ISBN barcode inside the red rectangle.';
-  const loop=async()=>{if(!live()||accepted)return;if(video.currentTime!==lastFrame){lastFrame=video.currentTime;lastFrameAt=Date.now()}else if(Date.now()-lastFrameAt>6000){recover(Error('Camera preview stopped.'));return}try{if(caps.torch&&flashMode==='auto'&&!torchOn&&lightCtx&&video.videoWidth&&Date.now()-lastLightAt>700){lastLightAt=Date.now();lightCtx.drawImage(video,0,0,24,18);const pixels=lightCtx.getImageData(0,0,24,18).data;let brightness=0;for(let i=0;i<pixels.length;i+=4)brightness+=(pixels[i]+pixels[i+1]+pixels[i+2])/3;darkFrames=brightness/(pixels.length/4)<35?darkFrames+1:0;if(darkFrames>=3){try{await track.applyConstraints({advanced:[{torch:true}]});torchOn=true}catch{}darkFrames=0}}if(detector){for(const b of await detector.detect(video))found(b.rawValue)}else if(video.videoWidth){canvas.width=video.videoWidth;canvas.height=video.videoHeight;ctx.drawImage(video,0,0);found(reader.decodeFromCanvas(canvas).getText())}}catch{}if(live()&&!accepted)setTimeout(loop,200)};loop();
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});msg.textContent=hint;
+  const loop=async()=>{if(!live()||accepted)return;if(video.currentTime!==lastFrame){lastFrame=video.currentTime;lastFrameAt=Date.now()}else if(Date.now()-lastFrameAt>6000){recover(Error('Camera preview stopped.'));return}try{if(caps.torch&&flashMode==='auto'&&!torchOn&&lightCtx&&video.videoWidth&&Date.now()-lastLightAt>700){lastLightAt=Date.now();lightCtx.drawImage(video,0,0,24,18);const pixels=lightCtx.getImageData(0,0,24,18).data;let brightness=0;for(let i=0;i<pixels.length;i+=4)brightness+=(pixels[i]+pixels[i+1]+pixels[i+2])/3;darkFrames=brightness/(pixels.length/4)<35?darkFrames+1:0;if(darkFrames>=3){try{await track.applyConstraints({advanced:[{torch:true}]});torchOn=true}catch{}darkFrames=0}}if(detector){const codes=(await detector.detect(video)).map(b=>b.rawValue).filter(Boolean);found(codes.find(v=>/^(?:978|979)\d{10}$/.test(v)&&validISBN(v))||codes[0])}else if(video.videoWidth){canvas.width=video.videoWidth;canvas.height=video.videoHeight;ctx.drawImage(video,0,0);found(reader.decodeFromCanvas(canvas).getText())}}catch{}if(live()&&!accepted)setTimeout(loop,200)};loop();
  }catch(e){recover(e)}
 }
 const currentReadingService=value=>typeof value==='string'&&/^kindle\s+unlimited$/i.test(value.trim())?'Kindle+':value;
@@ -2879,7 +3018,7 @@ form.onsubmit=async e=>{
  if(libraryRefreshDone){
   const owner=cloudUser?.uid;
   waitingForLibraryRefresh=true;
-  status('Finishing library refresh before saving…');
+  status('Finishing library refresh before saving…',{working:true});
   try{await libraryRefreshDone}finally{waitingForLibraryRefresh=false}
   if(!modal.open||!form.isConnected||cloudUser?.uid!==owner)return;
  }
@@ -2983,7 +3122,33 @@ let pendingAdds=[],offlineSyncOwner=null,offlineCached=false,offlineConflicts=ne
 let cloudUser=null, cloudBase={books:[],settings:defaults()}, cloudBusy=false, cloudReady=false, legacy=null, cloudStatus='Not signed in', sdk=null, auth=null, store=null, refreshTimer=null;
 const clone=x=>JSON.parse(JSON.stringify(x));
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-function status(s){cloudStatus=s;const el=$('#cloudStatus');if(el){el.textContent=s==='Cloud synced'?'Cloud Synced':s;if(el.classList?.contains('connection-status')){el.textContent=s==='Cloud synced'?'Cloud Synced':'Disconnected';el.classList.remove('status-neutral','status-positive','status-negative');el.classList.add(s==='Cloud synced'?'status-positive':'status-negative')}if(el.classList?.contains('sync-footer'))el.hidden=s==='Cloud synced'||!s;}if(cloudReady)updateOfflineReview()}
+// The account badge reflects the last confirmed result for this owner.
+// In-flight activity can update the detailed Home message without reporting an outage.
+let syncedOwner=null,accountRetryOwner=null;
+function status(s,{working=false}={}){
+ if(s===undefined)return paintCloudStatus();
+ cloudStatus=s;
+ if(!cloudReady||!cloudUser||offlineCached||navigator.onLine===false||offlineConflicts.size){
+  syncedOwner=null;
+ }else if(!working){
+  syncedOwner=s==='Cloud synced'&&!pendingAdds.length?cloudUser.uid:null;
+ }
+ if(syncedOwner)accountRetryOwner=null;
+ paintCloudStatus();
+}
+function paintCloudStatus(){
+ const el=$('#cloudStatus');
+ if(el?.classList?.contains('connection-status')){
+  const synced=!!syncedOwner&&syncedOwner===cloudUser?.uid&&cloudReady&&navigator.onLine!==false;
+  el.textContent=synced?'Synced':'Disconnected';
+  el.classList.remove('status-neutral','status-positive','status-negative');
+  el.classList.add(synced?'status-positive':'status-negative');
+ }else if(el){
+  el.textContent=cloudStatus;
+  if(el.classList?.contains('sync-footer'))el.hidden=cloudStatus==='Cloud synced'||!cloudStatus;
+ }
+ if(cloudReady)updateOfflineReview();
+}
 function cloudRefs(owner=cloudUser.uid){
  if(globalThis.Capacitor?.isNativePlatform?.()&&!activeMobilePremium(owner))throw Error('Cloud sync requires active Premium.');
  const root=['users',owner];return {books:sdk.collection(store,...root,'books'),settings:sdk.doc(store,...root,'preferences','library')}}
@@ -3712,17 +3877,18 @@ function freeScansFull(){
 function updateFreeScanLabels(){
  if(!freeMobile())return;
  document.querySelectorAll('[data-free-scans]').forEach(label=>{
-  label.textContent=freeScanLabel()+(freeScansFull()&&label.previousElementSibling?.id!=='cloudStatus'?' · Enter an ISBN manually.':'');
+  label.textContent=freeScanLabel()+(freeScansFull()&&!label.hasAttribute('data-limit-reached')?' · Enter an ISBN manually.':'');
  });
  document.querySelectorAll('.ttc-isbn-scan').forEach(button=>{
   button.disabled=freeScansFull()||!!button.parentElement.querySelector('input[name="isbn"]:disabled');
  });
 }
-function addFreeScanLabel(anchor){
+function addFreeScanLabel(anchor,atBookLimit=false){
  if(!freeMobile())return;
  const label=document.createElement('small');
  label.className='muted free-scan-count';label.dataset.freeScans='';label.setAttribute('role','status');
- anchor.after(label);updateFreeScanLabels();
+ if(atBookLimit)label.dataset.limitReached='';
+  anchor.after(label);updateFreeScanLabels();
 }
 function freeLibraryStatus(){
  return (mobileAccess?.archive?'Monthly Premium ended · ':'')+'Free · '+books.length+' of '+freeMobileLimits.books+' books · Saved on this device';
@@ -3898,7 +4064,7 @@ async function queueBookAdditions(owner,additions){
  if(globalThis.Capacitor?.isNativePlatform?.()&&!activeMobilePremium(owner))throw Error('Cloud sync requires active Premium.');
  const state=await offlineRecord(owner,r=>{const map=new Map(r.pending.map(b=>[b.id,b]));for(const b of additions){if(map.has(b.id)&&!equalCanonical(map.get(b.id),b))throw Error('Pending book ID already exists');map.set(b.id,clone(b))}const allowed={...r.allowed};for(const b of additions)allowed[b.id]=(!offlineCached&&navigator.onLine!==false)?cloudBase.books.filter(x=>x.id!==b.id&&b.isbn&&validISBN(cleanISBN(b.isbn))&&normISBN(x.isbn||'')===normISBN(b.isbn)).map(x=>x.id):[];return {...r,snapshot:r.snapshot||{books:cloudBase.books.filter(b=>!r.pending.some(x=>x.id===b.id)),settings:clone(cloudBase.settings),hasSettings:true},pending:[...map.values()],allowed}});
  if(cloudUser?.uid!==owner)throw Error('Account changed; books were retained for their original account.');
- pendingAdds=state.pending;cloudBase={books:clone(books),settings:clone(settings)};status(syncLabel());
+ pendingAdds=state.pending;cloudBase={books:clone(books),settings:clone(settings)};status(syncLabel(),{working:true});
  // Local durability is the save acknowledgement. Network work is independent.
  setTimeout(()=>{if(cloudUser?.uid===owner)syncPendingBooks()},0);
 }
@@ -3974,7 +4140,7 @@ async function syncPendingBooks(){
    // Never overwrite a remotely changed record or discard the local copy.
    await sdk.runTransaction(store,async tx=>{const ref=sdk.doc(refs.books,b.id),snap=await tx.get(ref);if(!snap.exists())tx.set(ref,clone(b));else if(!equalCanonical({...snap.data(),id:b.id},b))throw Error('A pending book conflicts with a cloud record. Contact support; local copy retained.')},{maxAttempts:1});
    const updated=await acknowledgePending(owner,b,b);if(!same)remote.push(b);
-   if(cloudUser?.uid===owner){pendingAdds=updated.pending;offlineCached=false;status(syncLabel())}
+   if(cloudUser?.uid===owner){pendingAdds=updated.pending;offlineCached=false;status(syncLabel(),{working:pendingAdds.length>0})}
   }
  }catch(e){if(networkFailure(e)){try{await offlineRecord(owner,r=>({...r,allowed:{}}))}catch{}}if(cloudUser?.uid===owner){offlineCached=networkFailure(e);status(networkFailure(e)?syncLabel():syncLabel()+' · cloud sync could not finish; retry when connected')}}finally{if(offlineSyncOwner===owner)offlineSyncOwner=null}
 }
@@ -4066,12 +4232,15 @@ async function refreshCloud(force=false){
  await syncPendingBooks();
  if(!cloudReady||cloudBusy||offlineSyncOwner||!cloudUser||modal.open&&!modal.dataset.bookDetails)return;
  const profileEditor=document.querySelector('[data-profile-editor]');if(profileEditor&&!profileEditor.hidden&&profileEditor._hasUnsaved?.())return;
- const recoveringOnAccount=offlineCached&&tab==='more'&&moreTab==='account';
+ // Allow one normal, guarded refresh after an unconfirmed save even if a
+ // non-transport error left offlineCached false. No new timer or healthy-account reads.
+ const recoveringOnAccount=tab==='more'&&moreTab==='account'&&(offlineCached||accountRetryOwner===cloudUser.uid);
  const active=document.activeElement;if(active?.matches('input,textarea,select')||!force&&!recoveringOnAccount&&profileComplete(settings.userProfile)&&(tab==='more'||tab==='add'))return;
  const owner=cloudUser.uid;cloudBusy=true;
+ if(recoveringOnAccount)accountRetryOwner=null;
  let finishRefresh;
  libraryRefreshDone=new Promise(resolve=>{finishRefresh=resolve});
- try{const data=await offlineDeadline(pullCloud());if(cloudUser?.uid!==owner||modal.open&&!modal.dataset.bookDetails)return;offlineCached=false;if(!profileComplete(data.settings.userProfile)){adopt(data);profileSetupScreen(cloudUser);return}const merged=mergePending(data.books,pendingAdds);if(!equal(merged,cloudBase.books)||!equal(data.settings,cloudBase.settings)){const detail=modal.open&&modal.dataset.bookDetails,prior=detail&&books.find(b=>b.id===detail),scroller=modal.querySelector('.book-scroll'),scroll=scroller?.scrollTop||0;adopt(data);render();if(detail&&modal.open&&modal.dataset.bookDetails===detail){const current=books.find(b=>b.id===detail);if(!current)closeModal();else if(!equalCanonical(prior,current)){viewBook(detail);modal.querySelector('.book-scroll').scrollTop=scroll}}}status(syncLabel())}catch(e){if(cloudUser?.uid===owner){offlineCached=networkFailure(e);status(networkFailure(e)?syncLabel():'Cloud sync unavailable · local books retained');
+ try{const data=await offlineDeadline(pullCloud());if(cloudUser?.uid!==owner||modal.open&&!modal.dataset.bookDetails)return;offlineCached=false;if(!profileComplete(data.settings.userProfile)){adopt(data);profileSetupScreen(cloudUser);return}const merged=mergePending(data.books,pendingAdds);if(!equal(merged,cloudBase.books)||!equal(data.settings,cloudBase.settings)){const detail=modal.open&&modal.dataset.bookDetails,prior=detail&&books.find(b=>b.id===detail),scroller=modal.querySelector('.book-scroll'),scroll=scroller?.scrollTop||0;adopt(data);render();if(detail&&modal.open&&modal.dataset.bookDetails===detail){const current=books.find(b=>b.id===detail);if(!current)closeModal();else if(!equalCanonical(prior,current)){viewBook(detail);modal.querySelector('.book-scroll').scrollTop=scroll}}}status(syncLabel())}catch(e){if(cloudUser?.uid===owner){offlineCached=networkFailure(e);if(!offlineCached&&!recoveringOnAccount)accountRetryOwner=owner;status(networkFailure(e)?syncLabel():'Cloud sync unavailable · local books retained');
  if(!globalThis.Capacitor?.isNativePlatform?.()&&String(e.code||'').endsWith('permission-denied'))await closeExpiredWebLibrary(owner);
  }}finally{
   if(cloudUser?.uid===owner)cloudBusy=false;
@@ -4094,7 +4263,7 @@ async function cloudSave(scanBookId=null){
   requireMobileOwner(owner);
   if(mobileAccess!==session||!activeMobilePremium(owner))throw Error('Premium access could not be confirmed. Your edit is still open.');
  }
- const refs=cloudRefs(owner), before=new Map(cloudBase.books.map(b=>[b.id,b])), after=new Map(books.map(b=>[b.id,b])), changes=[...new Set([...before.keys(),...after.keys()])].filter(id=>!equal(before.get(id),after.get(id))), settingChanged=!equalCanonical(settings,cloudBase.settings),basePreferences=clone(cloudBase.settings),editedPreferences=clone(settings);let mergedPreferences=editedPreferences;if(changes.length>400)throw Error('Too many changes at once; import in smaller batches');for(const id of changes){if(after.has(id)&&new TextEncoder().encode(JSON.stringify(after.get(id))).length>900000)throw Error('Book photo data is too large; use smaller photographs')}if(changes.length&&!settingChanged&&changes.every(id=>!before.has(id)&&after.has(id))){await queueBookAdditions(owner,changes.map(id=>after.get(id)));return}if(pendingAdds.length||offlineSyncOwner)throw Error('New books are waiting to sync. Editing existing records requires a connection and completed sync');status('Saving to cloud…');const recover=async({restartWatch=false}={})=>{if(cloudUser?.uid!==owner||auth?.currentUser&&auth.currentUser.uid!==owner)throw Error('Account changed.');if(auth?.currentUser?.getIdToken)await offlineDeadline(auth.currentUser.getIdToken(true));if(restartWatch&&typeof sdk.disableNetwork==='function'&&typeof sdk.enableNetwork==='function'){
+ const refs=cloudRefs(owner), before=new Map(cloudBase.books.map(b=>[b.id,b])), after=new Map(books.map(b=>[b.id,b])), changes=[...new Set([...before.keys(),...after.keys()])].filter(id=>!equal(before.get(id),after.get(id))), settingChanged=!equalCanonical(settings,cloudBase.settings),basePreferences=clone(cloudBase.settings),editedPreferences=clone(settings);let mergedPreferences=editedPreferences;if(changes.length>400)throw Error('Too many changes at once; import in smaller batches');for(const id of changes){if(after.has(id)&&new TextEncoder().encode(JSON.stringify(after.get(id))).length>900000)throw Error('Book photo data is too large; use smaller photographs')}if(changes.length&&!settingChanged&&changes.every(id=>!before.has(id)&&after.has(id))){await queueBookAdditions(owner,changes.map(id=>after.get(id)));return}if(pendingAdds.length||offlineSyncOwner)throw Error('New books are waiting to sync. Editing existing records requires a connection and completed sync');status('Saving to cloud…',{working:true});const recover=async({restartWatch=false}={})=>{if(cloudUser?.uid!==owner||auth?.currentUser&&auth.currentUser.uid!==owner)throw Error('Account changed.');if(auth?.currentUser?.getIdToken)await offlineDeadline(auth.currentUser.getIdToken(true));if(restartWatch&&typeof sdk.disableNetwork==='function'&&typeof sdk.enableNetwork==='function'){
  try{await offlineDeadline(sdk.disableNetwork(store))}
  finally{await offlineDeadline(sdk.enableNetwork(store))}
 }else if(typeof sdk.enableNetwork==='function')await offlineDeadline(sdk.enableNetwork(store));const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',owner)));if(cloudUser?.uid!==owner||auth?.currentUser&&auth.currentUser.uid!==owner)throw Error('Account changed.');if(!access.exists()||access.data()?.enabled!==true)throw Object.assign(Error('Account is not approved'),{code:'permission-denied'});offlineCached=false};let retried=false;const saveTransaction=()=>sdk.runTransaction(store,async tx=>{if(cloudUser?.uid!==owner||auth?.currentUser&&auth.currentUser.uid!==owner)throw Error('Account changed.');const rows=await Promise.all(changes.map(id=>tx.get(sdk.doc(refs.books,id))));const pref=settingChanged?await tx.get(refs.settings):null;rows.forEach((snap,i)=>{const id=changes[i], current=snap.exists()?{...snap.data(),id}:undefined;if(!equalCanonical(current,before.get(id))&&!(retried&&equalCanonical(current,after.get(id))))throw Error('This book changed on another device. Refresh before editing again')});if(pref)mergedPreferences=mergePreferenceChanges(basePreferences,editedPreferences,{...defaults(),...(pref.exists()?pref.data():{})});changes.forEach(id=>{const ref=sdk.doc(refs.books,id);if(after.has(id))tx.set(ref,clone(after.get(id)));else tx.delete(ref)});if(settingChanged)tx.set(refs.settings,clone(mergedPreferences))});try{
@@ -4103,11 +4272,11 @@ async function cloudSave(scanBookId=null){
 }catch(error){
  const restartWatch=firestoreTargetConflict(error);
  if((!restartWatch&&!networkFailure(error))||cloudUser?.uid!==owner)throw error;
- status('Reconnecting and retrying save…');
+ status('Reconnecting and retrying save…',{working:true});
  await recover({restartWatch});
  retried=true;
  await saveTransaction();
-}if(cloudUser?.uid===owner){offlineCached=false;if(settingChanged)settings=clone(mergedPreferences);await cacheSnapshot(owner,{books,settings,hasSettings:true});cloudBase={books:clone(books),settings:clone(settings)};status(syncLabel())}}catch(e){if(cloudUser?.uid===owner){if(networkFailure(e))offlineCached=true;status(pendingAdds.length?syncLabel():'Not Synced')}throw e}finally{if(cloudUser?.uid===owner)cloudBusy=false}}
+}if(cloudUser?.uid===owner){offlineCached=false;if(settingChanged)settings=clone(mergedPreferences);await cacheSnapshot(owner,{books,settings,hasSettings:true});cloudBase={books:clone(books),settings:clone(settings)};status(syncLabel())}}catch(e){if(cloudUser?.uid===owner){if(networkFailure(e))offlineCached=true;else if(!pendingAdds.length)accountRetryOwner=owner;status(pendingAdds.length?syncLabel():'Not Synced')}throw e}finally{if(cloudUser?.uid===owner)cloudBusy=false}}
 function equalCanonical(a,b){const norm=x=>Array.isArray(x)?x.map(norm):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,norm(x[k])])):x;return equal(norm(a),norm(b))}
 function mergePreferenceChanges(base,local,remote,path=[]){
  const copy=x=>x===undefined?undefined:clone(x);
@@ -4121,7 +4290,7 @@ function mergePreferenceChanges(base,local,remote,path=[]){
  throw Error('The Same Preference Changed On Another Device ('+path.join(' / ')+'). Your Edit Was Not Overwritten. Review That Preference Before Saving Again.');
 }
 
-async function importLegacy(){if(!legacy?.books?.length||!cloudReady||cloudBusy)return;if(pendingAdds.length||offlineSyncOwner)return alert('Sync pending books before importing.');if(!confirm('Import '+legacy.books.length+' local records into this signed-in account? Existing cloud records with the same ID will not be overwritten.'))return;cloudBusy=true;status('Importing local books…');try{const refs=cloudRefs();let added=0;for(let i=0;i<legacy.books.length;i+=50){const batch=legacy.books.slice(i,i+50);for(const b of batch){if(new TextEncoder().encode(JSON.stringify(b)).length>900000)throw Error('A local book has oversized photographs; export a backup and reduce them before retrying')}const n=await sdk.runTransaction(store,async tx=>{const snaps=await Promise.all(batch.map(b=>tx.get(sdk.doc(refs.books,b.id))));let count=0;batch.forEach((b,j)=>{if(!snaps[j].exists()){tx.set(sdk.doc(refs.books,b.id),withoutObsoleteNotes(clone(b)));count++}});return count});added+=n}await sdk.runTransaction(store,async tx=>{const p=await tx.get(refs.settings);if(!p.exists())tx.set(refs.settings,{...defaults(),...clone(legacy.settings||{})})});adopt(await pullCloud());render();status('Cloud synced');;toast(added+' local books imported. Original local backup retained.')}catch(e){status('Import incomplete — safe to retry');alert(e.message)}finally{cloudBusy=false}}
+async function importLegacy(){if(!legacy?.books?.length||!cloudReady||cloudBusy)return;if(pendingAdds.length||offlineSyncOwner)return alert('Sync pending books before importing.');if(!confirm('Import '+legacy.books.length+' local records into this signed-in account? Existing cloud records with the same ID will not be overwritten.'))return;cloudBusy=true;status('Importing local books…',{working:true});try{const refs=cloudRefs();let added=0;for(let i=0;i<legacy.books.length;i+=50){const batch=legacy.books.slice(i,i+50);for(const b of batch){if(new TextEncoder().encode(JSON.stringify(b)).length>900000)throw Error('A local book has oversized photographs; export a backup and reduce them before retrying')}const n=await sdk.runTransaction(store,async tx=>{const snaps=await Promise.all(batch.map(b=>tx.get(sdk.doc(refs.books,b.id))));let count=0;batch.forEach((b,j)=>{if(!snaps[j].exists()){tx.set(sdk.doc(refs.books,b.id),withoutObsoleteNotes(clone(b)));count++}});return count});added+=n}await sdk.runTransaction(store,async tx=>{const p=await tx.get(refs.settings);if(!p.exists())tx.set(refs.settings,{...defaults(),...clone(legacy.settings||{})})});adopt(await pullCloud());render();status('Cloud synced');;toast(added+' local books imported. Original local backup retained.')}catch(e){status('Import incomplete — safe to retry');alert(e.message)}finally{cloudBusy=false}}
 
 let enrollmentPending=false;
 const registrationModes={closed:'Closed',invite:'Invitation only',approval:'Administrator approval',open:'Open registration'};
@@ -4753,7 +4922,7 @@ function freeManagePanel(){
   if(await commit())toast('Appearance saved','success');else settings=old;
  };
 }
-function cloudPanel(){const panel=document.createElement('div');panel.className='card';panel.innerHTML='<h3>Cloud Account</h3><div class="account-status-row"><span id="cloudStatus" class="connection-status status-neutral" role="status"></span><button id="cloudLogout" class="secondary">Sign Out</button></div><small id="cloudEmail"></small>'+(legacy?.books?.length?'<button id="cloudImport" data-confirm-action>Import existing local books ('+legacy.books.length+')</button><p class="muted">Original device records are retained as a safety backup.</p>':'');$('#app').prepend(panel);$('#cloudEmail').textContent=cloudUser.email||'';if(typeof addBillingButton==='function')addBillingButton(panel);const methods=document.createElement('div');panel.append(methods);providerControls(methods,true);status(cloudStatus);const account=cloudUser?.uid;const active=auth?.currentUser;if(account&&active?.uid===account&&typeof sdk.reload==='function')void sdk.reload(active).then(()=>{if(panel.isConnected&&cloudUser?.uid===account&&auth?.currentUser?.uid===account)providerControls(methods,true,false)}).catch(error=>console.warn('Linked sign-in methods will retry on account refresh',error));$('#cloudLogout').onclick=async()=>{if(cloudBusy)return;if(confirm(pendingAdds.length?'Sign out? Unsynced books stay on this device and will sync when you sign back into this account.':'Sign out of the cloud library?'))await signOutWithPush()};if($('#cloudImport'))$('#cloudImport').onclick=importLegacy}
+function cloudPanel(){const panel=document.createElement('div');panel.className='card';panel.innerHTML='<h3>Cloud Account</h3><div class="account-status-row"><span id="cloudStatus" class="connection-status status-neutral" role="status"></span><button id="cloudLogout" class="secondary">Sign Out</button></div><small id="cloudEmail"></small>'+(legacy?.books?.length?'<button id="cloudImport" data-confirm-action>Import existing local books ('+legacy.books.length+')</button><p class="muted">Original device records are retained as a safety backup.</p>':'');$('#app').prepend(panel);$('#cloudEmail').textContent=cloudUser.email||'';if(typeof addBillingButton==='function')addBillingButton(panel);const methods=document.createElement('div');panel.append(methods);providerControls(methods,true);status();const account=cloudUser?.uid;const active=auth?.currentUser;if(account&&active?.uid===account&&typeof sdk.reload==='function')void sdk.reload(active).then(()=>{if(panel.isConnected&&cloudUser?.uid===account&&auth?.currentUser?.uid===account)providerControls(methods,true,false)}).catch(error=>console.warn('Linked sign-in methods will retry on account refresh',error));$('#cloudLogout').onclick=async()=>{if(cloudBusy)return;if(confirm(pendingAdds.length?'Sign out? Unsynced books stay on this device and will sync when you sign back into this account.':'Sign out of the cloud library?'))await signOutWithPush()};if($('#cloudImport'))$('#cloudImport').onclick=importLegacy}
 // Native iOS uses bundled Firebase modules; no remote script imports or browser OAuth iframe at startup.
 async function firebaseModule(name){
  if(isIOSNative()||globalThis.TTCFirebaseModules){
@@ -4905,7 +5074,7 @@ async function closeExpiredWebLibrary(owner){
  try{await signOutAccount()}finally{if(!auth.currentUser)loginScreen(message)}
 
 }
-async function startCloud(){try{checkAndroidAtStartup();initializeIOSUpdates();initializeNativePush()}catch(e){console.warn("Optional update initialization failed",e)};if(!globalThis.Capacitor?.isNativePlatform?.()){refreshWebUpdate();window.addEventListener('focus',refreshWebUpdate)}try{db=await iosStartupDeadline(openDB(),'Opening local library');legacy=await iosStartupDeadline(read(),'Reading local library');if(!globalThis.Capacitor?.isNativePlatform?.()&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});const [a,b,c]=await iosStartupDeadline(Promise.all([firebaseModule('app'),firebaseModule('auth'),firebaseModule('firestore')]),'Loading Firebase modules');sdk={...a,...b,...c};const config=globalThis.TTC_TEST_CONFIG;if(!config?.projectId||config.projectId==='thousandth-chapter')throw Error('Version 1.7 requires a separate test Firebase project. Production library is protected.');const firebaseApp=a.initializeApp(config);await iosStartupDeadline(clearNativeIdentitySession(),'Clearing the previous native sign-in session');auth=isIOSNative()?b.initializeAuth(firebaseApp,{persistence:[b.browserLocalPersistence,b.indexedDBLocalPersistence]}):b.getAuth(firebaseApp);store=c.getFirestore(firebaseApp);initializeFeatureAvailability();const actionParams=new URLSearchParams(location.search);if(actionParams.has('mode')&&actionParams.has('oobCode')){await authActionScreen(actionParams);return}if(actionParams.has('share')){history.replaceState(null,'',location.pathname);}if(isIOSNative()){await iosStartupDeadline(auth.authStateReady(),'Checking your sign-in session')}else await b.setPersistence(auth,b.browserLocalPersistence);b.onAuthStateChanged(auth,async user=>{if(typeof armReadingPrompt==='function')armReadingPrompt(user);if(typeof closeDailyReading==='function')closeDailyReading();clearInterval(refreshTimer);webSubscriptionAccess=null;mobileAccess=null;cloudReady=false;cloudBusy=false;pendingAdds=[];offlineCached=false;offlineConflicts.clear();stopPushPreferences();pushMessage='';if(connectedCache)stopConnectedCache(!user||user.uid!==cloudUser?.uid);cloudUser=user;rapidActive=false;rapid={added:0,duplicates:0,review:0};if(user?.uid){try{const prior=JSON.parse(localStorage.getItem('ttc-rapid-progress:'+user.uid)||'null');if(prior&&['added','duplicates','review'].every(k=>Number.isSafeInteger(prior[k])&&prior[k]>=0)){rapid=prior}}catch{}}librarySource='own';libraryFilters={};listMode='owned';books=[];settings=defaults();cloudBase={books:[],settings:defaults()};if(modal.open)closeModal();if(enrollmentPending)return;if(!user){loginScreen(actionParams.has('share')?'Public library links are retired. Sign in to view libraries shared directly with your account.':'');return}$('#nav').innerHTML='';showStartupStatus();let savedState=null;try{if(!user.emailVerified&&user.email){verificationScreen(user);return}if(!globalThis.Capacitor?.isNativePlatform?.())await offlineDeadline(requireWebSubscription(user.uid));savedState=await offlineRecord(user.uid).catch(()=>null);if(cloudUser?.uid!==user.uid)return;pendingAdds=savedState?.pending||[];if(navigator.onLine===false)throw Object.assign(Error('Offline'),{code:'unavailable'});const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',user.uid)));const enrollment=access.exists()?(access.data().enabled===true?'accepted':'suspended'):await enrollAccount(user);if(enrollment==='pending'){pendingApprovalScreen(user);return}if(enrollment!=='accepted'){const message={closed:'Registration is closed. Contact the administrator.',suspended:'This account is suspended. Contact the administrator.',verify:'Verify your email before continuing.',pending:'Your access request is awaiting administrator approval. Sign in again after approval.',declined:'Your access request was declined. Contact the administrator.',unavailable:'Registration is temporarily unavailable. Contact the administrator.',unlisted:'This email is not on the approved tester list. Sign in with the email you used for testing, or contact the organizer.'}[enrollment]||'Access unavailable.';await signOutAccount();loginScreen(message);return}
+async function startCloud(){try{checkAndroidAtStartup();initializeIOSUpdates();initializeNativePush()}catch(e){console.warn("Optional update initialization failed",e)};if(!globalThis.Capacitor?.isNativePlatform?.()){refreshWebUpdate();window.addEventListener('focus',refreshWebUpdate)}try{db=await iosStartupDeadline(openDB(),'Opening local library');legacy=await iosStartupDeadline(read(),'Reading local library');if(!globalThis.Capacitor?.isNativePlatform?.()&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});const [a,b,c]=await iosStartupDeadline(Promise.all([firebaseModule('app'),firebaseModule('auth'),firebaseModule('firestore')]),'Loading Firebase modules');sdk={...a,...b,...c};const config=globalThis.TTC_TEST_CONFIG;if(!config?.projectId||config.projectId==='thousandth-chapter')throw Error('Version 1.7 requires a separate test Firebase project. Production library is protected.');const firebaseApp=a.initializeApp(config);await iosStartupDeadline(clearNativeIdentitySession(),'Clearing the previous native sign-in session');auth=isIOSNative()?b.initializeAuth(firebaseApp,{persistence:[b.browserLocalPersistence,b.indexedDBLocalPersistence]}):b.getAuth(firebaseApp);store=c.getFirestore(firebaseApp);initializeFeatureAvailability();const actionParams=new URLSearchParams(location.search);if(actionParams.has('mode')&&actionParams.has('oobCode')){await authActionScreen(actionParams);return}if(actionParams.has('share')){history.replaceState(null,'',location.pathname);}if(isIOSNative()){await iosStartupDeadline(auth.authStateReady(),'Checking your sign-in session')}else await b.setPersistence(auth,b.browserLocalPersistence);b.onAuthStateChanged(auth,async user=>{if(typeof armReadingPrompt==='function')armReadingPrompt(user);if(typeof closeDailyReading==='function')closeDailyReading();clearInterval(refreshTimer);webSubscriptionAccess=null;mobileAccess=null;cloudReady=false;cloudBusy=false;syncedOwner=accountRetryOwner=null;pendingAdds=[];offlineCached=false;offlineConflicts.clear();stopPushPreferences();pushMessage='';if(connectedCache)stopConnectedCache(!user||user.uid!==cloudUser?.uid);cloudUser=user;rapidActive=false;rapid={added:0,duplicates:0,review:0};if(user?.uid){try{const prior=JSON.parse(localStorage.getItem('ttc-rapid-progress:'+user.uid)||'null');if(prior&&['added','duplicates','review'].every(k=>Number.isSafeInteger(prior[k])&&prior[k]>=0)){rapid=prior}}catch{}}librarySource='own';libraryFilters={};listMode='owned';books=[];settings=defaults();cloudBase={books:[],settings:defaults()};if(modal.open)closeModal();if(enrollmentPending)return;if(!user){loginScreen(actionParams.has('share')?'Public library links are retired. Sign in to view libraries shared directly with your account.':'');return}$('#nav').innerHTML='';showStartupStatus();let savedState=null;try{if(!user.emailVerified&&user.email){verificationScreen(user);return}if(!globalThis.Capacitor?.isNativePlatform?.())await offlineDeadline(requireWebSubscription(user.uid));savedState=await offlineRecord(user.uid).catch(()=>null);if(cloudUser?.uid!==user.uid)return;pendingAdds=savedState?.pending||[];if(navigator.onLine===false)throw Object.assign(Error('Offline'),{code:'unavailable'});const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',user.uid)));const enrollment=access.exists()?(access.data().enabled===true?'accepted':'suspended'):await enrollAccount(user);if(enrollment==='pending'){pendingApprovalScreen(user);return}if(enrollment!=='accepted'){const message={closed:'Registration is closed. Contact the administrator.',suspended:'This account is suspended. Contact the administrator.',verify:'Verify your email before continuing.',pending:'Your access request is awaiting administrator approval. Sign in again after approval.',declined:'Your access request was declined. Contact the administrator.',unavailable:'Registration is temporarily unavailable. Contact the administrator.',unlisted:'This email is not on the approved tester list. Sign in with the email you used for testing, or contact the organizer.'}[enrollment]||'Access unavailable.';await signOutAccount();loginScreen(message);return}
  if(globalThis.Capacitor?.isNativePlatform?.()&&await openMobileLibrary(user))return;
  const data=await offlineDeadline(pullCloud());if(cloudUser?.uid!==user.uid)return;const fresh=!data.hasSettings&&data.books.length===0&&(!access.exists()||access.data().joinedAt!=null);if(fresh||data.settings.onboardingComplete===false){const ref=cloudRefs().settings;await sdk.runTransaction(store,async tx=>{const current=await tx.get(ref);if(!current.exists())tx.set(ref,{libraryName:'My Personal Library',ownershipGoal:1000,goals:{},onboardingComplete:false})});if(cloudUser?.uid!==user.uid)return;const latest=await pullCloud();adopt(latest);if(!profileComplete(settings.userProfile)){profileSetupScreen(user);return}if(latest.settings.onboardingComplete===false){onboardingScreen(user);return}}else adopt(data);if(!profileComplete(settings.userProfile)){profileSetupScreen(user);return}await completeLibraryStartup(user)}catch(e){if(cloudUser?.uid!==user.uid)return;if(e.code==='subscription-web-required'){await closeExpiredWebLibrary(user.uid);return}if(globalThis.Capacitor?.isNativePlatform?.()&&networkFailure(e)){
   try{if(await openMobileLibrary(user,true))return}catch(reason){e=reason}
@@ -5116,7 +5285,7 @@ async function scanMissingCovers(resume){if(!cloudReady||cloudBusy||coverScanRun
 
 function bulkPanel(){const d=document.createElement('div');d.className='card';d.innerHTML='<h3>Demo Library & Protected Reset</h3><input id="demoFile" type="file" accept=".json,application/json"><p><button class="secondary" id="removeDemo" data-destructive-action>Remove Sample Books Only</button></p><p><button class="danger" id="resetLibrary">Delete Entire Library</button></p>';$('#app').append(d);$('#demoFile').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;const data=JSON.parse(await file.text());if(data.version!==1||data.demo!==true||!Array.isArray(data.books)||data.books.length>2000||!data.books.every(b=>b.demo===true&&/^demo-[a-z0-9-]+$/i.test(b.id)&&typeof b.title==='string')||new Set(data.books.map(b=>b.id)).size!==data.books.length)throw Error('Choose a valid demo library file');if(!confirm('Add '+data.books.length+' fictional demo records? Real books will be preserved.'))return;await bulkChange(data.books,false)}catch(e){alert(e.message)}};$('#removeDemo').onclick=()=>{if(confirm('Remove all demo records only? Real books will remain.'))bulkChange([],true)};$('#resetLibrary').onclick=()=>{if(!confirm('1 of 4: Delete ALL books, wishlists and reading journals from your cloud account?'))return;if(!confirm('2 of 4: This affects every connected device. Have you exported a backup?'))return;if(prompt('3 of 4: Type DELETE LIBRARY to confirm')!=='DELETE LIBRARY')return;if(!confirm('4 of 4: Permanently delete the entire book collection now?'))return;bulkChange([],false,true)}}
 function bulkProgress(done,total){let el=$('#bulkProgress');if(!el){el=document.createElement('div');el.id='bulkProgress';el.className='operation-progress';el.setAttribute('role','status');document.body.append(el)}el.innerHTML='<strong>Processing library: '+done+' / '+total+'</strong><progress max="'+Math.max(1,total)+'" value="'+done+'"></progress><small>'+Math.round(done/Math.max(1,total)*100)+'% complete</small>'}
-async function bulkChange(incoming,removeDemo,removeAll=false){if(!cloudReady||cloudBusy||pendingAdds.length||offlineSyncOwner)return alert('Please sync pending books before running this operation.');cloudBusy=true;try{const refs=cloudRefs(),fresh=await pullCloud(),existing=new Map(fresh.books.map(b=>[b.id,b]));const changes=removeAll||removeDemo?fresh.books.filter(b=>removeAll||b.demo===true).map(b=>({id:b.id,old:b})):incoming.filter(b=>!existing.has(b.id)).map(b=>({id:b.id,next:b}));for(let i=0;i<changes.length;i+=40){const group=changes.slice(i,i+40);status('Processing '+i+' / '+changes.length);bulkProgress(i,changes.length);await sdk.runTransaction(store,async tx=>{const snaps=await Promise.all(group.map(b=>tx.get(sdk.doc(refs.books,b.id))));group.forEach((b,j)=>{const ref=sdk.doc(refs.books,b.id),snap=snaps[j];if(b.next){if(!snap.exists())tx.set(ref,b.next)}else if(snap.exists()&&equalCanonical({...snap.data(),id:b.id},b.old))tx.delete(ref);else if(snap.exists())throw Error('A book changed on another device; retry after reviewing your library')})})}bulkProgress(changes.length,changes.length);adopt(await pullCloud());render();status('Cloud synced');toast('Library updated: '+changes.length+' records processed')}catch(e){alert('Operation may be partially complete: '+e.message);try{adopt(await pullCloud());render()}catch{}status('Review library and retry if needed')}finally{cloudBusy=false;$('#bulkProgress')?.remove();}}
+async function bulkChange(incoming,removeDemo,removeAll=false){if(!cloudReady||cloudBusy||pendingAdds.length||offlineSyncOwner)return alert('Please sync pending books before running this operation.');cloudBusy=true;try{const refs=cloudRefs(),fresh=await pullCloud(),existing=new Map(fresh.books.map(b=>[b.id,b]));const changes=removeAll||removeDemo?fresh.books.filter(b=>removeAll||b.demo===true).map(b=>({id:b.id,old:b})):incoming.filter(b=>!existing.has(b.id)).map(b=>({id:b.id,next:b}));for(let i=0;i<changes.length;i+=40){const group=changes.slice(i,i+40);status('Processing '+i+' / '+changes.length,{working:true});bulkProgress(i,changes.length);await sdk.runTransaction(store,async tx=>{const snaps=await Promise.all(group.map(b=>tx.get(sdk.doc(refs.books,b.id))));group.forEach((b,j)=>{const ref=sdk.doc(refs.books,b.id),snap=snaps[j];if(b.next){if(!snap.exists())tx.set(ref,b.next)}else if(snap.exists()&&equalCanonical({...snap.data(),id:b.id},b.old))tx.delete(ref);else if(snap.exists())throw Error('A book changed on another device; retry after reviewing your library')})})}bulkProgress(changes.length,changes.length);adopt(await pullCloud());render();status('Cloud synced');toast('Library updated: '+changes.length+' records processed')}catch(e){alert('Operation may be partially complete: '+e.message);try{adopt(await pullCloud());render()}catch{}status('Review library and retry if needed')}finally{cloudBusy=false;$('#bulkProgress')?.remove();}}
 const shareChoices=[['owned','Inventory'],['tbr','TBR'],['wishlist','Wishlist'],['recent','Recently Added'],['readHistory','Recently Read'],['readingStatus','Currently Reading']];
 async function connectionCall(data,owner=cloudUser?.uid){
  const f=await firebaseModule('functions');
@@ -5215,11 +5384,12 @@ function connectedLibrariesPanel(){
 
 
 
-function quickReview(b,catalog=false){if(freeMobile())return alert('Rapid Scan requires Premium.');b={...b};if(!b.cover){editBook(null,b,false,catalog);$('#coverNote').textContent='No cover found. Take a photo or find the correct cover online, then save and scan next.';return}const duplicate=books.some(x=>x.isbn&&b.isbn&&normISBN(x.isbn)===normISBN(b.isbn));modal.innerHTML='<h2>Review Scanned Book</h2><div class="row"><div id="quickCoverPreview">'+cover(b,true)+'</div><div><h3>'+esc(b.title)+'</h3><p>'+esc(b.author)+'</p><small>'+esc(b.isbn)+'</small></div></div>'+(duplicate?'<p class="muted">This ISBN is already in your library. Save another copy only if intended.</p>':'')+'<label>Format</label><select id="quickFormat">'+['Hardcover','Paperback','Mass market paperback','Other','eBook','Kindle eBook','Audiobook'].map(x=>'<option '+(x===(b.format||'Paperback')?'selected':'')+'>'+x+'</option>').join('')+'</select><label class="check"><input type="checkbox" id="quickOwned"> I Own This Book</label><label class="check"><input type="checkbox" id="quickSigned"> Signed copy</label><label class="check"><input type="checkbox" id="quickArc"> Advance Reader Copy (ARC)</label><div class="editor-action-bar row" data-edit-actions><button type="button" class="primary action-button" id="quickSave" data-confirm-action>Save &amp; Scan Next</button> <button class="primary" id="quickFinish" data-confirm-action>Save &amp; Finish</button> <button class="secondary" id="quickEdit">Full Details</button> <button class="secondary" id="quickSkip">Skip</button> <button type="button" class="secondary" id="quickBoxSet">This Is A Boxed Set</button></div>';if(!modal.open)modal.showModal();const preview=$('#quickCoverPreview');
+function quickReview(b,catalog=false){if(freeMobile())return alert('Rapid Scan requires Premium.');b={...b};if(!b.cover){editBook(null,b,false,catalog);$('#coverNote').textContent='No cover found. Take a photo or find the correct cover online, then save.';return}const duplicate=books.some(x=>x.isbn&&b.isbn&&normISBN(x.isbn)===normISBN(b.isbn));modal.innerHTML='<h2>Review Scanned Book</h2><div class="row"><div id="quickCoverPreview">'+cover(b,true)+'</div><div><h3>'+esc(b.title)+'</h3><p>'+esc(b.author)+'</p><small>'+esc(b.isbn)+'</small></div></div>'+(duplicate?'<p class="muted">This ISBN is already in your library. Save another copy only if intended.</p>':'')+'<label>Format</label><select id="quickFormat">'+['Hardcover','Paperback','Mass market paperback','Other','eBook','Kindle eBook','Audiobook'].map(x=>'<option '+(x===(b.format||'Paperback')?'selected':'')+'>'+x+'</option>').join('')+'</select><label class="check"><input type="checkbox" id="quickOwned"> I Own This Book</label><label class="check"><input type="checkbox" id="quickSigned"> Signed copy</label><label class="check"><input type="checkbox" id="quickArc"> Advance Reader Copy (ARC)</label><div class="editor-action-bar row" data-edit-actions><button type="button" class="primary action-button" id="quickSave" data-confirm-action>Save &amp; Scan Next</button> <button class="primary" id="quickFinish" data-confirm-action>Save &amp; Finish</button> <button class="secondary" id="quickEdit">Full Details</button> <button class="secondary" id="quickSkip">Skip</button> <button type="button" class="secondary" id="quickBoxSet">This Is A Boxed Set</button></div>';if(!modal.open)modal.showModal();const preview=$('#quickCoverPreview');
  if(catalog) improveCatalogCover(b,()=>preview.isConnected && modal.open,(url,frame)=>{
   b.cover=url;if(frame)b.catalogCoverFrame=frame;else delete b.catalogCoverFrame;preview.innerHTML=cover(b,true,{preview:true});
  });
- $('#quickBoxSet').onclick=()=>editSeriesSet('',b);$('#quickEdit').onclick=()=>editBook(null,{...b,format:$('#quickFormat').value,owned:$('#quickOwned').checked,signed:$('#quickSigned').checked,arc:$('#quickArc').checked},false,catalog);$('#quickSkip').onclick=()=>{startScan()};const saveQuick=async(finish)=>{if(cloudBusy)return;const buttons=[$('#quickSave'),$('#quickFinish'),$('#quickEdit'),$('#quickSkip')];buttons.forEach(btn=>btn.disabled=true);if(!$('#quickOwned').checked&&!confirm('Save without an ownership collection?')){buttons.forEach(btn=>btn.disabled=false);return}if(duplicate&&!confirm('Save another copy of this ISBN?')){buttons.forEach(btn=>btn.disabled=false);return}const old=books;books=[...books,{...b,id:uid(),format:$('#quickFormat').value,signed:$('#quickSigned').checked,arc:$('#quickArc').checked,owned:$('#quickOwned').checked,tbr:false,wishlist:false,status:'Not started',rating:0,readings:[],language:b.language||'English',added:new Date().toISOString(),acquired:''}];if(await commit()){rapid.added++;rapidSummary();if(finish){closeModal();toast(bookSavedMessage(),'success');endRapid()}else if(rapidActive&&tab==='add'){toast(bookSavedMessage(),'success');startScan()}else{closeModal();toast(bookSavedMessage(),'success')}}else{books=old;buttons.forEach(btn=>btn.disabled=false)}};$('#quickSave').onclick=()=>saveQuick(false);$('#quickFinish').onclick=()=>saveQuick(true)}
+ $('#quickBoxSet').onclick=()=>editSeriesSet('',b);$('#quickEdit').onclick=()=>editBook(null,{...b,format:$('#quickFormat').value,owned:$('#quickOwned').checked,signed:$('#quickSigned').checked,arc:$('#quickArc').checked},false,catalog);$('#quickSave').hidden=!rapidActive;
+ $('#quickSkip').onclick=()=>{if(rapidActive)startScan();else closeModal()};const saveQuick=async(finish)=>{if(cloudBusy)return;const buttons=[$('#quickSave'),$('#quickFinish'),$('#quickEdit'),$('#quickSkip')];buttons.forEach(btn=>btn.disabled=true);if(!$('#quickOwned').checked&&!confirm('Save without an ownership collection?')){buttons.forEach(btn=>btn.disabled=false);return}if(duplicate&&!confirm('Save another copy of this ISBN?')){buttons.forEach(btn=>btn.disabled=false);return}const old=books;books=[...books,{...b,id:uid(),format:$('#quickFormat').value,signed:$('#quickSigned').checked,arc:$('#quickArc').checked,owned:$('#quickOwned').checked,tbr:false,wishlist:false,status:'Not started',rating:0,readings:[],language:b.language||'English',added:new Date().toISOString(),acquired:''}];if(await commit()){rapid.added++;rapidSummary();if(finish){closeModal();toast(bookSavedMessage(),'success');endRapid()}else if(rapidActive&&tab==='add'){toast(bookSavedMessage(),'success');startScan()}else{closeModal();toast(bookSavedMessage(),'success')}}else{books=old;buttons.forEach(btn=>btn.disabled=false)}};$('#quickSave').onclick=()=>saveQuick(false);$('#quickFinish').onclick=()=>saveQuick(true)}
 let moreTab='account',healthScope='all',healthCategory='all',healthField='',healthOnlyMissing=false,healthPage=0,healthScroll=false;
 function openCustomizeHome(){if(freeMobile())return alert('Custom Home layouts require Premium.');openMore('profile');requestAnimationFrame(()=>requestAnimationFrame(()=>{if(moreTab!=='profile')return;const heading=[...document.querySelectorAll('#app h3,#app h4')].find(h=>h.textContent.trim()==='Customize Home'&&!h.closest('[hidden]')),target=heading?.closest('.profile-edit-section')||heading;if(!target)return;const root=ttcScrollRoot(),native=root!==document.scrollingElement,rail=document.querySelector('.more-rail'),offset=(native?root.getBoundingClientRect().top:document.querySelector('body>header').getBoundingClientRect().bottom)+(rail?.getBoundingClientRect().height||0)+6;const top=Math.max(0,Math.min(root.scrollHeight-root.clientHeight,root.scrollTop+target.getBoundingClientRect().top-offset));root.scrollTo({top,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}))}
 function openMore(t){if(t==='health'&&globalThis.TTCCollectionIntelligence?.open)return globalThis.TTCCollectionIntelligence.open();go('more',t)}
@@ -6101,14 +6271,20 @@ function readingDue(day,hour,days,answers){
  if(answers[prior]==='later'&&!days.has(prior))return prior;
  return hour>=20&&!days.has(day)&&!answers[day]?day:''
 }
+function hasLaterReading(list,day){
+ return list.some(r=>[r.finished,r.started,...Object.keys(r.daily||{})].some(date=>date>day));
+}
 function readingUpdate(book,day,state,value,note,rating){
  const b=clone(book),audio=media(b)==='audio',list=b.readings??=[];
- const same=list.find(r=>r.finished===day||r.daily?.[day]);
+ const same=list.find(r=>r.daily?.[day])||list.find(r=>r.finished===day);
  const open=[...list].reverse().find(r=>!r.finished&&!r.abandoned&&r.started&&r.started<=day);
- const future=list.find(r=>r.started===day&&r.finished>day);
- const entry=same||future||open||{id:uid(),started:day,finished:'',note:''};
+ const span=list.find(r=>r.started&&r.started<=day&&r.finished>day);
+ const later=hasLaterReading(list,day);
+ // Attach a missed day to the relevant read, without creating a phantom open
+ // session or moving a later finish, start, page number or listening position.
+ const next=later&&list.filter(r=>r.started>day).sort((a,b)=>a.started.localeCompare(b.started))[0];
+ const entry=same||span||open||next||list.find(r=>!r.started&&r.finished>day)||{id:uid(),started:day,finished:'',note:''};
  if(!list.includes(entry))list.push(entry);
- const later=list.some(r=>[r.finished,r.started,...Object.keys(r.daily||{})].some(date=>date>day));
  entry.daily={...entry.daily,[day]:{audio,progress:value}};
  if(!later&&(!entry.finished||state==='Finished')){
   b.status=state;
@@ -6189,17 +6365,41 @@ async function openReading(day,manual){
  }
  function progress(book){
   const audio=media(book)==='audio';
-  show('<strong>'+esc(book.title)+'</strong><p>'+esc(day)+'</p><label>'+(audio?'Listening progress (%)':'Current page')+'<input type="number" min="0" '+(audio?'max="100" step="0.1"':'step="1"')+' value="'+esc((audio?book.listeningPercent:book.currentPage)??'')+'"></label><div class="row daily-actions"></div>');
-  const field=root.querySelector('input');
-  for(const state of ['Reading','Finished','Did not finish']){
-   action(state==='Reading'?(audio?'Still Listening':'Still Reading'):state==='Finished'?'Finished':'Did Not Finish',()=>{
-    if(!field.reportValidity())return;
-    const write=(note='',rating='')=>save('read',book,readingUpdate(book,day,state,field.value,note,rating));
+  show('<strong>'+esc(book.title)+'</strong><label>Reading Date<input type="date" required max="'+today()+'" value="'+esc(day)+'"></label><label>'+(audio?'Listening progress (%)':'Current page')+'<input type="number" min="0" '+(audio?'max="100" step="0.1"':'step="1"')+'></label><div class="row daily-actions"></div>');
+  const date=root.querySelector('input[type=date]'),field=root.querySelector('input[type=number]');
+  const actions=root.querySelector('.daily-actions');
+  const currentProgress=audio?book.listeningPercent:book.currentPage;
+  let edited=false;
+  field.oninput=()=>{edited=true};
+  date.addEventListener('click',()=>{try{date.showPicker?.()}catch{/* Use the platform date control. */}});
+  function selectDay(){
+   const list=book.readings||[],selected=date.value;
+   if(!edited){
+    const prior=list.find(r=>r.daily?.[selected])?.daily[selected];
+    field.value=prior?.progress??(selected===today()?(currentProgress??''):'');
+   }
+   const historical=hasLaterReading(list,selected);
+   actions.replaceChildren();
+   if(historical){
+    action(audio?'Log Listening':'Log Reading',()=>submit('Reading'),actions);
+   }else{
+    for(const state of ['Reading','Finished','Did not finish']){
+     const label=state==='Reading'?(audio?'Still Listening':'Still Reading'):state==='Finished'?'Finished':'Did Not Finish';
+     action(label,()=>submit(state),actions);
+    }
+   }
+  }
+  date.oninput=selectDay;date.onchange=selectDay;selectDay();
+  function submit(state){
+     date.max=today();
+     if(!date.reportValidity()||!field.reportValidity())return;
+     day=date.value;
+     const value=field.value;
+     const write=(note='',rating='')=>save('read',book,readingUpdate(book,day,state,value,note,rating));
     if(state!=='Finished')return write();
     show('<label>Thoughts and feelings (optional)<textarea maxlength="2000"></textarea></label><label>Rating (optional)<input type="number" min="0" max="5" step="0.25"></label>');
     action('Save',()=>{const rating=root.querySelector('input');if(rating.reportValidity())write(root.querySelector('textarea').value,rating.value)});
     action('Skip & Save',()=>write())
-   },root.querySelector('.daily-actions'))
   }
  }
  function search(){

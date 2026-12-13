@@ -72,5 +72,42 @@ function state(owner='a'){return disk.get('offline-v1:'+owner)}
  // Disk failure never acknowledges save.
  ctx.navigator.onLine=false;storageFail=true;await assert.rejects(add(book('lost','Lost','Lost','9780307277671')));storageFail=false;assert.equal(state().pending.length,0);
  ctx.navigator.onLine=true;run('offlineCached=true;pendingAdds=[];books=clone(cloudBase.books)');const current=run('books[0]');assert.ok(current);ctx.edited={...current,notes:'Recovered Save'};failOnce=true;await run('books=books.map(b=>b.id===edited.id?edited:b);cloudSave()');assert.equal(server.get('users/a/books/'+current.id).notes,'Recovered Save');assert.equal(run('offlineCached'),false);
+ // Exercise the real status renderer and transaction flow, including transient
+ // activity, offline delivery, identity boundaries and account-tab recovery.
+ const badge={classList:{contains:k=>k==='connection-status',remove(){},add(){}}};
+ ctx.$=key=>key==='#cloudStatus'?badge:null;
+ run(src.slice(src.indexOf('function status(s,'),src.indexOf('function cloudRefs(')));
+ run("status(syncLabel())");
+ assert.equal(badge.textContent,'Synced');
+ const transaction=sdk.runTransaction;
+ const badgeHistory=[];
+ sdk.runTransaction=async(...args)=>{badgeHistory.push(badge.textContent);return transaction(...args)};
+ failOnce=true;
+ await run("books[0]={...books[0],notes:'Temporary retry'};cloudSave()");
+ assert.deepEqual(badgeHistory,['Synced','Synced']);
+ assert.equal(badge.textContent,'Synced');
+ await add(book('queueTest','Queued Title','Other','9781982146702'));
+ assert.equal(badge.textContent,'Synced');
+ fail=true;await run('syncPendingBooks()');
+ assert.equal(badge.textContent,'Disconnected');
+ ctx.navigator.onLine=false;run('status(syncLabel())');ctx.navigator.onLine=true;
+ run('status()');assert.equal(badge.textContent,'Disconnected');
+ fail=false;await run('syncPendingBooks()');
+ assert.equal(badge.textContent,'Synced');
+ run("cloudUser={uid:'b'};status()");assert.equal(badge.textContent,'Disconnected');
+ run("cloudUser={uid:'a'};status(syncLabel())");
+ const actual=sdk.runTransaction;
+ sdk.runTransaction=async()=>{throw Error('Rejected save')};
+ await assert.rejects(run("books[0]={...books[0],notes:'Unconfirmed'};cloudSave()"));
+ assert.equal(badge.textContent,'Disconnected');
+ sdk.runTransaction=actual;
+ run("mobileAccess={owner:'a',mode:'premium',paidThroughMs:null};books=clone(cloudBase.books)");
+ ctx.document.querySelector=()=>null;
+ Object.assign(ctx,{yearNow:new Date().getFullYear(),tab:'more',moreTab:'account',profileComplete:()=>true,startConnectedCache:()=>null,Capacitor:{isNativePlatform:()=>true}});
+ let pulls=0;const fetchBooks=sdk.getDocsFromServer;
+ sdk.getDocsFromServer=async(...args)=>{pulls++;return fetchBooks(...args)};
+ await run('refreshCloud()');assert.equal(badge.textContent,'Synced');assert.equal(pulls,1);
+ await run('refreshCloud()');assert.equal(pulls,1,'no extra reads on a healthy account');
+ console.log('PASS: two badge states, retry without flicker, failed queue, offline, recovery, owner change and account refresh');
  console.log('PASS: persisted per-account queue, offline reopen, reconnect, duplicate review and all resolution choices, safe retry, approval and storage failure');
 })().catch(e=>{console.error(e);process.exitCode=1});

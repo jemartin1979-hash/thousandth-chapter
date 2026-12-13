@@ -1,7 +1,7 @@
 name: Firebase Functions beta deployment
 on:
   push:
-    branches: [backend-release, candidate-backend-v1.23.0, candidate-backend-v1.23.3, candidate-backend-v1.23.4]
+    branches: [backend-release, candidate-backend-v1.23.0, candidate-backend-v1.23.3, candidate-backend-v1.23.4, candidate-backend-v1.23.5]
     paths:
       - functions-billing/**
       - firestore.subscriptions.rules
@@ -48,7 +48,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: github.ref == 'refs/heads/backend-release' || (github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4')
+    if: github.ref == 'refs/heads/backend-release' || (github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -99,7 +99,7 @@ jobs:
           npm --prefix functions-pricing test
           node -e "require('./functions-pricing')"
   beta-migration:
-    if: (github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4') || github.ref == 'refs/heads/backend-release'
+    if: (github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5') || github.ref == 'refs/heads/backend-release'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:

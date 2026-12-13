@@ -44,6 +44,13 @@ for(const engine of [chromium,webkit]){
  };
  const edit=async()=>{await page.evaluate(()=>{if(modal.open)closeModal();editBook('a',{},true)});await form.waitFor()};
  const save=async()=>{await form.evaluate(el=>el.requestSubmit());await page.locator('.book-detail-list').waitFor()};
+ const prices=async(price,valuation)=>{
+  assert.equal(await field('price').isVisible(),price);
+  assert.equal(await field('price').isDisabled(),!price);
+  assert.equal(await form.getByRole('heading',{name:'Optional Valuation',exact:true}).isVisible(),valuation);
+  assert.equal(await field('replacementValue').isDisabled(),!valuation);
+  assert.equal(await form.locator('[data-insurance-edit]').isVisible(),valuation);
+ };
  const submit=async()=>{await answer('Still Listening');await log.waitFor({state:'detached'})};
  await open();
  await field('listeningPercent').fill('50');
@@ -52,6 +59,8 @@ for(const engine of [chromium,webkit]){
  await page.evaluate(()=>{books[0].pages=350;books[0].currentPage=100});
  await edit();
  for(const name of ['pages','currentPage'])assert.equal(await field(name).isVisible(),false);
+ await prices(true,false);
+ await field('price').fill('12.50');
  await field('narrator').fill('Example Narrator');
  await field('durationMins').fill('244');await field('durationMins').blur();
  assert.deepEqual(await values('durationHours','durationMins'),['4','4']);
@@ -60,6 +69,9 @@ for(const engine of [chromium,webkit]){
  await save();
  const details=()=>page.locator('.book-detail-list').innerText();
  assert.match(await details(),/Reading Progress/);
+ assert.match(await details(),/Purchase Price/);
+ assert.doesNotMatch(await details(),/Replacement Cost|Market Value|Original Retail Price/);
+ assert.equal(await page.locator('.insurance-evidence').count(),0);
  assert.match(await details(),/2 hr 2 min · 50%/);assert.match(await details(),/4 hr 4 min/);
  assert.doesNotMatch(await details(),/Pages|Current Page/);
  assert.ok(await page.evaluate(()=>!('pages' in books[0])&&!('currentPage' in books[0])));
@@ -80,6 +92,7 @@ for(const engine of [chromium,webkit]){
  await edit();assert.deepEqual(await position(),['3','3','75']);
  for(const format of ['Paperback','eBook','Kindle eBook']){
   await field('format').selectOption({label:format});
+  await prices(true,format==='Paperback');
   for(const name of ['pages','currentPage'])assert.ok(await field(name).isVisible());
   for(const name of ['durationHours','durationMins','listeningHours','listeningMins','narrator','listeningPercent'])assert.ok(await field(name).isDisabled()&&!await field(name).isVisible());
  }
@@ -96,7 +109,13 @@ for(const engine of [chromium,webkit]){
  await page.locator('dialog[open] [data-cancel]').click();
  await page.evaluate(()=>{Object.assign(books[0],{owned:true,price:'9.99',replacementValue:'19.99',signed:true,signedBy:'Example',shelf:'Private Shelf',condition:'Good',arc:true,firstEdition:true})});
  await edit();
- await field('borrowed').evaluate(el=>el.click());
+ await field('format').selectOption({label:'Hardcover'});
+ await prices(true,true);
+ await field('owned').evaluate(el=>el.click());await prices(true,false);
+ await field('wishlist').evaluate(el=>el.click());await prices(false,false);
+ await field('wishlist').evaluate(el=>el.click());await prices(true,false);
+ await field('owned').evaluate(el=>el.click());await prices(true,true);
+ await field('borrowed').evaluate(el=>el.click());await prices(false,false);
  for(const key of ['price','retailValue','replacementValue','valuationNotes','shelf','condition','acquired','signed','firstEdition','arc']){
   assert.ok(!await field(key).isVisible()&&await field(key).isDisabled(),key);
  }

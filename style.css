@@ -1279,3 +1279,8 @@ html:not(.native-app) body:has(#nav:not(:empty)) #app :is(.profile-edit-footer,.
 .duration-fields .duration-step button{min-width:30px;padding:7px 5px;margin:0}
 .duration-fields .duration-step input{width:0;min-width:0;flex:1;margin:0;padding:7px 1px;text-align:center;appearance:textfield}
 .duration-step input::-webkit-inner-spin-button,.duration-step input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+
+/* In a short keyboard viewport let the title and actions scroll with the log. */
+dialog.book-photo-dialog.compact-reading-log[open]{overflow-y:auto;overscroll-behavior:contain}
+.compact-reading-log .daily-body{flex:none;overflow:visible}
+.compact-reading-log .daily-actions{position:static}

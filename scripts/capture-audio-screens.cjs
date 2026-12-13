@@ -20,7 +20,7 @@ const {chromium}=require('playwright'),fs=require('node:fs');
    showReadingStreak:false,homeTiles:['physical','ebook','audio'],bookSliderDisplay:'title',goals:{[yearNow]:12},
    homeRows:[{kind:'reading',source:'own'},{kind:'recent',source:'own'}]};
   const make=(id,title,author,format,extra)=>({id,title,author,format,added:today(),status:'Reading',owned:true,readings:[],demo:true,...extra});
-  books=[make('a','A Quiet Harbor','Nora Vale','Audiobook',{durationMinutes:244,narrator:'Lena Rivers',listeningPercent:50,
+  books=[make('a','A Quiet Harbor','Nora Vale','Audiobook',{durationMinutes:244,price:'12.50',narrator:'Lena Rivers',listeningPercent:50,
     readings:[{id:'log',started:today(),daily:{[today()]:{audio:true,progress:'50',state:'Reading'}}}]}),
    make('b','Garden of Glass','Emil Shaw','Paperback',{pages:320,currentPage:96}),
    make('c','The Last Map','June Lake','eBook',{pages:280,currentPage:210}),
@@ -50,11 +50,13 @@ const {chromium}=require('playwright'),fs=require('node:fs');
  });
  await step('editor',async()=>{
   await edit('a');await shot('editor','[data-time=duration]');
+  await shot('price','[name=price]');
   await page.locator('[name=durationMins]').fill('244');
   await shot('minutes','[data-time=duration]');
   await page.locator('[name=durationMins]').blur();
   await page.locator('[name=format]').selectOption({label:'Paperback'});await page.locator('[name=pages]').fill('320');await page.locator('[name=currentPage]').fill('96');await shot('print','[name=format]','center');
   await page.locator('[name=format]').selectOption({label:'eBook'});await page.locator('[name=pages]').fill('280');await page.locator('[name=currentPage]').fill('210');await shot('ebook','[name=format]','center');
+  await edit('b');await shot('valuation','[name=marketValue]');
   await edit('d');await shot('borrow-audio','[data-time=duration]');await shot('borrow-edit','[name=borrowedSource]');
  });
  await step('details',async()=>{

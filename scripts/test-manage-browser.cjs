@@ -16,6 +16,7 @@ async function checkViewport(browser, platform) {
     const ios = platform === 'ios';
     const main = '<header><h1>The Thousandth Chapter</h1></header><main id="app"><h2>Manage</h2>' +
       sections.map((name, i) => '<section class="card"><h3>'+name+'</h3>' +
+        (name==='Admin Panel'?'<select class="admin-picker"><option>App Access</option><option>TTC Catalog</option></select>':'')+
         '<p>Sample content</p>'.repeat(name === 'Feedback & Support' ? 1 : 100) + '</section>').join('') + '</main>';
     const shell = ios ? main.replace('<main id="app">','<div id="ios-scroll-shell"><main id="app">')+'</div>' : main;
     await page.setContent('<!doctype html><html class="'+(native ? 'native-app native-'+platform : '')+'"><body>'+
@@ -70,6 +71,19 @@ async function checkViewport(browser, platform) {
       await page.evaluate(ios=>{(ios?document.querySelector('#ios-scroll-shell'):document.scrollingElement).scrollTop=900},ios);
       await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
       const box=await rail.boundingBox(),header=await page.locator('body > header').boundingBox();assert.ok(box.y>=header.y+header.height-2&&box.y+box.height<=550,platform+' sticky menu beneath fixed app header');
+      if(key==='beta'){
+        const picker=page.locator('.admin-picker');
+        for(const name of ['App Access','TTC Catalog']){
+          await picker.evaluate((el,val)=>el.value=val,name);
+          const b=await picker.boundingBox();
+          assert.ok(Math.abs(b.y-box.y-box.height)<=2,JSON.stringify({b,box,platform}));
+          await menu.evaluate(e=>e.click());
+          assert.ok(await list.locator('button').first().evaluate(el=>{
+            const b=el.getBoundingClientRect();return el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+          }),platform+' first item above the selector');
+          await menu.evaluate(e=>e.click());
+        }
+      }
     }
     assert.equal(await page.evaluate(()=>historyCalls),groups.length-1,'Each changed Manage section records navigation history');await page.evaluate(()=>{document.querySelector('#app').innerHTML='<h2>Manage</h2>'});
     await page.addScriptTag({content:"const nativeUpdateVersion='fixture-version',esc=String;"+extract('function aboutPanel(){','function feedbackPanel(){')+';aboutPanel();organizeMore();'});

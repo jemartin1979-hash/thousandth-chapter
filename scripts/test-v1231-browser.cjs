@@ -133,7 +133,7 @@ for(const engine of [chromium,webkit]){
  };
  const long='A long review. '.repeat(200);
  await finishBook();await log.locator('textarea').fill(long);
- await log.locator('[data-rating-star="3"]').click();await click('Save');
+ await log.locator('[data-rating-star="3"]').click();await page.locator('dialog[open]').getByRole('button',{name:'Save',exact:true}).click();
  assert.deepEqual(await page.evaluate(()=>[books[0].notes,books[0].rating,books[0].readings.at(-1).note]),[long,3,'']);
  await page.locator('[data-book="a"] .thought-bubble').click();
  assert.equal(await page.locator('[data-book-thoughts] dd').textContent(),long);

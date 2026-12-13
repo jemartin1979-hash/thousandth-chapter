@@ -154,7 +154,7 @@ async function checkFreeFeatures(page){
   if(await openMobileLibrary(cloudUser)||freeMobile())throw Error('Premium access rejected');
   go('add');
  },resolveSubscriptionAccess({store:'app-store',plan:'lifetime',environment:'sandbox',revoked:false}));
- await visible('#bulk');await absent('[data-free-scans]');
+ await absent('#bulk');await visible('.isbn-query-wrap .ttc-isbn-scan');await absent('[data-free-scans]');
  await click('[data-tab="library"]');await visible('#genre');await visible('#format');
  await page.fill('#search','Quill');assert.equal(await page.locator('#results [data-book]').count(),3);
  await click('#openBookshelf');await click('[data-shelf-manage]');
@@ -241,7 +241,7 @@ async function run(engine,platform){
  };
  const click=selector=>page.locator(selector).click();
  const save=async()=>{
-  await click('button[form="bookform"]');
+  await click(await page.locator('#saveFinish').count()?'#saveFinish':'button[form="bookform"]');
   await page.waitForFunction(()=>!cloudBusy&&(!modal.open||modal.dataset.bookDetails||alerts.length));
  };
  const title=value=>page.fill('#f-title',value);
@@ -258,10 +258,9 @@ async function run(engine,platform){
  try{
   await boot();
   await click('[data-tab="add"]');await expectState(0,0);
-  await label('[data-free-camera] + [data-free-scans]',0);
   await label('.isbn-query-wrap + [data-free-scans]',0);
   assert.equal(await page.locator('#bulk').count(),0);
-  await click('[data-free-camera]');
+  await click('.isbn-query-wrap .ttc-isbn-scan');
   await label('.ttc-scan-heading + [data-free-scans]',0);
   await click('#scanCancel');await expectState(0,0);
   await manual();await label('#bookform [data-free-scans]',0);
@@ -284,24 +283,25 @@ async function run(engine,platform){
   await save();assert.match((await pending()).alerts.pop(),/Lost reply/);await expectState(1,0,1);
   await page.evaluate(()=>{alerts.length=0});
   await save();await expectState(2,1);
-  // The two lookup camera buttons both carry the barcode into the editor.
+  // The one lookup camera carries the scanned ISBN through matched and unmatched saves.
   await page.evaluate(()=>{fetchSearchBatch=async s=>{
    s.sources.forEach(p=>p.done=true);
    if(s.isbn==='9780061120084')s.results=[{isbn:s.isbn,title:'From catalog',author:'Example'}];
   }});
-  await scan('9780061120084','[data-free-camera]');
+  await scan('9780061120084','.isbn-query-wrap .ttc-isbn-scan');
   await click('#lookupResults button.book');
+  assert.ok(await page.isVisible('#saveFinish'));
   await save();await expectState(3,2);
+  assert.match(await page.innerText('#rapidProgress'),/1 Added/);
   await scan('9780143127741','.isbn-query-wrap .ttc-isbn-scan');
-  await click('#lookup button:not(.ttc-isbn-scan)');
+  assert.match(await page.innerText('#rapidProgress'),/1 Unmatched/);
   await page.getByRole('button',{name:'Enter ISBN manually'}).click();
   await title('No match');await save();await expectState(4,3);
   // A changed ISBN from an editor scan spends one scan, never a book slot.
   await page.evaluate(()=>editBook(books[0].id,{},true));await scan('9780141187761');await save();
   await expectState(4,4);await page.evaluate(()=>closeModal());
   await manual();await title('Last scan');await scan('9780439554930');await save();await expectState(5,5);
-  await label('[data-free-camera] + [data-free-scans]',5);
-  assert.ok(await page.isDisabled('[data-free-camera]'));assert.ok(await page.isDisabled('.isbn-query-wrap .ttc-isbn-scan'));
+  assert.ok(await page.isDisabled('.isbn-query-wrap .ttc-isbn-scan'));
   await manual();await label('#bookform [data-free-scans]',5);assert.ok(await page.isDisabled('#bookform .ttc-isbn-scan'));
   await title('Manual after five');await page.fill('#f-isbn','9780307474278');await save();await expectState(6,5);
   await page.evaluate(async()=>{

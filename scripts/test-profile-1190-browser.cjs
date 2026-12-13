@@ -2,7 +2,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict');
 const {chromium,webkit}=require('playwright');
 const src=fs.readFileSync('app.js','utf8'),css=fs.readFileSync('style.css','utf8');
 function extract(a,b){const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,a);return src.slice(i,j)}
-const code=extract('const defaultHomeTiles=','function homeTileCount(')+extract('function readableThemeForeground(','function applyTheme(')+extract('function profileAppearanceValues(','function goalPreferencesPanel(');
+const code=extract('function sharedGoalWidth(','function home(){')+extract('const defaultHomeTiles=','function homeTileCount(')+extract('function readableThemeForeground(','function applyTheme(')+extract('function profileAppearanceValues(','function goalPreferencesPanel(');
 function fixture(){
  const $=s=>document.querySelector(s),clone=x=>JSON.parse(JSON.stringify(x)),esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const themes={Classic:['#183b28','#b58b43','#f3ead6','#183526','#f8efd9','#fff0d0'],Lavender:['#69528e','#b17caa','#f7efff','#36274c','#fffaff','#ffffff']};
@@ -44,8 +44,9 @@ async function check(browser,platform){
  await dialog.getByRole('button',{name:'Apply',exact:true}).click();
  assert(await save.isEnabled());
  assert.match(await notice.innerText(),/Save To Keep Changes/);
- for(const key of ['physical','reading']){
-  const widthControl=editor.locator('[data-'+key+'-width]');
+ {
+  const widthControl=editor.locator('[data-goals-width]');
+  assert.equal(await editor.locator('.goal-size input').count(),1);
   assert.equal(await widthControl.inputValue(),'100');
   await widthControl.press('ArrowLeft');assert.equal(await widthControl.inputValue(),'50');
  }

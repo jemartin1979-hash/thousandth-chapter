@@ -930,7 +930,7 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 .beta-plan-controls button{flex:1 0 auto;width:auto;margin:0}
 
 /* Shared compact section headings and account controls */
-#app .card>h3,#goalContent>h3,#app .shared-bottom>h3,#app .score-panel>h3,#app .admin-compact h4,#app .audit-group h4,dialog .card>h3{
+#app .card>h3,#goalContent>h3,#app .shared-bottom>h3,#app .score-panel>h3,#app .admin-compact h4,#app .beta-access-header,#app .profile-edit-section>h4,#app .audit-group h4,dialog .card>h3{
  text-align:center!important;background:var(--green);color:var(--headerInk);border-radius:6px;padding:4px 6px;margin:0 0 5px!important;font:bold 1rem/1.2 system-ui;overflow-wrap:anywhere
 }
 #app .card:has(>h3),#app .goal-card,#app .connection-card,#app .admin-compact .card{padding:7px;margin-block:6px}
@@ -971,8 +971,8 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 .month-bars{display:grid;grid-template-columns:repeat(12,1fr);gap:3px;margin:6px 0;font-size:.85rem}
 .month-bars div{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px}
 .month-bars i{min-height:2px;width:78%;background:var(--green);border-radius:2px 2px 0 0}
-#goalContent .book{display:flex;gap:5px;align-items:center;padding:5px}
-#goalContent .book>span:has(strong){flex:1;min-width:0;overflow-wrap:anywhere}
+#goalReports .book{display:flex;gap:5px;align-items:center;padding:5px}
+#goalReports .book>span:has(strong){flex:1;min-width:0;overflow-wrap:anywhere}
 .completed-date{margin-left:auto;align-self:center;max-width:9ch;font-size:.82rem;text-align:right}
 .daily-actions,.daily-body .row,.daily-current,.daily-results{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
 .daily-current{flex-direction:column}
@@ -999,7 +999,7 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 #app .score-panel .check{font-size:.85rem;margin:4px 0}
 #app .archived-library #testerPlan{position:static;display:flex}
 
-.collection-pill-row .pill:not(.collectible-pill){background:var(--book-badge,#dddce7)!important;color:#232030!important}
+.pill.book-badge:not(.collectible-pill){background:var(--book-badge,#dddce7)!important;color:#232030!important}
 dialog[data-book-details] :is(.insurance-evidence,.reading-history-card,.manual-match-card){padding:7px;margin-block:6px}
 dialog[data-book-details] :is(.insurance-evidence,.reading-history-card) p{margin:3px 0;overflow-wrap:anywhere}
 .beta-member-profile>div:last-child{flex:1}
@@ -1040,3 +1040,29 @@ dialog[data-book-details] :is(.insurance-evidence,.reading-history-card) p{margi
 @media(prefers-reduced-motion:reduce){.home-ordering :is([data-summary],[data-home-tile],[data-home-row]){animation:none}}
 #app .backup-actions:has(>#export){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:25rem;margin:6px auto;align-items:stretch}
 #app .backup-actions:has(>#export)>button{box-sizing:border-box;width:100%;min-width:0;min-height:26px!important;height:auto!important;white-space:normal!important;margin:0!important;padding:3px 5px!important;text-align:center;line-height:1.15!important;font-size:clamp(.78rem,3.35vw,.9rem)!important}
+#onlineBookLookup .lookup-submit,#onlineBookLookup #rapidProgress{text-align:center;margin:5px 0;font-size:.88rem}
+/* One frame per titled section, including sections inside Manage tab hosts. */
+#app :is(.ttc-compact-health:has(>.score-panel),.v122-page,.admin-compact,.profile-appearance-editor,.card:has(>.shared-bottom)){
+ border:0!important;background:transparent!important;padding:0!important;box-shadow:none!important
+}
+#app :is(.ttc-compact-health:has(>.score-panel),.profile-appearance-editor,.admin-compact)>h3:first-child{display:none}
+#app :is(.card:has(>h3:not([hidden])),.audit-group,.profile-edit-section,.admin-compact :is(.beta-access,.catalog-review-panel,[data-list],[data-approved],[data-requests],[data-feature-availability]):has(h4)):not(.admin-compact,.profile-appearance-editor,.ttc-compact-health:has(>.score-panel),.v122-page){
+ border:1px solid var(--line);border-radius:14px;margin:7px 0;padding:8px;background:var(--card);box-shadow:none
+}
+#app :is(.card,.audit-group)>:is(h3,h4):first-child{margin:0 0 5px!important;border:0;box-shadow:none;border-radius:6px}
+#app :is(.card, .audit-group):has(>h3,>h4) :is(.genre-line,.connection-card,.stats>.stat,.year-books-grid>div,.book,.card:not(:has(h3,h4))),
+#app .admin-compact [data-members] .card{border:0!important;background:transparent;box-shadow:none!important}
+#app .card:has(>h3) .book+.book{border-top:1px solid var(--line)!important;border-radius:0}
+
+#app .admin-compact .beta-access-header h4{background:transparent;margin:0;padding:0;text-align:left!important}
+#app .admin-compact .beta-access-header{flex-wrap:nowrap}
+#app .admin-compact .card:not(:has(h4)){border:0;box-shadow:none}
+#app .admin-compact .card+.card,#app .connection-card+.connection-card{border-top:1px solid var(--line)!important;border-radius:0}
+:is(#app,dialog) :is(.card>h3,.split-heading,.profile-edit-section>h4,.admin-compact h4,.audit-group h4):has(>:nth-child(2 of :not([hidden]))){
+ display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left!important
+}
+:is(#app,dialog) :is(.card>h3,.split-heading,.profile-edit-section>h4,.admin-compact h4,.audit-group h4):has(>:nth-child(3 of :not([hidden])):nth-last-child(1 of :not([hidden]))){
+ display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)
+}
+:is(#app,dialog) :is(.card>h3,.split-heading,.profile-edit-section>h4,.admin-compact h4,.audit-group h4)>:nth-child(2 of :not([hidden])):nth-last-child(2 of :not([hidden])){justify-self:center;text-align:center}
+:is(#app,dialog) :is(.card>h3,.split-heading,.profile-edit-section>h4,.admin-compact h4,.audit-group h4)>:nth-last-child(1 of :not([hidden])):not(:first-child){justify-self:end;text-align:right}

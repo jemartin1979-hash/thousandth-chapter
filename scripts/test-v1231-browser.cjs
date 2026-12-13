@@ -54,8 +54,11 @@ for(const engine of [chromium,webkit]){
     status.textContent=text;
     return status.offsetHeight===26&&status.offsetHeight===logout.offsetHeight&&status.scrollWidth<=status.clientWidth;
    });
-   badge.hidden=true;const centered=getComputedStyle(h).textAlign==='center';card.remove();
-   return ok&&centered&&heights;
+   badge.hidden=true;const centered=getComputedStyle(h).textAlign==='center';h.innerHTML='<span>Left</span><span>Middle</span><span>Right side</span>';
+   const [a,b,c]=Array.from(h.children,x=>x.getBoundingClientRect()),rect=h.getBoundingClientRect();
+   const triple=Math.abs(b.left+b.right-rect.left-rect.right)<2&&a.right<=b.left&&c.left>=b.right;
+   card.remove();
+   return ok&&centered&&heights&&triple;
   });
   assert.ok(aligned,'Account header and status sizes at '+width);
  }
@@ -70,7 +73,7 @@ for(const engine of [chromium,webkit]){
  assert.match(sample.paper,/width:25%/);assert.match(sample.audio,/width:62%/);assert.equal(sample.unknown,'');
  const badges=await page.evaluate(()=>{
   const node=document.createElement('div');document.body.append(node);
-  const labels=['Owned','Physical','Hardcover','Paperback','Mass market paperback','Audiobook','eBook','Kindle eBook','Other','Read','Currently Reading','Borrowed','Book Club','TBR','Wishlist','Lendable'];
+  const labels=['Owned','Physical','Hardcover','Paperback','Mass market paperback','Audiobook','eBook','Kindle eBook','Other','Read','Currently Reading','Borrowed','Book Club','TBR','Wishlist','Lendable','Inventory','Recently Added','Recently Read'];
   node.innerHTML=collectionPillRows([...labels.map(l=>[l,true]),['Signed Copy',true,'signed'],['First Edition',true,'first'],['ARC',true,'arc']]);
   const colors=[...node.querySelectorAll('.pill')].map(p=>getComputedStyle(p).backgroundColor);node.remove();return colors;
  });
@@ -98,6 +101,8 @@ for(const engine of [chromium,webkit]){
   assert.ok(rect[0]>100&&Math.abs(rect[0]/rect[1]-(framed?2/3:0.5))<0.01&&rect[2]==='6px'&&rect[3]==='hidden',JSON.stringify(rect));
   await page.locator('.book-photo-dialog [data-cancel]').click();
  }
+ assert.equal(await page.locator('#goalReports>.card>h3').count(),4);
+ assert.equal(await page.locator('#app .goal-card .card').count(),0);
  assert.equal(await page.locator('.month-bars i').count(),12);
  assert.ok(await page.locator(".month-bars i").evaluateAll(bars=>bars.every(bar=>bar.offsetHeight===(bar.previousElementSibling.textContent==="0"?2:54))));
  assert.equal(await page.locator('.completed-date').count(),1);

@@ -27,10 +27,10 @@ for(const engine of [chromium,webkit]){
  assert.ok(await dash.locator('.home-book-progress').count()>=1);
  for(const width of [320,375,768]){
   await page.setViewportSize({width,height:950});
-  for(const [a,b] of [[50,100],[100,50],[50,50]]){
+  for(const [a,b] of [[50,100],[100,50],[100,100],[50,50]]){
    await page.evaluate(([a,b])=>{settings.physicalGoalWidth=a;settings.readingGoalWidth=b;home()},[a,b]);
    const x=await first.boundingBox(),y=await second.boundingBox(),z=await dash.boundingBox();
-   assert.ok(Math.abs(x.width-(a===50?(z.width-8)/2:z.width))<2&&Math.abs(y.width-(b===50?(z.width-8)/2:z.width))<2,JSON.stringify({x,y,z}));
+   assert.ok(Math.abs(x.width-(a===50&&b===50?(z.width-8)/2:z.width))<2&&Math.abs(y.width-(b===50&&a===50?(z.width-8)/2:z.width))<2,JSON.stringify({x,y,z}));
    assert.equal(Math.abs(x.y-y.y)<2,a===50&&b===50);
    assert.ok(await dash.evaluate(d=>d.scrollWidth<=d.clientWidth+1));
   }
@@ -64,7 +64,44 @@ for(const engine of [chromium,webkit]){
   });
   assert.ok(buttons.every(Boolean),JSON.stringify(buttons));
  }
- assert.deepEqual(errors,[]);
+ await page.locator('[data-more="statistics"]').evaluate(el=>el.click());
+ assert.deepEqual(await page.locator('#app > [data-more-section="statistics"]:visible > h3').allTextContents(),['Collection Statistics','Genre Breakdown','Library Valuation']);
+ await page.setViewportSize({width:390,height:800});
+ await page.evaluate(()=>{
+  tab='add';add();window.simulatedCode='';
+  sharedLookupCandidates=ttcCatalogLookup=async()=>[];
+  fetchSearchBatch=async s=>{s.sources.forEach(p=>p.done=true);s.results=[{title:'Pride and Prejudice',author:'Jane Austen',format:'Paperback',isbn:s.isbn,cover:'icon-192.png'}]};
+  Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia:async()=>({getVideoTracks:()=>[{readyState:'live'}],getTracks:()=>[]})}});
+  Object.defineProperty(HTMLMediaElement.prototype,'srcObject',{configurable:true,set(){}});
+  HTMLMediaElement.prototype.play=async()=>{};
+  window.BarcodeDetector=class {async detect(){return simulatedCode?[{rawValue:simulatedCode}]:[]}};
+ });
+ const scan=page.locator('.isbn-query-wrap .ttc-isbn-scan');
+ assert.equal(await page.locator('#bulk,[data-free-camera]').count(),0);
+ assert.ok(await page.evaluate(()=>{
+  const button=document.querySelector('.lookup-submit button').getBoundingClientRect();
+  const counts=document.querySelector('#rapidProgress').getBoundingClientRect();
+  return button.bottom<=counts.top&&Math.abs(button.left+button.right-counts.left-counts.right)<2;
+ }));
+ await scan.click();
+ await page.waitForSelector('#camera');
+ await page.evaluate(()=>window.simulatedCode='9780141439518');
+ await page.locator('#lookupResults button.book').click();
+ await page.locator('#quickOwned').check();
+ await page.evaluate(()=>window.simulatedCode='');
+ await page.locator('#quickSave').click();
+ await page.waitForSelector('#camera');
+ await page.evaluate(()=>window.simulatedCode='9780141439518');
+ await page.locator('#lookupResults button.book').click();
+ await page.evaluate(()=>window.simulatedCode='');
+ await page.locator('#quickSkip').click();
+ await page.waitForSelector('#camera');await page.evaluate(()=>window.simulatedCode='9780061120084');
+ await page.locator('#lookupResults button.book').click();
+ await page.locator('#quickOwned').check();await page.locator('#quickFinish').click();
+ assert.equal(await page.innerText('#rapidProgress'),'2 Added · 1 Duplicate · 0 Unmatched');
+ assert.ok(await page.evaluate(()=>!rapidActive&&!modal.open));
+ assert.deepEqual(errors,[]);console.log('PASS scanner');
+
  console.log('PASS',engine.name(),'goal widths, streak visibility, tile and carousel drag, cancel, save and backup layout');
  }finally{await browser.close()}
 }

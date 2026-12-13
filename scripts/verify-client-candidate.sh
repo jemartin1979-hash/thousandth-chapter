@@ -8,6 +8,7 @@ if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
   exit 1
 fi
 branch="candidate-v$version"
+if [[ "$version" == 1.23.1 ]]; then branch="$branch-app"; fi
 endpoint="repos/$GITHUB_REPOSITORY/actions/runs?branch=$branch&head_sha=$GITHUB_SHA&event=push&per_page=100"
 for attempt in {1..120}; do
   state=$(gh api "$endpoint" | jq -r '
@@ -25,7 +26,7 @@ if [[ "$state" != success ]]; then
 fi
 # The subscription beta must also pass permissions, upgrade and regression tests.
 # Only the push of this exact candidate can be used by release workflows.
-if [[ "$version" == 1.23.0 ]]; then
+if [[ "$version" == 1.23.0 || "$version" == 1.23.1 ]]; then
   for suite in subscription-security v122-candidate-checks; do
     for attempt in {1..120}; do
       state=$(gh api "$endpoint" | jq -r --arg sha "$GITHUB_SHA" --arg branch "$branch" --arg path ".github/workflows/$suite.yml" '
@@ -43,7 +44,7 @@ if [[ "$version" == 1.23.0 ]]; then
 fi
 # v1.21 releases retain native authentication and its release validation. Both
 # real native targets must compile at the identical candidate SHA before distribution.
-if [[ "$version" == 1.21.0 || "$version" == 1.21.1 || "$version" == 1.21.2 || "$version" == 1.21.3 || "$version" == 1.22.0 || "$version" == 1.22.1 || "$version" == 1.22.2 || "$version" == 1.22.3 || "$version" == 1.22.5 || "$version" == 1.22.6 || "$version" == 1.22.7 || "$version" == 1.22.8 || "$version" == 1.22.9 || "$version" == 1.22.10 || "$version" == 1.22.11 || "$version" == 1.22.12 || "$version" == 1.23.0 ]]; then
+if [[ "$version" == 1.21.0 || "$version" == 1.21.1 || "$version" == 1.21.2 || "$version" == 1.21.3 || "$version" == 1.22.0 || "$version" == 1.22.1 || "$version" == 1.22.2 || "$version" == 1.22.3 || "$version" == 1.22.5 || "$version" == 1.22.6 || "$version" == 1.22.7 || "$version" == 1.22.8 || "$version" == 1.22.9 || "$version" == 1.22.10 || "$version" == 1.22.11 || "$version" == 1.22.12 || "$version" == 1.23.0 || "$version" == 1.23.1 ]]; then
   for attempt in {1..120}; do
     native=$(gh api "$endpoint" | jq -c --arg sha "$GITHUB_SHA" --arg branch "$branch" '
       [.workflow_runs[] | select(.path == ".github/workflows/native-candidate-check.yml" and

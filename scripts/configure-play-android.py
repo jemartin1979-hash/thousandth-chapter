@@ -42,7 +42,7 @@ print('Firebase Play OAuth preflight passed: all four known signing fingerprints
 version = json.loads(Path('package.json').read_text())['version']
 major, minor, patch = map(int, version.split('.'))
 assert 0 <= minor < 100 and 0 <= patch < 100
-code = (major*10000 + minor*100 + patch)*10 + 1
+code = (major*10000 + minor*100 + patch)*10 + (2 if version=="1.23.1" else 1)
 def replace_once(path, pattern, replacement):
     s, n = re.subn(pattern, replacement, path.read_text(encoding='utf-8'))
     assert n == 1, f'Unexpected template in {path}: {pattern} ({n} matches)'

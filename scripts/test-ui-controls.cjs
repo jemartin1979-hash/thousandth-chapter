@@ -42,8 +42,8 @@ for(const label of ['Close','Cancel','Clear Filters','Reset Default']){
 const adminSection=s.slice(s.indexOf('function invitationPanel(){'),s.indexOf('function isBetaOwner('));
 const adminHelpers=adminSection.slice(adminSection.indexOf(' function button('),adminSection.indexOf(' async function fetchMembers('));
 function adminElement(tag='div'){return {tagName:tag,children:[],attrs:{},style:{},append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]},setAttribute(key,value){this.attrs[key]=value}}}
-const adminRegions=Object.fromEntries(['data-requests','data-list','data-next','data-first'].map(name=>['['+name+']',adminElement()]));
-const adminContext=vm.createContext({document:{createElement:adminElement},modeForm:{elements:{mode:{querySelector:()=>null}}},card:{querySelector:selector=>adminRegions[selector]},change(){},run(){},busy:false,mode:null,after:'',next:''});
+const adminRegions=Object.fromEntries(['data-requests','data-approved','data-list','data-next','data-first'].map(name=>['['+name+']',adminElement()]));
+const adminContext=vm.createContext({picker:{options:[{},{}]},document:{createElement:adminElement},modeForm:{elements:{mode:{querySelector:()=>null}}},card:{querySelector:selector=>adminRegions[selector]},change(){},run(){},busy:false,mode:null,after:'',next:''});
 vm.runInContext(adminHelpers,adminContext);
 adminContext.draw({mode:'invite',next:'',requests:[{email:'pending@example.org'}],roster:[{email:'roster@example.org',status:'approved'}],entries:[
  {email:'verified@example.org',platforms:['web'],status:'pending',emailStatus:'sent'},

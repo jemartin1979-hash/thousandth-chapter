@@ -930,3 +930,62 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 .beta-plan-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0 10px;padding-bottom:10px;border-bottom:1px solid var(--gold)}
 .beta-plan-controls select{flex:1 1 205px;min-width:0;max-width:100%;margin:0}
 .beta-plan-controls button{flex:1 0 auto;width:auto;margin:0}
+
+/* Shared compact section headings and account controls */
+#app .card>h3,#goalContent>h3,#app .shared-bottom>h3,#app .score-panel>h3,#app .admin-compact h4,#app .audit-group h4,dialog .card>h3{
+ text-align:center!important;background:var(--green);color:var(--headerInk);border-radius:6px 6px 0 0;padding:4px 6px;margin:0 0 5px!important;font:bold 1rem/1.2 system-ui;overflow-wrap:anywhere
+}
+#app .card:has(>h3),#app .goal-card,#app .connection-card,#app .admin-compact .card{padding:7px;margin-block:6px}
+#app .admin-compact :is(p,h4),#app .connection-card p{margin-block:3px;line-height:1.22}
+#app .admin-compact [hidden]{display:none!important}
+#app .admin-picker{display:block;position:sticky;top:0;z-index:3;width:min(100%,22rem);margin:3px auto;text-align:center;padding:5px}
+#app .alert-channels :is(td,th){padding:1px 2px}
+#app .alert-channels td label{min-height:29px;padding:0;cursor:pointer}
+#app .alert-channels .alert-group-heading th{text-align:center}
+#app .invite-row,#app .score-panel .row{display:flex;justify-content:center}
+#app .score-panel,#app .shared-bottom,#app .genre-line{border:1px solid var(--line);padding:5px;border-radius:8px;margin-bottom:5px}
+#app .shared-bottom{margin-top:7px}
+#app .card:has(>.account-title){position:relative}
+#app .card>.account-title{display:flex;align-items:center;justify-content:center;min-height:35px;padding-right:44%;text-align:center}
+#app #testerPlan,.beta-access .beta-plan-label[data-account-plan]{display:inline-flex;align-items:center;justify-content:center;gap:4px;font-weight:bold;color:#22192c!important;background:var(--finish,#eee)!important;border:1px solid #0003;border-radius:6px;line-height:1;height:26px;min-height:0;padding:1px 6px;margin:2px 0;font-size:13px;white-space:nowrap}
+#app #testerPlan{position:absolute;right:12px;top:10px}
+[data-account-plan=free]{--finish:linear-gradient(#f3c191,#c78956);--symbol:'📖'}
+[data-account-plan=monthly]{--finish:linear-gradient(#fafafa,#b8bdc8);--symbol:'★'}
+[data-account-plan=annual]{--finish:linear-gradient(#fff0a2,#edba45);--symbol:'♛'}
+[data-account-plan=lifetime]{--finish:linear-gradient(#efffff,#9bd9fc);--symbol:'💎'}
+#app [data-account-plan]::before,#app #testerPlan::before{content:var(--symbol,'');background:none;clip-path:none;width:auto;height:auto}
+#app #cloudStatus.connection-status{display:inline-grid;place-items:center;width:9rem;min-width:0;height:27px;white-space:nowrap;padding:0 4px;line-height:1;font-size:14px}
+#app #cloudStatus.status-negative{background:#f4d9d8;color:#75282a;border-color:#bc7775}
+#app button.cover-preview-button,body dialog button.cover-preview-button:is(:enabled,:active,:hover,:focus){
+ background:transparent!important;border:none!important;padding:0!important;box-shadow:none!important;min-width:0!important;min-height:0!important;width:fit-content!important;max-width:100%!important;height:auto!important;line-height:0!important
+}
+.goal-controls{display:grid;grid-template-columns:1fr 1fr auto;gap:3px 6px;align-items:center}
+.goal-controls label{margin:0}
+#year{grid-column:1}
+#goalSlot,#annualForm.row{display:contents}
+#app .goal-controls :is(input,button,select){margin:0;min-width:0;width:100%;padding:5px 7px;height:32px}
+#app #goalContent h3{margin-block:6px!important}
+#app .genre-line{display:grid;align-items:center;grid-template-columns:32% 1fr 4ch;gap:6px;padding:3px;border:0;border-bottom:1px solid var(--line);margin:0;overflow-wrap:anywhere}
+.genre-track,.genre-track i{display:block;height:8px;border-radius:8px;background:var(--line)}
+.genre-line strong{text-align:right}
+.month-bars{display:grid;grid-template-columns:repeat(12,1fr);gap:3px;margin:6px 0;font-size:.85rem}
+.month-bars div{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px}
+.month-bars i{width:78%;background:var(--green);border-radius:2px 2px 0 0}
+#goalContent .book{display:flex;gap:5px;align-items:center;padding:5px}
+#goalContent .book>span:has(strong){flex:1;min-width:0;overflow-wrap:anywhere}
+.completed-date{margin-left:auto;align-self:center;max-width:9ch;font-size:.82rem;text-align:right}
+.daily-actions,.daily-body .row,.daily-current,.daily-results{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.daily-current{flex-direction:column}
+.daily-body{text-align:center;padding:8px}
+.daily-body button{margin:4px}
+.daily-body input[type=search]{min-width:0;flex:1}
+.daily-results button{width:100%;text-align:left}
+.daily-actions{position:sticky;bottom:0;background:var(--card);justify-content:center}
+.reading-panel details p{margin:3px 0}
+#goalContent .collection-pill-row:not(.collectible-pill-row) .pill{background:#b9e0b1!important;color:#232030!important}
+#goalContent .collection-pill-row:not(.collectible-pill-row) .pill:nth-child(2){background:#bacefc!important}
+#goalContent .collection-pill-row:not(.collectible-pill-row) .pill:nth-child(3){background:#f6c7db!important}
+#goalContent .collection-pill-row:not(.collectible-pill-row) .pill:nth-child(4){background:#e0c1ff!important}
+#app #testerPlan[hidden]{display:none!important}
+#app .score-panel>.row{justify-content:center!important}
+#app .score-panel #healthVerify{flex:none;width:auto}

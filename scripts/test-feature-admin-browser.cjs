@@ -194,6 +194,7 @@ const lavender = new Function(themeSource + ';return themes.Lavender')();
         console.log('PASS '+engine.name()+': photos, offline sections, plan badges and totals, confirmation, cancel, owner and store protection, four plan changes');
         async function assertDecisionLabels(labels,color){
           for(const label of labels){
+            await admin.locator('.admin-picker').selectOption({index:['Approve','Decline','Remove Pending Approval','Approve Tester Email'].includes(label)?1:['Approve Verified Tester','Cancel Invitation'].includes(label)?2:0});
             const buttons=admin.getByRole('button',{name:label,exact:true});
             assert.ok(await buttons.count()>0,'Actual '+label+' control is rendered');
             assert.ok((await buttons.evaluateAll(nodes=>nodes.map(button=>({disabled:button.matches(':disabled'),color:getComputedStyle(button).backgroundColor})))).every(state=>!state.disabled&&state.color===color),engine.name()+' '+label+' uses its enabled decision color');
@@ -204,6 +205,7 @@ const lavender = new Function(themeSource + ';return themes.Lavender')();
         await assertDecisionLabels(positive,'rgb(33, 122, 61)');
         await assertDecisionLabels(negative,'rgb(165, 44, 54)');
         assert.ok(!['rgb(33, 122, 61)','rgb(165, 44, 54)'].includes(await admin.getByRole('button',{name:'Refresh List',exact:true}).evaluate(button=>getComputedStyle(button).backgroundColor)),'Refresh stays neutral');
+        await admin.locator('.admin-picker').selectOption({index:1});
         await admin.getByRole('button',{name:'Approve',exact:true}).click();
         await page.waitForFunction(() => typeof window.finishAdminApproval==='function');
         assert.match(await page.evaluate(()=>window.adminConfirmation),/Approve app access for request@example\.test/,'Existing approval confirmation is preserved');

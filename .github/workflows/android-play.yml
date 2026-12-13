@@ -42,7 +42,7 @@ jobs:
           assert os.environ['GITHUB_REF_NAME'] in ('play-v'+version, 'android-release-automation','work-v'+version)
           major,minor,patch=map(int,version.split('.'))
           assert minor<100 and patch<100
-          code=(major*10000+minor*100+patch)*10+1
+          code=(major*10000+minor*100+patch)*10+(2 if version=="1.23.1" else 1)
           with open(os.environ['GITHUB_OUTPUT'],'a') as f:
               f.write(f'version={version}\ncode={code}\n')
           PY

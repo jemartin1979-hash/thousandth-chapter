@@ -31,11 +31,11 @@ module.exports=async function checkTesterUpgrade(page){
   }
   return {summaries,storeCalls,unchanged:writes===commits&&JSON.stringify([...mem])===before};
  },{tester,free});
- const full=[735,'Lifetime Premium Account',false,false,'Private 734'];
- assert.deepEqual(state,{summaries:[full,[0,'Free Limited Account',false,false,null],full],storeCalls:0,unchanged:true});
+ const full=[735,'Lifetime Premium',false,false,'Private 734'];
+ assert.deepEqual(state,{summaries:[full,[0,'Free',false,false,null],full],storeCalls:0,unchanged:true});
  const plans=['monthly','annual','lifetime'].map(plan=>resolveSubscriptionAccess({source:'billing',
   store:'google-play',environment:'production',plan,paidThroughMs:Date.now()+86400000,revoked:false}));
- const labels=['Monthly Premium Account','Annual Premium Account','Lifetime Premium Account'];
+ const labels=['Monthly Premium','Annual Premium','Lifetime Premium'];
  const badges=await page.evaluate(async plans=>{
   const native=Capacitor.isNativePlatform;
   const read=()=>{

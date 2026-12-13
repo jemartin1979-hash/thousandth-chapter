@@ -6,8 +6,8 @@ const css = fs.readFileSync('style.css', 'utf8');
 const themes = new Function(src.match(/^const themes=.*$/m)[0]+';return themes')();
 const extract = (start, end) => src.slice(src.indexOf(start), src.indexOf(end, src.indexOf(start)));
 const sections = ['Collection Health', 'Library Valuation','Collection Statistics', 'Appearance & Themes','Personalize Your Library', 'My Profile',
-  'Connected Libraries', 'Back Up Your Library', 'Cloud Account', 'Feedback & Support', 'About The Thousandth Chapter', 'Admin Panel'];
-const groups=[['Collection Health'],['Collection Statistics','Library Valuation'],['My Profile','Personalize Your Library','Appearance & Themes'],['Connected Libraries'],['Back Up Your Library'],['Cloud Account'],['Feedback & Support'],['About The Thousandth Chapter'],['Admin Panel']];
+  'Users With Access To My Library', 'Back Up Your Library', 'Cloud Account', 'Feedback & Support', 'About The Thousandth Chapter', 'Admin Panel'];
+const groups=[['Collection Health'],['Collection Statistics','Library Valuation'],['My Profile','Personalize Your Library','Appearance & Themes'],['Users With Access To My Library'],['Back Up Your Library'],['Cloud Account'],['Feedback & Support'],['About The Thousandth Chapter'],['Admin Panel']];
 
 async function checkViewport(browser, platform) {
   const page = await browser.newPage({viewport: {width: 375, height: 550}});
@@ -44,7 +44,7 @@ async function checkViewport(browser, platform) {
     await menu.click();await menu.press('Escape');assert.equal(await list.isVisible(),false);
     for(const group of groups){
       const name=group[0];
-      const key=({'Collection Health':'health','Collection Statistics':'statistics','My Profile':'profile','Connected Libraries':'sharing','Back Up Your Library':'backup','Cloud Account':'account','Feedback & Support':'feedback','About The Thousandth Chapter':'about','Admin Panel':'beta'})[name];
+      const key=({'Collection Health':'health','Collection Statistics':'statistics','My Profile':'profile','Users With Access To My Library':'sharing','Back Up Your Library':'backup','Cloud Account':'account','Feedback & Support':'feedback','About The Thousandth Chapter':'about','Admin Panel':'beta'})[name];
       // Use the real toggle handler without Playwright auto-scrolling the sticky button.
       // Check layout coordinates at a stable scroll offset, independently of pointer navigation tests above.
       await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));

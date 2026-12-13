@@ -111,7 +111,7 @@ def main():
     if len(parts) != 3 or not all(p.isdigit() for p in parts):
         raise ValueError("Invalid release version")
     major, minor, patch = map(int, parts)
-    if minor >= 100 or patch >= 100 or int(code) != (major*10000 + minor*100 + patch)*10 + 1:
+    if minor >= 100 or patch >= 100 or int(code) != (major*10000 + minor*100 + patch)*10 + (2 if version=="1.23.1" else 1):
         raise ValueError("Release version code mismatch")
     with authorized_session() as session:
         publish(session, bundle, version, int(code))

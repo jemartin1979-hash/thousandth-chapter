@@ -1,7 +1,7 @@
 name: Verify native release candidate
 on:
   push:
-    branches: [candidate-v1.21.0, candidate-v1.21.1, candidate-v1.21.2, candidate-v1.21.3, candidate-v1.22.0, candidate-v1.22.1, candidate-v1.22.2, candidate-v1.22.3, candidate-v1.22.5, candidate-v1.22.6, candidate-v1.22.7, candidate-v1.22.8, candidate-v1.22.9, candidate-v1.22.10, candidate-v1.22.11, candidate-v1.22.12, candidate-v1.23.0]
+    branches: [candidate-v1.21.0, candidate-v1.21.1, candidate-v1.21.2, candidate-v1.21.3, candidate-v1.22.0, candidate-v1.22.1, candidate-v1.22.2, candidate-v1.22.3, candidate-v1.22.5, candidate-v1.22.6, candidate-v1.22.7, candidate-v1.22.8, candidate-v1.22.9, candidate-v1.22.10, candidate-v1.22.11, candidate-v1.22.12, candidate-v1.23.1-app]
 permissions:
   contents: read
 env:
@@ -22,7 +22,10 @@ jobs:
           java-version: '21'
       - name: Verify candidate identity and native release gates
         run: |
-          test "$GITHUB_REF_NAME" = "candidate-v$(node -p "require('./package.json').version")"
+          version="$(node -p "require('./package.json').version")"
+          expected="candidate-v$version"
+          if [[ "$version" == 1.23.1 ]]; then expected="$expected-app"; fi
+          test "$GITHUB_REF_NAME" = "$expected"
           python3 -B scripts/test-native-release-config.py
           python3 -B scripts/test-native-candidate-gate.py
           python3 -B scripts/test-play-upload.py
@@ -89,7 +92,10 @@ jobs:
           node-version: '22'
       - name: Verify candidate identity and native project configuration
         run: |
-          test "$GITHUB_REF_NAME" = "candidate-v$(node -p "require('./package.json').version")"
+          version="$(node -p "require('./package.json').version")"
+          expected="candidate-v$version"
+          if [[ "$version" == 1.23.1 ]]; then expected="$expected-app"; fi
+          test "$GITHUB_REF_NAME" = "$expected"
           python3 -B scripts/test-native-release-config.py
       - name: Verify existing profile authorizes Apple sign-in
         env:

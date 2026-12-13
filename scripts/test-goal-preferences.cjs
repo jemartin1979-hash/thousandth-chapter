@@ -15,7 +15,7 @@ const prefs = {
   get isConnected() { return preferencePanel !== null; },
   querySelector: selector => selector === 'button' ? saveButton : null
 };
-const selects = {'#year': {value: String(year)}, '#goalContent': {}, '#ownershipForm': {}, '#annualForm': {}, '#goalPreferences': prefs};
+const selects = {'#year': {value: String(year)}, '#goalSlot': {}, '#goalContent': {}, '#ownershipForm': {}, '#annualForm': {}, '#goalPreferences': prefs};
 const heading = {after(panel) {
   preferencePanel = panel;
   for (const name of ['physical', 'reading']) {

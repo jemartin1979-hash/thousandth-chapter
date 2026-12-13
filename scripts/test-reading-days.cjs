@@ -28,7 +28,15 @@ assert.equal(readingDue(tomorrow,8,days,{[d]:'later'}),'');
 const done=readingUpdate(audio,tomorrow,'Finished','100','great','4');
 assert.equal(done.readings.length,1);
 assert.equal(done.readings[0].finished,tomorrow);
-assert.equal(done.readings[0].note,'keep\ngreat');
+assert.equal(done.readings[0].note,'keep');
+assert.equal(done.notes,'great');
+for(const rating of [1,2,3,4]){
+ const reread=readingUpdate(done,'2026-12-14','Finished','100','edited',rating);
+ assert.equal(reread.notes,'edited');assert.equal(reread.rating,rating);
+ assert.equal(reread.readings.length,2);assert.equal(reread.readings[1].note,'');
+ const skipped=readingUpdate(reread,'2026-12-15','Finished','100','  ','');
+ assert.equal(skipped.notes,'edited');assert.equal(skipped.rating,rating);
+}
 assert.equal(done.rating,4);
 const back=readingUpdate(done,d,'Reading','50','','');
 assert.equal(back.status,'Finished');

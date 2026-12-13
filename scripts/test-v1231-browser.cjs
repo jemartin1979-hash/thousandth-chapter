@@ -117,10 +117,42 @@ for(const engine of [chromium,webkit]){
   assert.ok(layout.every(([y,r])=>Math.abs(y-layout[0][0])<3&&r<=width),JSON.stringify(layout))
  }
  const click=name=>page.getByRole('button',{name,exact:true}).click();
- await click('Log Reading');await click('Yes');
+ await click('Log Reading');
+ const search=page.locator('.daily-body input[type=search]'),result=page.locator('.daily-results button');
+ assert.equal(await result.count(),0);
+ for(const q of ['sample','   ','Test','']){await search.fill(q);assert.equal(await result.count(),!q.trim()?0:q==='Test'?2:1)}
+ await search.fill('Sample');await result.click();
  await page.locator('.daily-body input[type=number]').fill('42');await click('Still Listening');
  assert.equal(await page.evaluate(()=>books[0].listeningPercent),42);
  assert.equal(await page.evaluate(()=>readingCalendar(books).size),1);
+ const log=page.locator('.daily-body');
+ const finishBook=async()=>{
+  await click('Log Reading');assert.equal(await search.inputValue(),'');
+  await search.fill('Sample');await result.click();await click('Finished');
+  assert.equal(await log.locator('[data-rating-star]').count(),4);
+ };
+ const long='A long review. '.repeat(200);
+ await finishBook();await log.locator('textarea').fill(long);
+ await log.locator('[data-rating-star="3"]').click();await click('Save');
+ assert.deepEqual(await page.evaluate(()=>[books[0].notes,books[0].rating,books[0].readings.at(-1).note]),[long,3,'']);
+ await page.locator('[data-book="a"] .thought-bubble').click();
+ assert.equal(await page.locator('[data-book-thoughts] dd').textContent(),long);
+ assert.doesNotMatch(await page.locator('.reading-history-card').innerText(),/long review/);
+ await page.evaluate(()=>new Promise(resolve=>{modal.addEventListener('close',()=>resolve(),{once:true});modal.close()}));
+ await finishBook();assert.equal(await log.locator('textarea').inputValue(),long);
+ assert.equal(await log.locator('[aria-pressed=true]').getAttribute('data-rating-star'),'3');
+ await log.locator('textarea').fill('discard');await log.locator('[data-rating-star="2"]').click();await click('Skip & Save');
+ assert.deepEqual(await page.evaluate(()=>[books[0].notes,books[0].rating]),[long,3]);
+ await page.evaluate(()=>{books[0].title='Long title '.repeat(12);goals()});
+ for(const width of [320,375,768]){
+  await page.setViewportSize({width,height:760});
+  const check=await page.locator('#goalReports .book[data-book]').evaluateAll(rows=>rows.map((e,i)=>{
+   const time=e.querySelector('time');time.textContent=i?'Dec 6, 2026':'Dec 16, 2026';
+   const style=getComputedStyle(e);
+   return [style.borderTopWidth,style.borderBottomWidth,getComputedStyle(time).whiteSpace,e.scrollWidth<=e.clientWidth+1,time.getBoundingClientRect().right<=e.querySelector('.book-chevron').getBoundingClientRect().left+1];
+  }));
+  assert.deepEqual(check,[['0px','0px','nowrap',true,true],['1px','0px','nowrap',true,true]]);
+ }
  await page.evaluate(()=>{document.querySelector('#app').replaceChildren();healthPanel()});
  assert.match(await page.locator('#healthTotals').innerText(),/2 books reviewed/);
  assert.equal(await page.locator('#healthScope,#healthCategory').count(),0);

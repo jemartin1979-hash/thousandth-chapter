@@ -1017,7 +1017,7 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 .month-bars i{min-height:2px;width:78%;background:var(--green);border-radius:2px 2px 0 0}
 #goalReports .book{display:flex;gap:5px;align-items:center;padding:5px}
 #goalReports .book>span:has(strong){flex:1;min-width:0;overflow-wrap:anywhere}
-.completed-date{margin-left:auto;align-self:center;max-width:9ch;font-size:.82rem;text-align:right}
+.completed-date{margin-left:auto;align-self:center;white-space:nowrap;font-size:.82rem;text-align:right}
 .daily-actions,.daily-body .row,.daily-current,.daily-results{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
 .daily-current{flex-direction:column}
 .daily-body{text-align:center;padding:8px}
@@ -1117,3 +1117,38 @@ dialog[data-book-details] :is(.insurance-evidence,.reading-history-card) p{margi
 }
 :is(#app,dialog) :is(.card>h3,.split-heading,.profile-edit-section>h4,.admin-compact h4,.audit-group h4)>:nth-child(2 of :not([hidden])):nth-last-child(2 of :not([hidden])){justify-self:center;text-align:center}
 :is(#app,dialog) :is(.card>h3,.split-heading,.profile-edit-section>h4,.admin-compact h4,.audit-group h4)>:nth-last-child(1 of :not([hidden])):not(:first-child){justify-self:end;text-align:right}
+
+/* Daily Reading Log uses its own scroll area between the title and save actions. */
+.daily-body{min-height:0;overflow:auto;overscroll-behavior:contain}
+.daily-results:empty{display:none}
+.daily-body textarea{display:block;width:100%;resize:vertical}
+.daily-rating .star-edit{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:min(100%,244px);margin:0 auto;gap:6px}
+.daily-rating .star-edit button{margin:0!important;border:none!important;background:none!important;box-shadow:none!important;min-height:44px!important;padding:0!important}
+.book-photo-dialog>.daily-actions{flex:none;display:flex;gap:8px;padding:8px;background:var(--paper)}
+.book-photo-dialog>.daily-actions button{margin:0!important}
+.year-books-warning span{white-space:nowrap}
+#app .more-rail{z-index:16}
+#app .admin-picker{z-index:4;background-color:var(--card)}
+#app .beta-plan-controls{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:6px}
+#app .beta-plan-controls select{width:100%;padding-inline:6px 24px;font-size:clamp(13px,3.9vw,16px)}
+#app .beta-plan-controls button{font-size:clamp(11px,3.5vw,14px)!important;padding-inline:6px!important}
+@media(max-width:355px){#app .beta-plan-controls{grid-template-columns:1fr}}
+#app .reset-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch;margin:10px auto 3px}
+#app .reset-actions button{display:flex;align-items:center;justify-content:center;text-align:center;font-size:clamp(10px,3.4vw,14px)!important;margin:0!important;min-width:0;width:100%;padding:4px 1px!important;white-space:nowrap!important;min-height:32px!important}
+:is(#app,dialog) :is(.book[data-book],details.connected-book){
+ display:block;box-sizing:border-box;width:100%;background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;margin:0!important;padding:8px 0!important;
+}
+:is(#app,dialog) .book[data-book],:is(#app,dialog) .connected-book>summary>.row{display:flex;align-items:center;gap:7px;flex-wrap:nowrap}
+:is(#app,dialog) :is(.book[data-book],details.connected-book)+:is(.book[data-book],details.connected-book){border-top:1px solid var(--line)!important}
+.book-info,.connected-book summary .row>div:nth-child(2){min-width:0;flex:1;overflow-wrap:anywhere}
+.book-info>strong,.book-info>small,.book-info>.stars{display:block}
+.book-info>.stars .star-strip{gap:2px;max-width:100%}
+.book-info>.stars .star-shape{width:19px;min-width:0;flex-shrink:1}
+:is(.book-info,.connected-book summary) :is(.shared-author-match,.shared-book-match) svg{width:16px;height:16px}
+:is(.book-info,.connected-book summary) small{font-size:.82rem;line-height:1.22}
+:is(.book-info,.connected-book summary) .collection-pill{font-size:.72rem;padding:2px 5px}
+:is(#app,dialog) .book-info>.thought-bubble{float:right;display:inline-flex;align-items:center;justify-content:center;width:32px;height:30px;min-height:30px!important;background:none!important;border:none!important;box-shadow:none!important;margin:0 0 2px 3px!important;padding:2px!important}
+.thought-bubble svg{width:26px;height:25px}
+[data-book-thoughts] dd{white-space:pre-wrap;overflow-wrap:anywhere}
+#app .book .completed-date{flex:none;width:max-content;max-width:none;white-space:nowrap;font-size:clamp(10px,3.15vw,.82rem)}
+.connected-book[open]>summary .book-chevron{transform:rotate(90deg)}

@@ -309,7 +309,7 @@ async function run(engine,platform){
    await cloudSave();
   });
   await manual();await title('Twentieth');await save();await expectState(20,5);
-  await label('#cloudStatus + [data-free-scans]',5);
+  await absent('#cloudStatus');await label('.ttc-compact-page-heading + [data-free-scans]',5);
   await click('#openFullLibrary');
   assert.equal(await page.isVisible('#librarySourceStatus'),false);
   const originalId=await page.evaluate(()=>books[1].id);

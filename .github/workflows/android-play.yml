@@ -144,6 +144,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
     steps:
       - name: Record the version accepted by the internal track
         env:
@@ -156,3 +157,22 @@ jobs:
           if ! gh api "repos/$GITHUB_REPOSITORY/git/refs" -X POST -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null; then
             test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
           fi
+
+      - name: Notify eligible testers after confirmed availability
+        if: startsWith(github.ref, 'refs/heads/play-v') || startsWith(github.ref, 'refs/heads/ios-testflight-v')
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const url = 'https://us-central1-thousandth-chapter-dev.cloudfunctions.net/githubLibraryAlertTimer';
+            for (const delay of [0,1500,3500,10000,30000]) {
+              if (delay) await new Promise(resolve=>setTimeout(resolve,delay));
+              const token = await core.getIDToken(url);
+              core.setSecret(token);
+              try {
+                const r = await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(90000)});
+                core.info('Release notification worker returned HTTP '+r.status);
+                if (r.status===204) return;
+                if (r.status===401||r.status===403) break;
+              } catch { core.warning('Release notification worker did not respond.'); }
+            }
+            core.setFailed('Could not confirm the release notification trigger. Scheduled recovery remains active.');

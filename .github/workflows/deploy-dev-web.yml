@@ -13,6 +13,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     if: github.ref == 'refs/heads/v1.7-cross-platform' || github.ref == 'refs/heads/play-v1.12.5' || github.ref == 'refs/heads/play-v1.13.0' || github.ref == 'refs/heads/play-v1.13.1' || github.ref == 'refs/heads/play-v1.13.2' || github.ref == 'refs/heads/play-v1.13.3' || github.ref == 'refs/heads/play-v1.13.4' || github.ref == 'refs/heads/play-v1.13.5' || github.ref == 'refs/heads/play-v1.14.0' || github.ref == 'refs/heads/play-v1.14.1' || github.ref == 'refs/heads/play-v1.14.2' || github.ref == 'refs/heads/play-v1.15.0' || github.ref == 'refs/heads/play-v1.16.0' || github.ref == 'refs/heads/play-v1.16.1' || github.ref == 'refs/heads/play-v1.17.0' || github.ref == 'refs/heads/play-v1.17.1' || github.ref == 'refs/heads/play-v1.17.2' || github.ref == 'refs/heads/play-v1.17.3' || github.ref == 'refs/heads/play-v1.18.0' || github.ref == 'refs/heads/play-v1.19.0' || github.ref == 'refs/heads/play-v1.19.1' || github.ref == 'refs/heads/play-v1.19.2' || github.ref == 'refs/heads/play-v1.20.0' || github.ref == 'refs/heads/play-v1.20.1' || github.ref == 'refs/heads/play-v1.20.2' || github.ref == 'refs/heads/play-v1.20.3' || github.ref == 'refs/heads/play-v1.20.4' || github.ref == 'refs/heads/play-v1.20.5' || github.ref == 'refs/heads/play-v1.21.0' || github.ref == 'refs/heads/play-v1.21.1' || github.ref == 'refs/heads/play-v1.21.2' || github.ref == 'refs/heads/play-v1.21.3' || github.ref == 'refs/heads/play-v1.22.2' || github.ref == 'refs/heads/play-v1.22.3' || github.ref == 'refs/heads/play-v1.22.5' || github.ref == 'refs/heads/play-v1.22.6' || github.ref == 'refs/heads/play-v1.22.7' || github.ref == 'refs/heads/play-v1.22.8' || github.ref == 'refs/heads/play-v1.22.9' || github.ref == 'refs/heads/play-v1.22.10' || github.ref == 'refs/heads/play-v1.22.11' || github.ref == 'refs/heads/play-v1.22.12' || github.ref == 'refs/heads/play-v1.23.1' || github.ref == 'refs/heads/play-v1.23.2' || github.ref == 'refs/heads/play-v1.23.3'
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -50,3 +54,22 @@ jobs:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
           projectId: thousandth-chapter-dev
           channelId: live
+
+      - name: Notify eligible testers after confirmed availability
+        if: startsWith(github.ref, 'refs/heads/play-v') || startsWith(github.ref, 'refs/heads/ios-testflight-v')
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const url = 'https://us-central1-thousandth-chapter-dev.cloudfunctions.net/githubLibraryAlertTimer';
+            for (const delay of [0,1500,3500,10000,30000]) {
+              if (delay) await new Promise(resolve=>setTimeout(resolve,delay));
+              const token = await core.getIDToken(url);
+              core.setSecret(token);
+              try {
+                const r = await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(90000)});
+                core.info('Release notification worker returned HTTP '+r.status);
+                if (r.status===204) return;
+                if (r.status===401||r.status===403) break;
+              } catch { core.warning('Release notification worker did not respond.'); }
+            }
+            core.setFailed('Could not confirm the release notification trigger. Scheduled recovery remains active.');

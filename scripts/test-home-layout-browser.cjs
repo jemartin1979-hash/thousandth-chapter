@@ -32,6 +32,7 @@ for(const engine of [chromium,webkit]){
    const x=await first.boundingBox(),y=await second.boundingBox(),z=await dash.boundingBox();
    assert.ok(Math.abs(x.width-(a===50&&b===50?(z.width-8)/2:z.width))<2&&Math.abs(y.width-(b===50&&a===50?(z.width-8)/2:z.width))<2,JSON.stringify({x,y,z}));
    assert.equal(Math.abs(x.y-y.y)<2,a===50&&b===50);
+   assert.equal(await second.locator('.goal-pace').count(),a===50&&b===50?0:1);
    assert.ok(await dash.evaluate(d=>d.scrollWidth<=d.clientWidth+1));
    assert.ok(await dash.locator('.dash-panel,.home-tile-grid').evaluateAll(nodes=>nodes.length>=5&&nodes.every(el=>{
     const css=getComputedStyle(el);return css.borderTopStyle==='solid'&&css.borderTopWidth==='1px';
@@ -63,7 +64,8 @@ for(const engine of [chromium,webkit]){
  const log=page.locator('dialog[open] .daily-body');
  for(const index of [6,4]){
   await days.nth(index).click();
-  await log.getByRole('button',{name:'Yes',exact:true}).click();
+  assert.equal(await log.locator('.daily-results button').count(),0);
+  await log.locator('input[type=search]').fill('Sample');await log.locator('.daily-results button').click();
   const date=log.locator('input[type=date]');
   assert.equal(await date.inputValue(),dates[index]);
   assert.equal(await date.getAttribute('max'),dates[6]);
@@ -80,6 +82,9 @@ for(const engine of [chromium,webkit]){
  assert.deepEqual(await page.locator('#app > [data-more-section="backup"] h3').allTextContents(),['Back Up Your Library','Import','Demo Library & Protected Reset']);
  for(const width of [320,375,768]){
   await page.setViewportSize({width,height:780});
+  const reset=page.locator('.reset-actions button');
+  assert.deepEqual(await reset.allTextContents(),['Delete Library','Remove Sample Books']);
+  assert.ok(await reset.evaluateAll(([a,b])=>a.offsetTop===b.offsetTop&&a.offsetHeight===b.offsetHeight&&Math.abs(a.offsetWidth-b.offsetWidth)<=1&&[a,b].every(x=>x.scrollWidth<=x.clientWidth+1)));
   const buttons=await page.locator('.backup-actions').evaluate(row=>{
    const [a,b]=[...row.children],x=a.getBoundingClientRect(),y=b.getBoundingClientRect(),z=row.getBoundingClientRect();
    return [Math.abs(x.width-y.width)<1,x.height===y.height&&x.height>0,Math.abs(x.left-z.left-(z.right-y.right))<1,y.left-x.right>=7,[a,b].every(el=>el.scrollWidth<=el.clientWidth+1&&el.scrollHeight<=el.clientHeight+1)];

@@ -91,7 +91,7 @@ for(const engine of [chromium,webkit]){
   assert.equal(await date.inputValue(),dates[index]);
   assert.equal(await date.getAttribute('max'),dates[6]);
   if(index!==4){await cancel();continue}
-  await date.fill(dates[3]);await log.locator('input[type=number]').fill('17');
+  await date.fill(dates[3]);await log.locator('[name=listeningPercent]').fill('17');
   await log.getByRole('button',{name:'Still Listening',exact:true}).click();
   await log.waitFor({state:'detached'});
   assert.deepEqual(await page.evaluate(()=>Object.keys(books[0].readings[0].daily)),[dates[3]]);

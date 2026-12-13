@@ -6,7 +6,7 @@ vm.runInContext(slice('function bookGenres','function showGenre')+slice('functio
 const run=s=>vm.runInContext(s,ctx);
 assert.equal(run('quarterRating(4.25)'),4.25);assert.equal(run('quarterRating(4.6)'),4.5);assert.equal(run('quarterRating(99)'),5);
 assert.match(run('ratingStars(4.25)'),/75% 0 0/);assert.match(run('ratingStars(3.75)'),/25% 0 0/);
-assert.equal(run('durationText(755)'),'12 hr 35 min');assert.match(run('durationInputs(755)'),/value="12"/);assert.match(run('durationInputs(755)'),/value="35"/);assert.match(run('durationInputs(755)'),/max="59"/);
+assert.equal(run('durationText(755)'),'12 hr 35 min');assert.match(run('durationInputs(755)'),/value="12"/);assert.match(run('durationInputs(755)'),/value="35"/);assert.match(run('durationInputs(755)'),/max="599999"/);
 assert.equal(run('coverCrop({coverZoom:9,coverX:-10,coverY:"no"}).zoom'),3);assert.equal(run('coverCrop({}).x'),50);
 assert.match(run('genrePie([{book:{genre:"Thriller"}},{book:{genre:"Thriller"}},{book:{genre:"Fantasy"}}])'),/2 \(67%\)/);
 const test=(book,mode)=>{ctx.book=book;ctx.filter={mode};return run('libraryMatches(book,filter)')};

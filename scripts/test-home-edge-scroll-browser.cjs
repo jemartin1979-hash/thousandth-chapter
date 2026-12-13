@@ -82,7 +82,7 @@ async function exercise(browser,platform){
   await page.locator('[data-undo]').click();
   await press(goal);await move(180,741);
   await page.waitForFunction(()=>homeScroll.scrollTop>140);
-  if(touch)await send('touchCancel');else{await page.evaluate(()=>window.dispatchEvent(new Event('blur')));await up()}
+  if(touch)await send('touchCancel');else{await page.evaluate(()=>window.dispatchEvent(new Event('blur')));await move(180,410);await up()}
   await clear();assert.deepEqual(await order(),original,'cancel must leave order unchanged');
   await press(goal);await move(190,741);
   await page.waitForFunction(()=>homeScroll.scrollTop+homeScroll.clientHeight>=homeScroll.scrollHeight-1);

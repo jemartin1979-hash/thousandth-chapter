@@ -191,7 +191,7 @@ function dashIcon(k){return '<svg class="dash-icon" viewBox="0 0 24 24" fill="no
 
 const defaultHomeTiles=['physical','digital','read','tbr','wishlist','bookClub','signed','firstEdition','arc'];
 const homeTileLabels={physical:'Owned Physical Books',digital:'Owned Digital Books',read:'Read',tbr:'To Be Read',wishlist:'Wishlist',bookClub:'Book Club',signed:'Signed Copies',firstEdition:'First Editions',arc:'Advanced Reader Copies',ebook:'Owned eBooks',audio:'Owned Audiobooks',favorites:'Favorites',borrowed:'Borrowed',reading:'Currently Reading',lendable:'Lendable Copies',shelves:'Virtual Bookshelf',collections:'Custom Collections',completeSets:'Completed Series',partialSets:'Incomplete Series',missingSetBooks:'Missing Series Books'};
-const homeRowLabels={recent:'Recently Added',finished:'Recently Read',reading:'Currently Reading & Listening',tbr:'To Be Read',wishlist:'Wishlist',favorites:'Favorites',bookClub:'Book Club',signed:'Signed Copies',firstEdition:'First Editions',arc:'Advanced Reader Copies',borrowed:'Borrowed'};
+const homeRowLabels={recent:'Recently Added',finished:'Recently Read',reading:'Currently Reading',tbr:'To Be Read',wishlist:'Wishlist',favorites:'Favorites',bookClub:'Book Club',signed:'Signed Copies',firstEdition:'First Editions',arc:'Advanced Reader Copies',borrowed:'Borrowed'};
 function homeTileSelection(prefs){if(typeof freeMobile==='function'&&freeMobile())return defaultHomeTiles.slice();return Array.isArray(prefs.homeTiles)?[...new Set(prefs.homeTiles.filter(k=>Object.hasOwn(homeTileLabels,k)))]:defaultHomeTiles.slice()}
 function homeRowSelection(prefs){if(typeof freeMobile==='function'&&freeMobile())return [{source:'own',kind:'recent'}];const raw=Array.isArray(prefs.homeRows)?prefs.homeRows:[{source:'own',kind:'recent'}],seen=new Set();return raw.filter(x=>x&&typeof x.source==='string'&&(x.source==='own'||/^[a-f0-9]{64}$/.test(x.source))&&Object.hasOwn(homeRowLabels,x.kind)&&(x.source==='own'||['recent','finished','reading','tbr','wishlist'].includes(x.kind))).filter(x=>{const k=x.source+':'+x.kind;if(seen.has(k))return false;seen.add(k);return true}).map(x=>({source:x.source,kind:x.kind}));}
 function symmetricHomeRows(n,columns=3){if(n<=0)return [];if(columns<=1)return Array(n).fill(1);if(columns===2||n===2||n===4)return [...Array(Math.floor(n/2)).fill(2),...(n%2?[1]:[])];if(n%3===0)return Array(n/3).fill(3);if(n%3===2){const rows=Array(Math.floor(n/3)).fill(3);rows.splice(Math.floor(rows.length/2),0,2);return rows}if(n===1)return [1];const rows=Array(Math.floor(n/3)-1).fill(3);return [2,...rows,2];}
@@ -221,7 +221,8 @@ function homeReadingStreak(){
  }).join('')+'</div><div class="row spread"><span>'+(logged?'✓ Logged Today':'Not Logged Today')+'</span><button type="button" onclick="openReading(today(),true)">'+(logged?'Reading Log':'Log Reading')+'</button></div></section>';
 }
 function bookCompletionPercent(b){
- const audio=media(b)==='audio',value=audio?b.listeningPercent:b.currentPage,total=audio?100:Number(b.pages);
+ const audio=media(b)==='audio',timed=audio&&b.listeningMinutes!=null&&b.listeningMinutes!=='';
+ const value=timed?b.listeningMinutes:audio?b.listeningPercent:b.currentPage,total=timed?Number(b.durationMinutes):audio?100:Number(b.pages);
  if(value==null||String(value).trim()===''||!Number.isFinite(Number(value))||!Number.isFinite(total)||total<=0||Number(value)<0)return null;
  return Math.max(0,Math.min(100,Math.round(100*Number(value)/total)));
 }
@@ -2870,7 +2871,119 @@ function starShape(fill){const outline='M24 10C17 4 10 4 3 7V33C11 30 18 33 24 3
 function ratingStars(v,editable=false,count=5){const n=quarterRating(v);return '<span class="star-strip'+(editable?' star-edit':'')+'" '+(editable?'role="group"':'role="img"')+' aria-label="'+n+' out of '+Math.max(count,Math.ceil(n))+'">'+Array.from({length:count},(_,i)=>{const fill=Math.max(0,Math.min(1,n-i)),star=starShape(fill);return editable?'<button type="button" data-rating-star="'+(i+1)+'" aria-label="Rating book '+(i+1)+', '+Math.round(fill*100)+' percent filled. Tap to cycle.">'+star+'</button>':star}).join('')+'</span>'}
 function coverCrop(b){const clamp=(v,min,max,f)=>Number.isFinite(Number(v))&&v!==''&&v!=null?Math.max(min,Math.min(max,Number(v))):f;return {zoom:clamp(b.coverZoom,1,3,1),x:clamp(b.coverX,0,100,50),y:clamp(b.coverY,0,100,50)}}
 function durationText(v){const n=Math.max(0,Math.floor(Number(v)||0));return Math.floor(n/60)+' hr '+n%60+' min'}
-function durationInputs(v){const n=Math.max(0,Math.floor(Number(v)||0));return '<div class="duration-fields">'+[['durationHours','Hours',Math.floor(n/60),9999],['durationMins','Minutes',n%60,59]].map(([k,l,x,max])=>'<div><label for="'+k+'">'+l+'</label><div class="row duration-step"><button type="button" class="secondary" data-step="-1" data-target="'+k+'" aria-label="Decrease '+l+'">−</button><input id="'+k+'" name="'+k+'" type="number" inputmode="numeric" min="0" max="'+max+'" step="1" value="'+x+'"><button type="button" class="secondary" data-step="1" data-target="'+k+'" aria-label="Increase '+l+'">+</button></div></div>').join('')+'</div>'}
+function durationInputs(v,prefix='duration'){
+ const total=v==null||v===''?null:Math.max(0,Math.round(Number(v)||0));
+ return '<div class="duration-fields" data-time="'+prefix+'">'+
+  [['Hours','Hours',total===null?'':Math.floor(total/60),9999],['Mins','Minutes',total===null?'':total%60,599999]].map(([key,label,x,max])=>{
+   const name=prefix+key;
+   return '<div><label for="'+name+'">'+label+'</label><div class="row duration-step"><button type="button" class="secondary" data-step="-1" aria-label="Decrease '+label+'">−</button><input id="'+name+'" name="'+name+'" type="number" inputmode="numeric" min="0" max="'+max+'" step="1" placeholder="0" value="'+x+'"><button type="button" class="secondary" data-step="1" aria-label="Increase '+label+'">+</button></div></div>';
+  }).join('')+'</div>';
+}
+function bindTimeFields(box,changed){
+ const [hours,minutes]=box.querySelectorAll('input');
+ const read=()=>hours.value===''&&minutes.value===''?null:Number(hours.value)*60+Number(minutes.value);
+ const set=n=>{
+  hours.value=n==null?'':Math.floor(n/60);
+  minutes.value=n==null?'':n%60;
+  minutes.setCustomValidity('');
+ };
+ function input(){
+  const n=read();
+  minutes.setCustomValidity(n>599999?'Enter a time under 10,000 hours.':'');
+  changed?.();
+ }
+ function normalize(){
+  if(Number(minutes.value)>=60&&hours.validity.valid&&minutes.validity.valid)set(read());
+ }
+ for(const el of [hours,minutes]){
+  el.addEventListener('input',input);
+  el.addEventListener('change',normalize);
+ }
+ for(const button of box.querySelectorAll('[data-step]'))button.onclick=()=>{
+  const field=button.parentElement.querySelector('input');
+  const step=field===minutes?1:60;
+  set(Math.min(599999,Math.max(0,(read()||0)+step*Number(button.dataset.step))));
+  field.dispatchEvent(new Event('input',{bubbles:true}));
+ };
+ return {read,set,validate:()=>hours.reportValidity()&&minutes.reportValidity(),error:text=>minutes.setCustomValidity(read()>599999?'Enter a time under 10,000 hours.':text)};
+}
+function listeningFields(){
+ return '<section class="listening-controls"><strong>Listening Progress</strong>'+durationInputs(null,'listening')+
+  '<label>Percentage (%)<input name="listeningPercent" type="number" inputmode="decimal" min="0" max="100" step="any" placeholder="0–100"></label><small data-total></small></section>';
+}
+// Preserve the entered unit. In particular, reopening a long audiobook must
+// not round an exact minute position through the displayed percentage.
+function listeningPosition(total,minutes,percent){
+ const t=Number(total),known=Number.isFinite(t)&&t>0;
+ const number=x=>x===''||x==null||!Number.isFinite(Number(x))?null:Number(x);
+ const m=number(minutes),p=number(percent);
+ if(m!==null)return {minutes:m,percent:known?Math.round(m*10000/t)/100:null};
+ return {minutes:known&&p!==null?Math.round(t*p/100):null,percent:p};
+}
+function listeningText(total,minutes,percent){
+ const pos=listeningPosition(total,minutes,percent);
+ return [pos.minutes==null?'':durationText(pos.minutes),pos.percent==null?'':pos.percent+'%'].filter(Boolean).join(' · ');
+}
+function bindListening(root,getDuration,changed){
+ const section=root.querySelector('.listening-controls'),pct=section.querySelector('[name=listeningPercent]');
+ const time=bindTimeFields(section.querySelector('[data-time]'),()=>edit(true));
+ let byTime=false;
+ function refresh(){
+  const total=getDuration(),pos=listeningPosition(total,byTime?time.read():null,byTime?null:pct.value);
+  if(byTime)pct.value=pos.percent??'';
+  else time.set(pos.minutes);
+  time.error(byTime&&total>0&&pos.minutes>total?'Listening time exceeds the total duration.':'');
+  section.querySelector('[data-total]').textContent=total>0?'Total Duration · '+durationText(total):'Add the total duration to calculate both values.';
+ }
+ function edit(source){byTime=source;refresh();changed?.()}
+ pct.addEventListener('input',()=>edit(false));
+ return {
+  refresh,
+  load(minutes,percent){
+   byTime=minutes!=null&&minutes!=='';
+   time.set(byTime?Number(minutes):null);pct.value=percent??'';refresh();
+  },
+  validate:()=>time.validate()&&pct.reportValidity(),
+  read:()=>({minutes:byTime?time.read():null,percent:pct.value})
+ };
+}
+function bindBookFormat(form,book){
+ const pages=form.elements.pages,current=form.elements.currentPage,narrator=form.elements.narrator;
+ const totalBox=form.querySelector('[data-time="duration"]');
+ const durationLabel=totalBox.previousElementSibling;
+ pages.after(durationLabel,totalBox);
+ current.insertAdjacentHTML('afterend',listeningFields());
+ const total=bindTimeFields(totalBox,()=>position.refresh());
+ const position=bindListening(form,()=>total.read());
+ position.load(book.listeningMinutes,book.listeningPercent);
+ function show(el,enabled){
+  el.hidden=!enabled;
+  if(el.matches('input'))el.disabled=!enabled;
+  for(const field of el.querySelectorAll('input,button'))field.disabled=!enabled;
+ }
+ function sync(){
+  const audio=media({format:form.elements.format.value})==='audio';
+  for(const el of [pages,current,narrator]){
+   show(el,el===narrator?audio:!audio);show(el.previousElementSibling,el===narrator?audio:!audio);
+  }
+  for(const el of [durationLabel,totalBox,form.querySelector('.listening-controls')])show(el,audio);
+ }
+ sync();form.elements.format.addEventListener('change',sync);
+ return values=>{
+  for(const key of ['durationHours','durationMins','listeningHours','listeningMins'])delete values[key];
+  if(media(values)!=='audio')return;
+  values.durationMinutes=total.read()||'';
+  const {minutes,percent}=position.read();
+  values.listeningMinutes=minutes;values.listeningPercent=percent===''?null:Number(percent);
+ };
+}
+function formatSpecificBook(book){
+ const keys=media(book)==='audio'?['pages','currentPage']:['narrator','durationMinutes','listeningMinutes','listeningPercent'];
+ for(const k of keys)delete book[k];
+ for(const k of ['listeningMinutes','listeningPercent'])if(book[k]==null)delete book[k];
+ return book;
+}
+
 const replacementGrades=['like new','very good','good','acceptable'];
 function replacementRequest(copy){
  const raw=String(copy.isbn||'').trim();
@@ -2974,7 +3087,10 @@ function bindReplacementQuote(form,b,markDirty,lookup=requestReplacementQuote){
  };
  return ()=>replacementEvidence({...copy(),replacementQuote:evidence});
 }
-function bookDetailFields(b){return [...fields.filter(([k])=>k!=='title'&&k!=='author'),['format','Format'],['digitalPlatform','Digital Platform'],['asin','ASIN'],['narrator','Narrator'],['borrowedSource','Borrowed From'],['returnDueDate','Return Due Date'],['status','Reading Status'],['priority','Priority'],['currentPage','Current Page'],['signedBy','Signed By'],['signatureType','Signature Type'],['signedDate','Date Signed'],['signingEvent','Signing Event'],['signatureNotes','Signature Notes'],['price','Purchase Price'],['retailValue','Original Retail Price'],['marketValue','Market Value'],['replacementValue','Replacement Cost'],['valuationSource','Valuation Source'],['valuationDate','Valuation Date'],['valuationNotes','Valuation Notes'],['notes','My Thoughts and Feelings'],['quotes','Favorite Quotes']].filter(([k])=>k==='isbn'&&isbnNotIssued(b)||b[k]!=null&&String(b[k]).trim()!=='').map(([k,l])=>'<div'+(k==='notes'?' data-book-thoughts tabindex="-1"':'')+'><dt>'+esc(l)+'</dt><dd>'+esc(k==='isbn'&&isbnNotIssued(b)?'No ISBN Issued':k==='genre'?bookGenres(b).join(', '):['price','retailValue','marketValue','replacementValue'].includes(k)?(String(b[k]).trim()!==''&&Number.isFinite(Number(b[k]))?Number(b[k]).toLocaleString('en-US',{style:'currency',currency:'USD'}):'Not Available'):b[k])+(k==='isbn'&&!isbnNotIssued(b)?((typeof validISBN==='function'&&typeof cleanISBN==='function'&&validISBN(cleanISBN(b[k])))?'<span class="isbn-verification valid" role="img" aria-label="Valid ISBN" title="Valid ISBN"> ✓</span>':'<span class="isbn-verification invalid" role="img" aria-label="Invalid ISBN" title="Invalid ISBN"> ✕</span>'):'')+'</dd></div>').join('')+linkedSets(b.id).map(s=>'<div><dt>'+esc(setKind(s)==='box'?'Boxed Set':'Series Checklist')+'</dt><dd><button type="button" class="secondary" data-open-set="'+esc(s.id)+'">'+esc(s.name)+'</button></dd></div>').join('')+(!linkedSets(b.id,'box').length&&b.boxedSet?'<div><dt>Boxed Set</dt><dd>'+esc(b.boxedSet)+'</dd></div>':'')+replacementEvidenceHtml(b)}
+function bookDetailFields(b){
+ const audio=/audio/i.test(b.format||'');
+ const position=audio?listeningText(b.durationMinutes,b.listeningMinutes,b.listeningPercent):'';
+ return [...fields.filter(([k])=>k!=='title'&&k!=='author'),['format','Format'],['digitalPlatform','Digital Platform'],['asin','ASIN'],['narrator','Narrator'],['borrowedSource','Borrowed From'],['returnDueDate','Return Due Date'],['status','Reading Status'],['priority','Priority'],['currentPage','Current Page'],['signedBy','Signed By'],['signatureType','Signature Type'],['signedDate','Date Signed'],['signingEvent','Signing Event'],['signatureNotes','Signature Notes'],['price','Purchase Price'],['retailValue','Original Retail Price'],['marketValue','Market Value'],['replacementValue','Replacement Cost'],['valuationSource','Valuation Source'],['valuationDate','Valuation Date'],['valuationNotes','Valuation Notes'],['notes','My Thoughts and Feelings'],['quotes','Favorite Quotes']].filter(([k])=>audio?!['pages','currentPage'].includes(k):k!=='narrator').filter(([k])=>k==='isbn'&&isbnNotIssued(b)||b[k]!=null&&String(b[k]).trim()!=='').map(([k,l])=>'<div'+(k==='notes'?' data-book-thoughts tabindex="-1"':'')+'><dt>'+esc(l)+'</dt><dd>'+esc(k==='isbn'&&isbnNotIssued(b)?'No ISBN Issued':k==='genre'?bookGenres(b).join(', '):['price','retailValue','marketValue','replacementValue'].includes(k)?(String(b[k]).trim()!==''&&Number.isFinite(Number(b[k]))?Number(b[k]).toLocaleString('en-US',{style:'currency',currency:'USD'}):'Not Available'):b[k])+(k==='isbn'&&!isbnNotIssued(b)?((typeof validISBN==='function'&&typeof cleanISBN==='function'&&validISBN(cleanISBN(b[k])))?'<span class="isbn-verification valid" role="img" aria-label="Valid ISBN" title="Valid ISBN"> ✓</span>':'<span class="isbn-verification invalid" role="img" aria-label="Invalid ISBN" title="Invalid ISBN"> ✕</span>'):'')+'</dd></div>').join('')+linkedSets(b.id).map(s=>'<div><dt>'+esc(setKind(s)==='box'?'Boxed Set':'Series Checklist')+'</dt><dd><button type="button" class="secondary" data-open-set="'+esc(s.id)+'">'+esc(s.name)+'</button></dd></div>').join('')+(!linkedSets(b.id,'box').length&&b.boxedSet?'<div><dt>Boxed Set</dt><dd>'+esc(b.boxedSet)+'</dd></div>':'')+(position?'<div><dt>Listening Progress</dt><dd>'+esc(position)+'</dd></div>':'')+replacementEvidenceHtml(b)}
 async function openManualBookMatching(id){
  const owner=cloudUser?.uid,original=books.find(b=>b.id===id);
  if(!owner||!original||!cloudReady)return alert('Connect to your cloud account to manage matches.');
@@ -3069,7 +3185,7 @@ function viewBook(id){
  const original=books.find(x=>x.id===id);if(!original)return;
  const archived=typeof readOnlyArchive==='function'&&readOnlyArchive();
  const limited=archived||typeof freeMobile==='function'&&freeMobile(),b=limited?freeBookView(original):original;
- modal.dataset.bookDetails=id;modal.dataset.bookEditor='';modal.oninput=modal.onchange=modal.oncancel=null;modal.style.maxHeight=modal.style.top=modal.style.bottom=modal.style.margin='';modal.innerHTML='<div class="book-actions row spread"><h2>Book Details</h2><div class="row"><button id="editDetails">Edit</button><button class="secondary" onclick="closeModal()">Close</button></div></div><div class="row detail-hero">'+bookDetailsCover(b)+'<div class="detail-identity"><div class="detail-identity-label">Title:</div><h2>'+esc(b.title||'Untitled')+'</h2><div class="detail-identity-label">Author:</div><p>'+esc(b.author||'Unknown author')+'</p></div></div><div class="collection-pill-group detail-badges">'+bookCollectionPills(b)+'</div>'+(!limited&&typeof editionAction==='function'?editionAction(b,true):'')+'<div class="detail-rating"><h3>Personal Rating: <span class="personal-rating-number">'+quarterRating(b.rating).toFixed(2)+' / 5.00</span></h3>'+ratingStars(b.rating)+'</div><section class="community-rating"><h3>Community Rating: Not Available Yet</h3><p class="muted">Community ratings are coming soon. An average will appear after at least 5 different readers contribute a rating.</p></section><dl class="book-detail-list">'+bookDetailFields(b)+(known(b.durationMinutes)&&Number(b.durationMinutes)>0?'<div><dt>Audiobook Duration</dt><dd>'+durationText(b.durationMinutes)+'</dd></div>':'')+'</dl>'+(b.signaturePhoto?'<h3>Signature Photo</h3>'+signaturePhotoImage(b.signaturePhoto):'')+(limited?'<h3>Reading Dates</h3>':insuranceEvidenceSummary(b)+'<section class="card reading-history-card"><h3>Reading History</h3>')+((limited?(b.readings||[]).slice(-1):b.readings||[]).map(x=>'<p>'+esc(x.started||'Unknown start')+' → '+esc(x.finished||'In progress')+(!limited&&x.note?' · '+esc(x.note):'')+'</p>').join('')||'<p class="muted">No reading dates recorded.</p>')+(limited?'':'</section>');if(archived)$('#editDetails').remove();else $('#editDetails').onclick=()=>editBook(id,{},true);const coverButton=modal.querySelector('[data-enlarge-cover]');if(coverButton)coverButton.onclick=()=>openBookCoverPreview(b);if(!limited){bindInsuranceDetails(modal,b);if(typeof bindManualBookMatching==='function')bindManualBookMatching(modal,b);}modal.querySelectorAll('[data-open-set]').forEach(btn=>btn.onclick=()=>editSeriesSet(btn.dataset.openSet));bookDialogLayout()}
+ modal.dataset.bookDetails=id;modal.dataset.bookEditor='';modal.oninput=modal.onchange=modal.oncancel=null;modal.style.maxHeight=modal.style.top=modal.style.bottom=modal.style.margin='';modal.innerHTML='<div class="book-actions row spread"><h2>Book Details</h2><div class="row"><button id="editDetails">Edit</button><button class="secondary" onclick="closeModal()">Close</button></div></div><div class="row detail-hero">'+bookDetailsCover(b)+'<div class="detail-identity"><div class="detail-identity-label">Title:</div><h2>'+esc(b.title||'Untitled')+'</h2><div class="detail-identity-label">Author:</div><p>'+esc(b.author||'Unknown author')+'</p></div></div><div class="collection-pill-group detail-badges">'+bookCollectionPills(b)+'</div>'+(!limited&&typeof editionAction==='function'?editionAction(b,true):'')+'<div class="detail-rating"><h3>Personal Rating: <span class="personal-rating-number">'+quarterRating(b.rating).toFixed(2)+' / 5.00</span></h3>'+ratingStars(b.rating)+'</div><section class="community-rating"><h3>Community Rating: Not Available Yet</h3><p class="muted">Community ratings are coming soon. An average will appear after at least 5 different readers contribute a rating.</p></section><dl class="book-detail-list">'+bookDetailFields(b)+(media(b)==='audio'&&known(b.durationMinutes)&&Number(b.durationMinutes)>0?'<div><dt>Audiobook Duration</dt><dd>'+durationText(b.durationMinutes)+'</dd></div>':'')+'</dl>'+(b.signaturePhoto?'<h3>Signature Photo</h3>'+signaturePhotoImage(b.signaturePhoto):'')+(limited?'<h3>Reading Dates</h3>':insuranceEvidenceSummary(b)+'<section class="card reading-history-card"><h3>Reading History</h3>')+((limited?(b.readings||[]).slice(-1):b.readings||[]).map(x=>'<p>'+esc(x.started||'Unknown start')+' → '+esc(x.finished||'In progress')+(!limited&&x.note?' · '+esc(x.note):'')+'</p>').join('')||'<p class="muted">No reading dates recorded.</p>')+(limited?'':'</section>');if(archived)$('#editDetails').remove();else $('#editDetails').onclick=()=>editBook(id,{},true);const coverButton=modal.querySelector('[data-enlarge-cover]');if(coverButton)coverButton.onclick=()=>openBookCoverPreview(b);if(!limited){bindInsuranceDetails(modal,b);if(typeof bindManualBookMatching==='function')bindManualBookMatching(modal,b);}modal.querySelectorAll('[data-open-set]').forEach(btn=>btn.onclick=()=>editSeriesSet(btn.dataset.openSet));bookDialogLayout()}
 async function bookActionConfirm(title,message){const {dialog,result,finish}=openPhotoDialog(title,'<div class="book-action-message"><p></p><div class="row"><button type="button" class="secondary" data-no>No</button><button type="button" class="danger" data-yes>Yes</button></div></div>');dialog.querySelector('[data-cancel]').hidden=true;dialog.querySelector('p').textContent=message;dialog.querySelector('[data-no]').onclick=()=>finish(false);dialog.querySelector('[data-yes]').onclick=()=>finish(true);return await result===true}
 function readingRecordedPopup(){const {dialog,finish}=openPhotoDialog('Success','<div class="reading-success"><p>Reading session was successfully recorded.</p><button type="button" data-ok data-confirm-action>OK</button></div>');dialog.querySelector('[data-cancel]').hidden=true;dialog.querySelector('[data-ok]').onclick=()=>finish(true);dialog.classList.add('reading-success-dialog')}
 function withoutObsoleteNotes(book){const {wishNotes,...rest}=book;return rest}
@@ -3202,7 +3318,7 @@ function addGenre(g){if(String(g||'').includes(',')){for(const part of String(g)
 function genreMenu(){const q=genreInput.value.trim().toLowerCase(),matches=[...new Map([...choices,...selectedGenres].map(g=>[g.toLowerCase(),g])).values()].filter(g=>g.toLowerCase().includes(q));const scroll=genreRows.scrollTop;genreRows.replaceChildren();genreCount.textContent=selectedGenres.length+' Selected';for(const g of matches){const checked=selectedGenres.some(x=>x.toLowerCase()===g.toLowerCase()),button=document.createElement('button');button.type='button';button.className='secondary genre-menu-option';button.setAttribute('role','checkbox');button.setAttribute('aria-checked',String(checked));const mark=document.createElement('span');mark.className='genre-menu-check';mark.textContent=checked?'✓':'□';mark.setAttribute('aria-hidden','true');button.append(mark,document.createTextNode(g));button.onclick=()=>{if(checked){selectedGenres=selectedGenres.filter(x=>x.toLowerCase()!==g.toLowerCase());dirty=true;(typeof refreshBookSave==='function'&&queueMicrotask(refreshBookSave));drawGenres();genreMenu()}else addGenre(g)};genreRows.append(button)}if(q&&!matches.some(g=>g.toLowerCase()===q)){const add=document.createElement('button');add.type='button';add.textContent='Add “'+genreInput.value.trim()+'”';add.onclick=()=>addGenre(genreInput.value);genreRows.append(add)}genreRows.scrollTop=scroll;list.hidden=false}
 actions.querySelector('[data-genre-browse]').onclick=()=>{if(!list.hidden){list.hidden=true;return}genreInput.value='';genreMenu()};actions.querySelector('[data-genre-add]').onclick=()=>addGenre(genreInput.value);
 function dismissGenre(e){if(!list.isConnected){modal.removeEventListener('pointerdown',dismissGenre,true);return}if(!list.contains(e.target)&&!actions.contains(e.target)&&!tags.contains(e.target)&&e.target!==genreInput)list.hidden=true}modal.addEventListener('pointerdown',dismissGenre,true);modal.addEventListener('close',()=>modal.removeEventListener('pointerdown',dismissGenre,true),{once:true});genreInput.addEventListener('focus',genreMenu);genreInput.addEventListener('click',genreMenu);genreInput.addEventListener('input',genreMenu);genreInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addGenre(genreInput.value)}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();list.hidden=true}else if(e.key==='ArrowDown'&&!list.hidden){e.preventDefault();genreRows.querySelector('button')?.focus()}});drawGenres();
-form.querySelectorAll('[data-step]').forEach(btn=>btn.onclick=()=>{const el=$('#'+btn.dataset.target);el.value=Math.max(0,Math.min(Number(el.max),(Number(el.value)||0)+Number(btn.dataset.step)));dirty=true;(typeof refreshBookSave==='function'&&queueMicrotask(refreshBookSave))});
+const collectBookFormat=bindBookFormat(form,b);
 let frame=b.catalogCoverFrame||null, allowAutomaticCover=catalog;
 if(!existing&&b.isbn){const setBtn=document.createElement('button');setBtn.type='button';setBtn.className='secondary';setBtn.textContent='This is a boxed set';setBtn.onclick=()=>{if(confirm('Open a collection checklist instead of saving this as a single book?'))editSeriesSet('',{isbn:b.isbn,title:form.elements.title.value||b.title})};modal.querySelector('.book-scroll')?.prepend(setBtn)}
 function showCover(){ const markup=cover({cover:currentCover,title:b.title,catalogCoverFrame:frame,coverZoom:crop.zoom,coverX:crop.x,coverY:crop.y},true,{preview:true});$('#coverPreview').innerHTML=markup;$('#coverPopupPreview').innerHTML=markup;$('#cropExistingCover').disabled=!currentCover;$('#removeCover').disabled=!currentCover}
@@ -3342,7 +3458,7 @@ form.onsubmit=async e=>{
   if(freeDates?.finished)values.status='Finished';
   else if(freeDates?.started&&values.status==='Not started')values.status='Reading';
  }
- values.noISBN=form.elements.noISBN?.checked===true;if(values.noISBN)values.isbn='';for(const k of ['owned','tbr','wishlist','signed','firstEdition','arc','borrowed','bookClub'])values[k]=form.elements[k].checked;values.lendable=values.owned&&!values.borrowed&&media(values)==='physical'&&form.elements.lendable.checked;delete values.read;delete values.currentlyReading;if(genreInput.value.trim())addGenre(genreInput.value);values.genres=selectedGenres.slice();values.genre=values.genres.join(', ');values.durationMinutes=Number(values.durationHours)*60+Number(values.durationMins)||'';delete values.durationHours;delete values.durationMins;if(values.borrowed){
+ values.noISBN=form.elements.noISBN?.checked===true;if(values.noISBN)values.isbn='';for(const k of ['owned','tbr','wishlist','signed','firstEdition','arc','borrowed','bookClub'])values[k]=form.elements[k].checked;values.lendable=values.owned&&!values.borrowed&&media(values)==='physical'&&form.elements.lendable.checked;delete values.read;delete values.currentlyReading;if(genreInput.value.trim())addGenre(genreInput.value);values.genres=selectedGenres.slice();values.genre=values.genres.join(', ');collectBookFormat(values);if(values.borrowed){
  values.owned=false;
  values.returnDueZone=values.returnDueDate ? (values.returnDueDate===b.returnDueDate && b.returnDueZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC') : '';
 }else {
@@ -3358,6 +3474,7 @@ form.onsubmit=async e=>{
  }else{
   try{next.insuranceDocuments=getInsuranceDocuments();recordInsuranceValuation(existing?b:null,next);validateInsuranceDocuments(next.insuranceDocuments,next);}catch(e){return alert(e.message);}
  }
+ formatSpecificBook(next);
  if(frame)next.catalogCoverFrame=frame;else delete next.catalogCoverFrame;delete next.wishNotes;const before=physical().length,previous=books,previousSettings=clone(settings);let nextSets;try{if(!freeMobile()&&(existing||navigator.onLine!==false&&!offlineCached&&!pendingAdds.length))nextSets=syncBookSetDraft(next,existing?b:null)}catch(e){return alert(e.message)}if(nextSets)settings.seriesSets=nextSets;
  if(limited&&next.shelf&&next.shelf!==existing?.shelf&&!settings.virtualShelves?.includes(next.shelf)){
   settings.virtualShelves=[...(settings.virtualShelves||[]),next.shelf];
@@ -3374,7 +3491,7 @@ function genrePie(reads){if(!reads.length)return '';const counts=new Map();for(c
  return '<div class="genre-line"><span>'+esc(g)+'</span><span class="genre-track"><i style="width:'+pct+'%;background:'+colors[i%colors.length]+'"></i></span><strong aria-label="'+n+' ('+Math.round(pct)+'%)">'+Math.round(pct)+'%</strong></div>'
 }).join('')}
 function bindGoalDirtyState(form,base){const input=form?.querySelector?.('input'),button=form?.querySelector?.('button');if(!input||!button)return;const update=()=>{button.disabled=Number(input.value)===Number(base)||!input.checkValidity()};input.addEventListener('input',update);update()}
-function goals(){yearNow=new Date().getFullYear();if(typeof freeMobile==='function'&&freeMobile())return freeGoals();const years=[...new Set([...Array.from({length:11},(_,i)=>yearNow+i),...Object.keys(settings.goals).map(Number),...books.flatMap(b=>(b.readings||[]).filter(r=>r.finished).map(r=>Number(r.finished.slice(0,4))))])].filter(Number.isFinite).sort((a,b)=>b-a);$('#app').innerHTML=`<h2 class="ttc-compact-page-heading">My Goals</h2><div class="card goal-card"><h3>Library Milestone</h3><label>Physical Library Goal</label><form id="ownershipForm" class="row"><input style="flex:1" type="number" min="1" max="100000" required value="${settings.ownershipGoal}"><button data-confirm-action>Save</button></form><div class="stat">${physical().length} / ${settings.ownershipGoal}</div>${bar(physical().length,settings.ownershipGoal,'goal')}${goalStats(physical().length,settings.ownershipGoal)}</div><div class="card goal-card"><h3>Annual Reading Challenge</h3><div class="goal-controls"><label for="year">Select Year</label><label for="bookGoal">Book Goal</label><select id="year">${years.map(y=>`<option ${y===yearNow?'selected':''}>${y}</option>`).join('')}</select><div id="goalSlot"></div></div><div id="goalContent"></div></div><div id="goalReports"></div>`;if(typeof bindGoalDirtyState==='function')bindGoalDirtyState($('#ownershipForm'),settings.ownershipGoal);if($('#ownershipForm'))$('#ownershipForm').onsubmit=async e=>{e.preventDefault();const old=settings.ownershipGoal;settings.ownershipGoal=Number(e.target.querySelector('input').value);if(await commit())toast('Goal updated','success');else settings.ownershipGoal=old};function update(){const y=Number($('#year').value),r=completions(y),g=goal(y),months=Array(12).fill(0);r.forEach(x=>months[Number(x.finished.slice(5,7))-1]++);const elapsed=y===yearNow?(Date.now()-new Date(y,0,1))/(new Date(y+1,0,1)-new Date(y,0,1)):y<yearNow?1:0,expected=Math.floor(g*elapsed);$('#goalContent').innerHTML=`<div class="stat" style="margin-top:15px">${g?r.length+' / '+g:r.length+' completed · No goal recorded'}</div>${g?bar(r.length,g,'goal'):''}${g?goalStats(r.length,g,y):'<p class="muted">'+(y<yearNow?'Year Complete · No Goal Recorded':'Set Your Reading Goal')+'</p>'}`;$('#goalReports').innerHTML=`<section class="year-books card"><h3>${y} Year In Books</h3><div class="year-books-grid"><div><div class="year-books-total">${r.length.toLocaleString()}</div><strong>Completed</strong></div><div><div class="year-books-total">${r.reduce((s,x)=>s+(Number(x.book.pages)||0),0).toLocaleString()}</div><strong>Pages Read</strong></div><div><div class="year-books-total">${(()=>{const known=r.map(x=>Number(x.book.pages)).filter(n=>n>0);return known.length?Math.round(known.reduce((a,b)=>a+b,0)/known.length):'—'})()}</div><strong>Avg. Pages</strong></div></div>${(()=>{const missing=new Set(r.filter(x=>!known(x.book.pages)||Number(x.book.pages)<=0).map(x=>x.book.id)).size;return missing?'<small class="year-books-warning">'+missing+' Book'+(missing===1?'':'s')+' Without Page Count!</small>':''})()}</section><section class="card"><h3>Genres Read</h3>${genrePie(r)}</section><section class="card"><h3>Monthly Reading</h3><div class="month-bars">${months.map((n,i)=>`<div title="${new Date(2020,i,1).toLocaleString('en',{month:'long'})}"><b>${n}</b><i style="height:${n*54/Math.max(1,...months)}px"></i>${'JFMAMJJASOND'[i]}</div>`).join('')}</div></section><section class="card"><h3>Completed Books</h3>${r.slice().sort((a,b)=>b.finished.localeCompare(a.finished)).map(x=>bookRow(x.book,x.finished)).join('')||'<p class="muted">Nothing recorded yet.</p>'}</section>`;$('#goalSlot').innerHTML=`<form id="annualForm" class="row"><input id="bookGoal" type="number" min="1" max="10000" required value="${g||''}"><button data-confirm-action>Save</button></form>`;
+function goals(){yearNow=new Date().getFullYear();if(typeof freeMobile==='function'&&freeMobile())return freeGoals();const years=[...new Set([...Array.from({length:11},(_,i)=>yearNow+i),...Object.keys(settings.goals).map(Number),...books.flatMap(b=>(b.readings||[]).filter(r=>r.finished).map(r=>Number(r.finished.slice(0,4))))])].filter(Number.isFinite).sort((a,b)=>b-a);$('#app').innerHTML=`<h2 class="ttc-compact-page-heading">My Goals</h2><div class="card goal-card"><h3>Library Milestone</h3><label>Physical Library Goal</label><form id="ownershipForm" class="row"><input style="flex:1" type="number" min="1" max="100000" required value="${settings.ownershipGoal}"><button data-confirm-action>Save</button></form><div class="stat">${physical().length} / ${settings.ownershipGoal}</div>${bar(physical().length,settings.ownershipGoal,'goal')}${goalStats(physical().length,settings.ownershipGoal)}</div><div class="card goal-card"><h3>Annual Reading Challenge</h3><div class="goal-controls"><label for="year">Select Year</label><label for="bookGoal">Book Goal</label><select id="year">${years.map(y=>`<option ${y===yearNow?'selected':''}>${y}</option>`).join('')}</select><div id="goalSlot"></div></div><div id="goalContent"></div></div><div id="goalReports"></div>`;if(typeof bindGoalDirtyState==='function')bindGoalDirtyState($('#ownershipForm'),settings.ownershipGoal);if($('#ownershipForm'))$('#ownershipForm').onsubmit=async e=>{e.preventDefault();const old=settings.ownershipGoal;settings.ownershipGoal=Number(e.target.querySelector('input').value);if(await commit())toast('Goal updated','success');else settings.ownershipGoal=old};function update(){const y=Number($('#year').value),r=completions(y),g=goal(y),months=Array(12).fill(0);r.forEach(x=>months[Number(x.finished.slice(5,7))-1]++);const elapsed=y===yearNow?(Date.now()-new Date(y,0,1))/(new Date(y+1,0,1)-new Date(y,0,1)):y<yearNow?1:0,expected=Math.floor(g*elapsed);$('#goalContent').innerHTML=`<div class="stat" style="margin-top:15px">${g?r.length+' / '+g:r.length+' completed · No goal recorded'}</div>${g?bar(r.length,g,'goal'):''}${g?goalStats(r.length,g,y):'<p class="muted">'+(y<yearNow?'Year Complete · No Goal Recorded':'Set Your Reading Goal')+'</p>'}`;$('#goalReports').innerHTML=`<section class="year-books card"><h3>${y} Year In Books</h3><div class="year-books-grid"><div><div class="year-books-total">${r.length.toLocaleString()}</div><strong>Completed</strong></div><div><div class="year-books-total">${r.filter(x=>media(x.book)!=='audio').reduce((s,x)=>s+(Number(x.book.pages)||0),0).toLocaleString()}</div><strong>Pages Read</strong></div><div><div class="year-books-total">${(()=>{const known=r.filter(x=>media(x.book)!=='audio').map(x=>Number(x.book.pages)).filter(n=>n>0);return known.length?Math.round(known.reduce((a,b)=>a+b,0)/known.length):'—'})()}</div><strong>Avg. Pages</strong></div></div>${(()=>{const missing=new Set(r.filter(x=>media(x.book)!=='audio'&&(!known(x.book.pages)||Number(x.book.pages)<=0)).map(x=>x.book.id)).size;return missing?'<small class="year-books-warning">'+missing+' Book'+(missing===1?'':'s')+' Without Page Count!</small>':''})()}</section><section class="card"><h3>Genres Read</h3>${genrePie(r)}</section><section class="card"><h3>Monthly Reading</h3><div class="month-bars">${months.map((n,i)=>`<div title="${new Date(2020,i,1).toLocaleString('en',{month:'long'})}"><b>${n}</b><i style="height:${n*54/Math.max(1,...months)}px"></i>${'JFMAMJJASOND'[i]}</div>`).join('')}</div></section><section class="card"><h3>Completed Books</h3>${r.slice().sort((a,b)=>b.finished.localeCompare(a.finished)).map(x=>bookRow(x.book,x.finished)).join('')||'<p class="muted">Nothing recorded yet.</p>'}</section>`;$('#goalSlot').innerHTML=`<form id="annualForm" class="row"><input id="bookGoal" type="number" min="1" max="10000" required value="${g||''}"><button data-confirm-action>Save</button></form>`;
 if(typeof bindGoalDirtyState==='function')bindGoalDirtyState($('#annualForm'),g);$('#annualForm').onsubmit=async e=>{e.preventDefault();if(y<yearNow&&!confirm('Change the recorded reading goal for '+y+'?'))return;const old=clone(settings.goals);settings.goals[y]=Number(e.target.querySelector('input').value);if(await commit()){if($('#year')){$('#year').value=String(y);update()}toast('Reading goal updated','success')}else settings.goals=old}}if($('#year')){$('#year').onchange=update;update()}if(typeof readingPanel==='function')readingPanel()}
 function downloadFile(name,data,type){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 async function exportLibraryFile(button,name,type,createData){
@@ -3688,7 +3805,7 @@ const transferFields=[
  'borrowedSource','returnDueDate','returnDueZone','genre','genres','publisher','published',
  'pages','series','volume','edition','language','acquired','condition','signed','firstEdition',
  'arc','cover','coverX','coverY','coverZoom','catalogCoverFrame','shelf','price','priority',
- 'currentPage','status','rating','readings','quotes','notes','digitalPlatform','asin','narrator','durationMinutes'
+ 'currentPage','status','rating','readings','quotes','notes','digitalPlatform','asin','narrator','durationMinutes','listeningMinutes','listeningPercent'
 ];
 function transferBook(local,remote,keys){
  const next=remote?clone(remote):{id:local.id,added:local.added||new Date().toISOString()};
@@ -4199,7 +4316,7 @@ function libraryCsv(rows,basic=false){
   'tbr','wishlist','status','rating','shelf','notes','signed','firstEdition','arc','price',
   'signatureType','signedBy','signedDate','signingEvent','signatureNotes','retailValue',
   'marketValue','replacementValue','valuationSource','valuationDate','valuationNotes',
-  'digitalPlatform','asin','narrator','durationMinutes','volume','edition','condition',
+  'digitalPlatform','asin','narrator','durationMinutes','listeningMinutes','listeningPercent','volume','edition','condition',
   'language','acquired','bookClub','borrowed','borrowedSource','returnDueDate','priority',
   'currentPage','quotes','added','noISBN','boxedSet','started','finished',
  ].filter(key=>!basic||!premiumBookKeys.includes(key));
@@ -6266,7 +6383,7 @@ function quickReview(b,catalog=false){if(freeMobile())return alert('Rapid Scan r
   b.cover=url;if(frame)b.catalogCoverFrame=frame;else delete b.catalogCoverFrame;preview.innerHTML=cover(b,true,{preview:true});
  });
  $('#quickBoxSet').onclick=()=>editSeriesSet('',b);$('#quickEdit').onclick=()=>editBook(null,{...b,format:$('#quickFormat').value,owned:$('#quickOwned').checked,signed:$('#quickSigned').checked,arc:$('#quickArc').checked},false,catalog);$('#quickSave').hidden=!rapidActive;
- $('#quickSkip').onclick=()=>{if(rapidActive)nextRapidScan();else closeModal()};const saveQuick=async(finish)=>{if(cloudBusy)return;const buttons=[$('#quickSave'),$('#quickFinish'),$('#quickEdit'),$('#quickSkip')];buttons.forEach(btn=>btn.disabled=true);if(!$('#quickOwned').checked&&!confirm('Save without an ownership collection?')){buttons.forEach(btn=>btn.disabled=false);return}if(duplicate&&!confirm('Save another copy of this ISBN?')){buttons.forEach(btn=>btn.disabled=false);return}const old=books;books=[...books,{...b,id:uid(),format:$('#quickFormat').value,signed:$('#quickSigned').checked,arc:$('#quickArc').checked,owned:$('#quickOwned').checked,tbr:false,wishlist:false,status:'Not started',rating:0,readings:[],language:b.language||'English',added:new Date().toISOString(),acquired:''}];if(await commit()){rapid.added++;rapidSummary();if(finish){closeModal();toast(bookSavedMessage(),'success');endRapid();if(tab==='add'&&$('#lookupResults'))$('#lookupResults').replaceChildren()}else if(rapidActive&&tab==='add'){toast(bookSavedMessage(),'success');nextRapidScan()}else{closeModal();toast(bookSavedMessage(),'success')}}else{books=old;buttons.forEach(btn=>btn.disabled=false)}};$('#quickSave').onclick=()=>saveQuick(false);$('#quickFinish').onclick=()=>saveQuick(true)}
+ $('#quickSkip').onclick=()=>{if(rapidActive)nextRapidScan();else closeModal()};const saveQuick=async(finish)=>{if(cloudBusy)return;const buttons=[$('#quickSave'),$('#quickFinish'),$('#quickEdit'),$('#quickSkip')];buttons.forEach(btn=>btn.disabled=true);if(!$('#quickOwned').checked&&!confirm('Save without an ownership collection?')){buttons.forEach(btn=>btn.disabled=false);return}if(duplicate&&!confirm('Save another copy of this ISBN?')){buttons.forEach(btn=>btn.disabled=false);return}const old=books;books=[...books,formatSpecificBook({...b,id:uid(),format:$('#quickFormat').value,signed:$('#quickSigned').checked,arc:$('#quickArc').checked,owned:$('#quickOwned').checked,tbr:false,wishlist:false,status:'Not started',rating:0,readings:[],language:b.language||'English',added:new Date().toISOString(),acquired:''})];if(await commit()){rapid.added++;rapidSummary();if(finish){closeModal();toast(bookSavedMessage(),'success');endRapid();if(tab==='add'&&$('#lookupResults'))$('#lookupResults').replaceChildren()}else if(rapidActive&&tab==='add'){toast(bookSavedMessage(),'success');nextRapidScan()}else{closeModal();toast(bookSavedMessage(),'success')}}else{books=old;buttons.forEach(btn=>btn.disabled=false)}};$('#quickSave').onclick=()=>saveQuick(false);$('#quickFinish').onclick=()=>saveQuick(true)}
 let moreTab='account',healthScope='all',healthCategory='all',healthField='',healthOnlyMissing=false,healthPage=0,healthScroll=false;
 function openCustomizeHome(){if(freeMobile())return alert('Custom Home layouts require Premium.');openMore('profile');requestAnimationFrame(()=>requestAnimationFrame(()=>{if(moreTab!=='profile')return;const heading=[...document.querySelectorAll('#app h3,#app h4')].find(h=>h.textContent.trim()==='Customize Home'&&!h.closest('[hidden]')),target=heading?.closest('.profile-edit-section')||heading;if(!target)return;const root=ttcScrollRoot(),native=root!==document.scrollingElement,rail=document.querySelector('.more-rail'),offset=(native?root.getBoundingClientRect().top:document.querySelector('body>header').getBoundingClientRect().bottom)+(rail?.getBoundingClientRect().height||0)+6;const top=Math.max(0,Math.min(root.scrollHeight-root.clientHeight,root.scrollTop+target.getBoundingClientRect().top-offset));root.scrollTo({top,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}))}
 function openMore(t){if(t==='health'&&globalThis.TTCCollectionIntelligence?.open)return globalThis.TTCCollectionIntelligence.open();go('more',t)}
@@ -6336,7 +6453,7 @@ const verify=$('#healthVerify'),suggestions=$('#healthSuggestions'),attempted=ne
 function drawSuggestions(){
  if(!reviewDialog?.open||!d.isConnected){if(reviewDialog?.open){reviewDialog.close();reviewDialog.remove();reviewDialog=null}return}
  const listNode=reviewDialog.querySelector('[data-review-list]'),counts=reviewDialog.querySelector('[data-review-counts]'),status=reviewDialog.querySelector('[data-review-status]');
- const changes=[];for(const b of list()){const e=healthEvidence(b);if(!e)continue;for(const [k,value] of Object.entries(e.values)){if(k==='isbn'&&isbnNotIssued(b)||!catalogFieldPresent(value)||String(b[k]??'').trim().toLowerCase()===String(value).trim().toLowerCase())continue;const key=JSON.stringify([b.id,k,String(b[k]??''),String(value)]);if((settings.metadataDismissals||[]).includes(key)||sessionDeferred.has(key))continue;changes.push({b,k,value,old:b[k],source:e.sources[k],key,edition:e.edition})}}
+ const changes=[];for(const b of list()){const e=healthEvidence(b);if(!e)continue;for(const [k,value] of Object.entries(e.values)){if(k==='pages'&&media(b)==='audio')continue;if(k==='isbn'&&isbnNotIssued(b)||!catalogFieldPresent(value)||String(b[k]??'').trim().toLowerCase()===String(value).trim().toLowerCase())continue;const key=JSON.stringify([b.id,k,String(b[k]??''),String(value)]);if((settings.metadataDismissals||[]).includes(key)||sessionDeferred.has(key))continue;changes.push({b,k,value,old:b[k],source:e.sources[k],key,edition:e.edition})}}
  counts.innerHTML=[['Pending',changes.length],['Accepted',reviewCounts.accepted],['Removed',reviewCounts.removed],['Deferred',reviewCounts.deferred]].map(([l,n])=>'<div><strong>'+n+'</strong><small>'+l+'</small></div>').join('');
  const labels=Object.fromEntries(fields.map(([k,l])=>[k,l]));Object.assign(labels,{boxedSet:'Boxed Set',format:'Format',pages:'Page Count',published:'Publication Date',genre:'Genre',volume:'Volume'});
  const valueText=x=>x===undefined||x===null||String(x).trim()===''?'Not Entered':String(x);
@@ -6347,7 +6464,7 @@ function drawSuggestions(){
  if(!changes.length)listNode.innerHTML='<p class="muted">'+(verifying?'Checking Books…':'No Pending Suggestions')+'</p>';
  function confirmSuggestion(c,accept,field){
   if(reviewBusy||!reviewDialog?.open)return;const confirmation=document.createElement('dialog');confirmation.className='ttc-metadata-confirm';confirmation.innerHTML='<div class="ttc-meta-confirm-content"><h2>'+ (accept?'Are You Sure You Want To Make This Change?':'Do You Want To Remove This Suggestion?')+'</h2><strong>'+esc(c.b.title)+'</strong><small>'+esc(c.b.author||'')+'</small><h4>'+esc(field)+'</h4>'+(accept?'<div class="ttc-meta-comparison"><div><small>Current Value</small><s class="ttc-meta-old">'+esc(valueText(c.old))+'</s></div><span aria-hidden="true" class="ttc-meta-arrow">→</span><div><small>Replacement Value</small><strong class="ttc-meta-new">'+esc(valueText(c.value))+'</strong></div></div>':'<p>Current Value: '+esc(valueText(c.old))+'</p><p>Suggestion: '+esc(valueText(c.value))+'</p><p>Your existing book information will remain unchanged.</p>')+'</div><div class="ttc-meta-confirm-actions"><button type="button" data-yes '+(accept?'data-confirm-action':'data-destructive-action')+'>Yes</button>'+(accept?'<button type="button" class="danger" data-cancel>No</button>':'<button type="button" class="secondary" data-later>Remind Me Later</button><button type="button" class="secondary" data-cancel>Cancel</button>')+'</div>';document.body.append(confirmation);confirmation.showModal();const close=()=>{confirmation.close();confirmation.remove()};confirmation.oncancel=e=>{e.preventDefault();if(!reviewBusy)close()};confirmation.querySelector('[data-cancel]').onclick=close;confirmation.querySelector('[data-later]')?.addEventListener('click',()=>{sessionDeferred.add(c.key);reviewCounts.deferred++;close();drawSuggestions()});
-  confirmation.querySelector('[data-yes]').onclick=async()=>{if(reviewBusy||cloudBusy||!cloudUser?.uid)return;const owner=cloudUser.uid,latest=books.find(b=>b.id===c.b.id);if(!latest||!equalCanonical(latest[c.k],c.old)||healthEvidenceKey(latest)!==healthEvidenceKey(c.b)){close();status.textContent='The Book Changed. Review The Updated Suggestion.';drawSuggestions();return}reviewBusy=true;confirmation.querySelectorAll('button').forEach(x=>x.disabled=true);const previous=books,previousSettings=clone(settings);try{if(accept){const next={...latest,[c.k]:c.value};if(c.k==='genre'){delete next.genres;next.genreManual=false}if(['series','boxedSet','volume'].includes(c.k)){const nextSets=syncBookSetDraft(next,latest);if(nextSets)settings.seriesSets=nextSets}books=books.map(b=>b.id===next.id?next:b)}else settings.metadataDismissals=[...new Set([...(settings.metadataDismissals||[]),c.key])].slice(-3000);if(!await commit({refreshView:false}))throw Error('Save Was Not Completed');if(cloudUser?.uid!==owner){close();return}reviewCounts[accept?'accepted':'removed']++;close();status.textContent=accept?'Changes Saved Successfully':'Suggestion Removed — Book Information Unchanged';draw();drawSuggestions()}catch(e){if(cloudUser?.uid===owner){books=previous;settings=previousSettings;status.textContent=e.message||'Save Was Not Completed'}close()}finally{reviewBusy=false}};
+  confirmation.querySelector('[data-yes]').onclick=async()=>{if(reviewBusy||cloudBusy||!cloudUser?.uid)return;const owner=cloudUser.uid,latest=books.find(b=>b.id===c.b.id);if(!latest||!equalCanonical(latest[c.k],c.old)||healthEvidenceKey(latest)!==healthEvidenceKey(c.b)){close();status.textContent='The Book Changed. Review The Updated Suggestion.';drawSuggestions();return}reviewBusy=true;confirmation.querySelectorAll('button').forEach(x=>x.disabled=true);const previous=books,previousSettings=clone(settings);try{if(accept){const next={...latest,[c.k]:c.value};if(c.k==='format')formatSpecificBook(next);if(c.k==='genre'){delete next.genres;next.genreManual=false}if(['series','boxedSet','volume'].includes(c.k)){const nextSets=syncBookSetDraft(next,latest);if(nextSets)settings.seriesSets=nextSets}books=books.map(b=>b.id===next.id?next:b)}else settings.metadataDismissals=[...new Set([...(settings.metadataDismissals||[]),c.key])].slice(-3000);if(!await commit({refreshView:false}))throw Error('Save Was Not Completed');if(cloudUser?.uid!==owner){close();return}reviewCounts[accept?'accepted':'removed']++;close();status.textContent=accept?'Changes Saved Successfully':'Suggestion Removed — Book Information Unchanged';draw();drawSuggestions()}catch(e){if(cloudUser?.uid===owner){books=previous;settings=previousSettings;status.textContent=e.message||'Save Was Not Completed'}close()}finally{reviewBusy=false}};
  }
 }
 let reviewDialog=null,reviewBusy=false,reviewCounts={accepted:0,removed:0,deferred:0},sessionDeferred=new Set();
@@ -6799,7 +6916,7 @@ function parseGoodreadsCSV(text){const rows=[];let row=[],field='',quoted=false;
 function grDate(s){const m=String(s||'').match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);if(!m)return '';const date=m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');const d=new Date(date+'T00:00:00Z');return !isNaN(d)&&d.toISOString().slice(0,10)===date?date:''}
 function grFormat(s){s=String(s||'').trim();if(/kindle/i.test(s))return 'Kindle eBook';if(/ebook|e-book|nook/i.test(s))return 'eBook';if(/audio|audible/i.test(s))return 'Audiobook';if(/mass market/i.test(s))return 'Mass market paperback';if(/paperback/i.test(s))return 'Paperback';if(/hardcover/i.test(s))return 'Hardcover';if(/library binding|spiral|boxed set/i.test(s))return 'Other';return ''}
 function grOwned(r,shelf){return Number(r['Owned Copies'])>0||String(r.Bookshelves||'').split(',').some(s=>s.trim().toLowerCase()===shelf.toLowerCase()&&shelf!=='')}
-function grRecord(r,o){const key=String(r['Book Id']).trim(),title=r.Title.trim();if(!/^\d+$/.test(key)||!title)return null;const raw=[r.ISBN13,r.ISBN].map(v=>cleanISBN(String(v||'').replace(/^="|"$|^'/g,''))).find(v=>validISBN(v));const format=grFormat(r.Binding),ownedSource=grOwned(r,o.shelf),unknown=ownedSource&&!format,owned=ownedSource&&!!format;const shelf=r['Exclusive Shelf'],status=({read:'Finished','currently-reading':'Reading','did-not-finish':'Did not finish'})[shelf]||'Not started',date=grDate(r['Date Read']),added=grDate(r['Date Added']);const b={id:'goodreads-'+key,goodreadsId:key,title,author:r.Author.trim(),additionalAuthors:r['Additional Authors']||'',isbn:raw?normISBN(raw):'',publisher:r.Publisher||'',published:r['Year Published']||'',originalPublicationYear:r['Original Publication Year']||'',pages:Number(r['Number of Pages'])>0?Number(r['Number of Pages']):'',format,goodreadsBinding:r.Binding||'',goodreadsShelves:r.Bookshelves||'',goodreadsExclusiveShelf:shelf,goodreadsOwnedCopies:Math.max(0,Number(r['Owned Copies'])||0),goodreadsOwned:ownedSource,goodreadsOwnershipReview:unknown,owned,tbr:shelf==='to-read',wishlist:false,status,rating:o.ratings?Math.min(5,Math.max(0,Number(r['My Rating'])||0)):0,readings:o.history&&date?[{started:'',finished:date,note:''}]:[],added:added?added+'T00:00:00.000Z':'',cover:''};if(o.history)b.goodreadsReadCount=Math.max(0,Number(r['Read Count'])||0);if(o.reviews){b.notes=[r['My Review'],r['Private Notes']].filter(Boolean).join('\n\n');b.goodreadsReview=r['My Review']||'';b.goodreadsPrivateNotes=r['Private Notes']||''}return b}
+function grRecord(r,o){const key=String(r['Book Id']).trim(),title=r.Title.trim();if(!/^\d+$/.test(key)||!title)return null;const raw=[r.ISBN13,r.ISBN].map(v=>cleanISBN(String(v||'').replace(/^="|"$|^'/g,''))).find(v=>validISBN(v));const format=grFormat(r.Binding),ownedSource=grOwned(r,o.shelf),unknown=ownedSource&&!format,owned=ownedSource&&!!format;const shelf=r['Exclusive Shelf'],status=({read:'Finished','currently-reading':'Reading','did-not-finish':'Did not finish'})[shelf]||'Not started',date=grDate(r['Date Read']),added=grDate(r['Date Added']);const b={id:'goodreads-'+key,goodreadsId:key,title,author:r.Author.trim(),additionalAuthors:r['Additional Authors']||'',isbn:raw?normISBN(raw):'',publisher:r.Publisher||'',published:r['Year Published']||'',originalPublicationYear:r['Original Publication Year']||'',pages:format!=='Audiobook'&&Number(r['Number of Pages'])>0?Number(r['Number of Pages']):'',format,goodreadsBinding:r.Binding||'',goodreadsShelves:r.Bookshelves||'',goodreadsExclusiveShelf:shelf,goodreadsOwnedCopies:Math.max(0,Number(r['Owned Copies'])||0),goodreadsOwned:ownedSource,goodreadsOwnershipReview:unknown,owned,tbr:shelf==='to-read',wishlist:false,status,rating:o.ratings?Math.min(5,Math.max(0,Number(r['My Rating'])||0)):0,readings:o.history&&date?[{started:'',finished:date,note:''}]:[],added:added?added+'T00:00:00.000Z':'',cover:''};if(o.history)b.goodreadsReadCount=Math.max(0,Number(r['Read Count'])||0);if(o.reviews){b.notes=[r['My Review'],r['Private Notes']].filter(Boolean).join('\n\n');b.goodreadsReview=r['My Review']||'';b.goodreadsPrivateNotes=r['Private Notes']||''}return b}
 function grIdentity(b){return String(b.title||'').trim().toLowerCase().replace(/\s+/g,' ')+'|'+String(b.author||'').trim().toLowerCase().replace(/\s+/g,' ')}
 function grPlan(rows,existing,o){const byId=new Map(),byISBN=new Map(),byTitle=new Map(),changes=[],stats={added:0,merged:0,skipped:0,conflicts:0,invalid:0,unknown:0};function addIndex(map,key,b){if(!key)return;const set=map.get(key)||new Set();set.add(b.id);map.set(key,set)}const current=new Map(existing.map(b=>[b.id,b]));function index(b){if(b.demo)return;addIndex(byId,b.goodreadsId||(/^goodreads-\d+$/.test(b.id)?b.id.slice(10):''),b);if(validISBN(cleanISBN(b.isbn||'')))addIndex(byISBN,normISBN(b.isbn),b);if(b.title&&b.author)addIndex(byTitle,grIdentity(b),b)}existing.forEach(index);const planned=new Map(),seen=new Set();for(const r of rows){if(o.scope==='owned'&&!grOwned(r,o.shelf)||o.scope==='read'&&r['Exclusive Shelf']!=='read'||o.scope==='tbr'&&r['Exclusive Shelf']!=='to-read')continue;const b=grRecord(r,o);if(!b){stats.invalid++;continue}if(seen.has(b.goodreadsId)){stats.skipped++;continue}seen.add(b.goodreadsId);if(b.goodreadsOwnershipReview)stats.unknown++;let ids=byId.get(b.goodreadsId)||byISBN.get(b.isbn);if(!ids?.size){const candidates=byTitle.get(grIdentity(b));if(candidates?.size){const eligible=[...candidates].filter(id=>{const x=current.get(id);return !x.goodreadsId&&(!x.isbn||!b.isbn||normISBN(x.isbn)===b.isbn)&&(!x.format||!b.format||x.format===b.format)});if(eligible.length)ids=new Set(eligible);else{stats.conflicts++;continue}}}if(ids?.size>1){stats.conflicts++;continue}const id=ids?.values().next().value;if(id){const old=current.get(id);if(o.merge==='skip'||old.goodreadsId&&old.goodreadsId!==b.goodreadsId){stats.skipped++;continue}const next={...old};for(const k of ['goodreadsId','additionalAuthors','isbn','publisher','published','originalPublicationYear','pages','format','goodreadsBinding','goodreadsShelves','goodreadsExclusiveShelf','goodreadsOwnedCopies','goodreadsOwned','goodreadsOwnershipReview','goodreadsReadCount','goodreadsReview','goodreadsPrivateNotes','notes'])if((old[k]===undefined||old[k]===null||old[k]==='')&&b[k]!==undefined&&b[k]!=='')next[k]=b[k];if(!old.rating&&b.rating)next.rating=b.rating;if(o.history&&!(old.readings||[]).length&&b.readings.length)next.readings=b.readings;if(equalCanonical(old,next)){stats.skipped++;continue}planned.set(id,{id,old:planned.get(id)?.old||old,next});current.set(id,next);index(next);stats.merged++}else{if(current.has(b.id)){stats.conflicts++;continue}current.set(b.id,b);index(b);planned.set(b.id,{id:b.id,next:b});stats.added++}}return {changes:[...planned.values()],stats}}
 const importSources={
@@ -6827,7 +6944,7 @@ function importedBook(row,o){
  const status= /^(read|finished|completed)$/.test(state)?'Finished':/^(currently.reading|reading|in.progress)$/.test(state)?'Reading':/^(did.not.finish|dnf|abandoned)$/.test(state)?'Did not finish':'Not started';
  const tbr=/^(to.read|tbr|unread|want.to.read)$/.test(state),rating=Number(get('starrating','rating','myrating'))||0;
  const pages=Number(get('pages','numberofpages','pagecount'))||0,added=grDate(get('dateadded','added','entrydate'));
- const b={title,author,isbn:raw?normISBN(raw):'',format,publisher:get('publisher','publication'),published:get('publicationdate','yearpublished','date','publicationyear'),pages:pages>0?pages:'',genre:get('genre','genres'),series:get('series'),owned:o.owned&&!!format,tbr,wishlist:o.source==='librarything'&&/wishlist/.test(collection),status,rating:o.ratings?Math.max(0,Math.min(5,Math.round(rating*4)/4)):0,notes:o.reviews?get('review','myreview','notes','comments'):'',readings:[],added:added?added+'T00:00:00.000Z':'',cover:''};
+ const b={title,author,isbn:raw?normISBN(raw):'',format,publisher:get('publisher','publication'),published:get('publicationdate','yearpublished','date','publicationyear'),pages:format!=='Audiobook'&&pages>0?pages:'',genre:get('genre','genres'),series:get('series'),owned:o.owned&&!!format,tbr,wishlist:o.source==='librarything'&&/wishlist/.test(collection),status,rating:o.ratings?Math.max(0,Math.min(5,Math.round(rating*4)/4)):0,notes:o.reviews?get('review','myreview','notes','comments'):'',readings:[],added:added?added+'T00:00:00.000Z':'',cover:''};
  if(o.history){const dates=get('datesread','lastdateread','dateread','finished','datefinished').match(/\b\d{4}[/-]\d{1,2}[/-]\d{1,2}\b/g)||[];const finished=grDate(dates.at(-1));const started=grDate(get('datestarted','started'));if(finished)b.readings=[{started:started&&started<=finished?started:'',finished,note:''}]}
  return b;
 }
@@ -7168,7 +7285,7 @@ function readingDue(day,hour,days,answers){
 function hasLaterReading(list,day){
  return list.some(r=>[r.finished,r.started,...Object.keys(r.daily||{})].some(date=>date>day));
 }
-function readingUpdate(book,day,state,value,note,rating){
+function readingUpdate(book,day,state,value,note,rating,minutes=null){
  const b=clone(book),audio=media(b)==='audio',list=b.readings??=[];
  const same=list.find(r=>r.daily?.[day])||list.find(r=>r.finished===day);
  const open=[...list].reverse().find(r=>!r.finished&&!r.abandoned&&r.started&&r.started<=day);
@@ -7188,10 +7305,14 @@ function readingUpdate(book,day,state,value,note,rating){
   entry={id:uid(),started:day,finished:'',note:''};
   list.splice(next?list.indexOf(next):list.length,0,entry);
  }
- entry.daily={...entry.daily,[day]:{audio,progress:value,state}};
+ entry.daily={...entry.daily,[day]:{audio,progress:value,state,...(audio&&minutes!=null?{minutes}:{})}};
  if(!later&&(!entry.finished||state==='Finished')){
   b.status=state;
   if(value!=='')b[audio?'listeningPercent':'currentPage']=Number(value);
+  if(audio&&minutes!=null){
+   b.listeningMinutes=minutes;
+   if(value==='')delete b.listeningPercent;
+  }else if(audio&&value!=='')delete b.listeningMinutes;
   if(state==='Finished')b.tbr=false;
  }
  if(!hasLaterReading([entry],day)){
@@ -7215,7 +7336,11 @@ function readingPanel(){
  section.querySelector('button').onclick=()=>openReading(today(),true);
  const history=section.querySelector('details');
  for(const [date,items] of [...readingCalendar(books)].sort(([a],[b])=>b.localeCompare(a))){
-  const row=document.createElement('p');row.textContent=date+' · '+[...items].map(b=>b.title).join(', ');history.append(row)
+  const row=document.createElement('p');row.textContent=date+' · '+[...items].map(b=>{
+   const log=b.readings?.find(r=>r.daily?.[date])?.daily[date];
+   const progress=log?.audio?listeningText(b.durationMinutes,log.minutes,log.progress):'';
+   return progress?b.title+' ('+progress+')':b.title;
+  }).join(', ');history.append(row)
  }
  $('#app').append(section)
 }
@@ -7285,17 +7410,20 @@ async function openReading(day,direct=false){
  }
  function progress(book){
   const audio=media(book)==='audio';
-  show('<strong>'+esc(book.title)+'</strong><label>Reading Date<input type="date" required max="'+today()+'" value="'+esc(day)+'"></label><label>'+(audio?'Listening progress (%)':'Current page')+'<input type="number" min="0" '+(audio?'max="100" step="0.1"':'step="1"')+'></label><div class="row daily-actions"></div>');
-  const date=root.querySelector('input[type=date]'),field=root.querySelector('input[type=number]');
+  show('<strong>'+esc(book.title)+'</strong><label>Reading Date<input type="date" required max="'+today()+'" value="'+esc(day)+'"></label>'+(audio?listeningFields():'<label>Current Page<input type="number" min="0" step="1"></label>')+'<div class="row daily-actions"></div>');
+  const date=root.querySelector('input[type=date]'),field=root.querySelector(audio?'[name=listeningPercent]':'input[type=number]');
   const actions=root.querySelector('.daily-actions');
   const currentProgress=audio?book.listeningPercent:book.currentPage;
   let edited=false;
-  field.oninput=()=>{edited=true};
+  const position=audio?bindListening(root,()=>book.durationMinutes,()=>{edited=true}):null;
+  if(!audio)field.oninput=()=>{edited=true};
   date.addEventListener('click',()=>{try{date.showPicker?.()}catch{/* Use the platform date control. */}});
   function selectDay(){
    if(edited)return;
    const selected=date.value,prior=book.readings?.find(r=>r.daily?.[selected])?.daily[selected];
-   field.value=prior?.progress??currentProgress??'';
+   const saved=prior&&prior.audio===audio?prior:null;
+   if(audio)position.load(saved?saved.minutes:book.listeningMinutes,saved?saved.progress:currentProgress);
+   else field.value=saved?.progress??currentProgress??'';
   }
   date.oninput=selectDay;date.onchange=selectDay;selectDay();
   action(audio?'Still Listening':'Still Reading',()=>submit('Reading'),actions);
@@ -7303,10 +7431,10 @@ async function openReading(day,direct=false){
   action('Did Not Finish',()=>submit('Did not finish'),actions);
   function submit(state){
      date.max=today();
-     if(!date.reportValidity()||!field.reportValidity())return;
+     if(!date.reportValidity()||!(audio?position.validate():field.reportValidity()))return;
      day=date.value;
-     const value=field.value;
-     const write=(note='',rating='')=>save('read',book,readingUpdate(book,day,state,value,note,rating));
+     const value=field.value,minutes=position?.read().minutes??null;
+     const write=(note='',rating='')=>save('read',book,readingUpdate(book,day,state,value,note,rating,minutes));
     if(state!=='Finished')return write();
     show('<label>Thoughts and feelings (optional)<textarea></textarea></label><div class="daily-rating"><label>Rating (optional)</label><div data-books></div></div>');
     const text=root.querySelector('textarea'),strip=root.querySelector('[data-books]');

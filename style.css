@@ -1269,3 +1269,13 @@ html:not(.native-app) body:has(#nav:not(:empty)) #app :is(.profile-edit-footer,.
 #app .home-ordering .drop-before{box-shadow:0 -4px var(--gold)}
 #app .home-ordering .drop-after{box-shadow:0 4px var(--gold)}
 .native-app #app .classic-dashboard.home-ordering>.home-order-bar{top:0}
+
+/* The two formats share a form. Inactive controls must stay out of its layout. */
+#bookform :is(.duration-fields,.listening-controls,input,label)[hidden]{display:none!important}
+.listening-controls{display:grid;gap:6px;min-width:0;margin-block:8px}
+.listening-controls [data-total]{display:block;color:var(--muted)}
+.duration-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,138px),1fr));gap:8px;min-width:0}
+.duration-fields .duration-step{display:flex;align-items:center;flex-wrap:nowrap;gap:3px}
+.duration-fields .duration-step button{min-width:30px;padding:7px 5px;margin:0}
+.duration-fields .duration-step input{width:0;min-width:0;flex:1;margin:0;padding:7px 1px;text-align:center;appearance:textfield}
+.duration-step input::-webkit-inner-spin-button,.duration-step input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}

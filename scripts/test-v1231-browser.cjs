@@ -124,7 +124,7 @@ for(const engine of [chromium,webkit]){
  assert.equal(await result.count(),0);
  for(const q of ['sample','   ','Test','']){await search.fill(q);assert.equal(await result.count(),!q.trim()?0:q==='Test'?2:1)}
  await search.fill('Sample');await result.click();
- await page.locator('.daily-body input[type=number]').fill('42');await click('Still Listening');
+ await page.locator('.daily-body [name=listeningPercent]').fill('42');await click('Still Listening');
  assert.equal(await page.evaluate(()=>books[0].listeningPercent),42);
  assert.equal(await page.evaluate(()=>readingCalendar(books).size),1);
  const log=page.locator('.daily-body');

@@ -1,0 +1,77 @@
+const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs');
+(async()=>{
+for(const engine of [chromium,webkit]){
+ const browser=await engine.launch();
+ try{
+ const page=await browser.newPage({viewport:{width:360,height:800}});
+ page.setDefaultTimeout(4000);
+ const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+ await page.route('https://test.invalid/',r=>r.fulfill({contentType:'text/html',body:fs.readFileSync('index.html','utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>|<link[^>]*>/g,'')}));
+ await page.goto('https://test.invalid/');await page.addStyleTag({path:'style.css'});
+ await page.addScriptTag({content:fs.readFileSync('app.js','utf8').split('acknowledgeTestingNotice().then')[0]});
+ await page.evaluate(()=>{
+  document.getElementById('testingNotice').remove();
+  cloudUser={uid:'test'};auth={currentUser:cloudUser};cloudReady=true;webSubscriptionAccess={owner:'test',plan:'annual',paidThroughMs:null};
+  settings=defaults();settings.goals={[yearNow]:20};
+  books=[{id:'a',title:'Sample',author:'Test',format:'Audiobook',status:'Reading',readings:[],owned:true},{id:'b',title:'Other',author:'Test',format:'Paperback',status:'Finished',wishlist:true,readings:[{started:today(),finished:today()}]}];
+  commit=async()=>true;render=()=>goals();goals();
+ });
+ page.on('dialog',async d=>{console.log('dialog',d.message());await d.accept()});
+ page.on('pageerror',e=>console.error(e.stack));
+ const log=page.locator('dialog[open] .daily-body'),form=page.locator('#bookform');
+ const answer=name=>log.getByRole('button',{name,exact:true}).click();
+ const open=async()=>{await page.evaluate(()=>{openReading(today(),true)});await answer('Yes')};
+ const field=name=>page.locator('[name="'+name+'"]');
+ const values=async(...names)=>Promise.all(names.map(n=>field(n).inputValue()));
+ const position=()=>values('listeningHours','listeningMins','listeningPercent');
+ const edit=async()=>{await page.evaluate(()=>{if(modal.open)closeModal();editBook('a',{},true)});await form.waitFor()};
+ const save=async()=>{await form.evaluate(el=>el.requestSubmit());await page.locator('.book-detail-list').waitFor()};
+ const submit=async()=>{await answer('Still Listening');await log.waitFor({state:'detached'})};
+ await open();
+ await field('listeningPercent').fill('50');
+ assert.deepEqual(await position(),['','','50']);
+ await submit();
+ await page.evaluate(()=>{books[0].pages=350;books[0].currentPage=100});
+ await edit();
+ for(const name of ['pages','currentPage'])assert.equal(await field(name).isVisible(),false);
+ await field('narrator').fill('Example Narrator');
+ await field('durationMins').fill('244');await field('durationMins').blur();
+ assert.deepEqual(await values('durationHours','durationMins'),['4','4']);
+ assert.deepEqual(await position(),['2','2','50']);
+ await save();
+ const details=()=>page.locator('.book-detail-list').innerText();
+ assert.match(await details(),/2 hr 2 min · 50%/);assert.match(await details(),/4 hr 4 min/);
+ assert.doesNotMatch(await details(),/Pages|Current Page/);
+ assert.ok(await page.evaluate(()=>!('pages' in books[0])&&!('currentPage' in books[0])));
+ await page.evaluate(()=>closeModal());
+ await open();
+ assert.deepEqual(await position(),['2','2','50']);
+ await field('listeningPercent').fill('25');
+ assert.deepEqual(await position(),['1','1','25']);
+ await field('listeningHours').fill('0');await field('listeningMins').fill('245');
+ await answer('Still Listening');assert.ok(await log.isVisible());
+ await field('listeningMins').fill('122');await field('listeningMins').blur();
+ assert.deepEqual(await position(),['2','2','50']);
+ await submit();
+ assert.deepEqual(await page.evaluate(()=>[books[0].listeningMinutes,books[0].listeningPercent,bookCompletionPercent(books[0])]),[122,50,50]);
+ await open();
+ assert.deepEqual(await position(),['2','2','50']);
+ await field('listeningPercent').fill('75');await submit();
+ assert.ok(await page.evaluate(()=>books[0].listeningMinutes==null&&books[0].listeningPercent===75));
+ await edit();assert.deepEqual(await position(),['3','3','75']);
+ for(const format of ['Paperback','eBook','Kindle eBook']){
+  await field('format').selectOption({label:format});
+  for(const name of ['pages','currentPage'])assert.ok(await field(name).isVisible());
+  for(const name of ['durationHours','durationMins','listeningHours','listeningMins','narrator','listeningPercent'])assert.ok(await field(name).isDisabled()&&!await field(name).isVisible());
+ }
+ await field('pages').fill('240');await field('currentPage').fill('60');await save();
+ assert.doesNotMatch(await details(),/Listening Progress|Narrator|Duration/);
+ assert.ok(await page.evaluate(()=>!('durationMinutes' in books[0])&&!('narrator' in books[0])&&!('listeningPercent' in books[0])&&bookCompletionPercent(books[0])===25));
+ await page.evaluate(()=>closeModal());await open();
+ assert.equal(await log.locator('input[type=number]').count(),1);
+ assert.equal(await log.locator('input[type=number]').inputValue(),'60');
+ assert.deepEqual(errors,[]);
+ console.log('PASS',engine.name(),'duration, time, percent, validation, saved log, detail and format switching');
+ }finally{await browser.close()}
+}
+})().catch(e=>{console.error(e);process.exitCode=1});

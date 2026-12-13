@@ -35,7 +35,7 @@ test('Review stays separate, handles long text literally and restores focus',()=
 test('Reading and listening share a slider with independent bars. Empty selections recover',()=>{
  const {ctx,label,shelf,el}=setup();
  ctx.populateHomeShelves();
- assert.equal(label.textContent,'Currently Reading & Listening');
+ assert.equal(label.textContent,'Currently Reading');
  const badges=ctx.books.map(book=>ctx.bookCollectionPills(book)).join('');
  assert.match(badges,/>Reading<small>72%/);
  assert.match(badges,/>Listening<small>40%/);

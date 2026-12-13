@@ -459,7 +459,7 @@ dialog,.book-dialog,#ios-scroll-shell,#android-scroll-shell{overflow-x:hidden}
 #app .card,dialog form,dialog .card,.reading-date-row>div{min-width:0;max-width:100%;overflow-wrap:anywhere}
 dialog input:not([type=checkbox]):not([type=radio]),dialog select,dialog textarea{box-sizing:border-box;min-inline-size:0;max-inline-size:100%}
 .reading-date-row>div{width:100%;min-inline-size:0;overflow:hidden}
-.reading-date-row input[type=date]{display:block;appearance:none;-webkit-appearance:none;width:100%;min-width:0;min-inline-size:0;max-width:100%;height:44px;box-sizing:border-box;padding-inline:8px}
+.reading-date-row input[type=date]{display:block;appearance:none;-webkit-appearance:none;width:100%;min-width:0;min-inline-size:0;max-width:100%;box-sizing:border-box;padding-inline:8px}
 .reading-date-row input[type=date]::-webkit-date-and-time-value{min-width:0;text-align:left}
 .library-tool-row>button.library-tool-tile{height:100%!important;min-height:84px!important;align-self:stretch;justify-self:stretch;width:100%;padding:6px 3px!important;font-size:13px!important;margin:0!important}
 .library-tool-row{grid-auto-rows:1fr}
@@ -531,7 +531,7 @@ dialog.publication-date-popup[open]{box-sizing:border-box;padding:8px!important;
 
 /* Add/Edit Book: compact multi-select collections and core fields first. */
 .book-collections-dropdown{width:100%;min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
-.book-collections-dropdown>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;list-style:none;cursor:pointer;padding:11px;min-height:44px;font-size:16px}
+.book-collections-dropdown>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;list-style:none;cursor:pointer;padding:7px 11px;min-height:38px;font-size:16px}
 .book-collections-dropdown>summary::-webkit-details-marker{display:none}
 .book-collections-dropdown>summary::after{content:"";flex:0 0 9px;width:9px;height:9px;border-right:2px solid var(--ink);border-bottom:2px solid var(--ink);transform:rotate(45deg);margin:0 3px 5px}
 .book-collections-dropdown[open]>summary::after{transform:rotate(225deg);margin-top:5px;margin-bottom:0}
@@ -701,6 +701,12 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 .home-page-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:max-content;max-width:100%;margin:8px auto 0;gap:8px}
 .home-page-actions>button{width:100%;padding:6px 10px;min-height:36px}
 .book-required-fields,.book-optional-fields{margin:0 0 8px;padding:10px;background:var(--card);border:1px solid var(--line)}
+/* Keep text and scan controls at their usual size. Duration steppers are already compact. */
+:is(#bookform,[data-contributor-form]) :is(input,select,textarea):not([type=checkbox],[type=radio],[type=file],[type=range],[type=hidden],.duration-step input){
+ min-height:40px;padding-block:7px
+}
+#bookform textarea:not([hidden]){display:block}
+#bookform .book-optional-fields>h3{margin-top:12px!important}
 .book-optional-fields .personal-rating-label{text-align:center;display:block;width:100%}
 .book-optional-fields #rating{justify-content:center}
 .connection-identity{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;line-height:1.15}

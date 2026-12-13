@@ -51,6 +51,22 @@ for(const engine of [chromium,webkit]){
   assert.equal(await field('replacementValue').isDisabled(),!valuation);
   assert.equal(await form.locator('[data-insurance-edit]').isVisible(),valuation);
  };
+ // With no ownership-specific fields, Purchase Price sits directly above Reading Journal.
+ const checkEditorSpacing=async()=>{
+  await field('price').focus();
+  for(const [name,heading] of [['price','Reading Journal'],['quotes','Reading History']]){
+   const box=await field(name).boundingBox();
+   const title=await form.getByRole('heading',{name:heading,exact:true}).boundingBox();
+   assert.ok(title.y-(box.y+box.height)>=11,heading+' must be separated from the preceding field');
+  }
+  for(const selector of ['#f-title','#f-isbn','[name=format]','#book-price','#started','#finished','[name=notes]']){
+   const metrics=await form.locator(selector).evaluate(el=>{
+    const style=getComputedStyle(el);
+    return {padding:parseFloat(style.paddingTop),font:parseFloat(style.fontSize),height:el.getBoundingClientRect().height};
+   });
+   assert.ok(metrics.padding<=8&&metrics.font>=16&&metrics.height>=40,selector+' should stay compact and readable '+JSON.stringify(metrics));
+  }
+ };
  const submit=async()=>{await answer('Still Reading');await log.waitFor({state:'detached'})};
  await open();
  await field('listeningPercent').fill('50');
@@ -113,6 +129,7 @@ for(const engine of [chromium,webkit]){
  await field('format').selectOption({label:'Hardcover'});
  await prices(true,true);
  await field('owned').evaluate(el=>el.click());await prices(true,false);
+ await checkEditorSpacing();
  await field('wishlist').evaluate(el=>el.click());await prices(false,false);
  await field('wishlist').evaluate(el=>el.click());await prices(true,false);
  await field('owned').evaluate(el=>el.click());await prices(true,true);
@@ -127,6 +144,8 @@ for(const engine of [chromium,webkit]){
  assert.ok(await page.evaluate(()=>!owned().length&&!physical().length&&books[0].price==='9.99'&&
   !libraryMatches(books[0],{mode:'all',valuation:'valued'})&&!libraryMatches(books[0],{mode:'all',valuation:'missing'})&&
   !libraryCsv(books).includes('Private Shelf')&&!libraryCsv(books).includes('19.99')));
+ await page.evaluate(()=>{closeModal();editBook(null,{format:'Paperback',language:'English'})});
+ await checkEditorSpacing();
  assert.deepEqual(errors,[]);
  console.log('PASS',engine.name(),'Reading Progress updates in both directions before blur, validation, saved log, details and format switching');
  }finally{await browser.close()}

@@ -341,6 +341,7 @@ const readSubscriptionAccess = subscriptionAccessReader(db);
 const scans = require('./free-scan-usage').freeScanUsage({ db, readAccess: readSubscriptionAccess, reject });
 
 const communityCatalog=require('./community-catalog').service({
+ ownerUid:require('./beta-owner').OWNER_UID,accountFor:uid=>getAuth().getUser(uid),
  readAccess:scans.access,
  db,HttpsError,project:()=>process.env.GCLOUD_PROJECT,
  ownerCheck:request=>requireOwner(request,{auth:getAuth(),db,fail:reject})

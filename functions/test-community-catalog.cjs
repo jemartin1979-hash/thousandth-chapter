@@ -96,3 +96,80 @@ test('owner reviews a public starter once, scoped submissions stay private and c
  assert.equal((await catalog.lookup({auth,data:{isbn:first.record.isbn}})).books[0].title,'The Great Gatsby');
  await assert.rejects(review('reject',first.id),{code:'not-found'});
 });
+
+test('automatic catalog publication, private confirmations, delegated review and revocation',async()=>{
+ const data=new Map(),approved=new Set(['owner','trusted','user1','user2','user3','user4','user5','user6']);
+ const snapshot=k=>({id:k.split('/').at(-1),data:()=>k.startsWith('approvedUsers/')?{enabled:approved.has(k.split('/')[1])}:data.get(k)});
+ const doc=k=>({k,get:async()=>snapshot(k),set:async row=>data.set(k,row)});
+ const db={
+  doc,
+  collection:name=>({
+   doc:id=>doc(name+'/'+id),
+   where:(field,op,value)=>{
+    if(op==='in'&&field==='record.isbn')return {get:async()=>({docs:value.filter(id=>data.has(name+'/'+id)).map(id=>snapshot(name+'/'+id))})};
+    const docs=[...data.keys()].filter(k=>k.startsWith(name+'/')&&data.get(k)[field]===value).map(snapshot);
+    return {limit:()=>({get:async()=>({docs})}),count:()=>({get:async()=>({data:()=>({count:docs.length})})})}}
+  }),
+  runTransaction:work=>work({get:ref=>ref.get(),set:({k},v,opts)=>data.set(k,opts?.merge?{...data.get(k),...v}:v),update:({k},v)=>data.set(k,{...data.get(k),...v})})
+ };
+ const catalog=service({db,project:()=>'thousandth-chapter-dev',ownerUid:'owner',
+  accountFor:async uid=>({email:uid+'@example.test',emailVerified:true}),
+  ownerCheck:r=>{if(r.auth?.uid!=='owner')throw Error('owner only')},
+  fetcher:async()=>({ok:false}),readAccess:async()=>({canChangeBooks:true,premiumFeatures:['fullLookup']}),
+  HttpsError:class extends Error{constructor(code,m){super(m);this.code=code}}});
+ const request=(uid,data)=>({auth:{uid,token:{email_verified:true}},data});
+ const review=(uid,action,body={})=>catalog.review(request(uid,{action,...body}));
+ const grant=trusted=>review('owner','setRole',{uid:'trusted',email:'trusted@example.test',trusted});
+ const send=(uid,...editions)=>catalog.proposeOwnBook(request(uid,{editions,trusted:true,owner:true}));
+ const find=async isbn=>(await catalog.lookup(request('user1',{isbn}))).books[0];
+ const book={...privateBook,format:'Paperback',narrator:'private',durationMinutes:90};
+ const check=(uid,...editions)=>catalog.proposeOwnBook(request(uid,{editions,checkOnly:true}));
+ await assert.rejects(catalog.proposeOwnBook({data:{editions:[book]}}),{code:'permission-denied'});
+ await assert.rejects(send('unknown',book),{code:'permission-denied'});
+ await assert.rejects(send('user1',...Array(21).fill(book)),{code:'invalid-argument'});
+ await assert.rejects(review('user1','setRole',{uid:'user1',trusted:true}),/owner only/);
+ await assert.rejects(review('user1','list'),{code:'permission-denied'});
+ assert.deepEqual((await send('user1',book,book)).matches,[null,null]);
+ for(let n=0;n<5;n++)await send('user1',book);
+ await send('user2',{...book,isbn:'0306406152',notes:'other',price:99});
+ await send('user3',book);await send('user4',book);
+ await send('user5',{...book,pages:700});
+ assert.equal(await find(isbn),undefined);
+ const queue=await review('owner','list');
+ assert.equal(queue.items.length,2);assert.equal(queue.items[0].count,4);
+ assert.doesNotMatch(JSON.stringify(queue),/confirmations|user1|private|price|rating|uid|history|narrator/);
+ assert.doesNotMatch(JSON.stringify([...data.values()]),/user1|private|user2|rating|signaturePhoto/);
+ assert.equal((await send('user5',{...book,title:'A BOOK'})).matches[0],isbn);
+ assert.equal((await find(isbn)).pages,123);
+ const before=JSON.stringify([...data]);
+ assert.deepEqual((await check('user1',book,{...book,pages:888},{...book,isbn:'9780980200447'})).matches,[isbn,null,null]);
+ assert.equal(JSON.stringify([...data]),before);
+ assert.equal((await send('user6',{...book,genre:'Personal choice'})).matches[0],isbn);
+ assert.equal((await find(isbn)).genre,undefined);
+ await grant(true);
+ assert.equal((await review('trusted','access')).trusted,true);
+ await assert.rejects(review('trusted','setRole',{uid:'user1',trusted:true}),/owner only/);
+ await assert.rejects(review('trusted','queueStarter'),{code:'permission-denied'});
+ const audio={...book,isbn:'9780141439518',format:'Audiobook',durationMinutes:830,narrator:'A Reader',pages:999};
+ assert.equal((await send('trusted',audio)).matches[0],audio.isbn);
+ const published=await find(audio.isbn);
+ assert.equal(published.narrator,'A Reader');assert.equal(published.durationMinutes,830);assert.equal(published.pages,undefined);
+ assert.equal((await send('trusted',{...audio,title:'Different book'})).matches[0],null);
+ assert.equal((await find(audio.isbn)).title,book.title);
+ const pending={...book,isbn:'9780980200447'};
+ await send('user6',pending);const list=await review('trusted','list');
+ const id=list.items.find(x=>x.record.isbn===pending.isbn).id;
+ await review('trusted','verify',{id});
+ assert.equal((await find(pending.isbn)).isbn,pending.isbn);
+ const refused={...book,isbn:'9781662523298'};
+ await send('user1',refused);
+ const rejectId=(await review('owner','list')).items.find(x=>x.record.isbn===refused.isbn).id;
+ await review('trusted','reject',{id:rejectId});
+ for(const uid of approved)await send(uid,refused);
+ assert.equal(await find(refused.isbn),undefined);
+ await grant(false);
+ await assert.rejects(review('trusted','list'),{code:'permission-denied'});
+ await assert.rejects(review('trusted','verify',{id}),{code:'permission-denied'});
+ assert.equal((await send('trusted',{...book,isbn:'9780061120084'})).matches[0],null);
+ assert.equal(await find('9780061120084'),undefined);
+});

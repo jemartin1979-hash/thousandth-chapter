@@ -16,6 +16,36 @@ for(const engine of [chromium,webkit]){
   books=[{id:'a',title:'Sample',author:'Test',format:'Audiobook',status:'Reading',readings:[],owned:true},{id:'b',title:'Other',author:'Test',format:'Paperback',status:'Finished',wishlist:true,readings:[{started:today(),finished:today()}]}];
   commit=async()=>true;render=()=>goals();goals();
  });
+ const badges=await page.evaluate(()=>{
+  const node=document.createElement('div');document.body.append(node);
+  const labels=['Owned','Physical','Hardcover','Paperback','Mass market paperback','Audiobook','eBook','Kindle eBook','Other','Read','Currently Reading','Borrowed','Book Club','TBR','Wishlist','Lendable'];
+  node.innerHTML=collectionPillRows([...labels.map(l=>[l,true]),['Signed Copy',true,'signed'],['First Edition',true,'first'],['ARC',true,'arc']]);
+  const colors=[...node.querySelectorAll('.pill')].map(p=>getComputedStyle(p).backgroundColor);node.remove();return colors;
+ });
+ assert.equal(new Set(badges.slice(0,-3)).size,badges.length-3);
+ assert.ok(badges.slice(-3).every(c=>c==='rgb(233, 209, 155)'));
+ for(const filled of [false,true]){
+  await page.evaluate(filled=>{
+   if(filled)books[1].insuranceDocuments=[{id:'r1',title:'Test receipt',kind:Object.keys(insuranceDocumentKinds)[0]}];
+   viewBook(filled?'b':'a');
+  },filled);
+  const headers=await page.locator('#modal :is(.insurance-evidence,.reading-history-card,.manual-match-card)>h3').evaluateAll(nodes=>nodes.map(n=>[n.textContent,getComputedStyle(n).borderRadius,getComputedStyle(n).textAlign,getComputedStyle(n).backgroundColor]));
+  assert.deepEqual(headers.map(h=>h[0]),['Private Supporting Records','Reading History','Book Matching']);
+  assert.ok(headers.every(h=>h[1]==='6px'&&h[2]==='center'&&h[3]===headers[0][3]));
+  assert.ok((await page.locator('.insurance-evidence').innerText()).includes(filled?'Test receipt':'No supporting records added.'));
+  assert.equal((await page.locator('.reading-history-card').innerText()).includes('No reading dates recorded.'),!filled);
+  await page.evaluate(()=>modal.close());
+ }
+ for(const framed of [false,true]){
+  await page.evaluate(framed=>{
+   const c=document.createElement('canvas');c.width=300;c.height=600;
+   openBookCoverPreview({title:'Sample',cover:c.toDataURL(),catalogCoverFrame:framed?{x:0,y:0,w:300,h:450,width:300,height:600}:null});
+  },framed);
+  await page.waitForSelector('.book-cover-viewer .cover-wrap[style*="preview-ratio"]');
+  const rect=await page.locator('.book-cover-viewer .cover-wrap').evaluate(el=>[el.offsetWidth,el.offsetHeight,getComputedStyle(el).borderRadius,getComputedStyle(el).overflow]);
+  assert.ok(rect[0]>100&&Math.abs(rect[0]/rect[1]-(framed?2/3:0.5))<0.01&&rect[2]==='6px'&&rect[3]==='hidden',JSON.stringify(rect));
+  await page.locator('.book-photo-dialog [data-cancel]').click();
+ }
  assert.equal(await page.locator('.month-bars i').count(),12);
  assert.ok(await page.locator(".month-bars i").evaluateAll(bars=>bars.every(bar=>bar.offsetHeight===(bar.previousElementSibling.textContent==="0"?2:54))));
  assert.equal(await page.locator('.completed-date').count(),1);

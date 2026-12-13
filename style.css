@@ -866,8 +866,8 @@ dialog.ttc-metadata-review[open]{position:fixed!important;inset:var(--ttc-review
 button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;border-radius:5px;background:transparent;box-shadow:none}
 .cover-preview-button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 .book-cover-viewer{display:grid;place-items:center;padding:8px}
-.book-cover-viewer .cover-wrap{width:100%;max-width:100%}
-.book-cover-viewer .cover-wrap > .cover{display:block;width:100%;height:min(70vh,720px);height:min(70dvh,720px);object-fit:contain}
+.book-cover-viewer .cover-wrap{width:100%;max-width:calc(min(70vh,720px)*var(--preview-ratio,1));max-width:calc(min(70dvh,720px)*var(--preview-ratio,1));min-width:0;border-radius:6px;overflow:hidden}
+.book-cover-viewer .cover-wrap > .cover{display:block;width:100%;height:auto;object-fit:contain;border-radius:6px}
 .book-cover-viewer .cover-wrap > .cover[hidden]{display:none!important}
 
 /* Keep the scan control and ISBN validation mark clear of the allowance. */
@@ -980,10 +980,6 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 .daily-results button{width:100%;text-align:left}
 .daily-actions{position:sticky;bottom:0;background:var(--card);justify-content:center}
 .reading-panel details p{margin:3px 0}
-#goalContent .collection-pill-row:not(.collectible-pill-row) .pill{background:#b9e0b1!important;color:#232030!important}
-#goalContent .collection-pill-row:not(.collectible-pill-row) .pill:nth-child(2){background:#bacefc!important}
-#goalContent .collection-pill-row:not(.collectible-pill-row) .pill:nth-child(3){background:#f6c7db!important}
-#goalContent .collection-pill-row:not(.collectible-pill-row) .pill:nth-child(4){background:#e0c1ff!important}
 #app #testerPlan[hidden]{display:none!important}
 #app .score-panel>.row{justify-content:center!important}
 #app .score-panel #healthVerify{flex:none;width:auto}
@@ -1000,3 +996,7 @@ button.cover-preview-button{display:block;margin:0!important;padding:0;border:0;
 #app .audit-summary{display:flex;justify-content:space-between;flex-wrap:wrap;font-size:.83rem;gap:3px}
 #app .score-panel .check{font-size:.85rem;margin:4px 0}
 #app .archived-library #testerPlan{position:static;display:flex}
+
+.collection-pill-row .pill:not(.collectible-pill){background:var(--book-badge,#dddce7)!important;color:#232030!important}
+dialog[data-book-details] :is(.insurance-evidence,.reading-history-card,.manual-match-card){padding:7px;margin-block:6px}
+dialog[data-book-details] :is(.insurance-evidence,.reading-history-card) p{margin:3px 0;overflow-wrap:anywhere}

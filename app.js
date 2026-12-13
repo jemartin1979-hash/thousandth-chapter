@@ -558,7 +558,6 @@ function bindHomeOrder(root){
  function pointerMove(e){if(drag?.id===e.pointerId&&drag.touchId==null)track(e)}
  function pointerUp(e){if(drag?.id===e.pointerId&&drag.touchId==null)drop()}
  function pointerCancel(e){if(drag?.id===e.pointerId&&drag.touchId==null)end()}
- function lost(e){if(e.target===root&&e.buttons===0)pointerCancel(e)}
  function hide(){if(document.hidden)end()}
  function begin(el,point,id){
   if(!el||drag||saving||!valid())return;
@@ -581,7 +580,8 @@ function bindHomeOrder(root){
  root.addEventListener('pointerdown',e=>{
   if(e.isPrimary&&e.button===0)begin(itemAt(e),e,e.pointerId);
  });
- root.addEventListener('lostpointercapture',lost);
+ // A capture change alone is not a release. The window listeners continue
+ // tracking the original pointer through transient WebView capture changes.
  root.addEventListener('pointerleave',e=>{if(drag?.id===e.pointerId&&!drag.held&&drag.touchId==null)end()});
  // Keep the original touch as the owner, even if a WebView cancels pointer
  // capture when the finger crosses the scroll shell. Normal swipes stay native.

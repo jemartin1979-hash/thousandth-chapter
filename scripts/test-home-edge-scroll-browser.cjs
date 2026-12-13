@@ -24,6 +24,10 @@ async function exercise(browser,platform){
     const shell=document.createElement('div');shell.id=platform+'-scroll-shell';
     app.before(shell);shell.append(app);window.homeScroll=shell;
    }else window.homeScroll=document.scrollingElement;
+   window.dragTrace=[];
+   for(const type of ['pointerdown','pointerup','pointermove','pointercancel','lostpointercapture','blur']){
+    window.addEventListener(type,e=>{dragTrace.push([type,e.pointerId,e.buttons,e.clientY,e.target.className]);if(dragTrace.length>9)dragTrace.shift()});
+   }
    initializePinnedHeader();
    cloudUser={uid:'test'};auth={currentUser:cloudUser};cloudReady=true;
    webSubscriptionAccess={owner:'test',plan:'annual',paidThroughMs:null};
@@ -90,7 +94,7 @@ async function exercise(browser,platform){
   console.log('PASS',platform,'stationary edge hold, reverse, stop, drop, undo, cancel and save with tile, slider and goal');
  }catch(error){
   console.error(platform,await page.evaluate(()=>({scroll:window.homeScroll?.scrollTop,max:window.homeScroll?.scrollHeight-window.homeScroll?.clientHeight,
-   active:document.querySelector('.order-selected')?.className,target:document.querySelector('.drop-before,.drop-after')?.className})));
+   trace:window.dragTrace,active:document.querySelector('.order-selected')?.className,target:document.querySelector('.drop-before,.drop-after')?.className})));
   throw error;
  }finally{await page.close()}
 }

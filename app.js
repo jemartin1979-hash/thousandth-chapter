@@ -9277,7 +9277,7 @@ async function refreshNativePush(){
  if((await plugin.checkPermissions()).receive!=='granted'){await disableNativePush(uid);showPushStatus('Notifications are blocked in your device settings.');return}
  const {token}=await plugin.getToken();await registerPushToken(uid,token);
 }
-const nativePushKinds={sharingChanged:'Your shared library permissions have changed.',test:'This is your test notification.',invitation:'You have a new library connection invitation.',accepted:'A library connection invitation was accepted.',revoked:'Access to a shared library has ended.',disconnected:'A user disconnected from your shared library.',bookAdded:'A list shared with you has new books.',requiredUpdate:'A required update is available for The Thousandth Chapter.',readingGoal:'You reached a reading goal milestone!',collectionGoal:'You reached a physical collection goal milestone!',borrowedDue:'A borrowed book is due today. Open your library to see it.',wishlistMatch:'A book on your wishlist is available in a connected library.',testerRequest:'A verified reader is awaiting beta approval.',loanRequest:'A connected reader requested to borrow a book.',loanChanged:'A borrowing or lending request has been updated.',loanDue:'A connected-library loan is due today.',loanOverdue:'A connected-library loan is overdue.'};
+const nativePushKinds={adminAnnouncement:'An announcement from The Thousandth Chapter.',sharingChanged:'Your shared library permissions have changed.',test:'This is your test notification.',invitation:'You have a new library connection invitation.',accepted:'A library connection invitation was accepted.',revoked:'Access to a shared library has ended.',disconnected:'A user disconnected from your shared library.',bookAdded:'A list shared with you has new books.',requiredUpdate:'A required update is available for The Thousandth Chapter.',readingGoal:'You reached a reading goal milestone!',collectionGoal:'You reached a physical collection goal milestone!',borrowedDue:'A borrowed book is due today. Open your library to see it.',wishlistMatch:'A book on your wishlist is available in a connected library.',testerRequest:'A verified reader is awaiting beta approval.',loanRequest:'A connected reader requested to borrow a book.',loanChanged:'A borrowing or lending request has been updated.',loanDue:'A connected-library loan is due today.',loanOverdue:'A connected-library loan is overdue.'};
 const pushChannelId='ttc_library_alerts';
 function androidLocalNotifications(){return isAndroidNative()?globalThis.Capacitor?.Plugins?.LocalNotifications:null}
 async function prepareAndroidPushChannel(){
@@ -9288,6 +9288,10 @@ let pendingPushDestination=null;
 function normalizePushDestination(value){
  const input=typeof value==='string'?{kind:value}:value||{},kind=input.kind;if(!Object.hasOwn(nativePushKinds,kind))return null;
  const out={kind};for(const k of ['recipientUid','connectionId','bookId','loanId'])if(typeof input[k]==='string'&&/^[A-Za-z0-9_-]{1,150}$/.test(input[k]))out[k]=input[k];
+ if(kind==='adminAnnouncement'){
+  if(!out.recipientUid||!['backup','home','account','library','goals'].includes(input.destination))return null;
+  out.destination=input.destination;if(typeof input.title==='string')out.title=input.title.trim().slice(0,70);
+ }
  if(['lending','borrowing'].includes(input.direction))out.direction=input.direction;if(typeof input.releaseVersion==='string'&&/^\d+\.\d+\.\d+$/.test(input.releaseVersion))out.releaseVersion=input.releaseVersion;
  return out;
 }
@@ -9307,7 +9311,9 @@ function openPushDestination(value,history=false){
  // Never replace an open edit form just because a notification was tapped.
  if(typeof modal!=='undefined'&&modal.open){pendingPushDestination={owner,data,history};modal.addEventListener('close',flushPendingPushDestination,{once:true});return}
  const {kind,connectionId,bookId,loanId,direction}=data;
- if((kind==='bookAdded'||kind==='wishlistMatch')&&connectionId){
+ if(kind==='adminAnnouncement'){
+  if(data.destination==='backup')openMore('backup');else if(data.destination==='account')openMore('account');else go(data.destination);
+ }else if((kind==='bookAdded'||kind==='wishlistMatch')&&connectionId){
   go('library',{source:connectionId,filters:{mode:'all',page:1,notificationTarget:true,...(bookId?{notificationBookId:bookId}:{sort:'recent'})}});
  }else if(['invitation','accepted','revoked','sharingChanged','disconnected','bookAdded'].includes(kind))openMore('sharing');
  else if(kind==='requiredUpdate'){openMore('account');if(typeof findIOSUpdate==='function'&&isIOSNative())findIOSUpdate(true).catch(()=>{})}
@@ -9326,7 +9332,7 @@ async function presentAndroidPush(event){
  const id=Math.floor(Math.random()*2147483646)+1;
  const reported=typeof event.notification?.body==='string'?event.notification.body.slice(0,360):'';
  const digest=kind==='bookAdded'&&/^(?:One book was added to a list|[0-9]{1,9} books were added to lists) shared with you\.$/.test(reported);
- await local.schedule({notifications:[{id,title:'The Thousandth Chapter',body:reported&&(data.recipientUid===uid||digest)?reported:nativePushKinds[kind],channelId:pushChannelId,smallIcon:'ic_ttc_notification',extra:data}]});
+ await local.schedule({notifications:[{id,title:kind==='adminAnnouncement'&&data.title?data.title:'The Thousandth Chapter',body:reported&&(data.recipientUid===uid||digest)?reported:nativePushKinds[kind],channelId:pushChannelId,smallIcon:'ic_ttc_notification',extra:data}]});
 }
 
 async function rememberAlertInstallation(){

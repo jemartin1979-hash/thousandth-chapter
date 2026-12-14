@@ -58,7 +58,16 @@ for(const format of [undefined,null,'','   ']){
 assert.equal(ctx.hasBookFormat({format:'Other'}),true);
 assert.equal(ctx.editionAuditApplies({format:'Audiobook',edition:'  '}),false);
 assert.equal(ctx.editionAuditApplies({format:'Audiobook',edition:'Unabridged'}),true);
-assert.equal(ctx.editionAuditApplies({format:'Paperback'}),true);
+for(const format of ['Paperback','Hardcover','eBook','Kindle eBook','Audiobook','Other']){
+ const copy={format,isbn:'9780306406157',owned:true};
+ assert.equal(ctx.editionAuditApplies(copy),false);
+ assert.equal(ctx.editionAuditApplies(copy,{edition:true,values:{publisher:'Example'}}),false);
+ assert.equal(ctx.editionAuditApplies(copy,{edition:true,values:{edition:'Unknown'}}),false);
+ assert.equal(ctx.editionAuditApplies(copy,{edition:false,values:{edition:'Revised'}}),false);
+ assert.equal(ctx.editionAuditApplies(copy,{editionMatched:true,values:{edition:'Revised'}}),true);
+}
+assert.equal(ctx.editionAuditApplies({format:'Paperback',owned:true,firstEdition:true}),true);
+assert.equal(ctx.editionAuditApplies({format:'Paperback',owned:false,firstEdition:true}),false);
 console.log('PASS: format-aware ISBN and Edition checks, manual exemptions and entered identifiers');
 
 const themeStart=s.indexOf('function readableThemeForeground('),themeEnd=s.indexOf('function applyTheme(',themeStart);

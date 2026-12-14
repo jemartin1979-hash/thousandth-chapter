@@ -134,6 +134,35 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{chromium}=requ
  assert.match(await page.locator('#healthTotals').innerText(),/99% core details complete/);
  assert.equal(await page.locator('#healthTotals .bar i').evaluate(el=>el.style.width),'99%');
  console.log('PASS 545 receipts, no repeat reads for unchanged completed books, cross-device restore, edit/new/defer/partial decisions, outage retry and 99% score');
+ // A specific edition supplied by a matching source can be missing.
+ // Keep the evidence locally without re-fetching or flagging other copies.
+ const editions=page.locator('#healthGroups .audit-row').filter({has:page.getByText('Edition',{exact:true})});
+ assert.equal(await editions.count(),0);
+ await page.evaluate(()=>{
+  books=[makeBook(900),makeBook(901)];
+  researchHealthBook=async book=>{
+   calls.push(book.id);
+   return {values:book.id==='book900'?{edition:'Revised'}:{},sources:{edition:'TTC Catalog'},edition:true};
+  };
+  freshPanel()
+ });
+ assert.deepEqual(await scan(),['book900','book901']);
+ await page.click('[data-review-close]');
+ assert.equal(await editions.locator('.audit-count').textContent(),'1 missing ›');
+ const beforeRestore=await page.evaluate(()=>reads);
+ await page.evaluate(()=>freshPanel());
+ await editions.waitFor();
+ await editions.click();
+ assert.deepEqual(await page.locator('#healthResults [data-book]').evaluateAll(rows=>rows.map(r=>r.dataset.book)),['book900']);
+ assert.equal(await page.evaluate(()=>reads),beforeRestore);
+ assert.deepEqual(await scan(),[]);
+ await row(/^Edition$/).locator('[data-remove]').click();await confirmChange();
+ await page.click('[data-review-close]');
+ assert.equal(await editions.count(),0);
+ assert.deepEqual(await scan(),[]);
+ await page.click('[data-review-close]');
+ assert.equal(await editions.count(),0);
+ console.log('PASS edition evidence is per copy, restored locally, and cleared by a permanent dismissal');
  assert.deepEqual(errors,[]);
  console.log('Metadata merge passed at 360px. Genres, authors, cancellation, rollback, duplicate handling, stale edits, ordinary accept and removal verified.');
  }finally{await browser.close()}

@@ -4055,8 +4055,14 @@ function validBookIdentifier(b){
  const isbn=String(b.isbn??'').trim();
  return (/^[0-9X\s-]+$/i.test(isbn)&&validISBN(cleanISBN(isbn)))||(supportsASIN(b)&&validASIN(b.asin));
 }
-function editionAuditApplies(b){
- return !!String(b.edition??'').trim()||(hasBookFormat(b)&&media(b)!=='audio');
+function editionAuditApplies(b,evidence){
+ // A format, an identifier or a work-level match alone says nothing about
+ // whether the publisher gave this copy a particular edition designation.
+ if(String(b.edition??'').trim())return true;
+ if(b.firstEdition===true&&b.owned===true&&!b.borrowed&&media(b)==='physical')return true;
+ if(evidence?.editionMatched!==true&&evidence?.edition!==true)return false;
+ const value=String(evidence.values?.edition??'').trim();
+ return !!value&&!/^(?:n\/?a|none|unknown|not (?:applicable|available|specified)|[-–—]+)$/i.test(value);
 }
 // No network on page load or while typing. Only a changed ASIN can trigger
 // a lookup on blur. Send the identifier alone and compare edition details locally.
@@ -7866,12 +7872,12 @@ function metadataManifest(owner){
     try{remote.set(key,JSON.parse(raw))}catch{}
    }
    const restored=[];
-   for(const {key,version} of entries){
+   for(const {book,key,version} of entries){
     const row=remote.get(key),local=records.get(key);
     if(!row||row.version!==version||local?.dirty&&local.version===version)continue;
     if(!['complete','pending','later'].includes(row.state)||row.state==='pending'&&!row.evidence?.values)continue;
     if(!local||local.version!==version||local.state!==row.state||local.at!==row.at){
-     const receipt={...row,key,dirty:false};records.set(key,receipt);restored.push(receipt);
+     const receipt={...row,key,bookId:book.id,dirty:false};records.set(key,receipt);restored.push(receipt);
     }
    }
    if(restored.length)await writeLocalBatch(restored);
@@ -7891,8 +7897,8 @@ function metadataManifest(owner){
  async function remember(book,state,evidence,version){
   const key=keys.get(book.id);
   if(!active()||!key)return;
-  const row={key,version:version||await metadataVersion(book),state,at:Date.now(),dirty:cloud};
-  if(state==='pending')row.evidence=evidence;
+  const row={key,bookId:book.id,version:version||await metadataVersion(book),state,at:Date.now(),dirty:cloud};
+  if(state==='pending'||state==='later'&&evidence?.values?.edition)row.evidence=evidence;
   if(active())await put(row)
  }
  let sending=Promise.resolve();
@@ -7909,7 +7915,7 @@ function metadataManifest(owner){
    }
    const sent=[];
    await Promise.all([...groups].map(async ([bucket,rows])=>{
-    const patch=Object.fromEntries(rows.map(({key,dirty,...data})=>[key,JSON.stringify(data)]));
+    const patch=Object.fromEntries(rows.map(({key,bookId,dirty,...data})=>[key,JSON.stringify(data)]));
     await offlineDeadline(sdk.setDoc(sdk.doc(collection(),bucket),patch,{merge:true}));
     for(const row of rows)if(records.get(row.key)===row){row.dirty=false;sent.push(row)}
    }));
@@ -7917,7 +7923,20 @@ function metadataManifest(owner){
   });
   return sending
  }
- return {prepare,remember,sync}
+ // Restore only local, still-applicable edition evidence when opening
+ // Health. No catalog or Firestore access until the reader requests a scan.
+ async function savedEditions(library,live){
+  await loadLocal();
+  const byId=new Map(library.map(b=>[b.id,b])),matches=[];
+  for(const row of records.values()){
+   if(!live())break;
+   if(!row.evidence?.values?.edition)continue;
+   const book=byId.get(row.bookId);
+   if(book&&row.version===await metadataVersion(book))matches.push([book,row.evidence]);
+  }
+  return matches;
+ }
+ return {prepare,remember,sync,savedEditions}
 }
 const metadataReviewFields=['title','author','publisher','published','pages','series','volume','boxedSet','genre','language','edition','format'];
 const healthEvidenceCache=new Map();
@@ -7945,7 +7964,7 @@ async function researchHealthBook(b,fresh=false){
  const evidence={at:Date.now(),values,sources,edition:!!isbn,editionMatched:!!isbn||editionHits.length>0};if(hits.length){if(healthEvidenceCache.size>1000)healthEvidenceCache.delete(healthEvidenceCache.keys().next().value);healthEvidenceCache.set(key,evidence)}return evidence;
 }
 function healthPanel(){const d=document.createElement('div');d.className='card ttc-compact-health';d.innerHTML='<h3>Collection Health</h3><section class="score-panel card"><h3>Collection Score</h3><div id="healthTotals"></div><div class="row"><button id="healthVerify" type="button" class="secondary">View Book Metadata</button></div></section><div id="healthSuggestions"></div><div id="healthGroups"></div><section id="healthResults" aria-live="polite"></section>';$('#app').append(d);const audioOnly=b=>media(b)==='audio',pageBased=b=>hasBookFormat(b)&&!audioOnly(b),digitalOnly=b=>media(b)!=='physical',ownedPhysical=canValueCopy,signedOnly=b=>ownedPhysical(b)&&b.signed===true,seriesAudit=b=>{const current=seriesAuditApplicability(b,seriesState()),v=healthEvidence(b)?.values||{};return {series:current.series||catalogFieldPresent(v.series)||catalogFieldPresent(v.volume),volume:current.volume||catalogFieldPresent(v.volume)}},finishedOnly=b=>b.status==='Finished',valueOnly=b=>ownedPhysical(b)&&(known(b.marketValue)||known(b.replacementValue)),wishOnly=b=>b.wishlist===true,readingOnly=b=>b.status==='Reading',always=()=>true;const T=(k,l,ap=always,optional=true,test=b=>auditText(b,k))=>({k,l,ap,optional,test});const N=(k,l,ap=always,optional=true,test=b=>known(b[k]))=>T(k,l,ap,optional,test);const F=(k,l,ap=always)=>T(k,l,ap,true,b=>typeof b[k]==='boolean');const groups=[
-['Core Bibliographic Details',[T('title','Title',always,false),T('author','Author(s)',always,false),T('format','Format',always,false,hasBookFormat),T('isbn','Valid ISBN or ASIN',identifierAuditApplies,false,validBookIdentifier),T('published','Publication Date',always,false),T('cover','Cover Photo',always,false,b=>auditText(b,'cover')||b.demo===true)]],['Optional Bibliographic Details',[T('publisher','Publisher'),N('pages','Page count',pageBased,true,b=>known(b.pages)&&Number(b.pages)>0),T('genre','Genre / categories'),T('series','Series',b=>seriesAudit(b).series),T('volume','Series volume',b=>seriesAudit(b).volume),T('language','Language'),T('edition','Edition',editionAuditApplies)]],
+['Core Bibliographic Details',[T('title','Title',always,false),T('author','Author(s)',always,false),T('format','Format',always,false,hasBookFormat),T('isbn','Valid ISBN or ASIN',identifierAuditApplies,false,validBookIdentifier),T('published','Publication Date',always,false),T('cover','Cover Photo',always,false,b=>auditText(b,'cover')||b.demo===true)]],['Optional Bibliographic Details',[T('publisher','Publisher'),N('pages','Page count',pageBased,true,b=>known(b.pages)&&Number(b.pages)>0),T('genre','Genre / categories'),T('series','Series',b=>seriesAudit(b).series),T('volume','Series volume',b=>seriesAudit(b).volume),T('language','Language'),T('edition','Edition',b=>editionAuditApplies(b,editionEvidence.get(b)))]],
 ['Ownership & Organization',[T('collections','Collections',always,true,b=>['owned','tbr','wishlist','bookClub','borrowed'].some(k=>b[k]===true)||['Reading','Finished'].includes(b.status)),F('owned','Ownership flag'),F('tbr','To-be-read flag'),F('wishlist','Wishlist flag'),T('shelf','Bookcase / shelf',ownedPhysical),T('acquired','Date acquired',ownsCopy),F('signed','Signed-copy designation',ownedPhysical),F('firstEdition','First-edition designation',ownedPhysical),F('arc','Advance Reader Copy (ARC) designation',ownsCopy)]],
 ['Digital & Audiobook Details',[T('digitalPlatform','Digital platform',digitalOnly),T('narrator','Narrator',audioOnly),N('durationMinutes','Audiobook duration',audioOnly,true,b=>known(b.durationMinutes)&&Number(b.durationMinutes)>0)]],
 ['Signed Copy Details',[T('signatureType','Signature type',signedOnly),T('signedBy','Signed by',signedOnly),T('signedDate','Date signed',signedOnly),T('signingEvent','Signing event / location',signedOnly),T('signatureNotes','Inscription / memories',signedOnly),T('signaturePhoto','Signature photograph',signedOnly)]],
@@ -7961,9 +7980,9 @@ function auditIssueLabel(field){
 }
 function draw(){const all=entries(),base=all.filter(([g])=>g!=='Quality Checks').flatMap(x=>x[1]),core=base.filter(f=>!f.optional),n=core.reduce((a,f)=>a+f.total,0),m=core.reduce((a,f)=>a+f.rows.length,0);$('#healthTotals').innerHTML='<div class="audit-summary"><strong>'+books.length.toLocaleString()+(books.length===1?' book':' books')+' reviewed</strong><span>'+(n?healthPercent(n-m,n)+'% core details complete':'No records to audit')+'</span></div>'+bar(healthPercent(n-m,n),100)+'<div class="stat-lines">'+[['Applicable Core Fields',n],['Complete',n-m],['Missing or invalid',m]].map(([l,c])=>'<div><span>'+l+'</span><strong>'+c+'</strong></div>').join('')+'</div><details class="health-score"><summary>Fields Included In Your Score</summary><div class="stat-lines">'+core.filter(f=>f.total||books.length).map(f=>'<div><span>'+esc(f.l)+'</span><strong>'+(f.total?(f.total-f.rows.length)+' of '+f.total:'Not applicable')+'</strong></div>').join('')+'</div>'+
  (core.some(f=>f.k==='format'&&f.rows.length)?'<p class="muted">Select a format so TTC can check the right details for each book.</p>':'')+
- (books.some(isbnOptionalForFormat)?'<p class="muted">For audiobooks and Kindle eBooks, enter an ISBN or a 10-character ASIN. If neither applies, leave both blank. Edition is optional for audiobooks. ISBN is optional for other Amazon eBooks and older eBooks with an ASIN.</p>':'')+
+ (books.some(isbnOptionalForFormat)?'<p class="muted">For audiobooks and Kindle eBooks, enter an ISBN or a 10-character ASIN. If neither applies, leave both blank. ISBN is optional for other Amazon eBooks and older eBooks with an ASIN.</p>':'')+
  '</details>';const check=document.createElement('label');check.className='check';check.append(missing,' Hide fields with no missing information');d.querySelector('.health-score').before(check);const holder=$('#healthGroups');holder.innerHTML='';for(const [g,fs] of all){if(healthCategory!=='all'&&healthCategory!==g)continue;const visible=fs.filter(f=>(f.total||f.undetermined)&&(!healthOnlyMissing||f.rows.length||f.undetermined));if(!visible.length)continue;const section=document.createElement('div');section.className='audit-group card';section.innerHTML='<h4>'+esc(g)+'</h4>';for(const f of visible){const btn=document.createElement('button');btn.className='audit-row';btn.innerHTML='<span><strong>'+esc(f.l)+'</strong><small>'+(f.optional?'':'Core detail · ')+f.total+' applicable'+(f.undetermined?' · '+f.undetermined+' undetermined':'')+'</small></span><span class="audit-count">'+f.rows.length+' '+auditIssueLabel(f)+' ›</span>';btn.onclick=()=>{healthField=f.k;healthPage=0;results(all,true)};section.append(btn)}holder.append(section)}results(all)}
-const verify=$('#healthVerify'),reviewRows=new Map(),deferredBooks=new Set();
+const verify=$('#healthVerify'),reviewRows=new Map(),deferredBooks=new Set(),editionEvidence=new WeakMap();
 let verifying=false,manifest=null;
 function metadataValues(...values){
  const seen=new Set(),rows=[];
@@ -7992,10 +8011,12 @@ function metadataChanges(b,e){
 }
 async function saveReviewResult(book,evidence,version){
  const changes=metadataChanges(book,evidence);
- const pending={edition:evidence.edition,values:{},sources:{}};
+ const pending={edition:evidence.edition,editionMatched:evidence.editionMatched,values:{},sources:{}};
  for(const change of changes){
   pending.values[change.k]=change.value;pending.sources[change.k]=change.source||'Catalog'
  }
+ if(pending.values.edition)editionEvidence.set(book,pending);
+ else editionEvidence.delete(book);
  if(changes.length)reviewRows.set(book.id,pending);else reviewRows.delete(book.id);
  const state=deferredBooks.has(book.id)?'later':changes.length?'pending':'complete';
  await manifest.remember(book,state,pending,version)
@@ -8037,7 +8058,7 @@ function drawSuggestions(){
    if(reviewBusy||!reviewRows.has(c.b.id))return;
    reviewBusy=true;
    try{
-    await manifest.remember(c.b,'later');
+    await manifest.remember(c.b,'later',reviewRows.get(c.b.id));
     deferredBooks.add(c.b.id);sessionDeferred.add(c.key);reviewCounts.deferred++;
     if(!verifying)await manifest.sync();
     status.textContent='This book will be checked again next time.'
@@ -8106,7 +8127,7 @@ verify.onclick=async()=>{
   for(const {book,prior,version} of entries){
    if(prior?.state==='complete'){skipped++;continue}
    if(prior?.state==='pending'){
-    reviewRows.set(book.id,prior.evidence);skipped++;continue
+    reviewRows.set(book.id,prior.evidence);editionEvidence.set(book,prior.evidence);skipped++;continue
    }
    queue.push({book,version})
   }
@@ -8136,7 +8157,16 @@ verify.onclick=async()=>{
   verifying=false;if(verify.isConnected)verify.disabled=false;drawSuggestions()
  }
 };
-missing.onchange=()=>{healthOnlyMissing=missing.checked;draw()};draw();drawSuggestions()}
+missing.onchange=()=>{healthOnlyMissing=missing.checked;draw()};draw();drawSuggestions();
+if(db&&cloudUser?.uid){
+ const owner=cloudUser.uid,live=()=>!manifest&&d.isConnected&&cloudUser?.uid===owner;
+ metadataManifest(owner).savedEditions(books,live).then(rows=>{
+  if(!live()||!rows.length)return;
+  for(const [book,evidence] of rows)editionEvidence.set(book,evidence);
+  draw();
+ }).catch(()=>{/* Local history is optional for the rest of the audit. */});
+}
+}
 
 // Policy is fetched from development Hosting independently of the installed binary.
 // Beta mode requires every confirmed available update; release mode uses the minimum

@@ -217,8 +217,14 @@ for(const engine of [chromium,webkit]){
  await auditRow('Valid ISBN or ASIN').click();
  const resultIDs=()=>page.locator('#healthResults [data-book]').evaluateAll(els=>els.map(el=>el.dataset.book));
  assert.deepEqual(await resultIDs(),['Print','Invalid']);
+ assert.equal(await auditRow('Edition').locator('.audit-count').textContent(),'0 missing ›');
  await auditRow('Edition').click();
- assert.deepEqual(await resultIDs(),['Print']);
+ assert.deepEqual(await resultIDs(),[]);
+ await review([print,{...print,title:'Special',firstEdition:true},{title:'eBook',format:'eBook'},audio]);
+ await page.locator('[data-v122-picker]').selectOption('audit');
+ assert.equal(await auditRow('Edition').locator('.audit-count').textContent(),'1 missing ›');
+ await auditRow('Edition').click();
+ assert.deepEqual(await resultIDs(),['Special']);
  await review([audio,{title:'Invalid',format:'Audiobook',isbn:'9780306406158'}]);
  assert.equal(await auditRow('Valid ISBN or ASIN').locator('.audit-count').textContent(),'1 invalid ›');
  assert.equal(await auditRow('Edition').count(),0);

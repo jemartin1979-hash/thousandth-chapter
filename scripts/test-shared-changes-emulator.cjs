@@ -57,11 +57,11 @@ async function change(bookId,book){
  const discover=require('../functions-push/discovery').discoveryAlerts({...options,deliverAlert:async a=>alerts.push(a)});
  const wish=db.doc('users/'+guest+'/books/wished');
  await wish.set({wishlist:true,title:'Another Story',author:'Alice'});
- const edit=await change('book-103',{owned:true,title:'Another Story',author:'Alice'});
- await discover.bookEvent(edit);await discover.bookEvent(edit);
+ const wishlistEdit=await change('book-103',{owned:true,title:'Another Story',author:'Alice'});
+ await discover.bookEvent(wishlistEdit);await discover.bookEvent(wishlistEdit);
  assert.deepEqual(alerts.map(x=>x.uid),[guest]);
  await wish.set({wishlist:true,title:'Another Story',author:'Alice',isbn:'9780140328721'});
- await books.doc('book-103').delete();await discover.bookEvent(edit);
+ await books.doc('book-103').delete();await discover.bookEvent(wishlistEdit);
  assert.equal(alerts.length,1,'stale event cannot alert for deleted book');
  await wish.delete();
  console.log('PASS targeted wishlist match and stale event checks');

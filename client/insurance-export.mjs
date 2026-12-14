@@ -31,11 +31,11 @@ export async function createInsurancePdf(report,fontBytes){
   function gap(amount=7){y-=amount;}
   newPage();line(report.libraryName||'My Personal Library',17,accent);line('Prepared '+report.preparedAt,9,muted);
   line(report.summary,10);line('USD. Purchase prices and replacement estimates are separate. Missing estimates are excluded from the total. Estimates are not appraisals; coverage depends on your policy.',8,muted);gap();
-  const columns=[['Title / Author',210],['ISBN / Edition',137],['Condition / Features',135],['Purchase',83],['Replacement',101]];
+  const columns=[['Title / Author',210],['ISBN / Edition',137],['Features',135],['Purchase',83],['Replacement',101]];
   function heading(){if(y<bottom+45)newPage();let x=margin;for(const [label,w]of columns){page.drawRectangle({x,y:y-7,width:w,height:20,color:rgb(.93,.91,.95)});page.drawText(label,{x:x+5,y,font,size:8,color:accent});x+=w;}y-=24;}
   heading();
   for(const book of report.books){
-    const values=[book.title+'\n'+book.author,[book.isbn,book.edition].filter(Boolean).join('\n'),[book.condition,book.features].filter(Boolean).join('\n'),dollars(book.price),dollars(book.replacementValue)];
+    const values=[book.title+'\n'+book.author,[book.isbn,book.edition].filter(Boolean).join('\n'),book.features||'',dollars(book.price),dollars(book.replacementValue)];
     const cells=values.map((value,i)=>wrap(value,8,columns[i][1]-10));let remaining=Math.max(...cells.map(x=>x.length));let offset=0;
     while(remaining>0){if(y<bottom+23){newPage();heading();}const count=Math.min(remaining,Math.max(1,Math.floor((y-bottom-9)/11)));let x=margin;for(let i=0;i<cells.length;i++){for(let j=0;j<count&&offset+j<cells[i].length;j++)page.drawText(cells[i][offset+j],{x:x+5,y:y-j*11,font,size:8,color:ink});x+=columns[i][1];}y-=count*11+7;page.drawLine({start:{x:margin,y:y+9},end:{x:margin+columns.reduce((n,c)=>n+c[1],0),y:y+9},color:rgb(.85,.85,.87),thickness:.5});remaining-=count;offset+=count;}
   }

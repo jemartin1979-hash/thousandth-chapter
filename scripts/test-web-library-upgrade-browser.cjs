@@ -14,7 +14,7 @@ for(const engine of [chromium,webkit]){
      const request=indexedDB.open('thousandth-chapter',version);
      request.onupgradeneeded=()=>{
       const store=request.result.createObjectStore('state');
-      store.put({pending:[{id:'unsynced',title:'Draft',...(version===1?{priority:'old'}:{})}]},'offline-v1:a');
+      store.put({pending:[{id:'unsynced',title:'Draft',condition:'Used',...(version===1?{priority:'old'}:{})}]},'offline-v1:a');
      };
      request.onerror=()=>fail(request.error);
      request.onsuccess=()=>{window.previousDB=request.result;ok()};

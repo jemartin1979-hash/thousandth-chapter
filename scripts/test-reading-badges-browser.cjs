@@ -16,8 +16,8 @@ const html=fs.readFileSync('index.html','utf8').replace(/<script\b[^>]*>[\s\S]*?
    cloudUser={uid:'test'};auth={currentUser:cloudUser};cloudReady=true;
    webSubscriptionAccess={owner:'test',plan:'annual',paidThroughMs:null};
    const copy={owned:true,status:'Reading',author:'Writer',series:'Series',notes:'Note',readings:[]};
-   books=[{...copy,id:'p',title:'Print Example',format:'Paperback',currentPage:42,pages:100},
-          {...copy,id:'a',title:'Audio Example',format:'Audiobook',listeningMinutes:210,durationMinutes:500}];
+   books=[{...copy,id:'p',title:'Print Example',format:'Paperback',currentPage:214,pages:500},
+          {...copy,id:'a',title:'Audio Example',format:'Audiobook',listeningMinutes:214,durationMinutes:500}];
   });
   for(const [width,theme] of [[320,'Lavender'],[390,'Classic'],[768,'Midnight']]){
    await page.setViewportSize({width,height:800});

@@ -3,8 +3,8 @@ const $=s=>document.querySelector(s), esc=x=>String(x??'').replace(/[&<>"']/g,c=
 let yearNow=new Date().getFullYear();const  today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};let db, books=[], settings={ownershipGoal:1000,goals:{},libraryName:"Trista's Personal Library"}, tab='home', listMode='owned', stream=null, scanStop=null;
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
 // The state store did not change. Opening the existing version avoids an
-// exclusive upgrade that an older open tab cannot acknowledge. v1.24.1
-// databases already at v2 were cleaned atomically during that upgrade.
+// exclusive upgrade that an older open tab cannot acknowledge. Both v1
+// and v2 stores may have books saved before Condition was retired.
 function openDB(){
  return new Promise((resolve,reject)=>{
   const request=indexedDB.open('thousandth-chapter');
@@ -13,10 +13,9 @@ function openDB(){
   request.onsuccess=()=>{
    const connection=request.result;
    connection.onversionchange=()=>connection.close();
-   if(connection.version>=2){resolve(connection);return}
    // Keep cleanup and its marker in one transaction, including unopened
    // accounts, pending scans and drafts. Concurrent tabs serialize here.
-   const key='maintenance:book-fields:124';
+   const key='maintenance:book-fields:without-condition';
    try{
     const tx=connection.transaction('state','readwrite'),store=tx.objectStore('state');
     tx.oncomplete=()=>resolve(connection);
@@ -29,7 +28,7 @@ function openDB(){
       const row=cursor.result;
       if(!row){store.put(true,key);return}
       const state=row.value;
-      if(stripStoredBookPriority(row.key,state))row.update(state);
+      if(stripRetiredBookFields(row.key,state))row.update(state);
       row.continue();
      };
     };
@@ -49,8 +48,8 @@ function valueCard(){const a=physical(),v=a.filter(b=>known(b.replacementValue))
 function exportInsurance(){
  if(typeof freeMobile==='function'&&freeMobile())throw Error('Insurance and valuation tools require Premium.');
  if(physical().some(b=>b.demo))return alert('Remove sample books before generating an insurance inventory.');
- const keys=['title','author','isbn','format','edition','condition','signed','firstEdition','arc','shelf','acquired','price','retailValue','marketValue','replacementValue','valuationSource','valuationDate','valuationNotes','Replacement Quote','Valuation History','Supporting Documents'];
- const rows=physical().map(b=>[...keys.slice(0,18).map(k=>b[k]),b.replacementQuote?JSON.stringify(b.replacementQuote):'',JSON.stringify(insuranceValuationHistory(b)),JSON.stringify(insuranceDocuments(b).map(({attachment,...d})=>({...d,attachmentName:attachment?.name||''}))) ]);
+ const keys=['title','author','isbn','format','edition','signed','firstEdition','arc','shelf','acquired','price','retailValue','marketValue','replacementValue','valuationSource','valuationDate','valuationNotes','Replacement Quote','Valuation History','Supporting Documents'];
+ const rows=physical().map(b=>[...keys.slice(0,keys.indexOf('Replacement Quote')).map(k=>b[k]),b.replacementQuote?JSON.stringify(b.replacementQuote):'',JSON.stringify(insuranceValuationHistory(b)),JSON.stringify(insuranceDocuments(b).map(({attachment,...d})=>({...d,attachmentName:attachment?.name||''}))) ]);
  const cell=v=>'"'+(/^[\s]*[=+@-]|^[\t\r\n]/.test(String(v??''))?"'":'')+String(v??'').replace(/"/g,'""')+'"';
  return deliverInsuranceFile('physical-library-insurance.csv',[keys.join(','),...rows.map(row=>row.map(cell).join(','))].join('\r\n'),'text/csv;charset=utf-8');
 }
@@ -91,7 +90,7 @@ function insuranceReportData(rows,libraryName,preparedAt){
  return {libraryName,preparedAt,summary:rows.length+' Physical Books · '+valued.length+' Valued · '+(rows.length-valued.length)+' Missing Estimates · '+money(total(valued,'replacementValue'))+' Estimated Replacement Total',books:rows.map(b=>{
  const documents=insuranceDocuments(b),quote=replacementEvidence(b),history=insuranceValuationHistory(b);
  const details=[b.valuationSource&&'Valuation Source: '+b.valuationSource,b.valuationDate&&'Valuation Date: '+b.valuationDate,b.valuationNotes&&'Valuation Notes: '+b.valuationNotes,b.shelf&&'Shelf: '+b.shelf,b.acquired&&'Acquired: '+b.acquired,b.signedBy&&'Signed By: '+b.signedBy,b.signatureType&&'Signature Type: '+b.signatureType,b.signedDate&&'Date Signed: '+b.signedDate,b.signingEvent&&'Signing Event: '+b.signingEvent,b.signatureNotes&&'Signature Notes: '+b.signatureNotes,quote&&replacementOfferText(quote),...documents.map(d=>[insuranceDocumentKinds[d.kind]+': '+d.title,d.issuer,d.date,known(d.amount)?money(d.amount):'',d.notes,insuranceLink(d.url),d.attachment?.name?'Attached File: '+d.attachment.name:''].filter(Boolean).join(' · ')),...history.map(h=>'Value History · '+(h.recordedAt||'Earlier Value (Save Date Not Recorded)')+' · Replacement '+(known(h.values.replacementValue)?money(h.values.replacementValue):'Not Estimated')+' · Market '+(known(h.values.marketValue)?money(h.values.marketValue):'Not Estimated')+' · Retail '+(known(h.values.retailValue)?money(h.values.retailValue):'Not Entered')+' · '+[h.values.source,h.values.date,h.values.notes].filter(Boolean).join(' · '))].filter(Boolean);
- return {title:String(b.title||'Untitled Book'),author:String(b.author||'Unknown Author'),isbn:String(b.isbn||''),edition:String(b.edition||''),condition:String(b.condition||''),features:[b.signed&&'Signed',b.firstEdition&&'First Edition',b.arc&&'ARC'].filter(Boolean).join(', '),price:known(b.price)?Number(b.price):null,replacementValue:known(b.replacementValue)?Number(b.replacementValue):null,details};})};
+ return {title:String(b.title||'Untitled Book'),author:String(b.author||'Unknown Author'),isbn:String(b.isbn||''),edition:String(b.edition||''),features:[b.signed&&'Signed',b.firstEdition&&'First Edition',b.arc&&'ARC'].filter(Boolean).join(', '),price:known(b.price)?Number(b.price):null,replacementValue:known(b.replacementValue)?Number(b.replacementValue):null,details};})};
 }
 async function deliverInsuranceFile(name,data,type,owner=typeof cloudUser==='undefined'?null:cloudUser?.uid){
  const current=()=>(typeof cloudUser==='undefined'?null:cloudUser?.uid)===owner;
@@ -287,7 +286,7 @@ function bookCompletionPercent(b){
  const audio=media(b)==='audio',timed=audio&&b.listeningMinutes!=null&&b.listeningMinutes!=='';
  const value=timed?b.listeningMinutes:audio?b.listeningPercent:b.currentPage,total=timed?Number(b.durationMinutes):audio?100:Number(b.pages);
  if(value==null||String(value).trim()===''||!Number.isFinite(Number(value))||!Number.isFinite(total)||total<=0||Number(value)<0)return null;
- return Math.max(0,Math.min(100,Math.round(100*Number(value)/total)));
+ return Math.max(0,Math.min(100,Math.floor(100*Number(value)/total)));
 }
 function homeBookProgress(b){
  const pct=bookCompletionPercent(b);
@@ -3013,7 +3012,7 @@ async function startScan(target=null,attempt=0){
  }catch(e){recover(e)}
 }
 const currentReadingService=value=>typeof value==='string'&&/^kindle\s+unlimited$/i.test(value.trim())?'Kindle+':value;
-const fields=[['title','Title'],['author','Author(s)'],['isbn','ISBN'],['publisher','Publisher'],['published','Publication Date'],['pages','Total Pages','number'],['genre','Genre / Categories'],['series','Series'],['volume','Volume'],['language','Language'],['shelf','Bookcase / Shelf'],['acquired','Date Acquired','date'],['edition','Edition'],['condition','Condition']];
+const fields=[['title','Title'],['author','Author(s)'],['isbn','ISBN'],['publisher','Publisher'],['published','Publication Date'],['pages','Total Pages','number'],['genre','Genre / Categories'],['series','Series'],['volume','Volume'],['language','Language'],['shelf','Bookcase / Shelf'],['acquired','Date Acquired','date'],['edition','Edition']];
 function validQuad(q){if(q.length!==4||q.some(p=>!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)))return false;let area=0;for(let i=0;i<4;i++){const a=q[i],b=q[(i+1)%4],c=q[(i+2)%4];if((b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x)<=.0001)return false;area+=a.x*b.y-a.y*b.x}return area>.025}
 function detectCoverQuad(data, width, height) {
   const points = photoEdgeQuad(data, width, height);
@@ -3626,7 +3625,7 @@ function bindTimeFields(box,changed){
 }
 function listeningFields(){
  return '<section class="listening-controls"><strong>Reading Progress</strong>'+durationInputs(null,'listening')+
-  '<label>Percentage (%)<input name="listeningPercent" type="number" inputmode="decimal" min="0" max="100" step="any" placeholder="0–100"></label><small data-total></small></section>';
+  '<label>Percentage (%)<input name="listeningPercent" type="number" inputmode="numeric" min="0" max="100" step="1" placeholder="0–100"></label><small data-total></small></section>';
 }
 // Preserve the entered unit. In particular, reopening a long audiobook must
 // not round an exact minute position through the displayed percentage.
@@ -3634,8 +3633,8 @@ function listeningPosition(total,minutes,percent){
  const t=Number(total),known=Number.isFinite(t)&&t>0;
  const number=x=>x===''||x==null||!Number.isFinite(Number(x))?null:Number(x);
  const m=number(minutes),p=number(percent);
- if(m!==null)return {minutes:m,percent:known?Math.round(m*10000/t)/100:null};
- return {minutes:known&&p!==null?Math.round(t*p/100):null,percent:p};
+ if(m!==null)return {minutes:m,percent:known?Math.floor(100*m/t):null};
+ return {minutes:known&&p!==null?Math.round(t*p/100):null,percent:p===null?null:Math.floor(p)};
 }
 function listeningText(total,minutes,percent){
  const pos=listeningPosition(total,minutes,percent);
@@ -3644,24 +3643,33 @@ function listeningText(total,minutes,percent){
 function bindListening(root,getDuration,changed){
  const section=root.querySelector('.listening-controls'),pct=section.querySelector('[name=listeningPercent]');
  const time=bindTimeFields(section.querySelector('[data-time]'),()=>edit(true));
- let byTime=false;
+ // Retain a legacy fractional position when saving unrelated edits.
+ let byTime=false,originalPercent=null;
+ const percentValue=()=>originalPercent??pct.value;
  function refresh(){
-  const total=getDuration(),pos=listeningPosition(total,byTime?time.read():null,byTime?null:pct.value);
+  const total=getDuration(),pos=listeningPosition(total,byTime?time.read():null,byTime?null:percentValue());
   if(byTime)pct.value=pos.percent??'';
   else time.set(pos.minutes);
   time.error(byTime&&total>0&&pos.minutes>total?'Reading progress exceeds the total duration.':'');
   section.querySelector('[data-total]').textContent=total>0?'Total Duration · '+durationText(total):'Add the total duration to calculate both values.';
  }
- function edit(source){byTime=source;refresh();changed?.()}
+ function edit(source){
+  originalPercent=null;byTime=source;
+  if(!byTime&&pct.value!==''&&pct.valueAsNumber>=0&&pct.valueAsNumber<=100&&!Number.isInteger(pct.valueAsNumber))
+   pct.value=String(Math.floor(pct.valueAsNumber));
+  refresh();changed?.()
+ }
  pct.addEventListener('input',()=>edit(false));
  return {
   refresh,
   load(minutes,percent){
    byTime=minutes!=null&&minutes!=='';
-   time.set(byTime?Number(minutes):null);pct.value=percent??'';refresh();
+   originalPercent=byTime||percent==null||percent===''?null:String(percent);
+   time.set(byTime?Number(minutes):null);
+   pct.value=originalPercent===null?'':Math.floor(Number(originalPercent));refresh();
   },
   validate:()=>time.validate()&&pct.reportValidity(),
-  read:()=>({minutes:byTime?time.read():null,percent:pct.value})
+  read:()=>({minutes:byTime?time.read():null,percent:percentValue()})
  };
 }
 function bindBookFormat(form,book){
@@ -3696,7 +3704,7 @@ function bindBookFormat(form,book){
 // A record can remain in the reading log after the reader gives up a copy.
 // Keep any existing receipts and appraisal history private and inactive.
 const ownershipFields=[
- 'shelf','acquired','condition','signed','firstEdition','arc',
+ 'shelf','acquired','signed','firstEdition','arc',
  'signaturePhoto','signatureType','signedBy','signedDate','signingEvent','signatureNotes'
 ];
 const valuationFields=[
@@ -3732,7 +3740,7 @@ function syncOwnership(form,owned){
   if(el.matches('input,select'))el.disabled=!visible;
   for(const field of el.querySelectorAll('input,select,textarea'))field.disabled=!visible;
  };
- for(const key of ['shelf','acquired','condition','price']){
+ for(const key of ['shelf','acquired','price']){
   const el=form.elements[key],visible=key==='price'?canRecordPrice(copy):owned;
   show(el,visible);show(el.previousElementSibling,visible);
  }
@@ -3741,7 +3749,7 @@ function syncOwnership(form,owned){
  show(form.querySelector('[data-insurance-edit]')?.closest('section'),canValueCopy(copy));
 }
 function formatSpecificBook(book){
- delete book.priority;
+ delete book.priority;delete book.condition;
  const keys=media(book)==='audio'?['pages','currentPage']:['narrator','durationMinutes','listeningMinutes','listeningPercent'];
  for(const k of keys)delete book[k];
  for(const k of ['listeningMinutes','listeningPercent'])if(book[k]==null)delete book[k];
@@ -3754,11 +3762,8 @@ function replacementRequest(copy){
  if(!/^[\dXx\s-]+$/.test(raw)||!validISBN(cleanISBN(raw)))return {message:'Enter a valid ISBN-10 or ISBN-13 for this edition.'};
  if(media(copy)!=='physical')return {message:'Delivered-price lookup is available for physical books. You can enter an estimate for this format manually.'};
  if(copy.signed||copy.firstEdition||copy.arc||/\b(first|1st|special|limited|collector.s?|exclusive|signed|advance|proof|sprayed|deluxe|boxed|box set|numbered)\b/i.test(copy.edition||''))return {message:'This copy has a special edition or collectible feature. Enter a replacement value from a comparable copy.'};
- const entered=String(copy.condition||'').trim().toLowerCase().replace(/[-_]+/g,' ').replace(/\s+/g,' ');
- const grade=replacementGrades.includes(entered)?entered:'';
- const condition=!entered?'any':grade||entered==='used'?'used':['new','brand new'].includes(entered)?'new':'';
- if(!condition)return {message:'The price source cannot match this condition. Enter an estimate from a copy in comparable condition.'};
- return {isbn:normISBN(raw),condition,country:'US',...(grade?{grade}:{})};
+ // The seller may report a grade, but no reader-entered grade is used.
+ return {isbn:normISBN(raw),condition:'any',country:'US'};
 }
 function matchingReplacementQuote(q,request){
  if(!request?.isbn||!q||q.isbn!==request.isbn||q.country!=='US'||q.currency!=='USD'||q.source!=='BooksRun')return false;
@@ -3796,7 +3801,7 @@ function bindReplacementQuote(form,b,markDirty,lookup=requestReplacementQuote){
  const fields=form.elements,amount=fields.replacementValue;
  const owner=cloudUser?.uid,disabledMessage='Replacement value lookup is currently turned off. You can still enter values manually and use valuation history, supporting records and reports.';
  const find=form.querySelector('#getReplacementQuote'),apply=form.querySelector('#applyReplacementQuote'),status=form.querySelector('#replacementQuoteStatus');
- const names=['isbn','condition','edition','format','signed','firstEdition','arc','title','author','replacementValue'];
+ const names=['isbn','edition','format','signed','firstEdition','arc','title','author','replacementValue'];
  function copy(){return Object.fromEntries(names.map(name=>{const field=fields[name];return [name,field.type==='checkbox'?field.checked:field.value]}))}
  const snapshot=()=>JSON.stringify(copy());
  let evidence=replacementEvidence(b),candidate=null,candidateState='',generation=0;
@@ -3944,7 +3949,7 @@ function viewBook(id){
  modal.dataset.bookDetails=id;modal.dataset.bookEditor='';modal.oninput=modal.onchange=modal.oncancel=null;modal.style.maxHeight=modal.style.top=modal.style.bottom=modal.style.margin='';modal.innerHTML='<div class="book-actions row spread"><h2>Book Details</h2><div class="row"><button id="editDetails">Edit</button><button class="secondary" onclick="closeModal()">Close</button></div></div><div class="row detail-hero">'+bookDetailsCover(b)+'<div class="detail-identity"><div class="detail-identity-label">Title:</div><h2>'+esc(b.title||'Untitled')+'</h2><div class="detail-identity-label">Author:</div><p>'+esc(b.author||'Unknown author')+'</p></div></div><div class="collection-pill-group detail-badges">'+bookCollectionPills(b)+'</div>'+(!limited&&typeof editionAction==='function'?editionAction(b,true):'')+'<div class="detail-rating"><h3>Personal Rating: <span class="personal-rating-number">'+quarterRating(b.rating).toFixed(2)+' / 5.00</span></h3>'+ratingStars(b.rating)+'</div><section class="community-rating"><h3>Community Rating: Not Available Yet</h3><p class="muted">Community ratings are coming soon. An average will appear after at least 5 different readers contribute a rating.</p></section><dl class="book-detail-list">'+bookDetailFields(b)+'</dl>'+(b.signaturePhoto?'<h3>Signature Photo</h3>'+signaturePhotoImage(b.signaturePhoto):'')+(limited?'<h3>Reading Dates</h3>':(canValueCopy(b)?insuranceEvidenceSummary(b):'')+'<section class="card reading-history-card"><h3>Reading History</h3>')+((limited?(b.readings||[]).slice(-1):b.readings||[]).map(x=>'<p>'+esc(x.started||'Unknown start')+' → '+esc(x.finished||'In progress')+(!limited&&x.note?' · '+esc(x.note):'')+'</p>').join('')||'<p class="muted">No reading dates recorded.</p>')+(limited?'':'</section>');if(archived)$('#editDetails').remove();else $('#editDetails').onclick=()=>editBook(id,{},true);const coverButton=modal.querySelector('[data-enlarge-cover]');if(coverButton)coverButton.onclick=()=>openBookCoverPreview(b);if(!limited){if(canValueCopy(b))bindInsuranceDetails(modal,b);if(typeof bindManualBookMatching==='function')bindManualBookMatching(modal,b);}modal.querySelectorAll('[data-open-set]').forEach(btn=>btn.onclick=()=>editSeriesSet(btn.dataset.openSet));bookDialogLayout()}
 async function bookActionConfirm(title,message){const {dialog,result,finish}=openPhotoDialog(title,'<div class="book-action-message"><p></p><div class="row"><button type="button" class="secondary" data-no>No</button><button type="button" class="danger" data-yes>Yes</button></div></div>');dialog.querySelector('[data-cancel]').hidden=true;dialog.querySelector('p').textContent=message;dialog.querySelector('[data-no]').onclick=()=>finish(false);dialog.querySelector('[data-yes]').onclick=()=>finish(true);return await result===true}
 function readingRecordedPopup(){const {dialog,finish,result}=openPhotoDialog('Success','<div class="reading-success"><p>Reading session was successfully recorded.</p><button type="button" data-ok data-confirm-action>OK</button></div>');dialog.querySelector('[data-cancel]').hidden=true;dialog.querySelector('[data-ok]').onclick=()=>finish(true);dialog.classList.add('reading-success-dialog');bindReadingDialog(dialog,result)}
-function withoutRetiredBookFields(book){const {wishNotes,priority,...rest}=book;return rest}
+function withoutRetiredBookFields(book){const {wishNotes,priority,condition,...rest}=book;return rest}
 
 const publicationMonths=['January','February','March','April','May','June','July','August','September','October','November','December'];
 function publicationDateValue(mode,year='',month='',date='',custom=''){
@@ -4533,27 +4538,30 @@ function cloudRefs(owner=cloudUser.uid){
  if(globalThis.Capacitor?.isNativePlatform?.()&&!activeMobilePremium(owner))throw Error('Cloud sync requires active Premium.');
  const root=['users',owner];return {books:sdk.collection(store,...root,'books'),settings:sdk.doc(store,...root,'preferences','library')}}
 // Only visit book fields. Leave user-authored notes and settings alone.
-function stripStoredBookPriority(key,state){
+function stripRetiredBookFields(key,state){
  if(!state||typeof key!=='string')return false;
  let changed=false;
  const clean=book=>{
-  if(book&&typeof book==='object'&&Object.hasOwn(book,'priority')){
-   delete book.priority;changed=true;
+  if(!book||typeof book!=='object')return;
+  for(const field of ['priority','condition'])if(Object.hasOwn(book,field)){
+   delete book[field];changed=true;
   }
  };
  const cleanRows=rows=>{if(Array.isArray(rows))rows.forEach(clean)};
  if(key==='library'||key.startsWith('free-library-v1:')||key.startsWith('retained-v1:')){
   cleanRows(state.books);cleanRows(state.staged?.books);
   if(Array.isArray(state.localChanges))state.localChanges=state.localChanges.filter(change=>{
-   if(!Array.isArray(change?.keys)||!change.keys.includes('priority'))return true;
-   change.keys=change.keys.filter(field=>field!=='priority');changed=true;
+   if(!Array.isArray(change?.keys))return true;
+   const remaining=change.keys.filter(field=>field!=='priority'&&field!=='condition');
+   if(remaining.length===change.keys.length)return true;
+   change.keys=remaining;changed=true;
    return change.created||change.keys.length;
   });
  }else if(key.startsWith('offline-v1:')){
   cleanRows(state.snapshot?.books);cleanRows(state.pending);
   for(const [id,draft] of Object.entries(state.draftsV122||{})){
    clean(draft?.base);
-   if(draft?.changes&&Object.hasOwn(draft.changes,'priority')){
+   if(draft?.changes&&('priority' in draft.changes||'condition' in draft.changes)){
     clean(draft.changes);
     if(!Object.keys(draft.changes).length)delete state.draftsV122[id];
    }
@@ -4563,11 +4571,11 @@ function stripStoredBookPriority(key,state){
  }
  return changed;
 }
-// Ignore only the retired field on both sides of optimistic concurrency
-// checks, including while the server is still cleaning up older clients.
+// Ignore retired fields on both sides of optimistic concurrency checks.
+// A normal full-document save drops them without a library-wide rewrite.
 function snapshotBook(doc,id=doc.id){
  const book={...doc.data(),id};
- delete book.priority;
+ delete book.priority;delete book.condition;
  return book;
 }
 // The cache and outbox are private to the authenticated Firebase UID. Never use
@@ -4724,7 +4732,7 @@ function recordLocalChanges(state,next){
  return next.books.flatMap(book=>{
   const before=previous.get(book.id),prior=changes.get(book.id);
   if(!before||prior?.created)return [{id:book.id,created:true}];
-  const keys=new Set(prior?.keys||[]);keys.delete('priority');
+  const keys=new Set(prior?.keys||[]);keys.delete('priority');keys.delete('condition');
   for(const key of transferFields){
    const a=before[key],b=book[key];
    if(!equalCanonical(a,b)&&!(empty(a)&&empty(b))&&!(key==='status'&&!a&&b==='Not started'))keys.add(key);
@@ -4735,7 +4743,7 @@ function recordLocalChanges(state,next){
 const transferFields=[
  'title','author','isbn','noISBN','format','owned','wishlist','tbr','bookClub','borrowed',
  'borrowedSource','returnDueDate','returnDueZone','genre','genres','publisher','published',
- 'pages','series','volume','edition','language','acquired','condition','signed','firstEdition',
+ 'pages','series','volume','edition','language','acquired','signed','firstEdition',
  'arc','cover','coverX','coverY','coverZoom','catalogCoverFrame','shelf','price',
  'currentPage','status','rating','readings','quotes','notes','digitalPlatform','asin','asinEdition','narrator','durationMinutes','listeningMinutes','listeningPercent'
 ];
@@ -5190,7 +5198,7 @@ async function readArchivePages(owner,archive,purpose,report=()=>{}){
    throw Error('Your account or plan changed. Reopen the library.');
   for(const book of data.books){
    if(typeof book?.id!=='string'||!book.id||ids.has(book.id))throw Error('Incomplete archive. Please retry.');
-   ids.add(book.id);delete book.priority;rows.push(book);
+   ids.add(book.id);delete book.priority;delete book.condition;rows.push(book);
   }
   if(purpose==='view'&&archive.plan==='monthly'&&rows.length>freeMobileLimits.books)
    throw Error('Unexpected Free library size.');
@@ -5361,7 +5369,7 @@ function libraryCsv(rows,basic=false){
   'tbr','wishlist','status','rating','shelf','notes','signed','firstEdition','arc','price',
   'signatureType','signedBy','signedDate','signingEvent','signatureNotes','retailValue',
   'marketValue','replacementValue','valuationSource','valuationDate','valuationNotes',
-  'digitalPlatform','asin','narrator','durationMinutes','listeningMinutes','listeningPercent','volume','edition','condition',
+  'digitalPlatform','asin','narrator','durationMinutes','listeningMinutes','listeningPercent','volume','edition',
   'language','acquired','bookClub','borrowed','borrowedSource','returnDueDate',
   'currentPage','quotes','added','noISBN','boxedSet','started','finished',
  ].filter(key=>!basic||!premiumBookKeys.includes(key));
@@ -5645,7 +5653,7 @@ function mergeBookCopies(local,remote,choices={}){
  if(out.borrowed&&out.owned)out.borrowed=false;
  return applyOwnership(formatSpecificBook(out),remote);
 }
-function mergeFieldDisplay(k,v){if(mergeEmpty(v))return 'Not entered';if(k==='durationMinutes'||k==='listeningMinutes')return durationText(v);if(k==='listeningPercent')return v+'%';if(k==='cover'||k==='signaturePhoto')return 'Photo available';if(typeof v==='boolean')return v?'Yes':'No';return typeof v==='object'?JSON.stringify(v):String(v)}
+function mergeFieldDisplay(k,v){if(mergeEmpty(v))return 'Not entered';if(k==='durationMinutes'||k==='listeningMinutes')return durationText(v);if(k==='listeningPercent')return Math.floor(Number(v))+'%';if(k==='cover'||k==='signaturePhoto')return 'Photo available';if(typeof v==='boolean')return v?'Yes':'No';return typeof v==='object'?JSON.stringify(v):String(v)}
 function openOfflineReview(){
  const entry=offlineConflicts.values().next().value;if(!entry)return;
  const local=entry.local;let remote=entry.matches[0];modal.innerHTML='<div class="book-actions row spread"><h2>Review Duplicate Book</h2><button class="secondary" id="closeOfflineReview">Later</button></div><p>This book was saved on this device and may already exist in your cloud library. Select the cloud copy you want to compare.</p><label>Cloud copy</label><select id="offlineMatch">'+entry.matches.map((b,i)=>'<option value="'+i+'">'+esc(b.title+' · '+(b.author||'Unknown author')+' · '+(b.format||'Unknown format')+' · '+(b.isbn||b.id))+'</option>').join('')+'</select><div id="offlineComparison"></div><p class="muted">Keep Device Copy replaces the selected cloud record. Keep Cloud Copy discards the pending device record. Merge combines missing details, genres and reading history; choose the values to retain for conflicting fields.</p><div class="row"><button id="keepDevice" data-confirm-action>Keep Device Copy</button><button id="keepCloud" class="secondary" data-confirm-action>Keep Cloud Copy</button><button id="mergeCopies" data-confirm-action>Merge Copies</button><button id="keepBoth" class="secondary" data-confirm-action>Keep Both (Separate Copies)</button></div><p id="offlineReviewStatus" role="status"></p>';
@@ -6030,7 +6038,7 @@ async function pullCloud(){
  if(cloudReady&&cloudUser?.uid===owner)await cacheSnapshot(owner,data);
  return data
 }
-function adopt(data){books=clone(mergePending(data.books,pendingAdds));for(const book of books)delete book.priority;settings=clone(data.settings);cloudBase={books:clone(books),settings:clone(settings)}}
+function adopt(data){books=clone(mergePending(data.books,pendingAdds));for(const book of books){delete book.priority;delete book.condition}settings=clone(data.settings);cloudBase={books:clone(books),settings:clone(settings)}}
 // Reading a fresh entitlement never replaces an open book or a local transfer.
 // The save path and the foreground timer can hit the same renewal boundary.
 async function updatePremiumDeadline(session){
@@ -7938,7 +7946,7 @@ async function researchHealthBook(b,fresh=false){
 }
 function healthPanel(){const d=document.createElement('div');d.className='card ttc-compact-health';d.innerHTML='<h3>Collection Health</h3><section class="score-panel card"><h3>Collection Score</h3><div id="healthTotals"></div><div class="row"><button id="healthVerify" type="button" class="secondary">View Book Metadata</button></div></section><div id="healthSuggestions"></div><div id="healthGroups"></div><section id="healthResults" aria-live="polite"></section>';$('#app').append(d);const audioOnly=b=>media(b)==='audio',pageBased=b=>hasBookFormat(b)&&!audioOnly(b),digitalOnly=b=>media(b)!=='physical',ownedPhysical=canValueCopy,signedOnly=b=>ownedPhysical(b)&&b.signed===true,seriesAudit=b=>{const current=seriesAuditApplicability(b,seriesState()),v=healthEvidence(b)?.values||{};return {series:current.series||catalogFieldPresent(v.series)||catalogFieldPresent(v.volume),volume:current.volume||catalogFieldPresent(v.volume)}},finishedOnly=b=>b.status==='Finished',valueOnly=b=>ownedPhysical(b)&&(known(b.marketValue)||known(b.replacementValue)),wishOnly=b=>b.wishlist===true,readingOnly=b=>b.status==='Reading',always=()=>true;const T=(k,l,ap=always,optional=true,test=b=>auditText(b,k))=>({k,l,ap,optional,test});const N=(k,l,ap=always,optional=true,test=b=>known(b[k]))=>T(k,l,ap,optional,test);const F=(k,l,ap=always)=>T(k,l,ap,true,b=>typeof b[k]==='boolean');const groups=[
 ['Core Bibliographic Details',[T('title','Title',always,false),T('author','Author(s)',always,false),T('format','Format',always,false,hasBookFormat),T('isbn','Valid ISBN or ASIN',identifierAuditApplies,false,validBookIdentifier),T('published','Publication Date',always,false),T('cover','Cover Photo',always,false,b=>auditText(b,'cover')||b.demo===true)]],['Optional Bibliographic Details',[T('publisher','Publisher'),N('pages','Page count',pageBased,true,b=>known(b.pages)&&Number(b.pages)>0),T('genre','Genre / categories'),T('series','Series',b=>seriesAudit(b).series),T('volume','Series volume',b=>seriesAudit(b).volume),T('language','Language'),T('edition','Edition',editionAuditApplies)]],
-['Ownership & Organization',[T('collections','Collections',always,true,b=>['owned','tbr','wishlist','bookClub','borrowed'].some(k=>b[k]===true)||['Reading','Finished'].includes(b.status)),F('owned','Ownership flag'),F('tbr','To-be-read flag'),F('wishlist','Wishlist flag'),T('shelf','Bookcase / shelf',ownedPhysical),T('acquired','Date acquired',ownsCopy),T('condition','Condition',ownedPhysical),F('signed','Signed-copy designation',ownedPhysical),F('firstEdition','First-edition designation',ownedPhysical),F('arc','Advance Reader Copy (ARC) designation',ownsCopy)]],
+['Ownership & Organization',[T('collections','Collections',always,true,b=>['owned','tbr','wishlist','bookClub','borrowed'].some(k=>b[k]===true)||['Reading','Finished'].includes(b.status)),F('owned','Ownership flag'),F('tbr','To-be-read flag'),F('wishlist','Wishlist flag'),T('shelf','Bookcase / shelf',ownedPhysical),T('acquired','Date acquired',ownsCopy),F('signed','Signed-copy designation',ownedPhysical),F('firstEdition','First-edition designation',ownedPhysical),F('arc','Advance Reader Copy (ARC) designation',ownsCopy)]],
 ['Digital & Audiobook Details',[T('digitalPlatform','Digital platform',digitalOnly),T('narrator','Narrator',audioOnly),N('durationMinutes','Audiobook duration',audioOnly,true,b=>known(b.durationMinutes)&&Number(b.durationMinutes)>0)]],
 ['Signed Copy Details',[T('signatureType','Signature type',signedOnly),T('signedBy','Signed by',signedOnly),T('signedDate','Date signed',signedOnly),T('signingEvent','Signing event / location',signedOnly),T('signatureNotes','Inscription / memories',signedOnly),T('signaturePhoto','Signature photograph',signedOnly)]],
 ['Financial & Valuation',[N('retailValue','Original retail price',ownedPhysical),N('marketValue','Estimated market value',ownedPhysical),N('replacementValue','Replacement cost',ownedPhysical),T('valuationSource','Valuation source',valueOnly),T('valuationDate','Valuation date',valueOnly),T('valuationNotes','Valuation notes / evidence',valueOnly)]],
@@ -9133,7 +9141,7 @@ async function openReading(day,direct=false){
      date.max=today();
      if(!date.reportValidity()||!(audio?position.validate():field.reportValidity()))return;
      day=date.value;
-     const value=field.value,minutes=position?.read().minutes??null;
+     const savedPosition=position?.read(),value=savedPosition?.percent??field.value,minutes=savedPosition?.minutes??null;
      const write=(note='',rating='')=>save('read',book,readingUpdate(book,day,state,value,note,rating,minutes));
     if(state!=='Finished')return write();
     show('<label>Thoughts and feelings (optional)<textarea></textarea></label><div class="daily-rating"><label>Rating (optional)</label><div data-books></div></div>');

@@ -30,7 +30,7 @@ const quote = { isbn, country: 'US', currency: 'USD', source: 'BooksRun', condit
 const response = async () => ({quote});
 function editor(initial, lookup = response) {
   const book = { isbn: '0-14-032724-X', format: 'Paperback', title: 'Matilda', ...initial };
-  const names = ['isbn', 'condition', 'edition', 'format', 'signed', 'firstEdition', 'arc', 'title', 'author', 'replacementValue'];
+  const names = ['isbn', 'edition', 'format', 'signed', 'firstEdition', 'arc', 'title', 'author', 'replacementValue'];
   const elements = Object.fromEntries(names.map(name => [name, ['signed','firstEdition','arc'].includes(name)
     ? {name, type: 'checkbox', checked: !!book[name]} : {name, type: 'text', value: book[name] || ''}]));
   const find = {}, apply = {}, status = {textContent:'', replaceChildren(text, link) { this.textContent = text + link.textContent }};
@@ -77,8 +77,8 @@ async function test() {
   assert.equal(saved.evidence(), null);
 
   const graded = editor({condition:'Like-New'}, async request => {
-    assert.equal(request.condition, 'used');
-    assert.equal(request.grade, 'like new');
+    assert.equal(request.condition, 'any');
+    assert.equal(request.grade, undefined);
     return {quote:{...quote, grade:'like new'}};
   });
   await graded.find.onclick();
@@ -86,8 +86,8 @@ async function test() {
   assert.match(graded.status.textContent, /used, like new/);
 
   for (const [initial, invalid] of [
-    [{condition:'very good'}, quote],
-    [{condition:'new'}, quote],
+    [{}, {...quote, grade:'unsupported'}],
+    [{}, {...quote, condition:'new', grade:'good'}],
     [{}, {...quote, totalCents:100}],
     [{}, {...quote, isbn:'9780439554930'}],
     [{}, {...quote, url:'https://booksrun.com.example.org/buy'}],
@@ -99,7 +99,7 @@ async function test() {
     assert.equal(invalidEditor.amount.value, '');
     assert.equal(invalidEditor.evidence(), null);
   }
-  for (const copy of [{isbn:'invalid'}, {format:'eBook'}, {signed:true}, {firstEdition:true}, {arc:true}, {edition:'Limited Edition'}, {condition:'poor'}]) {
+  for (const copy of [{isbn:'invalid'}, {format:'eBook'}, {signed:true}, {firstEdition:true}, {arc:true}, {edition:'Limited Edition'}]) {
     let count = 0;
     const blocked = editor(copy, async () => { count++; return {quote} });
     await blocked.find.onclick();
@@ -122,7 +122,7 @@ async function test() {
   for (const change of [
     view => { view.change('replacementValue','31'); view.change('replacementValue','') },
     view => view.change('isbn', '9780439554930'),
-    view => view.change('condition', 'new'),
+    view => view.change('edition', 'Limited Edition'),
     view => { view.form.isConnected = false },
     view => { context.modal.open = false },
     view => view.submit()

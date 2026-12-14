@@ -32,7 +32,7 @@ for(const engine of [chromium,webkit]){
   assert.deepEqual(await position(),['1','1','25']);
   assert.ok(await percent.evaluate(el=>el===document.activeElement));
   await hours.fill('2');
-  assert.equal(await percent.inputValue(),'49.59');
+  assert.equal(await percent.inputValue(),'49');
   await minutes.fill('2');
   assert.deepEqual(await position(),['2','2','50']);
   await minutes.fill('122');
@@ -104,6 +104,17 @@ for(const engine of [chromium,webkit]){
   assert.equal(await field('isbn').isEnabled(),true);
  };
  const submit=async()=>{await answer('Still Reading');await log.waitFor({state:'detached'})};
+ assert.deepEqual(await page.evaluate(()=>[
+  bookCompletionPercent({format:'Paperback',currentPage:499,pages:500}),
+  bookCompletionPercent({format:'eBook',currentPage:499,pages:500}),
+  bookCompletionPercent({format:'Audiobook',listeningMinutes:499,durationMinutes:500}),
+  bookCompletionPercent({format:'Audiobook',listeningPercent:99.99}),
+  bookCompletionPercent({format:'Audiobook',listeningMinutes:500,durationMinutes:500}),
+  listeningText(500,499,null),listeningText(null,null,76.89),mergeFieldDisplay('listeningPercent',83.75)
+ ]),[99,99,99,99,100,'8 hr 19 min · 99%','76%','83%']);
+ await page.evaluate(()=>{books[0].listeningPercent=45.87});
+ await open();assert.deepEqual(await position(),['','','45']);
+ await submit();assert.equal(await page.evaluate(()=>books[0].listeningPercent),45.87);
  await open();
  await field('listeningPercent').fill('50');
  assert.deepEqual(await position(),['','','50']);
@@ -175,13 +186,26 @@ for(const engine of [chromium,webkit]){
  await edit();
  await field('format').selectOption({label:'Hardcover'});
  await prices(true,true);
+ for(const width of [320,390,768]){
+  await page.setViewportSize({width,height:800});
+  for(const date of ['','2026-12-13']){
+   await field('acquired').fill(date);
+   const result=await field('acquired').evaluate(input=>{
+    const field=input.getBoundingClientRect(),parent=input.parentElement,box=parent.getBoundingClientRect(),cs=getComputedStyle(parent);
+    return [getComputedStyle(input).textAlign,field.left>=box.left+parseFloat(cs.paddingLeft)-1,
+     field.right<=box.right-parseFloat(cs.paddingRight)+1,input.value];
+   });
+   assert.deepEqual(result,['left',true,true,date]);
+  }
+ }
+ await page.setViewportSize({width:360,height:800});
  await field('owned').evaluate(el=>el.click());await prices(true,false);
  await checkEditorSpacing();
  await field('wishlist').evaluate(el=>el.click());await prices(false,false);
  await field('wishlist').evaluate(el=>el.click());await prices(true,false);
  await field('owned').evaluate(el=>el.click());await prices(true,true);
  await field('borrowed').evaluate(el=>el.click());await prices(false,false);
- for(const key of ['price','retailValue','replacementValue','valuationNotes','shelf','condition','acquired','signed','firstEdition','arc']){
+ for(const key of ['price','retailValue','replacementValue','valuationNotes','shelf','acquired','signed','firstEdition','arc']){
   assert.ok(!await field(key).isVisible()&&await field(key).isDisabled(),key);
  }
  await field('borrowedSource').fill('City Library');await save();
@@ -218,7 +242,8 @@ for(const engine of [chromium,webkit]){
   const labels=await detailLabels();
   assert.deepEqual(labels.slice(0,2),['Reading Status','ISBN']);
   assert.equal(labels.indexOf('ASIN'),show?2:-1);
-  assert.ok(!labels.includes('Priority'));
+  assert.ok(!labels.includes('Priority')&&!labels.includes('Condition'));
+  assert.equal(await page.locator('#bookform [name=condition]').count(),0);
  }
  await page.evaluate(()=>{closeModal();editBook('a',{},true)});
  await checkIdentifierControls(false,false);

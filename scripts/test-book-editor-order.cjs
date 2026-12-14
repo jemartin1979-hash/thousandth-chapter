@@ -18,7 +18,7 @@ assert.match(s,/if\(ownedBox.checked\)borrowed.checked=false/);
 assert.match(s,/if\(borrowed.checked\)ownedBox.checked=false/);
 assert.match(css,/\.book-collections-dropdown\{width:100%/);
 const health=s.slice(s.indexOf('function healthPanel()'),s.indexOf('// Policy is fetched'));
-assert.doesNotMatch(health,/priority/i);
+assert.doesNotMatch(health,/priority|\bcondition\b/i);
 assert.equal((health.match(/always,false/g)||[]).length,5);assert.equal((health.match(/identifierAuditApplies,false/g)||[]).length,1);
 assert.ok(health.includes("T('isbn','Valid ISBN or ASIN',identifierAuditApplies,false,validBookIdentifier)"));
 assert.ok(!health.includes("T('asin',"),'ASIN is not a second audit item');
@@ -28,7 +28,7 @@ const context=vm.createContext({media:b=>/audio/i.test(b.format)?'audio':'physic
 vm.runInContext(fieldsLine+'\n'+s.slice(s.indexOf('function isbnNotIssued('),s.indexOf('function bindISBNIndicator('))+'\n'+s.slice(s.indexOf('function bookDetailFields('),s.indexOf('function viewBook('))+'\n'+s.slice(s.indexOf('function connectedBookRow('),s.indexOf('// Account-scoped, permission-checked connected library cache.')),context);
 const stored={id:'book',title:'Original Title',description:'Keep this stored catalog description',notes:'Keep private thoughts'};
 const emptyDetails='<div><dt>Reading Status</dt><dd>Not started</dd></div>';
-assert.equal(context.bookDetailFields({id:'old',priority:'Next up'}),emptyDetails);
+assert.equal(context.bookDetailFields({id:'old',priority:'Next up',condition:'Used'}),emptyDetails);
 assert.doesNotMatch(context.bookDetailFields(stored),/Description|Keep this stored catalog description/);
 assert.match(context.bookDetailFields(stored),/My Thoughts and Feelings.*Keep private thoughts/);
 assert.equal(context.bookDetailFields({id:'book',description:stored.description}),emptyDetails,'Hidden Description leaves no empty details row');

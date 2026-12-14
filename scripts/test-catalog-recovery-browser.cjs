@@ -10,12 +10,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),{chromium}=requ
  await page.addScriptTag({content:fs.readFileSync('app.js','utf8').split('acknowledgeTestingNotice().then')[0]});
  // A real v1 database with unopened accounts, outstanding scans and drafts.
  const kept={id:'old',title:'Old title',status:'Reading',wishlist:true,rating:4,notes:'Next up',readings:[{note:'High priority'}]};
- const old={...kept,priority:'High'},revision=7;
+ const old={...kept,priority:'High',condition:'Good'},revision=7;
  const oldStates={
-  library:{books:[old],settings:{priority:'unrelated preference'}},
+  library:{books:[old],settings:{priority:'unrelated preference',condition:'unrelated setting'}},
   'free-library-v1:inactive':{revision,books:[old],staged:{books:[old]},receipt:'abc'},
-  'retained-v1:previous':{books:[old],localChanges:[{id:'old',keys:['priority','notes']},{id:'only',keys:['priority']}]},
-  'offline-v1:inactive':{snapshot:{books:[old],bookCursor:{count:1}},pending:[old],draftsV122:{old:{base:old,changes:{priority:'Low',title:'Edit'}}}},
+  'retained-v1:previous':{books:[old],localChanges:[{id:'old',keys:['priority','condition','notes']},{id:'only',keys:['condition']}]},
+  'offline-v1:inactive':{snapshot:{books:[old],bookCursor:{count:1}},pending:[old],draftsV122:{old:{base:old,changes:{priority:'Low',condition:'Poor',title:'Edit'}}}},
   'shared-library-cache-v1:inactive':[['shared',{rows:[old]}]],
   'other-v1:key':{books:[old]}
  };
@@ -34,7 +34,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),{chromium}=requ
   for(const key of Object.keys(states))values[key]=await deviceRecord(key);
   db.close();
   const raw=states.library.books[0];
-  return {values,backup:withoutRetiredBookFields(raw),transfer:transferBook(raw,raw,['priority']),
+  return {values,backup:withoutRetiredBookFields(raw),transfer:transferBook(raw,raw,['priority','condition']),
           csv:libraryCsv([raw]).split('\r\n')[0]};
  },oldStates);
  assert.deepEqual(migrated.values,{
@@ -47,7 +47,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),{chromium}=requ
  });
  assert.deepEqual(migrated.backup,kept);
  assert.ok(!Object.hasOwn(migrated.transfer,'priority'));
- assert.doesNotMatch(migrated.csv,/priority/i);
+ assert.ok(!Object.hasOwn(migrated.transfer,'condition'));
+ assert.doesNotMatch(migrated.csv,/priority|condition/i);
  console.log('PASS: device upgrade removes retired book data from retained, staged, cached and pending records, preserving unrelated values');
  await page.evaluate(async()=>{
   document.getElementById('testingNotice').remove();

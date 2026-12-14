@@ -52,8 +52,8 @@
   if(typeof cloudUser==='undefined'||!cloudUser?.uid)return;
   const missing=missingReplacementBooks(own());
   if(!missing.length)return alert('All owned physical books already have a replacement estimate.');
-  const cols=['Title','Author','ISBN','Edition','Condition','Signed','Purchase Price','Retail Value','Replacement Estimate','Valuation Source'];
-  const rows=missing.map(b=>[b.title,b.author,b.isbn,b.edition,b.condition,b.signed?'Yes':'No',b.price,b.retailValue,'',b.valuationSource]);
+  const cols=['Title','Author','ISBN','Edition','Signed','Purchase Price','Retail Value','Replacement Estimate','Valuation Source'];
+  const rows=missing.map(b=>[b.title,b.author,b.isbn,b.edition,b.signed?'Yes':'No',b.price,b.retailValue,'',b.valuationSource]);
   const csv=[cols,...rows].map(r=>r.map(csvCell).join(',')).join('\r\n');
   if(typeof downloadFile==='function')downloadFile('replacement-estimates-to-review.csv',csv,'text/csv');
   else alert('Export is unavailable in this version of the app.');

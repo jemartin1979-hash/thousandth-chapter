@@ -487,7 +487,14 @@ button:not(nav button,.more-tabs button,[role=tab],.star-edit button,.photo-corn
 .arc-pill{color:#f2e8d6}
 .book-detail-list dd{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
 
-.acquired-date-row{display:flex;align-items:center;gap:8px;min-width:0;width:100%}.acquired-date-row>input{flex:1 1 0;min-width:0;max-width:100%;margin:0}.acquired-date-row>button{flex:0 0 auto;margin:0}
+/* Let native date controls shrink to the optional section on narrow screens. */
+#bookform #f-acquired:not([hidden]){
+ display:block;box-sizing:border-box;inline-size:100%;min-inline-size:0;max-inline-size:100%;
+ width:100%;min-width:0;max-width:100%;margin-inline:0;padding-inline:8px;
+ -webkit-appearance:none;appearance:none;text-align:left;direction:ltr
+}
+#bookform #f-acquired::-webkit-date-and-time-value{min-width:0;margin:0;text-align:left}
+#bookform #f-acquired::-webkit-datetime-edit{min-width:0;text-align:left;padding-inline:0}
 
 
 /* Anchored publication date picker: the field uses the shared input theme and the panel uses the shared action theme. */

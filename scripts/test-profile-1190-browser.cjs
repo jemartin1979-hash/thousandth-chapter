@@ -76,7 +76,7 @@ async function check(browser,platform){
  await page.waitForFunction(()=>document.querySelector('[data-save]').disabled);
  assert.match(await notice.innerText(),/Changes Saved Successfully/);
  assert.equal(await page.evaluate(()=>writes),1);
- assert.equal(await page.evaluate(()=>settings.homeRows.length),3);
+ assert.equal(await page.evaluate(()=>settings.homeRows.length),4);
  assert.deepEqual(await page.evaluate(()=>[settings.physicalGoalWidth,settings.readingGoalWidth,settings.showReadingStreak]),[50,50,true]);
  assert.equal(await page.evaluate(()=>settings.goals[2026]),50);
  assert.equal(await page.evaluate(()=>settings.homeTiles.includes('shelves')),true);

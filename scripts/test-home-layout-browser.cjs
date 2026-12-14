@@ -58,7 +58,7 @@ for(const engine of [chromium,webkit]){
  assert.deepEqual(await tileOrder(),['physical','tbr','wishlist'],'a new drag requires a new hold even in edit mode');
  await dragHome('[data-home-tile=physical]','[data-home-tile=tbr]',true);
  await dash.locator('[data-save]').click();
- assert.deepEqual(await page.evaluate(()=>settings.homeRows.map(r=>r.kind)),['recent','reading']);
+ assert.deepEqual(await page.evaluate(()=>settings.homeRows.map(r=>r.kind)),['recent','reading','recommended']);
  assert.deepEqual(await tileOrder(),['tbr','physical','wishlist']);
  // Both filled and missed Home days must survive book selection. Save a
  // different past day using the calendar without recording anything for today.

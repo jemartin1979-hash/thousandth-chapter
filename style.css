@@ -1310,3 +1310,10 @@ dialog.book-photo-dialog.compact-reading-log[open]{overflow-y:auto;overscroll-be
 .asin-unverified{color:#ffce22;-webkit-text-stroke:1px #715500;font-size:23px;font-weight:900}
 #bookform .asin-wrap[hidden]{display:none!important}
 .asin-wrap>input{margin-block:0}
+
+.suggestion-list{display:grid;gap:8px;padding:8px}
+.suggestion-list .book{width:100%;text-align:left}
+.suggestion-detail{padding:12px;text-align:center;overflow-wrap:anywhere}
+.suggestion-detail .cover-wrap{display:block;margin:0 auto}
+.suggestion-detail h3{margin:12px 0 4px}
+.suggestion-detail p{margin:6px 0 14px}

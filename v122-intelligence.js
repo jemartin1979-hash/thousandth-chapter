@@ -10,16 +10,20 @@
  const writeInbox=rows=>{try{const k=inboxKey();if(k)localStorage.setItem(k,JSON.stringify(rows.slice(0,100)))}catch{}};
  const recordNotification=(value,body='')=>{
   if(!inboxKey())return;
-  const input=typeof value==='string'?{kind:value}:value||{},allowed=['requiredUpdate','testerRequest','borrowedDue','readingGoal','collectionGoal','invitation','accepted','revoked','disconnected','bookAdded','wishlistMatch','loanRequest','loanChanged','loanDue','loanOverdue','test'];
+  const input=typeof value==='string'?{kind:value}:value||{},allowed=['adminAnnouncement','requiredUpdate','testerRequest','borrowedDue','readingGoal','collectionGoal','invitation','accepted','revoked','disconnected','bookAdded','wishlistMatch','loanRequest','loanChanged','loanDue','loanOverdue','test'];
   const kind=allowed.includes(input.kind)?input.kind:'general';
   if(input.recipientUid&&input.recipientUid!==cloudUser?.uid)return;
   const data={kind};for(const k of ['connectionId','bookId','loanId','recipientUid'])if(typeof input[k]==='string'&&/^[A-Za-z0-9_-]{1,150}$/.test(input[k]))data[k]=input[k];
   if(['borrowing','lending'].includes(input.direction))data.direction=input.direction;
+  if(kind==='adminAnnouncement'){
+   if(!data.recipientUid||!['backup','home','account','library','goals'].includes(input.destination))return;
+   data.destination=input.destination;if(typeof input.title==='string')data.title=input.title.trim().slice(0,70);
+  }
   const text=typeof body==='string'?body.slice(0,360):'';
   const prior=readInbox();if(prior.some(n=>n.kind===kind&&n.body===text&&JSON.stringify(n.data)===JSON.stringify(data)&&Date.now()-n.at<15000))return;
   writeInbox([{id:String(Date.now())+'-'+Math.random().toString(36).slice(2),kind,data,body:text,at:Date.now(),read:false},...prior]);
  };
- const inboxLabel=kind=>({'requiredUpdate':'Required App Update','testerRequest':'New Tester Alert','borrowedDue':'Borrowing Reminder','readingGoal':'Reading Goal','collectionGoal':'Collection Goal','invitation':'Library Invitation','accepted':'Invitation Accepted','revoked':'Library Access Revoked','disconnected':'Library Disconnected','bookAdded':'Book Added To Shared Library','wishlistMatch':'Wishlist Match','loanRequest':'Borrowing Request','loanChanged':'Loan Update','loanDue':'Loan Due','loanOverdue':'Overdue Loan','test':'Test Notification'})[kind]||'App Notification';
+ const inboxLabel=kind=>({'adminAnnouncement':'TTC Announcement','requiredUpdate':'Required App Update','testerRequest':'New Tester Alert','borrowedDue':'Borrowing Reminder','readingGoal':'Reading Goal','collectionGoal':'Collection Goal','invitation':'Library Invitation','accepted':'Invitation Accepted','revoked':'Library Access Revoked','disconnected':'Library Disconnected','bookAdded':'Book Added To Shared Library','wishlistMatch':'Wishlist Match','loanRequest':'Borrowing Request','loanChanged':'Loan Update','loanDue':'Loan Due','loanOverdue':'Overdue Loan','test':'Test Notification'})[kind]||'App Notification';
 
  const own=()=>typeof books!=='undefined'?books.filter(b=>!b.sourceId):[];
  const numeric=v=>v!==''&&v!==null&&v!==undefined&&Number.isFinite(Number(v))&&Number(v)>=0;

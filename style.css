@@ -1385,3 +1385,9 @@ html[style*="color-scheme: dark"] .ttc-metadata-review .ttc-metadata-identity bu
 .symbols-guide .guide-positive{color:#258345}
 .symbols-guide .guide-negative{color:#b0383b}
 .symbols-guide .guide-merge{color:#2776ce}
+
+.symbols-guide [hidden]{display:none!important}
+.symbols-guide>input[type=search]{width:100%;box-sizing:border-box;margin:0 0 .5rem}
+/* The last scroll position must survive the transition from checking to synced. */
+#app>.classic-dashboard~.sync-footer{line-height:1.5;min-height:1.5em}
+#app>.classic-dashboard~.sync-footer[hidden]{display:block!important;visibility:hidden}

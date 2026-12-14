@@ -1,3 +1,11 @@
+# Version 1.24.2 — TTC beta
+
+- Stay on Home while another device changes your collection. Your sliders keep moving and your place on the page stays put. Leave Home and return to see the latest totals and books.
+- On a personal Home screen, TTC skips unnecessary connected library checks. Shared access still expires and revocations take effect immediately.
+- Wishlist alerts check the book that changed when someone adds to a shared collection.
+- Search Manage > Icons & Badges. Sections start closed and expand one at a time.
+- Includes the recent web startup, profile photo layout, and Reading Journal improvements.
+
 # Version 1.24.1 — TTC beta
 
 - The web app can open while another tab still has the previous library open. If startup stalls, the tester notice offers help and a Retry button.

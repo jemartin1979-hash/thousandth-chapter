@@ -16,7 +16,7 @@ with zipfile.ZipFile(bundle) as archive:
     source = archive.read("base/assets/public/app.js").decode()
     assert f"const nativeUpdateVersion='{version}';" in source
     assert "const playDistribution=true;" in source
-    if version in ("1.23.1","1.23.2","1.23.3","1.23.4","1.23.5","1.23.6","1.24.0","1.24.1"):
+    if version in ("1.23.1","1.23.2","1.23.3","1.23.4","1.23.5","1.23.6","1.24.0","1.24.1","1.24.2"):
         assert "const storePurchasesEnabled=false;" in source, "Unexpected checkout in tester bundle"
         assert not any(name.endswith(".storekit") for name in archive.namelist())
 print(f"PASS: release input bundle contains the exact v{version} staged app assets; its merged manifest excludes advertising permissions/configuration.")

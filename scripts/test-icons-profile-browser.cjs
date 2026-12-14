@@ -63,8 +63,13 @@ for(const engine of [chromium,webkit]){
    const overflow=await guide.evaluate(el=>el.scrollWidth-el.clientWidth);
    assert.ok(overflow<=1);
   }
+  const filter=guide.getByRole('searchbox',{name:'Search icons and badges'});
+  await filter.fill('ISBN');assert.equal(await guide.locator('details:visible').count(),1);
+  await filter.fill('unused-test-no-match');assert.equal(await guide.locator('details:visible').count(),0);
+  assert.equal(await guide.getByText('No matching icons or badges.').isVisible(),true);
   await visit('account');assert.equal(await guide.isVisible(),false);
   await visit('guide');assert.equal(await expanded.count(),0);
+  assert.equal(await filter.inputValue(),'');assert.equal(await guide.locator('details:visible').count(),10);
   assert.deepEqual(errors,[]);
   console.log('PASS',engine.name(),width,platform,plan,'Manage guide accordion and profile layout');
   await page.close();

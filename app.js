@@ -211,7 +211,17 @@ function cover(b,large=false,{preview=false}={}){const fallback=b.demo?coverArt(
   return wrapper+'<svg class="cover '+(large?'coverlarge':'')+'" viewBox="0 0 '+f.w+' '+f.h+'"'+(stretch?' preserveAspectRatio="none"':'')+' role="img" aria-label="'+label+'"><svg width="'+f.w+'" height="'+f.h+'" overflow="hidden"><image x="'+(-f.x)+'" y="'+(-f.y)+'" width="'+f.width+'" height="'+f.height+'" preserveAspectRatio="none" href="'+esc(b.cover)+'" onerror="const outer=this.closest(&quot;.cover-wrap&quot;);outer.firstElementChild.style.display=&quot;none&quot;;outer.lastElementChild.hidden=false"/></svg></svg><div class="cover-fallback" hidden>'+fallback+'</div></div>';
  }
  return '<div class="cover-wrap" style="--cover-zoom:'+crop.zoom+';--cover-x:'+crop.x+'%;--cover-y:'+crop.y+'%"><img class="cover '+(large?'coverlarge':'')+'" src="'+esc(b.cover)+'"'+(stretch?' style="object-fit:fill"':'')+' alt="'+esc((b.title||'Book')+' cover')+'" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><div class="cover-fallback" hidden>'+fallback+'</div></div>'}
-function render(){if(typeof rankSources==='object'){rankSources.clear();document.querySelectorAll('dialog.rank-all,dialog.rank-full-name').forEach(d=>d.close())}if(typeof readOnlyArchive==='function'&&readOnlyArchive())return renderAnnualArchive();yearNow=new Date().getFullYear();applyTheme();document.querySelector('header small').textContent=settings.libraryName||"Trista's Personal Library";const tabs=[['home','⌂','Home'],['library','▤','Library'],['add','＋','Add'],['goals','☆','Goals'],['more','☰','Manage']];$('#nav').innerHTML=tabs.map(([id,i,t])=>`<button class="${tab===id?'active':''}" data-tab="${id}"><b>${dashIcon(id)}</b>${t}</button>`).join('');$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.tab));({home,library,add,goals,more}[tab]||home)();if(tab==='more'&&globalThis.Capacitor?.isNativePlatform?.()&&freeMobile()){freeManagePanel();updatePanel();feedbackPanel();aboutPanel();organizeMore();}else if(tab==='more'){cloudPanel();invitationPanel();profileAppearancePanel();importPanel();bulkPanel();coverPanel();healthPanel();updatePanel();pushPanel();connectedLibrariesPanel();feedbackPanel();aboutPanel();globalThis.TTCCollectionIntelligence?.panel?.();organizeMore();}else if(tab==='home'){const p=document.createElement('p');p.id='cloudStatus';p.className='muted sync-footer';p.hidden=true;$('#app').append(p);status()}updateOfflineReview();if(typeof showFreeTransfer==='function')showFreeTransfer();if(typeof showBillingGrace==='function')showBillingGrace()}
+function render(){if(deferVisibleHome())return;if(typeof rankSources==='object'){rankSources.clear();document.querySelectorAll('dialog.rank-all,dialog.rank-full-name').forEach(d=>d.close())}if(typeof readOnlyArchive==='function'&&readOnlyArchive())return renderAnnualArchive();yearNow=new Date().getFullYear();applyTheme();document.querySelector('header small').textContent=settings.libraryName||"Trista's Personal Library";const tabs=[['home','⌂','Home'],['library','▤','Library'],['add','＋','Add'],['goals','☆','Goals'],['more','☰','Manage']];$('#nav').innerHTML=tabs.map(([id,i,t])=>`<button class="${tab===id?'active':''}" data-tab="${id}"><b>${dashIcon(id)}</b>${t}</button>`).join('');$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.tab));({home,library,add,goals,more}[tab]||home)();if(tab==='more'&&globalThis.Capacitor?.isNativePlatform?.()&&freeMobile()){freeManagePanel();updatePanel();feedbackPanel();aboutPanel();organizeMore();}else if(tab==='more'){cloudPanel();invitationPanel();profileAppearancePanel();importPanel();bulkPanel();coverPanel();healthPanel();updatePanel();pushPanel();connectedLibrariesPanel();feedbackPanel();aboutPanel();globalThis.TTCCollectionIntelligence?.panel?.();organizeMore();}else if(tab==='home'){const p=document.createElement('p');p.id='cloudStatus';p.className='muted sync-footer';p.hidden=true;$('#app').append(p);status()}updateOfflineReview();if(typeof showFreeTransfer==='function')showFreeTransfer();if(typeof showBillingGrace==='function')showBillingGrace()}
+// The live model and device cache keep syncing. A visible Home holds one
+// pending repaint, never a second copy of the books or an edit replay queue.
+// Leaving disposes this view. Returning builds once from the newest model.
+function deferVisibleHome(){
+ if(tab!=='home')return false;
+ const root=document.querySelector('#app > .classic-dashboard'),view=root?._ttcHomeView;
+ if(!view||view.owner!==cloudUser?.uid||view.free!==freeMobile()||readOnlyArchive())return false;
+ view.pending=true;
+ return true;
+}
 const ttcNavigationStack=[];let ttcNavigationOwner='',ttcRestoringNavigation=false,ttcPageState=null;
 function ttcScrollRoot(){return document.getElementById('ios-scroll-shell')||document.getElementById('android-scroll-shell')||document.scrollingElement}
 function ttcSnapshot(){return {tab,moreTab,listMode,librarySource,libraryFilters:clone(libraryFilters),healthScope,healthCategory,healthField,healthPage,healthSection:globalThis.TTCCollectionIntelligence?.section?.()||'audit',year:document.getElementById('year')?.value||'',scroll:ttcScrollRoot()?.scrollTop||0}}
@@ -493,7 +503,7 @@ async function refreshSuggestions(scope,profile,live,paint){
     for(const [k,v] of Object.entries({genre,series,volume,workKey,editionKey,isbn,published,publisher,language}))
      if(v&&(typeof v==='string'||typeof v==='number'))record[k]=v;
     rows.push(record);
-    if(rows.length===1&&!cached.length)paint(rows);
+    // Paint a complete set once. A partial row would restart the visible glide.
    }
    if(!live())return null;
    const combined=uniqueSuggestions(rankSuggestions(profile,[...rows,...cached])).map(r=>r.book);
@@ -515,11 +525,14 @@ function populateRecommendations(el){
  const profile=recommendationProfile(books);
  function draw(rows){
   if(!live()||!el.isConnected)return;
+  // A cached row stays mounted while its replacement is saved for next time.
+  if(shelf._ttcSuggestionsShown)return;
   const items=uniqueSuggestions(rankSuggestions(recommendationProfile(books),rows));
   el.hidden=!items.length;
   shelf._ttcStopGlide?.();shelf.replaceChildren();
   if(!items.length)return;
   shelf.innerHTML=items.map(({book:b})=>'<button type="button" class="dash-book" aria-label="'+esc(b.title+' by '+b.author)+'">'+cover(b,true)+'<span class="slider-caption" title="'+esc(b.title)+'">'+esc(b.title)+'</span></button>').join('');
+  shelf._ttcSuggestionsShown=true;
   shelf.querySelectorAll('button').forEach((btn,i)=>btn.onclick=()=>openSuggestion(items[i],scope));
   el.querySelector('[data-row-view]').onclick=()=>{
    if(!live())return;
@@ -536,13 +549,13 @@ function populateRecommendations(el){
 function openSuggestion(item,scope){
  const book=item.book,current=()=>scope===recommendationScope()&&rankSuggestions(recommendationProfile(books),[book])[0];
  const match=current();
- if(!match){closeModal();home();return}
+ if(!match){closeModal();toast('This recommendation is no longer available.');return}
  const box=orgShell('Recommended for You','<div class="suggestion-detail">'+cover(book,true)+'<h3>'+esc(book.title)+'</h3><p>'+esc(book.author)+'</p><p>'+esc(item.reason)+'</p><button type="button" data-wish data-confirm-action>Add to Wishlist</button></div>');
  const add=box.querySelector('[data-wish]');
  if(match.existing)add.textContent=match.existing.wishlist?'View in Wishlist':match.existing.tbr?'View in TBR':'View in Library';
  add.onclick=async()=>{
   const latest=current();
-  if(!latest){closeModal();home();return}
+  if(!latest){closeModal();toast('This recommendation is no longer available.');return}
   if(latest.existing)return viewBook(latest.existing.id);
   if(match.existing)return openSuggestion(latest,scope);
   if(freeMobile()&&books.length>=freeMobileLimits.books)return alert(freeBookLimitMessage);
@@ -574,7 +587,12 @@ function populateHomeShelves(){
   const markup=items.map(b=>sliderBookMarkup(b,settings.bookSliderDisplay,allowProgress,row.source==='own')).join('');
   if(shelf._ttcMarkup===markup)return;
   shelf._ttcMarkup=markup;shelf._ttcStopGlide?.();shelf.innerHTML=markup;
-  shelf.querySelectorAll('button').forEach(btn=>btn.onclick=()=>row.source==='own'?editBook(btn.dataset.homeBook):openHomeRow(row));
+  shelf.querySelectorAll('button').forEach(btn=>btn.onclick=()=>{
+   if(row.source!=='own')return openHomeRow(row);
+   const id=btn.dataset.homeBook;
+   if(!books.some(b=>b.id===id))return toast('This book is no longer in your library.');
+   return editBook(id);
+  });
   requestAnimationFrame(()=>{
    if(!alive(el)||el.hidden||shelf._ttcMarkup!==markup)return;
    fitSliderCaptions(shelf);
@@ -584,8 +602,27 @@ function populateHomeShelves(){
  }
  for(let i=0;i<sections.length;i++){const el=sections[i],row=config[Number(el.dataset?.homeRow??i)];if(row.kind==='recommended')populateRecommendations(el);else if(row.source==='own')show(el,row,books);else el.querySelector('[data-row-view]').disabled=true}
  const shared=sections.map((el,i)=>({el,row:config[Number(el.dataset?.homeRow??i)]})).filter(x=>x.row.source!=='own');if(!shared.length)return;
+ for(const {el} of shared)el.dataset.ttcSharedShelf='';
  const cache=owner?startConnectedCache():null;
- const draw=()=>{if(!sections.some(alive))return false;for(const {el,row} of shared){if(!alive(el))continue;const data=cache?.getHome(row);if(data){show(el,row,data.books,data.libraryName);el.querySelector('[data-row-view]').disabled=false}else{const shelf=el.querySelector('.dash-shelf');shelf._ttcStopGlide?.();delete shelf._ttcMarkup;shelf.replaceChildren();el.hidden=true;el.querySelector('[data-row-view]').disabled=true}}return true};
+ const draw=()=>{
+  if(!sections.some(alive))return false;
+  for(const {el,row} of shared){
+   if(!alive(el))continue;
+   const data=cache?.getHome(row);
+   if(data){
+    // Fill the initial placeholder once. Renewals update the cache alone.
+    if(el._ttcSharedReady)continue;
+    show(el,row,data.books,data.libraryName);el._ttcSharedReady=true;
+    el.querySelector('[data-row-view]').disabled=false;
+   }else{
+    // Never pin a shared shelf after a lost grant or an offline transition.
+    const shelf=el.querySelector('.dash-shelf');
+    el._ttcSharedReady=false;shelf._ttcStopGlide?.();delete shelf._ttcMarkup;
+    shelf.replaceChildren();el.hidden=true;el.querySelector('[data-row-view]').disabled=true;
+   }
+  }
+  return true;
+ };
  draw();if(cache){watchConnectedCache(draw);cache.refresh()}
 }
 function homeCustomizationPanel(){
@@ -874,7 +911,9 @@ function bindHomeOrder(root){
  });
 }
 function sharedGoalWidth(prefs){return prefs.physicalGoalWidth===50&&prefs.readingGoalWidth===50?50:100}
-function home(){yearNow=new Date().getFullYear();const limited=typeof freeMobile==='function'&&freeMobile(),half=!limited&&sharedGoalWidth(settings)===50;const n=physical().length,c=completions(yearNow).length,g=goal(yearNow),target=settings.ownershipGoal,a=physical();$('#app').innerHTML='<div class="classic-dashboard">'+(limited?'':homeReadingStreak())+(!limited&&settings.physicalGoalEnabled!==false?'<section data-summary="physical" class="dash-goal dash-panel'+(half?' half-goal':'')+'"><div class="dash-emblem">'+dashIcon('physical')+'</div><div class="dash-content"><h2>Library Milestone</h2><div class="dash-number">'+n.toLocaleString()+' <span>/ '+target.toLocaleString()+'</span></div>'+bar(n,target,'goal')+goalStats(n,target)+'</div></section>':'')+(limited||settings.readingChallengeEnabled!==false?'<button data-summary="reading" class="dash-goal dash-panel dash-goal-button'+(half?' half-goal':'')+'" onclick="go(\'goals\')"><div class="dash-emblem">'+dashIcon('tbr')+'</div><div class="dash-content"><h2>Annual Reading Challenge</h2><div class="dash-number">'+(g?c+' <span>/ '+g+'</span></div>'+bar(c,g,'goal')+goalStats(c,g,limited||half?null:yearNow):'Set Your '+yearNow+' Reading Goal</div><small>'+c+' books completed this year</small>')+'</div></button>':'')+homeTileMarkup()+homeShelfMarkup()+'</div><div class="dash-actions home-page-actions"><button onclick="go(\'add\')">＋ Add Book</button>'+(limited?'':'<button onclick="openCustomizeHome()">⚙ Customize Home</button>')+'</div>';const grid=document.querySelector('[data-home-grid]');if(grid){layoutHomeTiles(grid);grid.querySelectorAll('[data-home-tile]').forEach(btn=>btn.onclick=()=>openHomeTile(btn.dataset.homeTile));if(typeof ResizeObserver!=='undefined'){let prior=grid.clientWidth;const observer=new ResizeObserver(()=>{if(!grid.isConnected){observer.disconnect();return}if(grid.clientWidth!==prior){prior=grid.clientWidth;layoutHomeTiles(grid)}});observer.observe(grid)}}populateHomeShelves();if(!limited&&document.querySelector('.classic-dashboard'))bindHomeOrder(document.querySelector('.classic-dashboard'))}
+function home(){yearNow=new Date().getFullYear();const limited=typeof freeMobile==='function'&&freeMobile(),half=!limited&&sharedGoalWidth(settings)===50;const n=physical().length,c=completions(yearNow).length,g=goal(yearNow),target=settings.ownershipGoal,a=physical();$('#app').innerHTML='<div class="classic-dashboard">'+(limited?'':homeReadingStreak())+(!limited&&settings.physicalGoalEnabled!==false?'<section data-summary="physical" class="dash-goal dash-panel'+(half?' half-goal':'')+'"><div class="dash-emblem">'+dashIcon('physical')+'</div><div class="dash-content"><h2>Library Milestone</h2><div class="dash-number">'+n.toLocaleString()+' <span>/ '+target.toLocaleString()+'</span></div>'+bar(n,target,'goal')+goalStats(n,target)+'</div></section>':'')+(limited||settings.readingChallengeEnabled!==false?'<button data-summary="reading" class="dash-goal dash-panel dash-goal-button'+(half?' half-goal':'')+'" onclick="go(\'goals\')"><div class="dash-emblem">'+dashIcon('tbr')+'</div><div class="dash-content"><h2>Annual Reading Challenge</h2><div class="dash-number">'+(g?c+' <span>/ '+g+'</span></div>'+bar(c,g,'goal')+goalStats(c,g,limited||half?null:yearNow):'Set Your '+yearNow+' Reading Goal</div><small>'+c+' books completed this year</small>')+'</div></button>':'')+homeTileMarkup()+homeShelfMarkup()+'</div><div class="dash-actions home-page-actions"><button onclick="go(\'add\')">＋ Add Book</button>'+(limited?'':'<button onclick="openCustomizeHome()">⚙ Customize Home</button>')+'</div>';const grid=document.querySelector('[data-home-grid]');if(grid){layoutHomeTiles(grid);grid.querySelectorAll('[data-home-tile]').forEach(btn=>btn.onclick=()=>openHomeTile(btn.dataset.homeTile));if(typeof ResizeObserver!=='undefined'){let prior=grid.clientWidth;const observer=new ResizeObserver(()=>{if(!grid.isConnected){observer.disconnect();return}if(grid.clientWidth!==prior){prior=grid.clientWidth;layoutHomeTiles(grid)}});observer.observe(grid)}}const dashboard=document.querySelector('.classic-dashboard');
+ if(dashboard)dashboard._ttcHomeView={owner:cloudUser?.uid,free:limited,pending:false};
+ populateHomeShelves();if(!limited&&dashboard)bindHomeOrder(dashboard)}
 
 async function saveOrganization(key,value){const old=clone(settings);settings[key]=clone(value);if(new TextEncoder().encode(JSON.stringify(settings)).length>850000){settings=old;alert('Your organization settings are too large.');return false}if(await commit({refreshView:false})){toast('Changes Saved Successfully','success');return true}settings=old;return false}
 function orgShell(title,content){if(modal.open)closeModal();modal.innerHTML='<div class="row spread org-shell-heading"><h2>'+esc(title)+'</h2><button type="button" class="secondary" onclick="closeModal()">Close</button></div>'+content;modal.showModal();return modal}
@@ -1571,11 +1610,11 @@ function watchSharedHints(owner,cache){
    seen=hint.nonce;
    if(hint.kind==='access'){
     clearTimeout(timer);timer=null;
-    if(document.hidden)cache.invalidate();else cache.signal(true);
+    if(document.hidden||personalHomeOnly())cache.invalidate();else cache.signal(true);
    }else if(!document.hidden&&!timer){
     // Bound wakeups during large imports. Keep an invalidation received
     // during an in-flight fetch for the next pass.
-    timer=setTimeout(()=>{timer=null;if(current()&&!document.hidden)cache.signal()},750);
+    timer=setTimeout(()=>{timer=null;if(current()&&!document.hidden){if(personalHomeOnly())cache.invalidate();else cache.signal()}},750);
    }
   },err=>{
    if(current()&&String(err?.code||'').endsWith('permission-denied'))cache.signal(true);
@@ -1602,8 +1641,17 @@ function stopConnectedCache(purge=false){
  if(purge&&old)connectedCacheDisk(old,'delete').catch(()=>{});emitConnectedCache();
 }
 function offlineConnectedCache(){connectedCache?.invalidate();emitConnectedCache()}
+// A personal Home consumes no shared data. Expire old grants normally and
+// reauthorize on demand when opening Library, a shared shelf or a dialog.
+function personalHomeOnly(){
+ if(tab!=='home'||modal.open)return false;
+ const view=document.querySelector('#app > .classic-dashboard');
+ return !!view&&!view.querySelector('[data-ttc-shared-shelf]')&&
+  !homeRowSelection(settings).some(row=>row.source!=='own');
+}
 function resumeConnectedCache(event){
  if(document.visibilityState==='hidden')return;
+ if(personalHomeOnly())return;
  const cache=startConnectedCache();
  if(event?.type==='online')cache?.signal(true);
  else cache?.refresh(event?.type==='focus'||event?.type==='visibilitychange');
@@ -1614,7 +1662,7 @@ function startConnectedCache(){
  if(connectedCache)stopConnectedCache(true);
  connectedCacheOwner=owner;
  connectedCache=createConnectedCache({call:data=>connectionCall(data,owner),read:()=>connectedCacheDisk(owner,'read'),write:value=>connectedCacheDisk(owner,'write',value),active:()=>cloudReady&&cloudUser?.uid===owner&&auth?.currentUser?.uid===owner&&connectedCacheOwner===owner,online:()=>navigator.onLine!==false,homeRows:()=>homeRowSelection(settings),notify:emitConnectedCache});
- const cache=connectedCache;stopSharedHints=watchSharedHints(owner,cache);cache.refresh();
+ const cache=connectedCache;stopSharedHints=watchSharedHints(owner,cache);if(!personalHomeOnly())cache.refresh();
  connectedCacheTimer=setInterval(resumeConnectedCache,SHARED_CHECK_MS);window.addEventListener('focus',resumeConnectedCache);window.addEventListener('online',resumeConnectedCache);window.addEventListener('offline',offlineConnectedCache);document.addEventListener('visibilitychange',resumeConnectedCache);
  return cache;
 }
@@ -6026,7 +6074,7 @@ async function refreshCloud(force=false){
  if(!globalThis.Capacitor?.isNativePlatform?.()){
   const owner=cloudUser.uid;
   if(!webSubscriptionIsCurrent(owner)||Date.now()-webSubscriptionAccess.checkedAt>=60000){
-   try{await offlineDeadline(requireWebSubscription(owner))}catch(error){
+   try{await offlineDeadline(requireWebSubscription(owner,true))}catch(error){
     if(error.code==='subscription-web-required'||!webSubscriptionIsCurrent(owner)){
      await closeExpiredWebLibrary(owner);return;
     }
@@ -6034,7 +6082,7 @@ async function refreshCloud(force=false){
    if(cloudUser?.uid!==owner||cloudBusy||!cloudReady)return;
   }
  }
- startConnectedCache()?.refresh(force);
+ if(force||typeof personalHomeOnly!=='function'||!personalHomeOnly())startConnectedCache()?.refresh(force);
  if(navigator.onLine===false){offlineCached=true;status(syncLabel());return}
  // Retry even if the user is on Add/Manage or has a dialog open. Do not
  // rerender a form or replace its in-progress inputs.
@@ -6784,7 +6832,7 @@ function pendingApprovalScreen(user){
 }
 function loginScreen(message=''){
  cloudReady=false;document.querySelector('header small').textContent='Your Personal Library';applyRememberedTheme();$('#nav').innerHTML='';
- $('#app').innerHTML='<h2>The Thousandth Chapter</h2><div class="card"><h3>Welcome to Your Library</h3><p>Use the same account on your iPhone and computer.</p><form id="loginForm"><div id="loginPasswordError" class="login-password-error" role="alert" hidden><strong>INCORRECT PASSWORD</strong><small>Check your email address and password.</small></div><label>Email</label><input id="loginEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required><p><label><input type="checkbox" id="showPassword"> Show password</label></p><p><button data-confirm-action>Sign in</button> <button type="button" class="secondary" id="resetPassword">Forgot password?</button></p></form><p id="emailLoginAvailability" role="status" hidden></p><div id="providerLogin"></div><p id="loginMessage" role="status"></p><small>Version 1.24.1</small></div>';
+ $('#app').innerHTML='<h2>The Thousandth Chapter</h2><div class="card"><h3>Welcome to Your Library</h3><p>Use the same account on your iPhone and computer.</p><form id="loginForm"><div id="loginPasswordError" class="login-password-error" role="alert" hidden><strong>INCORRECT PASSWORD</strong><small>Check your email address and password.</small></div><label>Email</label><input id="loginEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required><p><label><input type="checkbox" id="showPassword"> Show password</label></p><p><button data-confirm-action>Sign in</button> <button type="button" class="secondary" id="resetPassword">Forgot password?</button></p></form><p id="emailLoginAvailability" role="status" hidden></p><div id="providerLogin"></div><p id="loginMessage" role="status"></p><small>Version 1.24.2</small></div>';
  $('#loginMessage').textContent=message;
  const form=$('#loginForm'),submit=form.querySelector('button'),availability=$('#emailLoginAvailability');
  let signingIn=false;
@@ -6968,9 +7016,12 @@ async function signOutAccount(){
  if(nativeFailure)alert('Your app account is signed out, but the native sign-in session could not be confirmed clear. Close and reopen the app to finish signing out.');
 }
 let webSubscriptionAccess=null;
-async function requireWebSubscription(owner){
+async function requireWebSubscription(owner,renew=false){
+ // Only startup needs a new personal-library checkpoint. Continue checking
+ // the actual entitlement on every renewal, including the exact expiry.
+ const prior=renew&&webSubscriptionAccess?.owner===owner?webSubscriptionAccess:null;
  const functions=await firebaseModule('functions');
- const result=await functions.httpsCallable(functions.getFunctions(sdk.getApp(),'us-central1'),'getSubscriptionAccess')({bookSync:1});
+ const result=await functions.httpsCallable(functions.getFunctions(sdk.getApp(),'us-central1'),'getSubscriptionAccess')(prior?{}:{bookSync:1});
  if(cloudUser?.uid!==owner||auth.currentUser?.uid!==owner)throw Error('Account changed.');
  const access=result.data;
  if(access?.canUseWeb!==true||(access.paidThroughMs!=null&&
@@ -6978,7 +7029,7 @@ async function requireWebSubscription(owner){
   webSubscriptionAccess=null;
   throw Object.assign(Error('Web access requires active paid Premium. Manage your plan in the mobile app.'),{code:'subscription-web-required'});
  }
- webSubscriptionAccess={owner,bookSync:access.bookSync||null,plan:access.plan,betaTester:access.betaTester===true,paidThroughMs:access.paidThroughMs??null,graceStore:access.graceStore||null,checkedAt:Date.now()};
+ webSubscriptionAccess={owner,bookSync:prior?prior.bookSync:access.bookSync||null,plan:access.plan,betaTester:access.betaTester===true,paidThroughMs:access.paidThroughMs??null,graceStore:access.graceStore||null,checkedAt:Date.now()};
  if(typeof showBillingGrace==='function')showBillingGrace();
 }
 function webSubscriptionIsCurrent(owner,now=Date.now()){
@@ -7530,6 +7581,26 @@ function iconsAndBadgesPanel(){
    ...Object.entries(tileText).map(([key,text])=>row(dashIcon(key),homeTileLabels[key],text))
   ])
  ].join('');
+ const search=document.createElement('input'),empty=document.createElement('p');
+ search.type='search';search.placeholder='Search icons and badges';search.setAttribute('aria-label','Search icons and badges');
+ empty.textContent='No matching icons or badges.';empty.hidden=true;
+ panel.prepend(search);panel.append(empty);
+ panel._resetGuide=()=>{search.value='';filterGuide()};
+ function filterGuide(){
+  const query=search.value.trim().toLowerCase();let matches=0;
+  for(const group of panel.querySelectorAll('details')){
+   const title=group.querySelector('summary').textContent.toLowerCase();
+   let found=false;
+   for(const item of group.querySelectorAll('li')){
+    item.hidden=!!query&&!title.includes(query)&&!item.textContent.toLowerCase().includes(query);
+    if(!item.hidden)found=true;
+   }
+   group.open=false;group.hidden=!found;
+   if(found)matches++;
+  }
+  empty.hidden=matches>0;
+ }
+ search.addEventListener('input',filterGuide);
  // Use the same accordion behavior in WebViews without named details support.
  panel.addEventListener('toggle',event=>{
   if(event.target.open)for(const other of panel.querySelectorAll('details[open]'))if(other!==event.target)other.open=false;
@@ -7557,7 +7628,7 @@ function organizeMore(){const app=$('#app'),cards=[...app.children].filter(x=>x.
   if(k==='guide'){
    let page=cards.find(c=>c.dataset.moreSection==='guide');
    if(!page){page=iconsAndBadgesPanel();cards.push(page);app.append(page)}
-   else for(const group of page.querySelectorAll('details[open]'))group.open=false;
+   else page._resetGuide();
   }
   moreTab=k;if(h)h.textContent='Manage > '+(tabs.find(([key])=>key===k)?.[1]||'Account & Updates');cards.forEach(c=>{c.hidden=c.dataset.moreSection!==k});nav.querySelectorAll('button').forEach(b=>{const active=b.dataset.more===k;b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false')});if(k!=='profile')applyTheme();globalThis.TTCCollectionIntelligence?.mount?.(k==='health'?cards.find(c=>c.id==='collectionIntelligencePage'):null,rail);if(k==='sharing')refreshSharing();if(k==='beta')cards.find(c=>c.dataset.moreSection==='beta')?._loadBeta?.();if(k==='account'){
   cards.find(c=>c._recoverSync)?._recoverSync();
@@ -7723,7 +7794,7 @@ function renderRequiredUpdate(){clearTimeout(requiredGateTimer);if(!requiredUpda
  }
 }
 async function refreshWebUpdate(){if(globalThis.Capacitor?.isNativePlatform?.())return;await loadUpdatePolicy();try{const res=await fetch('sw.js?check='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!res.ok)return;const version=(await res.text()).match(/thousandth-chapter-v([0-9.]+)/)?.[1];webAvailableVersion=version&&compareUpdateVersions(version,nativeUpdateVersion)>0?version:'';const button=document.querySelector('#checkAppUpdate');if(button)setUpdateButton(button,webAvailableVersion?'Update Now':'Check For Updates',!!webAvailableVersion);if(!version||compareUpdateVersions(version,nativeUpdateVersion)<=0){clearRequiredUpdate('web');return}if(!updateRequired('web',nativeUpdateVersion)){clearRequiredUpdate('web');toast('Version '+version+' is available in Manage → Account & Updates');return}queueRequiredUpdate('web','Version '+version+' is available.',async()=>{const reg=await navigator.serviceWorker?.getRegistration();if(reg)await reg.update();const url=new URL(location.href);url.searchParams.set('update',Date.now());location.replace(url.href)})}catch{}}
-const nativeUpdateVersion='1.24.1';
+const nativeUpdateVersion='1.24.2';
 const iosInstalledBuild=0;
 const iosTestFlightDistribution=false;
 const playDistribution=false;

@@ -18,7 +18,7 @@ jobs:
   compile:
     if: startsWith(github.ref, 'refs/heads/ios-testflight-v') || github.ref == 'refs/heads/work-v1.13.0'
     # Use the existing fallback for this beta after the hosted Mac queue timed out.
-    runs-on: ${{ (github.ref_name == 'ios-testflight-v1.23.4' || github.ref_name == 'ios-testflight-v1.23.5' || github.ref_name == 'ios-testflight-v1.23.6' || github.ref_name == 'ios-testflight-v1.24.0' || github.ref_name == 'ios-testflight-v1.24.1' || vars.TTC_IOS_RUNNER == 'avrea-macos-27-8-vcpu') && 'avrea-macos-27-8-vcpu' || 'xcode-27' }}
+    runs-on: ${{ (github.ref_name == 'ios-testflight-v1.23.4' || github.ref_name == 'ios-testflight-v1.23.5' || github.ref_name == 'ios-testflight-v1.23.6' || github.ref_name == 'ios-testflight-v1.24.0' || github.ref_name == 'ios-testflight-v1.24.1' || github.ref_name == 'ios-testflight-v1.24.2' || vars.TTC_IOS_RUNNER == 'avrea-macos-27-8-vcpu') && 'avrea-macos-27-8-vcpu' || 'xcode-27' }}
     timeout-minutes: 65
     env:
       TTC_IOS_BUILD_NUMBER: ${{ github.run_number }}

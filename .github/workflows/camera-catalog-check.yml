@@ -33,6 +33,7 @@ jobs:
           node scripts/test-catalog-recovery-browser.cjs
           node scripts/test-web-library-upgrade-browser.cjs
           node scripts/test-icons-profile-browser.cjs
+          node scripts/test-home-queue-browser.cjs
       - name: Capture audiobook layouts using offline sample data
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         run: node scripts/capture-audio-screens.cjs

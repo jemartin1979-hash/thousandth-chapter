@@ -45,7 +45,7 @@ const {chromium}=require('playwright'),fs=require('node:fs');
  const details=async id=>{await close();await page.evaluate(id=>viewBook(id),id)};
  await shot('home');
  await step('library',async()=>{
-  await page.evaluate(()=>{listMode='all';libraryFilters={mode:'all'};tab='library';render()});
+  await page.evaluate(()=>{libraryFilters={};tab='library';render()});
   await shot('library','[data-book="a"]','center');
  });
  await step('editor',async()=>{

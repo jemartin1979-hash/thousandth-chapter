@@ -8,7 +8,10 @@ const makeBooks=(count,shared=false)=>Array.from({length:count},(_,i)=>({
  ...(shared?{sourceId:'reader',sourceName:'Reader Library',loanBookId:'loan-'+(i+1),loanAvailability:'available'}:{})
 }));
 const ownBooks=makeBooks(63),sharedBooks=makeBooks(49,true);
-const helpers=src.match(/^const media=.*$/m)[0]+'\n'+src.match(/^const shareChoices=.*$/m)[0]+'\n'+
+const mixedBooks=makeBooks(545).map((book,i)=>i<493?{...book,language:'English',signed:true}:
+ {id:book.id,title:book.title,author:book.author,owned:false,...[{wishlist:true},{tbr:true},{borrowed:true},{}][i%4]});
+const helpers=section('function go(t,section)','const dashPaths=')+section('function showList(m)','function normalizedGenre(')+
+ section('function showGenre(','let librarySource=')+src.match(/^const media=.*$/m)[0]+'\n'+src.match(/^const shareChoices=.*$/m)[0]+'\n'+
  section('function lendableCopy(','function loanActions(')+section('function normalizedGenre(','function showGenre(')+
  section('function cleanISBN(','let googleBooksRetryAt=')+section('function discoveryIdentity(','async function addSharedToList(')+
  section('function bookCompletionPercent(','function homeBookProgress(')+section('const badgeSymbols=','function showList(')+section('function connectedBookRow(','// Account-scoped,')+
@@ -16,8 +19,9 @@ const helpers=src.match(/^const media=.*$/m)[0]+'\n'+src.match(/^const shareChoi
  section('function libraryMatches(','\nlet rapid=');
 const mock=[
  'const $=s=>document.querySelector(s),esc=x=>String(x??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",\'"\':"&quot;"}[c]));',
- 'let cloudUser={uid:"owner"},auth={currentUser:{uid:"owner"}},cloudReady=true,cloudBusy=false,settings={libraryName:"My Library"},librarySource="own",libraryFilters={},listMode="all",pendingGenre="";',
- 'let books='+JSON.stringify(ownBooks)+';',
+ 'let cloudUser={uid:"owner"},auth={currentUser:{uid:"owner"}},cloudReady=true,cloudBusy=false,settings={libraryName:"My Library"},librarySource="own",libraryFilters={};',
+ 'let tab="library";const render=()=>library(),stopScan=()=>{},isIOSNative=()=>false,isAndroidNative=()=>false,allowProfileNavigation=()=>true,allowNotificationNavigation=()=>true;',
+ 'let books='+JSON.stringify(mixedBooks)+';',
  'window.cacheState={connections:[{id:"reader",direction:"incoming",status:"accepted",libraryName:"Reader Library",collections:["owned","tbr","wishlist"],profile:{firstName:"Alice",lastName:"Reader"}}],entries:[{id:"reader",rows:'+JSON.stringify(sharedBooks)+'}],ready:true,error:false};',
  'let listeners=[];const startConnectedCache=()=>({snapshot:()=>window.cacheState,refresh:async()=>{}});',
  'function watchConnectedCache(fn){listeners.push(fn);fn()}window.notifyCache=()=>{listeners=listeners.filter(fn=>fn()!==false)};',
@@ -30,12 +34,55 @@ const mock=[
 ].join('\n');
 const settle=async page=>{await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));await page.waitForTimeout(650)};
 
+async function checkLibraryDefaults(page){
+ const select=(id,value)=>page.locator('#'+id).selectOption(value);
+ const count=()=>page.locator('.library-page-range').textContent({timeout:3000});
+ const defaults=async(source,total)=>{
+  const selections=await page.locator('#libraryToolbar select,#libraryToolbar input').evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.id,n.value])));
+  assert.deepEqual(selections,{search:'',mode:'all',sort:'title',genre:'',series:'',format:'',year:'',feature:'',...(source==='own'?{status:''}:{}),language:''});
+  assert.equal(await page.locator('#mode option:checked').textContent(),'All Books');
+  assert.equal(await page.locator('#librarySource').inputValue(),source);
+  assert.equal(await count(),'Showing 1–25 Of '+total+' Books');
+ };
+ await defaults('own',545);
+ await select('mode','owned');
+ assert.equal(await count(),'Showing 1–25 Of 493 Books');
+ await page.fill('#search','Book');
+ for(const [id,value] of Object.entries({sort:'author',genre:'Fiction',series:'Series One',format:'physical',year:'2020',feature:'signed',status:'Not started',language:'English'}))await select(id,value);
+ await page.locator('[data-library-page="2"]').click();
+ await page.evaluate(()=>library());
+ assert.equal(await count(),'Showing 26–50 Of 493 Books','Rerender preserves deliberate filters and page');
+ await page.locator('#clearLibraryFilters').click();
+ await defaults('own',545);
+ await select('mode','owned');
+ await select('librarySource','reader');
+ await defaults('reader',49);
+ await select('librarySource','all');
+ await defaults('all',594);
+ await select('librarySource','own');
+ await defaults('own',545);
+ await page.evaluate(()=>showGenre('Uncategorized'));
+ assert.equal(await count(),'Showing 1–25 Of 52 Books','A genre shortcut does not implicitly require ownership');
+ await page.evaluate(()=>showList('wishlist'));
+ assert.equal(await page.locator('#mode').inputValue(),'wishlist');
+ assert.equal(await page.locator('.library-page-books > .book').count(),13);
+ await page.evaluate(()=>go('library'));
+ await defaults('own',545);
+ await page.evaluate(()=>go('library',{source:'reader',filters:{matchSharedOnly:true,matchAuthorKey:'author a'}}));
+ assert.equal(await count(),'Showing 1–25 Of 45 Books');
+ await page.locator('#clearLibraryFilters').click();
+ await defaults('reader',49);
+ await page.evaluate(items=>{books=items;go('library',{source:'own'})},ownBooks);
+}
+
 async function check(browser,platform){
  const page=await browser.newPage({viewport:{width:375,height:740}});
  try{
   const native=platform!=='web',main='<main id="app"></main>',shell=native?'<div id="'+platform+'-scroll-shell">'+main+'</div>':main;
   await page.setContent('<!doctype html><html class="'+(native?'native-app native-'+platform:'')+'"><body><header><small>My Library</small><h1>The Thousandth Chapter</h1></header>'+shell+'<nav id="nav"><button>Home</button><button>Library</button></nav></body></html>');
   await page.addStyleTag({content:css});await page.addScriptTag({content:mock+'\n'+helpers+'\ninitializePinnedHeader();library();'});
+  await checkLibraryDefaults(page);
+  console.log('PASS '+browser.browserType().name()+' '+platform+' Library defaults, 545 total and 493 owned, clearing, shortcuts and source switches');
   const pager=page.locator('.library-pagination'),pageNumber=pager.locator('.library-page-numbers button[aria-current="page"]'),range=pager.locator('.library-page-range');
   const next=()=>pager.getByRole('button',{name:'Next',exact:true}),previous=()=>pager.getByRole('button',{name:'Previous',exact:true});
   const rows=()=>page.locator('.library-page-books > .book,.library-page-books > .connected-book');
@@ -73,7 +120,7 @@ async function check(browser,platform){
   };
   for(const width of [375,320]){
    await page.setViewportSize({width,height:740});
-   await page.evaluate(items=>{books=items;librarySource='own';listMode='all';libraryFilters={};library()},makeBooks(150));await settle(page);
+   await page.evaluate(items=>{books=items;librarySource='own';libraryFilters={};library()},makeBooks(150));await settle(page);
    assert.deepEqual(await pager.locator('.library-page-actions button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Previous','Page 1 Of 6','Page 2 Of 6','Page 3 Of 6','Page 4 Of 6','Page 5 Of 6','Page 6 Of 6','Next'],'All six numbered pages appear between accessible Previous and Next controls');
    await checkNumberLayout();
    const directions=await pager.locator('.library-page-direction').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().width));assert.ok(Math.abs(directions[0]-directions[1])<=1,'Previous and Next equal widths: '+directions);
@@ -92,7 +139,7 @@ async function check(browser,platform){
    await pager.getByRole('button',{name:'Page 100 Of 100',exact:true}).click();assert.equal(await range.textContent(),'Showing 2476–2500 Of 2500 Books');assert.ok(await next().isDisabled());await checkNumberLayout();
    await pager.getByRole('button',{name:'Page 1 Of 100',exact:true}).click();assert.equal(await range.textContent(),'Showing 1–25 Of 2500 Books');assert.ok(await previous().isDisabled());await checkNumberLayout();
   }
-  await page.setViewportSize({width:375,height:740});await page.evaluate(items=>{books=items;librarySource='own';listMode='all';libraryFilters={page:2};library()},ownBooks);await settle(page);
+  await page.setViewportSize({width:375,height:740});await page.evaluate(items=>{books=items;librarySource='own';libraryFilters={page:2};library()},ownBooks);await settle(page);
   if(native){console.log('PASS '+browser.browserType().name()+' '+platform+': compact sticky pager, six numbered pages, bounded ellipses, direct/keyboard jumps, 320/375px layouts, 25-book pages and no refresh scroll');return}
 
   await next().click();assert.equal(await rows().count(),13);assert.ok(await next().isDisabled());assert.equal(await range.textContent(),'Showing 51–63 Of 63 Books');
@@ -129,12 +176,12 @@ async function check(browser,platform){
   await page.evaluate(()=>window.finishAdd());await page.waitForFunction(()=>!window.addPending);
   assert.equal(await pageNumber.getAttribute('aria-label'),'Page 3 Of 5');assert.equal(await rows().first().textContent(),afterMove);assert.equal(await page.evaluate(()=>window.notifications.length),notices,'Old-page completion cannot redraw or notify a new page');
   await firstShared().locator('summary').click();await firstShared().getByRole('button',{name:'Add to My TBR',exact:true}).click();await page.waitForFunction(()=>window.addPending);
-  await page.evaluate(()=>{window.oldNext=document.querySelector('[data-library-page=next]');window.oldNumber=document.querySelector('[data-library-page="2"]');cloudUser={uid:'other'};auth.currentUser=cloudUser;librarySource='own';libraryFilters={};listMode='owned';books=[];window.cacheState={connections:[],entries:[],ready:true,error:false};library();window.finishAdd();window.oldNext.click();window.oldNumber.click()});await page.waitForFunction(()=>!window.addPending);
+  await page.evaluate(()=>{window.oldNext=document.querySelector('[data-library-page=next]');window.oldNumber=document.querySelector('[data-library-page="2"]');cloudUser={uid:'other'};auth.currentUser=cloudUser;librarySource='own';libraryFilters={};books=[];window.cacheState={connections:[],entries:[],ready:true,error:false};library();window.finishAdd();window.oldNext.click();window.oldNumber.click()});await page.waitForFunction(()=>!window.addPending);
   assert.equal(await page.locator('.library-pagination').count(),0,'Zero results hide pagination controls');assert.equal(await rows().count(),0);assert.equal(await page.locator('#results .empty').textContent(),'No Results Found!');assert.equal(await page.evaluate(()=>libraryFilters.page),1);
   assert.equal(await page.evaluate(()=>window.notifications.length),notices,'Old-account action cannot notify the new account');
   await page.evaluate(()=>{
    const book={title:'The Book',author:'A. Writer',isbn:'9780306406157',format:'Paperback'},connection=(id,libraryName,profile)=>({id,direction:'incoming',status:'accepted',libraryName,collections:['owned','wishlist'],profile}),entry=(id,sourceName,rows)=>({id,rows:rows.map(b=>({...b,sourceId:id,sourceName}))});
-   books=[{...book,id:'desired',wishlist:true,owned:false}];librarySource='all';libraryFilters={mode:'wishlistMatches'};listMode='all';
+   books=[{...book,id:'desired',wishlist:true,owned:false}];librarySource='all';libraryFilters={mode:'wishlistMatches'};
    window.cacheState={ready:true,error:false,connections:[connection('alice','A & B Library',{firstName:'Alice',lastName:'Reader'}),connection('ben','Another Library',{firstName:'Ben',lastName:'Reader'}),connection('wish-only','Wish Only Library',{firstName:'Waiting',lastName:'Reader'})],entries:[
     entry('alice','A & B Library',[{...book,id:'copy-one',owned:true},{...book,id:'copy-two',owned:true}]),
     entry('ben','Another Library',[{...book,id:'title-match',isbn:'',owned:true}]),

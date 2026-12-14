@@ -24,6 +24,19 @@ async function checkFreeFeatures(page){
  });
  await absent('#genre,#status,#language,#feature,#year,#series,#format,#mode option[value="lendable"]');
  assert.equal(await page.locator('#openLending:visible,#discoverWishlist:visible').count(),0);
+ // Back restores an active search. A fresh visit via Library shows every book.
+ assert.equal(await page.inputValue('#mode'),'all');
+ await page.selectOption('#mode','owned');
+ await page.fill('#search','Beta');
+ await click('[data-tab="goals"]');
+ assert.equal(await page.evaluate(()=>ttcRestoreNavigation()),true);
+ assert.equal(await page.inputValue('#mode'),'owned');
+ assert.equal(await page.inputValue('#search'),'Beta');
+ await click('[data-tab="goals"]');
+ await click('[data-tab="library"]');
+ assert.equal(await page.inputValue('#mode'),'all');
+ assert.equal(await page.inputValue('#search'),'');
+ assert.equal(await page.locator('#results [data-book]').count(),3);
  await page.fill('#search','Quill');
  assert.equal(await page.locator('#results [data-book]').count(),0);
  await page.fill('#search','Alex Author');

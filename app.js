@@ -7395,7 +7395,6 @@ function profileAppearancePanel(){
   '<div class="profile-name-row profile-reading-row"><label class="check"><input type="checkbox" data-track-reading-log aria-describedby="readingLogHint"> Track Reading Log</label>'+
   bookLanguageField(draft)+'</div>'+
   '<small id="readingLogHint">Turn off tracking to hide the log and streak and stop daily prompts. Your history stays saved.</small>'+bookLanguageHint+
-  '<h4>TTC Catalog</h4><small>Book details from existing and new editions automatically help build the shared catalog. Personal photos, reading history, prices, ratings and notes stay private.</small>'+
   '</div><div class="profile-edit-section"><h4>Appearance</h4><label>Library Name<input maxlength="100" data-library required></label><label>Theme<select data-theme>'+[...Object.keys(themes),'Custom'].map(k=>'<option value="'+esc(k)+'">'+esc(k==='Classic'?'Classic Library':k)+'</option>').join('')+'</select></label><div data-custom></div><label class="check"><input type="checkbox" data-stretch-covers> Stretch Covers To Fill Placeholders</label></div>'+
   '<div class="profile-edit-section customize-home"><h4>Customize Home</h4><h5>Show On Home Screen</h5>'+
   '<label class="check"><input type="checkbox" data-recommendations> Recommendations</label>'+

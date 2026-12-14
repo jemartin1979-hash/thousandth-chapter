@@ -31,6 +31,8 @@ async function check(browser,platform){
  await page.addScriptTag({content:mock.slice(mock.indexOf('{')+1,mock.lastIndexOf('}'))+'\n'+code+'\napplyTheme();profileAppearancePanel();'});
  const editor=page.locator('[data-profile-editor]'),save=editor.getByRole('button',{name:'Save',exact:true}),notice=page.locator('#toast'),dialog=page.locator('#modal');
  await editor.waitFor();
+ assert.doesNotMatch(await editor.textContent(),/TTC Catalog|help build the shared catalog/i);
+ assert.deepEqual((await editor.locator('.profile-edit-section > h4').allTextContents()).slice(0,2),['Profile','Appearance']);
  const language=editor.locator('[data-recommendation-language]');
  assert.equal(await language.inputValue(),'en');
  assert(await language.evaluate(select=>select.required));

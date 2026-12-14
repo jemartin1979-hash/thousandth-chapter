@@ -706,7 +706,14 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
  min-height:40px;padding-block:7px
 }
 #bookform textarea:not([hidden]),#bookform #book-price:not([hidden]){display:block}
-#bookform .book-optional-fields>h3{margin-top:12px!important}
+#bookform :is(.book-journal,.reading-history-panel){margin:12px 0;padding:10px}
+#bookform :is(.book-journal,.reading-history-panel)>h3{margin-top:0}
+#bookform .book-journal .reading-session-action{margin:10px 0}
+#bookform .book-journal textarea{resize:vertical}
+#bookform #readingHistory>.card{margin:0;padding:10px 0;border:none;box-shadow:none}
+#bookform #readingHistory>.card+.card{border-top:1px solid var(--line);border-radius:0}
+#bookform #readingHistory p:empty{display:none}
+#bookform #readingHistory small{display:block;margin-bottom:8px}
 .book-optional-fields .personal-rating-label{text-align:center;display:block;width:100%}
 .book-optional-fields #rating{justify-content:center}
 .connection-identity{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;line-height:1.15}

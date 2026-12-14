@@ -51,18 +51,21 @@ for(const engine of [chromium,webkit]){
   assert.equal(await field('replacementValue').isDisabled(),!valuation);
   assert.equal(await form.locator('[data-insurance-edit]').isVisible(),valuation);
  };
- // With no ownership-specific fields, Purchase Price sits directly above Reading Journal.
+ // Add and Edit share the same compact journal and a separate final log.
  const checkEditorSpacing=async()=>{
   await field('price').focus();
-  for(const [name,heading] of [['price','Reading Journal'],['quotes','Reading History']]){
-   // WebKit may scroll a focused field between separate boundingBox calls.
-   const title=form.getByRole('heading',{name:heading,exact:true});
-   assert(await title.isVisible()&&await field(name).isVisible());
-   const gap=await title.evaluate((el,key)=>{
-    const input=el.closest('form').elements.namedItem(key);
-    return el.getBoundingClientRect().top-input.getBoundingClientRect().bottom;
-   },name);
-   assert.ok(gap>=11,heading+' must be separated from the preceding field, got '+gap+'px');
+  const journal=form.getByRole('region',{name:'Reading Journal',exact:true});
+  const logPanel=form.getByRole('region',{name:'Reading History',exact:true});
+  assert(await journal.isVisible()&&await logPanel.isVisible());
+  assert.deepEqual(await journal.locator('h3,label,button').allTextContents(),
+   ['Reading Journal','Reading Status','Date Started','Date Finished','Enter Reading Session','My Thoughts & Feelings','Favorite Quotes']);
+  assert.deepEqual(await journal.locator('select,input,button,textarea').evaluateAll(nodes=>nodes.map(n=>n.name||n.id)),
+   ['status','started','finished','addReading','notes','quotes']);
+  assert.equal(await logPanel.locator('h3 + #readingHistory').count(),1);
+  assert.ok(await logPanel.evaluate(el=>el===el.closest('form').lastElementChild));
+  for(const panel of [journal,logPanel]){
+   const gap=await panel.evaluate(el=>el.getBoundingClientRect().top-el.previousElementSibling.getBoundingClientRect().bottom);
+   assert.ok(gap>=11,'The journal and history must be separated from preceding fields, got '+gap+'px');
   }
   for(const selector of ['#f-title','#f-isbn','[name=format]','#book-price','#started','#finished','[name=notes]']){
    const metrics=await form.locator(selector).evaluate(el=>{

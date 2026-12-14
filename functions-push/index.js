@@ -39,13 +39,13 @@ async function finishJobs(tasks) {
  const failed=results.find(result=>result.status==='rejected');
  if(failed)throw failed.reason;
 }
-const {priorityOnlyChange,migrate}=require('./retired-book-field');
+const {retiredFieldsOnlyChange,migrate}=require('./retired-book-field');
 const recordBookChange=require('./book-changes').bookChangeRecorder({
  db:getFirestore,serverTimestamp:()=>FieldValue.serverTimestamp()
 });
 exports.notifySharedBookPush=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:120,retry:true,document:'users/{uid}/books/{bookId}'},async event=>{
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
- if(await priorityOnlyChange(event,()=>FieldValue.delete()))return;
+ if(await retiredFieldsOnlyChange(event,()=>FieldValue.delete()))return;
  const {alerts,loans,goals,discovery}=alertJobs();
  await finishJobs([recordBookChange(event),alerts.bookEvent(event),loans.bookEvent(event),goals.bookEvent(event),discovery.bookEvent(event),betaSync('book',event)]);
 });

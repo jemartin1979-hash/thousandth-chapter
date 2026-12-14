@@ -5,9 +5,9 @@ const {getFirestore}=require('firebase-admin/firestore');
 const projectId='thousandth-chapter-dev';
 if(process.argv[2]!==projectId)throw Error('Expected the TTC beta project.');
 const app=initializeApp({projectId});
-getFirestore(app).doc('appConfig/removedBookPriorityV1').get().then(snapshot=>{
+getFirestore(app).doc('appConfig/removedBookConditionV1').get().then(snapshot=>{
  if(snapshot.get('complete')!==true)throw Error('No completion flag');
- console.log('Verified one-time book field cleanup.');
+ console.log('Verified one-time book Condition cleanup.');
 }).catch(error=>{
  console.error('Book field cleanup incomplete',error.code||'unknown');
  process.exitCode=1;

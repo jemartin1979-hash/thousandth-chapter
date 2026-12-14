@@ -4,7 +4,7 @@ const start=s.indexOf('function editBook(id,prefill={}'),end=s.indexOf('\nfuncti
 const editor=s.slice(start,end);
 assert.doesNotMatch(editor,/priority|Next up/i);
 const at=x=>{const i=editor.indexOf(x);assert.ok(i>=0,x);return i};
-const order=['class="card book-required-fields"','id="coverPreview"','id="setCoverPhoto"','id="bookCollections"','class="book-core-fields"',"fields.filter(([k])=>['title','author'].includes(k))",'name="format"','name="isbn"','name="noISBN"','name="asin"','class="card book-optional-fields"','<label class="personal-rating-label">Personal Rating: ','name="status"','name="notes"','id="borrowedWrap"',"fields.filter(([k])=>!['title','author','isbn'].includes(k))",'id="digitalBookFields"'];
+const order=['class="card book-required-fields"','id="coverPreview"','id="setCoverPhoto"','id="bookCollections"','class="book-core-fields"',"fields.filter(([k])=>['title','author'].includes(k))",'name="format"','name="isbn"','name="noISBN"','name="asin"','class="card book-optional-fields"','<label class="personal-rating-label">Personal Rating: ','name="status"','name="pages"','name="currentPage"','name="notes"','id="borrowedWrap"',"fields.filter(([k])=>!['title','author','isbn','pages'].includes(k))",'id="digitalBookFields"'];
 order.slice(1).forEach((x,i)=>assert.ok(at(order[i])<at(x),order[i]+' before '+x));
 for(const key of ['format','isbn','noISBN','asin'])assert.equal(editor.split('name="'+key+'"').length,2,key);
 assert.equal((editor.match(/name="status"/g)||[]).length,1);

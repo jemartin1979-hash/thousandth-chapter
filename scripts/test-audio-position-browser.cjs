@@ -58,9 +58,17 @@ for(const engine of [chromium,webkit]){
   const logPanel=form.getByRole('region',{name:'Reading History',exact:true});
   assert(await journal.isVisible()&&await logPanel.isVisible());
   assert.deepEqual(await journal.locator('h3,label,button').allTextContents(),
-   ['Reading Journal','Reading Status','Date Started','Date Finished','Enter Reading Session','My Thoughts & Feelings','Favorite Quotes']);
+   ['Reading Journal','Reading Status','Total Pages','Current Page','Date Started','Date Finished','Enter Reading Session','My Thoughts & Feelings','Favorite Quotes']);
   assert.deepEqual(await journal.locator('select,input,button,textarea').evaluateAll(nodes=>nodes.map(n=>n.name||n.id)),
-   ['status','started','finished','addReading','notes','quotes']);
+   ['status','pages','currentPage','started','finished','addReading','notes','quotes']);
+  assert.ok(await journal.evaluate(panel=>{
+   const boxes=['[name=status]','[name=pages]','[name=currentPage]','#started','#finished'].map(q=>panel.querySelector(q).getBoundingClientRect());
+   const [status,total,current,start,finish]=boxes;
+   const close=(a,b)=>Math.abs(a-b)<1;
+   return total.width>0&&close(total.width,current.width)&&close(total.top,current.top)&&
+    close(total.left,start.left)&&close(current.right,finish.right)&&close(current.left,finish.left)&&
+    close(total.left,status.left)&&close(current.right,status.right)&&status.bottom<total.top&&current.bottom<start.top;
+  }),'Page counts must share a row and align with the date fields below');
   assert.equal(await logPanel.locator('h3 + #readingHistory').count(),1);
   assert.ok(await logPanel.evaluate(el=>el===el.closest('form').lastElementChild));
   for(const panel of [journal,logPanel]){
@@ -76,6 +84,8 @@ for(const engine of [chromium,webkit]){
   }
  };
  const checkIdentifierControls=async(optional,audio)=>{
+  assert.equal(await form.locator('.reading-page-row').isVisible(),!audio);
+  for(const name of ['pages','currentPage'])assert.equal(await field(name).isDisabled(),audio);
   assert.equal(await form.locator('label[for="f-isbn"]').textContent(),optional?'ISBN (Optional)':'ISBN');
   assert.equal(await form.locator('label[for="f-edition"]').textContent(),audio?'Edition (Optional)':'Edition');
   const showASIN=['Audiobook','Kindle eBook'].includes(await field('format').inputValue());

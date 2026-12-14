@@ -1262,6 +1262,13 @@ body #nav>button b{margin:0 auto 2px;line-height:1}
 #app .profile-photo-row .profile-actions>:is(button,label){display:flex;align-items:center;justify-content:center;font:bold clamp(.76rem,3.2vw,.88rem) system-ui!important;min-width:0;width:100%!important;box-sizing:border-box;min-height:36px!important;height:36px!important;max-height:none!important;padding:2px!important;margin:0!important}
 #app .profile-name-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 #app .profile-name-row :is(label,input){min-width:0;width:100%}
+#app .profile-language select{display:block;width:100%;min-width:0;max-width:100%;margin-top:4px;text-overflow:ellipsis}
+#app .profile-reading-row{align-items:end}
+#app .profile-reading-row .profile-language{margin:0}
+#app .profile-reading-row .check{display:flex;align-items:center;gap:6px;line-height:1.2;font-size:clamp(13px,3.6vw,15px);min-height:44px}
+#app .profile-reading-row input[type=checkbox]{flex:0 0 18px;width:18px;height:18px;margin:0;accent-color:var(--green)}
+#app :is(#bookLanguageHint,#readingLogHint){display:block;margin-top:5px;line-height:1.3}
+#app .profile-reading-row + #readingLogHint{margin-top:8px}
 .selfie{display:grid;justify-items:center;gap:8px}
 .selfie :is(video,img){aspect-ratio:1;width:min(70vw,48vh,380px);object-fit:cover;border-radius:50%}
 .selfie video{transform:scaleX(-1)}
@@ -1324,6 +1331,10 @@ dialog.book-photo-dialog.compact-reading-log[open]{overflow-y:auto;overscroll-be
 .suggestion-detail .cover-wrap{display:block;margin:0 auto}
 .suggestion-detail h3{margin:12px 0 4px}
 .suggestion-detail p{margin:6px 0 14px}
+.suggestion-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.suggestion-actions button{min-width:0;min-height:44px;padding:8px 4px;font-weight:600;font-size:clamp(.82rem,3.7vw,1rem);line-height:1.2}
+.suggestion-actions [data-both]{grid-column:1/-1}
+@media(max-width:359px){.suggestion-actions{grid-template-columns:1fr}}
 
 .ttc-metadata-review .ttc-metadata-identity button[data-merge]{--ttc-action-text:#1369bd!important;color:var(--ttc-action-text)!important;display:inline-grid;place-items:center;flex:none}
 html[style*="color-scheme: dark"] .ttc-metadata-review .ttc-metadata-identity button[data-merge]{--ttc-action-text:#80bfff!important}

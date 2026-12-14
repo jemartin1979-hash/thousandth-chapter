@@ -220,6 +220,15 @@ function deferVisibleHome(){
  const root=document.querySelector('#app > .classic-dashboard'),view=root?._ttcHomeView;
  if(!view||view.owner!==cloudUser?.uid||view.free!==freeMobile()||readOnlyArchive())return false;
  view.pending=true;
+ // A language edit on another device invalidates just this row immediately.
+ const suggestions=root.querySelector('[data-suggestion-language]');
+ if(suggestions&&suggestions.dataset.suggestionLanguage!==preferredBookLanguage(settings)){
+  suggestions.hidden=true;
+  const shelf=suggestions.querySelector('.dash-shelf');
+  shelf._ttcStopGlide?.();shelf.replaceChildren();
+  delete shelf._ttcSuggestionsShown;delete suggestions.dataset.suggestionLanguage;
+  if(modal.open&&modal.querySelector('.suggestion-list,.suggestion-detail'))closeModal();
+ }
  // These controls live outside the dashboard. Keep account actions current
  // without replacing any slider, tile or active review button.
  updateOfflineReview();
@@ -392,8 +401,8 @@ function recommendationProfile(library){
   if(book.sourceId)continue;
   const read=book.status==='Finished'||!!readDate(book);
   for(const key of keys){
-   if(book.owned||read)blocked.add(key);
-   else if(!saved.has(key)||book.wishlist)saved.set(key,book);
+   if(book.owned||read||book.wishlist||book.tbr)blocked.add(key);
+   else if(!saved.has(key))saved.set(key,book);
   }
   if(book.demo||!keys.some(k=>k.startsWith('title/')))continue;
   if(read){
@@ -421,12 +430,16 @@ function recommendationProfile(library){
  }
  const top=(map,n)=>[...map.values()].sort((a,b)=>b.points-a.points).slice(0,n).map(v=>v.text);
  const topics={authors:top(authors,2),genres:top(genres,1)};
- return {blocked,saved,authors,genres,series,topics};
+ return {blocked,saved,authors,genres,series,topics,language:preferredBookLanguage(settings)};
+}
+function matchesSuggestionLanguage(book,language){
+ return /^\/books\/OL\d+M$/.test(book?.editionKey)&&editionLanguageCode(book.language)===language;
 }
 function rankSuggestions(profile,candidates){
  if(!profile)return [];
  const out=[];
  for(const book of candidates){
+  if(!matchesSuggestionLanguage(book,profile.language))continue;
   const title=cleanSearchText(book.title),author=cleanSearchText(book.author);
   if(!title||!author||!book.cover||/^(untitled( book)?|unknown( title)?|no title|n a)$/.test(title)||
    /^(unknown( author)?|author unknown|anonymous|various( authors)?|none|n a|no author|not available)$/.test(author)||!/\p{L}/u.test(author))continue;
@@ -476,25 +489,26 @@ async function importSuggestionCover(url){
  await readCatalogImage(data);
  return data;
 }
-async function findSuggestions(topics){
- // Query only public author/genre terms. Exclusions and ranking stay on device.
+async function findSuggestions(topics,language){
+ // Send only public author/genre terms and the requested language. Rank on device.
  const queries=topics.authors.map(author=>({q:author,author,mode:'author'}));
  for(const genre of topics.genres)queries.push({q:'subject:"'+cleanSearchText(genre)+'"',mode:'auto'});
- const results=await Promise.allSettled(queries.map(q=>fetchSearchSource(q,{name:'openlibrary',offset:0})));
+ const results=await Promise.allSettled(queries.map(q=>fetchSearchSource({...q,recommendationLanguage:language},{name:'openlibrary',offset:0})));
  return results.flatMap(r=>r.status==='fulfilled'?r.value.rows:[]);
 }
 const suggestionRequests=new Map();
 async function refreshSuggestions(scope,profile,live,paint){
- const key='suggestions-v1:'+scope,signature=JSON.stringify(profile.topics);
+ // v1 could label a mixed-language work as English. Never reuse those rows.
+ const key='suggestions-v2:'+scope,signature=JSON.stringify(profile.topics);
  const cache=await deviceRecord(key).catch(()=>null);
  if(!live())return;
- const cached=Array.isArray(cache?.rows)?cache.rows.filter(b=>/^data:image\/jpeg;base64,/.test(b.cover)):[];
+ const cached=Array.isArray(cache?.rows)?cache.rows.filter(b=>matchesSuggestionLanguage(b,profile.language)&&/^data:image\/jpeg;base64,/.test(b.cover)):[];
  if(cached.length)paint(cached);
  if(navigator.onLine===false||cache?.signature===signature&&Date.now()-cache.at<(cached.length?86400000:3600000))return;
  const requestKey=JSON.stringify([scope,signature]);
  if(!suggestionRequests.has(requestKey)){
   const job=(async()=>{
-   const candidates=rankSuggestions(profile,await findSuggestions(profile.topics)).slice(0,36);
+   const candidates=rankSuggestions(profile,await findSuggestions(profile.topics,profile.language)).slice(0,36);
    const rows=[],seen=new Set();let attempts=0;
    for(const item of candidates){
     if(!live()||rows.length>=10||attempts>=16)break;
@@ -522,60 +536,75 @@ async function refreshSuggestions(scope,profile,live,paint){
 }
 function recommendationScope(){
  const owner=cloudUser?.uid;
- return owner&&((freeMobile()?'free/':'account/')+owner);
+ return owner&&((freeMobile()?'free/':'account/')+owner+'/'+preferredBookLanguage(settings));
 }
 function populateRecommendations(el){
  const scope=recommendationScope(),shelf=el.querySelector('.dash-shelf');
+ el.dataset.suggestionLanguage=preferredBookLanguage(settings);
  const live=()=>scope===recommendationScope()&&homeRowSelection(settings).some(x=>x.kind==='recommended');
  const profile=recommendationProfile(books);
- function draw(rows){
+ function draw(rows,prune=false){
   if(!live()||!el.isConnected)return;
   // A cached row stays mounted while its replacement is saved for next time.
-  if(shelf._ttcSuggestionsShown)return;
+  if(shelf._ttcSuggestionsShown&&!prune)return;
+  // A reader's explicit list action updates just this row, including its glide
+  // copies. Preserve the rest of Home and leave background refreshes deferred.
+  const refresh=()=>draw(rows,true);
   const items=uniqueSuggestions(rankSuggestions(recommendationProfile(books),rows));
   el.hidden=!items.length;
   shelf._ttcStopGlide?.();shelf.replaceChildren();
   if(!items.length)return;
   shelf.innerHTML=items.map(({book:b})=>'<button type="button" class="dash-book" aria-label="'+esc(b.title+' by '+b.author)+'">'+cover(b,true)+'<span class="slider-caption" title="'+esc(b.title)+'">'+esc(b.title)+'</span></button>').join('');
   shelf._ttcSuggestionsShown=true;
-  shelf.querySelectorAll('button').forEach((btn,i)=>btn.onclick=()=>openSuggestion(items[i],scope));
+  shelf.querySelectorAll('button').forEach((btn,i)=>btn.onclick=()=>openSuggestion(items[i],scope,refresh));
   el.querySelector('[data-row-view]').onclick=()=>{
    if(!live())return;
    const current=uniqueSuggestions(rankSuggestions(recommendationProfile(books),rows));
-   if(!current.length)return draw([]);
+   if(!current.length)return refresh();
    const box=orgShell('Recommended for You','<div class="suggestion-list">'+current.map(({book:b})=>'<button class="book row">'+cover(b)+'<span><strong>'+esc(b.title)+'</strong><br>'+esc(b.author)+'</span></button>').join('')+'</div>');
-   box.querySelectorAll('.suggestion-list button').forEach((b,i)=>b.onclick=()=>openSuggestion(current[i],scope));
+   box.querySelectorAll('.suggestion-list button').forEach((b,i)=>b.onclick=()=>openSuggestion(current[i],scope,refresh));
   };
   requestAnimationFrame(()=>{if(live()&&el.isConnected&&!el.hidden){fitSliderCaptions(shelf);if(!shelf._ttcStopGlide)startHomeGlide(shelf)}});
  }
  if(!scope||!profile){draw([]);return}
  refreshSuggestions(scope,profile,live,draw).catch(()=>{});
 }
-function openSuggestion(item,scope){
- const book=item.book,current=()=>scope===recommendationScope()&&rankSuggestions(recommendationProfile(books),[book])[0];
+function openSuggestion(item,scope,refresh){
+ const book=item.book;
+ const current=()=>scope===recommendationScope()&&rankSuggestions(recommendationProfile(books),[book])[0];
+ const unavailable=()=>{closeModal();refresh();toast('This recommendation is no longer available.')};
  const match=current();
- if(!match){closeModal();toast('This recommendation is no longer available.');return}
- const box=orgShell('Recommended for You','<div class="suggestion-detail">'+cover(book,true)+'<h3>'+esc(book.title)+'</h3><p>'+esc(book.author)+'</p><p>'+esc(item.reason)+'</p><button type="button" data-wish data-confirm-action>Add to Wishlist</button></div>');
- const add=box.querySelector('[data-wish]');
- if(match.existing)add.textContent=match.existing.wishlist?'View in Wishlist':match.existing.tbr?'View in TBR':'View in Library';
- add.onclick=async()=>{
-  const latest=current();
-  if(!latest){closeModal();toast('This recommendation is no longer available.');return}
-  if(latest.existing)return viewBook(latest.existing.id);
-  if(match.existing)return openSuggestion(latest,scope);
-  if(freeMobile()&&books.length>=freeMobileLimits.books)return alert(freeBookLimitMessage);
+ if(!match)return unavailable();
+ const box=orgShell('Recommended for You','<div class="suggestion-detail">'+cover(book,true)+'<h3>'+esc(book.title)+'</h3><p>'+esc(book.author)+'</p><p>'+esc(match.reason)+'</p>'+
+  '<div class="suggestion-actions"><button type="button" data-wish data-confirm-action>Add To Wishlist</button>'+
+  '<button type="button" data-tbr data-confirm-action>Add To TBR</button>'+
+  '<button type="button" data-both data-confirm-action>Add To Both</button></div></div>');
+ const actions=box.querySelector('.suggestion-actions');
+ async function add(wishlist,tbr){
   if(cloudBusy||readOnlyArchive())return toast('Library unavailable. Try again shortly.');
-  add.disabled=true;
-  const previous=books,copy={...book,id:uid(),added:new Date().toISOString(),status:'Not started',readings:[],rating:0,owned:false,wishlist:true,tbr:false,bookClub:false,borrowed:false};
-  books=[...books,copy];
-  const staged=books;
-  if(await commit()){
-   if(scope===recommendationScope()){if(add.isConnected)closeModal();toast('Added to Wishlist','success')}
-  }else{
+  const latest=current();
+  if(!latest)return unavailable();
+  const existing=latest.existing;
+  if(!existing&&freeMobile()&&books.length>=freeMobileLimits.books)return alert(freeBookLimitMessage);
+  for(const button of actions.children)button.disabled=true;
+  const previous=books;
+  // Keep notes, progress and identifiers on an existing unowned library entry.
+  const staged=existing?books.map(b=>b===existing?{...b,wishlist,tbr}:b):
+   [...books,{...book,id:uid(),added:new Date().toISOString(),status:'Not started',readings:[],rating:0,owned:false,wishlist,tbr,bookClub:false,borrowed:false}];
+  books=staged;
+  if(!await commit({refreshView:false})){
    if(books===staged)books=previous;
-   add.disabled=false;
+   for(const button of actions.children)button.disabled=false;
+   return;
   }
- };
+  if(scope!==recommendationScope())return;
+  if(actions.isConnected&&box.open)closeModal();
+  refresh();
+  toast('Added to '+(wishlist&&tbr?'Wishlist and TBR':wishlist?'Wishlist':'TBR'),'success');
+ }
+ actions.querySelector('[data-wish]').onclick=()=>add(true,false);
+ actions.querySelector('[data-tbr]').onclick=()=>add(false,true);
+ actions.querySelector('[data-both]').onclick=()=>add(true,true);
 }
 function populateHomeShelves(){
  const owner=cloudUser?.uid,sections=[...document.querySelectorAll('[data-home-row]')],config=homeRowSelection(settings);const alive=el=>el.isConnected&&cloudUser?.uid===owner;
@@ -2449,12 +2478,15 @@ function searchTerms(query,mode,authorInput){
  }
  return {title,author};
 }
-function searchEditionRows(work){
- const editions=(work.editions?.docs||[]).filter(e=>/^\/books\/OL\d+M$/.test(e.key)&&e.title);
- if(!editions.length)return [{...openLibraryBook(work),workKey:work.key||''}];
- return editions.map(e=>{
+function searchEditionRows(work,requiredLanguage){
+ const editions=(work.editions?.docs||[]).filter(e=>e&&/^\/books\/OL\d+M$/.test(e.key)&&e.title);
+ // A work can contain many translations. Only a specific unambiguous edition
+ // can qualify for recommendations, even if the work lists a single language.
+ if(!editions.length)return requiredLanguage?[]:[{...openLibraryBook(work),workKey:work.key||''}];
+ return editions.filter(e=>!requiredLanguage||editionLanguageCode(e.language)===requiredLanguage).map(e=>{
   const b=openLibraryBook({title:e.title,author_name:work.author_name,subject:work.subject,
-   publisher:e.publisher,language:e.language,cover_i:e.cover_i,first_publish_year:e.publish_date?.[0]});
+   publisher:e.publisher,language:requiredLanguage?undefined:e.language,cover_i:e.cover_i,first_publish_year:e.publish_date?.[0]});
+  if(requiredLanguage)b.language=catalogLanguage.get(requiredLanguage).name;
   // Work-level ISBN lists span unrelated editions. Use identifiers from this edition only.
   const isbns=new Set((e.isbn||[]).filter(i=>validISBN(cleanISBN(i))).map(normISBN));
   return {...b,isbn:isbns.size===1?[...isbns][0]:'',editionKey:e.key};
@@ -2511,14 +2543,20 @@ async function fetchSearchSource(s,p){
  const url=new URL('https://openlibrary.org/search.json');
  url.searchParams.set('limit',String(SEARCH_FETCH_SIZE));url.searchParams.set('offset',String(p.offset));
  url.searchParams.set('fields','key,title,author_name,first_publish_year,cover_i,number_of_pages_median,subject,language,publisher,editions,editions.key,editions.title,editions.isbn,editions.cover_i,editions.publish_date,editions.publisher,editions.language');
- if(isbn)url.searchParams.set('isbn',isbn);
+ const language=s.recommendationLanguage;
+ if(language){
+  if(!catalogLanguage.has(language))throw Error('Invalid book language.');
+  const term=author?'author:'+phrase(author):words;
+  url.searchParams.set('q',term+' language:'+catalogLanguage.get(language).bibliographic);
+  url.searchParams.set('lang',language);
+ }else if(isbn)url.searchParams.set('isbn',isbn);
  else if(p.alternate)url.searchParams.set(title||author?'q':'title',words);
  else if(title||author){
   if(title)url.searchParams.set('title',title);
   if(author)url.searchParams.set('author',author);
  }else url.searchParams.set('q',q);
  const d=await fetchJSON(url.href),rows=d.docs||[];
- return {rows:rows.flatMap(searchEditionRows),count:rows.length,total:Number.isFinite(d.numFound)?d.numFound:Number.isFinite(d.num_found)?d.num_found:null};
+ return {rows:rows.flatMap(work=>searchEditionRows(work,language)),count:rows.length,total:Number.isFinite(d.numFound)?d.numFound:Number.isFinite(d.num_found)?d.num_found:null};
 }
 function searchCurrent(s){return activeBookSearch===s&&s.seq===lookupSequence&&s.out.isConnected}
 function searchHasMore(s){return s.sources.some(p=>!p.done&&!p.failed)}
@@ -4734,6 +4772,7 @@ function transferChoices(record,archive,remote){
 }
 function transferPreferences(prefs,local,ids){
  const next=clone(prefs);
+ if(!next.recommendationLanguage&&local.recommendationLanguage)next.recommendationLanguage=preferredBookLanguage(local);
  // Preserve existing names, collection membership and annual targets.
  for(const c of collectionState(local)){
   const all=next.customCollections||[];
@@ -5407,7 +5446,9 @@ function beginFreeLibrary(owner,record,archive=null){
  checkFreeBooks(record.books);
  mobileAccess={owner,mode:'free',archive,checkedAt:Date.now(),used:freeScanCount(record.used),revision:record.revision};
  stopLibraryWatch();bookFeed=null;stopHomeThumbs();cloudReady=false;pendingAdds=[];rapidActive=false;rapid={added:0,duplicates:0,review:0};offlineCached=false;offlineConflicts.clear();
- adopt(record);tab='home';status(freeLibraryStatus());render();scheduleCatalogIndex(owner);
+ adopt(record);tab='home';status(freeLibraryStatus());
+ if(record.languageSetupPending)return freeLanguageSetup();
+ render();scheduleCatalogIndex(owner);
 }
 async function openMobileLibrary(user,offline=false){
  const owner=user.uid,key='mobile-mode-v1:'+owner;
@@ -5465,6 +5506,7 @@ async function openMobileLibrary(user,offline=false){
   const cached=await offlineRecord(owner);
   const rows=await readArchivePages(owner,archive,'view',n=>status('Opening retained library · '+n+' books'));
   initial=archivedLibraryState(rows,cached?.snapshot?.settings?.libraryName);
+  initial.settings.recommendationLanguage=preferredBookLanguage(cached?.snapshot?.settings);
  }
  if(annual){
   if(!record)record=await deviceRecord(archiveKey(owner,archive),current=>current||initial);
@@ -5476,7 +5518,7 @@ async function openMobileLibrary(user,offline=false){
  const local=await freeRecord(owner,current=>{
   requireMobileOwner(owner);
   if(current?.revision!==record?.revision)throw Error('Library changed while opening. Retry.');
-  const state=current||{revision:0,receipt:scanReceipt(),used:0,...(initial||archivedLibraryState([]))};
+  const state=current||{revision:0,receipt:scanReceipt(),used:0,languageSetupPending:!initial,...(initial||archivedLibraryState([]))};
   const recover=access.pendingScanClaimed===true&&state.staged;
   if(recover){
    if(archive)state.localChanges=recordLocalChanges(state,state.staged);
@@ -6297,6 +6339,81 @@ function registrationControls(){
  finally{enrollmentPending=false;signupBusy=false;validate()}};
 }
 function profilePhotoValid(v){return typeof v==='string'&&v.length<=24000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(v)}
+// Profile values use ISO 639-1. Open Library searches use the bibliographic
+// ISO 639-2 code. Accept the terminology code too when a source supplies one.
+const bookLanguages=[
+ ['ab','Abkhazian','abk'],['aa','Afar','aar'],['af','Afrikaans','afr'],['ak','Akan','aka'],
+ ['sq','Albanian','alb','sqi'],['am','Amharic','amh'],['ar','Arabic','ara'],['an','Aragonese','arg'],
+ ['hy','Armenian','arm','hye'],['as','Assamese','asm'],['av','Avaric','ava'],['ae','Avestan','ave'],
+ ['ay','Aymara','aym'],['az','Azerbaijani','aze'],['bm','Bambara','bam'],['ba','Bashkir','bak'],
+ ['eu','Basque','baq','eus'],['be','Belarusian','bel'],['bn','Bengali','ben'],['bh','Bihari','bih'],
+ ['bi','Bislama','bis'],['bs','Bosnian','bos'],['br','Breton','bre'],['bg','Bulgarian','bul'],
+ ['my','Burmese','bur','mya'],['ca','Catalan','cat'],['ch','Chamorro','cha'],['ce','Chechen','che'],
+ ['ny','Chichewa','nya'],['zh','Chinese','chi','zho'],['cu','Church Slavic','chu'],['cv','Chuvash','chv'],
+ ['kw','Cornish','cor'],['co','Corsican','cos'],['cr','Cree','cre'],['hr','Croatian','hrv'],
+ ['cs','Czech','cze','ces'],['da','Danish','dan'],['dv','Divehi','div'],['nl','Dutch','dut','nld'],
+ ['dz','Dzongkha','dzo'],['en','English','eng'],['eo','Esperanto','epo'],['et','Estonian','est'],
+ ['ee','Ewe','ewe'],['fo','Faroese','fao'],['fj','Fijian','fij'],['fi','Finnish','fin'],
+ ['fr','French','fre','fra'],['ff','Fulah','ful'],['gl','Galician','glg'],['lg','Ganda','lug'],
+ ['ka','Georgian','geo','kat'],['de','German','ger','deu'],['el','Greek','gre','ell'],['gn','Guarani','grn'],
+ ['gu','Gujarati','guj'],['ht','Haitian Creole','hat'],['ha','Hausa','hau'],['he','Hebrew','heb'],
+ ['hz','Herero','her'],['hi','Hindi','hin'],['ho','Hiri Motu','hmo'],['hu','Hungarian','hun'],
+ ['is','Icelandic','ice','isl'],['io','Ido','ido'],['ig','Igbo','ibo'],['id','Indonesian','ind'],
+ ['ia','Interlingua','ina'],['ie','Interlingue','ile'],['iu','Inuktitut','iku'],['ik','Inupiaq','ipk'],
+ ['ga','Irish','gle'],['it','Italian','ita'],['ja','Japanese','jpn'],['jv','Javanese','jav'],
+ ['kl','Kalaallisut','kal'],['kn','Kannada','kan'],['kr','Kanuri','kau'],['ks','Kashmiri','kas'],
+ ['kk','Kazakh','kaz'],['km','Khmer','khm'],['ki','Kikuyu','kik'],['rw','Kinyarwanda','kin'],
+ ['kv','Komi','kom'],['kg','Kongo','kon'],['ko','Korean','kor'],['kj','Kuanyama','kua'],
+ ['ku','Kurdish','kur'],['ky','Kyrgyz','kir'],['lo','Lao','lao'],['la','Latin','lat'],
+ ['lv','Latvian','lav'],['li','Limburgan','lim'],['ln','Lingala','lin'],['lt','Lithuanian','lit'],
+ ['lu','Luba-Katanga','lub'],['lb','Luxembourgish','ltz'],['mk','Macedonian','mac','mkd'],['mg','Malagasy','mlg'],
+ ['ms','Malay','may','msa'],['ml','Malayalam','mal'],['mt','Maltese','mlt'],['gv','Manx','glv'],
+ ['mr','Marathi','mar'],['mh','Marshallese','mah'],['mn','Mongolian','mon'],['mi','Māori','mao','mri'],
+ ['na','Nauru','nau'],['nv','Navajo','nav'],['ng','Ndonga','ndo'],['ne','Nepali','nep'],
+ ['nd','North Ndebele','nde'],['se','Northern Sami','sme'],['no','Norwegian','nor'],['nb','Norwegian Bokmål','nob'],
+ ['nn','Norwegian Nynorsk','nno'],['oc','Occitan','oci'],['or','Odia','ori'],['oj','Ojibwa','oji'],
+ ['om','Oromo','orm'],['os','Ossetian','oss'],['pi','Pali','pli'],['ps','Pashto','pus'],
+ ['fa','Persian','per','fas'],['pl','Polish','pol'],['pt','Portuguese','por'],['pa','Punjabi','pan'],
+ ['qu','Quechua','que'],['ro','Romanian','rum','ron'],['rm','Romansh','roh'],['rn','Rundi','run'],
+ ['ru','Russian','rus'],['sm','Samoan','smo'],['sg','Sango','sag'],['sa','Sanskrit','san'],
+ ['sc','Sardinian','srd'],['gd','Scottish Gaelic','gla'],['sr','Serbian','srp'],['sn','Shona','sna'],
+ ['ii','Sichuan Yi','iii'],['sd','Sindhi','snd'],['si','Sinhala','sin'],['sk','Slovak','slo','slk'],
+ ['sl','Slovenian','slv'],['so','Somali','som'],['nr','South Ndebele','nbl'],['st','Southern Sotho','sot'],
+ ['es','Spanish','spa'],['su','Sundanese','sun'],['sw','Swahili','swa'],['ss','Swati','ssw'],
+ ['sv','Swedish','swe'],['tl','Tagalog','tgl'],['ty','Tahitian','tah'],['tg','Tajik','tgk'],
+ ['ta','Tamil','tam'],['tt','Tatar','tat'],['te','Telugu','tel'],['th','Thai','tha'],
+ ['bo','Tibetan','tib','bod'],['ti','Tigrinya','tir'],['to','Tongan','ton'],['ts','Tsonga','tso'],
+ ['tn','Tswana','tsn'],['tr','Turkish','tur'],['tk','Turkmen','tuk'],['tw','Twi','twi'],
+ ['uk','Ukrainian','ukr'],['ur','Urdu','urd'],['ug','Uyghur','uig'],['uz','Uzbek','uzb'],
+ ['ve','Venda','ven'],['vi','Vietnamese','vie'],['vo','Volapük','vol'],['wa','Walloon','wln'],
+ ['cy','Welsh','wel','cym'],['fy','Western Frisian','fry'],['wo','Wolof','wol'],['xh','Xhosa','xho'],
+ ['yi','Yiddish','yid'],['yo','Yoruba','yor'],['za','Zhuang','zha'],['zu','Zulu','zul']
+];
+const catalogLanguage=new Map(),languageAliases=new Map();
+for(const [code,name,bibliographic,alternate] of bookLanguages){
+ catalogLanguage.set(code,{name,bibliographic});
+ for(const alias of [code,name.toLowerCase(),bibliographic,alternate])if(alias)languageAliases.set(alias,code);
+}
+function preferredBookLanguage(prefs){
+ return catalogLanguage.has(prefs?.recommendationLanguage)?prefs.recommendationLanguage:'en';
+}
+function editionLanguageCode(value){
+ if(Array.isArray(value)){
+  const codes=new Set(value.map(editionLanguageCode));
+  return codes.size===1?[...codes][0]:'';
+ }
+ if(typeof value!=='string')return '';
+ const key=value.trim().toLowerCase().replace(/^\/languages\//,'');
+ return languageAliases.get(key)||'';
+}
+function bookLanguageField(prefs){
+ const selected=preferredBookLanguage(prefs);
+ return '<label class="profile-language">Book Language <span aria-hidden="true">*</span>'+
+  '<select name="recommendationLanguage" data-recommendation-language required aria-describedby="bookLanguageHint">'+
+  bookLanguages.map(([code,name])=>'<option value="'+code+'"'+(selected===code?' selected':'')+'>'+esc(name)+'</option>').join('')+
+  '</select></label>';
+}
+const bookLanguageHint='<small id="bookLanguageHint">Book Language only affects Recommended for You.</small>';
 function profileComplete(p){return typeof p?.firstName==='string'&&p.firstName.trim().length>0&&p.firstName.trim().length<=60&&typeof p?.lastName==='string'&&p.lastName.trim().length>0&&p.lastName.trim().length<=60}
 function profileName(p){return profileComplete(p)?p.firstName.trim()+' '+p.lastName.trim():''}
 function profilePrefill(user,p){
@@ -6347,21 +6464,23 @@ function resizeProfilePhoto(file){
   img.onload=()=>{try{const c=document.createElement('canvas');c.width=c.height=160;const ctx=c.getContext('2d'),n=Math.min(img.naturalWidth,img.naturalHeight);ctx.fillStyle='#fff';ctx.fillRect(0,0,160,160);ctx.drawImage(img,(img.naturalWidth-n)/2,(img.naturalHeight-n)/2,n,n,0,0,160,160);for(const q of [.82,.65,.48,.32]){const v=c.toDataURL('image/jpeg',q);if(profilePhotoValid(v)){resolve(v);return}}throw Error('Photo could not be compressed.')}catch(e){reject(e)}finally{URL.revokeObjectURL(url)}};img.src=url;
  });
 }
-async function saveUserProfile(user,profile){
+async function saveUserProfile(user,profile,recommendationLanguage){
+ if(!catalogLanguage.has(recommendationLanguage))throw Error('Choose a book language.');
  if(!profileComplete(profile)||typeof profile.photo!=='string'||(profile.photo&&!profilePhotoValid(profile.photo)))throw Error('Enter your first and last name and a valid optional photo.');
  if(cloudUser?.uid!==user.uid||auth.currentUser?.uid!==user.uid)throw Error('Account changed.');
  if(navigator.onLine===false)throw Error('Connect to the internet to save your profile.');
  const clean={firstName:profile.firstName.trim(),lastName:profile.lastName.trim(),photo:profile.photo},ref=cloudRefs(user.uid).settings;
- await sdk.runTransaction(store,async tx=>{const snap=await tx.get(ref);if(cloudUser?.uid!==user.uid||auth.currentUser?.uid!==user.uid)throw Error('Account changed.');tx.set(ref,{userProfile:clean},{merge:true})});
+ const changes={userProfile:clean,recommendationLanguage};
+ await sdk.runTransaction(store,async tx=>{await tx.get(ref);if(cloudUser?.uid!==user.uid||auth.currentUser?.uid!==user.uid)throw Error('Account changed.');tx.set(ref,changes,{merge:true})});
  if(cloudUser?.uid!==user.uid||auth.currentUser?.uid!==user.uid)throw Error('Account changed.');
- settings.userProfile=clean;cloudBase.settings.userProfile=clone(clean);
+ Object.assign(settings,changes);Object.assign(cloudBase.settings,clone(changes));
  // Update only the cache profile, not potentially stale library settings or pending additions.
- await offlineRecord(user.uid,r=>{if(r.snapshot?.settings)r.snapshot.settings.userProfile=clone(clean);return r}).catch(()=>{});
+ await offlineRecord(user.uid,r=>{if(r.snapshot?.settings)Object.assign(r.snapshot.settings,clone(changes));return r}).catch(()=>{});
  return clean;
 }
 function buildProfileForm(user,setup=false){
  const d=document.createElement('div');d.className='card profile-card';
- d.innerHTML='<h3>'+ (setup?'Create Your Profile':'My Profile')+'</h3><p>First and last name are required. Your photo is optional. Your name and photo are visible to the beta administrator, your library connections and people you invite to view your library.</p><form class="profile-form"><div class="profile-photo-row"><div class="profile-preview"></div><div class="profile-actions"><label class="profile-photo-picker secondary">Choose Photo<input name="photoFile" type="file" accept="image/*"></label><button type="button" class="secondary" data-selfie>Take Selfie</button><button type="button" class="secondary" data-remove-photo data-destructive-action>Remove Photo</button></div></div><div class="profile-name-row"><label>First Name <span aria-hidden="true">*</span><input name="firstName" autocomplete="given-name" maxlength="60" required></label><label>Last Name <span aria-hidden="true">*</span><input name="lastName" autocomplete="family-name" maxlength="60" required></label></div><p role="alert" class="profile-message"></p><div class="profile-submit-actions"><button type="submit" class="primary" data-confirm-action>'+(setup?'Continue':'Save Profile')+'</button></div></form>';
+ d.innerHTML='<h3>'+ (setup?'Create Your Profile':'My Profile')+'</h3><p>Your first name, last name and book language are required. Your photo is optional. Your name and photo are visible to the beta administrator, your library connections and people you invite to view your library.</p><form class="profile-form"><div class="profile-photo-row"><div class="profile-preview"></div><div class="profile-actions"><label class="profile-photo-picker secondary">Choose Photo<input name="photoFile" type="file" accept="image/*"></label><button type="button" class="secondary" data-selfie>Take Selfie</button><button type="button" class="secondary" data-remove-photo data-destructive-action>Remove Photo</button></div></div><div class="profile-name-row"><label>First Name <span aria-hidden="true">*</span><input name="firstName" autocomplete="given-name" maxlength="60" required></label><label>Last Name <span aria-hidden="true">*</span><input name="lastName" autocomplete="family-name" maxlength="60" required></label></div>'+bookLanguageField(settings)+bookLanguageHint+'<p role="alert" class="profile-message"></p><div class="profile-submit-actions"><button type="submit" class="primary" data-confirm-action>'+(setup?'Continue':'Save Profile')+'</button></div></form>';
  const f=d.querySelector('form'),p=profilePrefill(user,settings.userProfile),msg=f.querySelector('.profile-message'),remove=f.querySelector('[data-remove-photo]'),submit=f.querySelector('[type="submit"]');
  let photo=p.photo,photoJob=0;f.elements.firstName.value=p.firstName;f.elements.lastName.value=p.lastName;
  function preview(){f.querySelector('.profile-preview').replaceChildren(profileAvatar({firstName:f.elements.firstName.value,lastName:f.elements.lastName.value,photo}));remove.disabled=!photo}
@@ -6378,7 +6497,7 @@ function buildProfileForm(user,setup=false){
  }
  f.onsubmit=async e=>{e.preventDefault();if(cloudBusy||submit.disabled)return;const next={firstName:f.elements.firstName.value.trim(),lastName:f.elements.lastName.value.trim(),photo};if(!profileComplete(next)){msg.textContent='Enter your first and last name.';return}
   cloudBusy=true;submit.disabled=true;f.elements.photoFile.disabled=true;remove.disabled=true;msg.textContent='';
-  try{await saveUserProfile(user,next);if(cloudUser?.uid!==user.uid)return;cloudBusy=false;if(setup){if(settings.onboardingComplete===false)onboardingScreen(user);else await completeLibraryStartup(user)}else{toast('Profile saved','success');render()}}
+  try{await saveUserProfile(user,next,f.elements.recommendationLanguage.value);if(cloudUser?.uid!==user.uid)return;cloudBusy=false;if(setup){if(settings.onboardingComplete===false)onboardingScreen(user);else await completeLibraryStartup(user)}else{toast('Profile saved','success');render()}}
   catch(e){msg.textContent=e.message||'Profile could not be saved.'}
   finally{if(cloudUser?.uid===user.uid)cloudBusy=false;submit.disabled=false;f.elements.photoFile.disabled=false;remove.disabled=false}
  };
@@ -6863,6 +6982,24 @@ function loginScreen(message=''){
   finally{signingIn=false;showAvailability()}
  };
 }
+function freeLanguageSetup(){
+ const session=mobileAccess,root=$('#app');
+ $('#nav').replaceChildren();
+ root.innerHTML='<h2>Welcome to The Thousandth Chapter</h2><form class="card" id="freeLanguageSetup">'+
+  '<h3>Create Your Profile</h3>'+bookLanguageField(settings)+bookLanguageHint+
+  '<div class="profile-submit-actions"><button type="submit" data-confirm-action>Continue</button>'+
+  '<button type="button" class="secondary" data-logout>Sign Out</button></div></form>';
+ const form=$('#freeLanguageSetup');
+ form.querySelector('[data-logout]').onclick=()=>{if(!cloudBusy)signOutAccount()};
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const recommendationLanguage=form.elements.recommendationLanguage.value;
+  if(cloudBusy||session!==mobileAccess||!catalogLanguage.has(recommendationLanguage))return;
+  const old=settings;settings={...old,recommendationLanguage};
+  if(!await commit({refreshView:false})){if(session===mobileAccess)settings=old;return}
+  if(session===mobileAccess&&form.isConnected&&cloudUser?.uid===session.owner)render();
+ };
+}
 function freeManagePanel(){
  const panel=document.createElement('div');panel.className='card';
  panel.innerHTML='<h3>Free Account</h3><div class="account-status-row"><span id="cloudStatus" role="status"></span><button id="cloudLogout" class="secondary">Sign Out</button></div><small>'+esc(cloudUser.email||'')+'</small>';
@@ -6887,6 +7024,7 @@ function freeManagePanel(){
  const appearance=document.createElement('section');
  appearance.className='card';
  appearance.innerHTML='<h3>Appearance &amp; Themes</h3><form id="freeAppearance">'+
+  bookLanguageField(settings)+bookLanguageHint+
   '<label for="freeTheme">Theme</label><select id="freeTheme">'+freeStarterThemes.map(name=>'<option>'+name+'</option>').join('')+'</select>'+
   '<label class="check"><input id="freeStretch" type="checkbox"> Stretch Covers To Fill Placeholders</label>'+
   '<button data-confirm-action>Save</button></form>';
@@ -6895,7 +7033,9 @@ function freeManagePanel(){
  $('#freeStretch').checked=settings.stretchCoverPhotos===true;
  $('#freeAppearance').onsubmit=async event=>{
   event.preventDefault();if(cloudBusy)return;
-  const old=settings;settings={...old,theme:$('#freeTheme').value,stretchCoverPhotos:$('#freeStretch').checked};
+  const recommendationLanguage=event.currentTarget.elements.recommendationLanguage.value;
+  if(!catalogLanguage.has(recommendationLanguage))return;
+  const old=settings;settings={...old,recommendationLanguage,theme:$('#freeTheme').value,stretchCoverPhotos:$('#freeStretch').checked};
   if(await commit())toast('Appearance saved','success');else settings=old;
  };
 }
@@ -7113,7 +7253,7 @@ function profileAppearanceValues(prefs,user){
  theme:name,customTheme:Array.isArray(prefs.customTheme)&&prefs.customTheme.length===6?clone(prefs.customTheme):clone(themes.Classic),
  stretchCoverPhotos:prefs.stretchCoverPhotos===true,
  physicalGoalWidth:sharedGoalWidth(prefs),readingGoalWidth:sharedGoalWidth(prefs),
- trackReadingLog:prefs.trackReadingLog!==false,
+ trackReadingLog:prefs.trackReadingLog!==false,recommendationLanguage:preferredBookLanguage(prefs),
  showReadingStreak:prefs.showReadingStreak??!!prefs.homeTiles?.includes('streak'),
  physicalGoalEnabled:prefs.physicalGoalEnabled!==false,readingChallengeEnabled:prefs.readingChallengeEnabled!==false,
  bookSliderDisplay:['cover','author','title'].includes(prefs.bookSliderDisplay)?prefs.bookSliderDisplay:'title',
@@ -7132,8 +7272,9 @@ function profileAppearancePanel(){
  const owner=cloudUser.uid,d=document.createElement('section');d.className='card profile-appearance-editor';d.dataset.profileEditor='';
  let saved=profileAppearanceValues(settings,cloudUser),draft=clone(saved),connections=[],connectionState='loading',busy=false,photoJob=0,photoBusy=false,leaving=false;
  d.innerHTML='<h3>Profile &amp; Appearance</h3><div class="profile-edit-section"><h4>Profile</h4><div class="profile-photo-row"><div class="profile-preview"></div><div class="profile-actions"><label class="profile-photo-picker secondary">Choose Photo<input type="file" accept="image/*" data-photo></label><button type="button" class="secondary" data-selfie>Take Selfie</button><button type="button" class="secondary" data-remove-photo data-destructive-action>Remove Photo</button></div></div><div class="profile-name-row"><label>First Name<input autocomplete="given-name" maxlength="60" data-first required></label><label>Last Name<input autocomplete="family-name" maxlength="60" data-last required></label></div>'+
-  '<label class="check"><input type="checkbox" data-track-reading-log aria-describedby="readingLogHint"> Track Reading Log</label>'+
-  '<small id="readingLogHint">Turn off to stop daily prompts and hide the log and streak. Your reading history stays saved.</small>'+
+  '<div class="profile-name-row profile-reading-row"><label class="check"><input type="checkbox" data-track-reading-log aria-describedby="readingLogHint"> Track Reading Log</label>'+
+  bookLanguageField(draft)+'</div>'+
+  '<small id="readingLogHint">Turn off tracking to hide the log and streak and stop daily prompts. Your history stays saved.</small>'+bookLanguageHint+
   '<h4>TTC Catalog</h4><small>Book details from existing and new editions automatically help build the shared catalog. Personal photos, reading history, prices, ratings and notes stay private.</small>'+
   '</div><div class="profile-edit-section"><h4>Appearance</h4><label>Library Name<input maxlength="100" data-library required></label><label>Theme<select data-theme>'+[...Object.keys(themes),'Custom'].map(k=>'<option value="'+esc(k)+'">'+esc(k==='Classic'?'Classic Library':k)+'</option>').join('')+'</select></label><div data-custom></div><label class="check"><input type="checkbox" data-stretch-covers> Stretch Covers To Fill Placeholders</label></div>'+
   '<div class="profile-edit-section customize-home"><h4>Customize Home</h4><h5>Show On Home Screen</h5>'+
@@ -7189,6 +7330,7 @@ function profileAppearancePanel(){
   get('first').value=draft.userProfile.firstName;get('last').value=draft.userProfile.lastName;get('library').value=draft.libraryName;
   get('theme').value=draft.theme;get('stretch-covers').checked=draft.stretchCoverPhotos;get('physical').checked=draft.physicalGoalEnabled;get('reading').checked=draft.readingChallengeEnabled;
   get('track-reading-log').checked=draft.trackReadingLog;
+  get('recommendation-language').value=draft.recommendationLanguage;
   {
    const slider=get('goals-width');slider.value=sharedGoalWidth(draft);slider.setAttribute('aria-valuetext',slider.value+'%');
    slider.oninput=slider.onchange=()=>{draft.physicalGoalWidth=draft.readingGoalWidth=Number(slider.value);slider.setAttribute('aria-valuetext',slider.value+'%');update()};
@@ -7199,6 +7341,7 @@ function profileAppearancePanel(){
  get('library').oninput=()=>{draft.libraryName=get('library').value;update()};
  get('theme').onchange=()=>{draft.theme=get('theme').value;drawCustom();applyTheme(draft,false);update()};
  get('stretch-covers').onchange=()=>{draft.stretchCoverPhotos=get('stretch-covers').checked;update()};
+ get('recommendation-language').onchange=()=>{draft.recommendationLanguage=get('recommendation-language').value;update()};
  get('track-reading-log').onchange=()=>{draft.trackReadingLog=get('track-reading-log').checked;update()};
  get('recommendations').onchange=()=>{draft.hideRecommendations=!get('recommendations').checked;update()};
  for(const [kind,flag] of [['tiles','showHomeTiles'],['rows','showHomeSliders']]){
@@ -7219,7 +7362,7 @@ function profileAppearancePanel(){
  async function save(){
   if(busy||photoBusy||!dirty()||!validOwner())return false;
   closeOptions();const next=clone(draft);next.userProfile.firstName=next.userProfile.firstName.trim();next.userProfile.lastName=next.userProfile.lastName.trim();next.libraryName=next.libraryName.trim();
-  if(!profileComplete(next.userProfile)||!next.libraryName||next.libraryName.length>100||(next.userProfile.photo&&!profilePhotoValid(next.userProfile.photo))){toast('Please Complete All Required Fields.','error');return false}
+  if(!catalogLanguage.has(next.recommendationLanguage)||!profileComplete(next.userProfile)||!next.libraryName||next.libraryName.length>100||(next.userProfile.photo&&!profilePhotoValid(next.userProfile.photo))){toast('Please Complete All Required Fields.','error');return false}
   if(!profileAppearanceChanged(saved,next)){draft=clone(saved);fill();return true}
   const previous=settings;busy=true;d.querySelectorAll('input,select,button').forEach(el=>el.disabled=true);update();
   try{

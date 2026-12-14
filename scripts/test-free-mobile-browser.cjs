@@ -45,8 +45,10 @@ async function checkFreeFeatures(page){
  assert.deepEqual(book.readings,[{started:'2024-03-02',finished:'2024-04-09'}]);
  await page.evaluate(()=>{if(modal.open)closeModal();go('more','profile')});
  assert.deepEqual(await page.locator('#freeTheme option').allTextContents(),['Classic','Lavender']);
+ await page.selectOption('#freeAppearance [data-recommendation-language]','fr');
  await page.selectOption('#freeTheme','Lavender');await click('#freeStretch');await click('#freeAppearance button');
  await wait(()=>!cloudBusy&&settings.stretchCoverPhotos===true&&settings.theme==='Lavender');
+ assert.equal(await page.evaluate(()=>settings.recommendationLanguage),'fr');
  await click('[data-tab="goals"]');
  await absent('#year,.goal-pace,#physicalForm');
  for(const goal of [10,24]){
@@ -266,6 +268,10 @@ async function run(engine,platform){
  };
  try{
   await boot();
+  const language=page.locator('#freeLanguageSetup [data-recommendation-language]');
+  assert.equal(await language.inputValue(),'en');assert(await language.evaluate(el=>el.required));
+  await language.selectOption('es');await click('#freeLanguageSetup [type=submit]');
+  await page.waitForFunction(()=>!cloudBusy&&settings.recommendationLanguage==='es'&&!document.querySelector('#freeLanguageSetup'));
   await click('[data-tab="add"]');await expectState(0,0);
   await label('.isbn-query-wrap + [data-free-scans]',0);
   assert.equal(await page.locator('#bulk').count(),0);
@@ -336,6 +342,8 @@ async function run(engine,platform){
   assert.match(denied,/20 books/);
   await expectState(20,5);
   await boot(true);await expectState(20,5);
+  assert.equal(await page.locator('#freeLanguageSetup').count(),0);
+  assert.equal(await page.evaluate(()=>settings.recommendationLanguage),'es');
   assert.equal(await page.evaluate(id=>books.find(b=>b.id===id).title,originalId),'Edited at both limits');
   await page.evaluate(id=>editBook(id,{},true),originalId);await title('Edited offline');await save();
   await expectState(20,5);

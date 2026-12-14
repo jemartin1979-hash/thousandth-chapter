@@ -9,11 +9,21 @@ const run=x=>vm.runInContext(x,ctx);
  assert.equal(run("profileComplete({firstName:'Alice',lastName:'Reader'})"),true);
  assert.equal(run("profilePrefill({displayName:'Alice Marie Reader'},null).lastName"),'Marie Reader');
  assert.equal(run("profilePhotoValid('data:image/svg+xml;base64,AAAA')"),false);
- await assert.rejects(run("saveUserProfile(cloudUser,{firstName:'Alice',lastName:'',photo:''})"));
- await run("saveUserProfile(cloudUser,{firstName:' Alice ',lastName:' Reader ',photo:''})");
+ await assert.rejects(run("saveUserProfile(cloudUser,{firstName:'Alice',lastName:'',photo:''},'en')"));
+ assert.equal(run('preferredBookLanguage(settings)'),'en');
+ for(const invalid of [undefined,null,'','xx','constructor']){
+  ctx.invalid=invalid;
+  await assert.rejects(run("saveUserProfile(cloudUser,{firstName:'A',lastName:'B',photo:''},invalid)"),/book language/);
+ }
+ assert.equal(writes,0);
+ await run("saveUserProfile(cloudUser,{firstName:' Alice ',lastName:' Reader ',photo:''},'es')");
+ for(const prefs of [data,ctx.settings,ctx.cloudBase.settings,cached.snapshot.settings]){
+  assert.equal(prefs.recommendationLanguage,'es');
+  assert.equal(prefs.userProfile.recommendationLanguage,undefined);
+ }
  assert.equal(data.libraryName,'Existing library');assert.equal(data.goals[2026],42);assert.equal(data.userProfile.firstName,'Alice');assert.equal(cached.pending[0].id,'book1');assert.equal(cached.snapshot.settings.libraryName,'Cached library');
- ctx.navigator.onLine=false;await assert.rejects(run("saveUserProfile(cloudUser,{firstName:'A',lastName:'B',photo:''})"));assert.equal(writes,1);
- ctx.navigator.onLine=true;ctx.auth.currentUser={uid:'b'};await assert.rejects(run("saveUserProfile(cloudUser,{firstName:'A',lastName:'B',photo:''})"));assert.equal(writes,1);
+ ctx.navigator.onLine=false;await assert.rejects(run("saveUserProfile(cloudUser,{firstName:'A',lastName:'B',photo:''},'en')"));assert.equal(writes,1);
+ ctx.navigator.onLine=true;ctx.auth.currentUser={uid:'b'};await assert.rejects(run("saveUserProfile(cloudUser,{firstName:'A',lastName:'B',photo:''},'en')"));assert.equal(writes,1);
  assert.match(src,/if\(!profileComplete\(settings.userProfile\)\)\{profileSetupScreen\(user\);return\}/);
  assert.match(src,/profile-submit-actions/);
  assert.match(src,/logout.type='button'/);

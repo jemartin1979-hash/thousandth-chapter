@@ -2,7 +2,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict');
 const {chromium,webkit}=require('playwright');
 const src=fs.readFileSync('app.js','utf8'),css=fs.readFileSync('style.css','utf8');
 function extract(a,b){const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,a);return src.slice(i,j)}
-const code=extract('function sharedGoalWidth(','function home(){')+extract('const defaultHomeTiles=','function homeTileCount(')+extract('function readableThemeForeground(','function applyTheme(')+extract('function profileAppearanceValues(','function goalPreferencesPanel(');
+const code=extract('const bookLanguages=','function profileComplete(')+extract('function sharedGoalWidth(','function home(){')+extract('const defaultHomeTiles=','function homeTileCount(')+extract('function readableThemeForeground(','function applyTheme(')+extract('function profileAppearanceValues(','function goalPreferencesPanel(');
 function fixture(){
  const $=s=>document.querySelector(s),clone=x=>JSON.parse(JSON.stringify(x)),esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const themes={Classic:['#183b28','#b58b43','#f3ead6','#183526','#f8efd9','#fff0d0'],Lavender:['#69528e','#b17caa','#f7efff','#36274c','#fffaff','#ffffff']};
@@ -31,6 +31,11 @@ async function check(browser,platform){
  await page.addScriptTag({content:mock.slice(mock.indexOf('{')+1,mock.lastIndexOf('}'))+'\n'+code+'\napplyTheme();profileAppearancePanel();'});
  const editor=page.locator('[data-profile-editor]'),save=editor.getByRole('button',{name:'Save',exact:true}),notice=page.locator('#toast'),dialog=page.locator('#modal');
  await editor.waitFor();
+ const language=editor.locator('[data-recommendation-language]');
+ assert.equal(await language.inputValue(),'en');
+ assert(await language.evaluate(select=>select.required));
+ await language.selectOption('es');assert(await save.isEnabled());
+ await language.selectOption('en');
  assert(await save.isDisabled());
  await editor.getByRole('checkbox',{name:'Physical Book Collection Goal'}).uncheck();
  assert(await save.isEnabled());
@@ -51,6 +56,9 @@ async function check(browser,platform){
  assert(await save.isDisabled());
  for(const width of [320,360,390,430,768]){
   await page.setViewportSize({width,height:720});
+  const [last,select,logBox]=await Promise.all(['[data-last]','[data-recommendation-language]','[data-track-reading-log]'].map(sel=>editor.locator(sel).boundingBox()));
+  assert(Math.abs(last.x-select.x)<1&&Math.abs(last.width-select.width)<1&&last.y+last.height<=select.y);
+  assert(logBox.x<select.x&&logBox.y<select.y+select.height&&logBox.y+logBox.height>select.y);
   // Wait for responsive fonts and ResizeObserver, then measure a single frame.
   const {a,b,c,track,labels,pitch,overflow}=await editor.locator('.customize-home').evaluate(async root=>{
    await document.fonts.ready;
@@ -104,16 +112,20 @@ async function check(browser,platform){
  await editor.getByRole('button',{name:/Home Page Book Sliders/}).click();
  await picker.getByRole('checkbox',{name:'Wishlist',exact:true}).uncheck();
  await picker.getByRole('button',{name:'Cancel',exact:true}).click();
+ await language.selectOption('es');
  await page.evaluate(()=>{failSave=true});
  await save.click();
  assert(await save.isEnabled());
  assert.match(await notice.innerText(),/Unable To Save/);
  assert.equal(await page.evaluate(()=>writes),0);
+ assert.equal(await page.evaluate(()=>preferredBookLanguage(settings)),'en');
+ assert.equal(await language.inputValue(),'es');
  await page.evaluate(()=>{failSave=false});
  await save.click();
  await page.waitForFunction(()=>document.querySelector('[data-save]').disabled);
  assert.match(await notice.innerText(),/Changes Saved Successfully/);
  assert.equal(await page.evaluate(()=>writes),1);
+ assert.equal(await page.evaluate(()=>settings.recommendationLanguage),'es');
  assert.equal(await page.evaluate(()=>settings.homeRows.length),4);
  assert.deepEqual(await page.evaluate(()=>[settings.physicalGoalWidth,settings.readingGoalWidth,settings.showReadingStreak]),[50,50,true]);
  assert.equal(await page.evaluate(()=>settings.goals[2026]),50);
@@ -123,6 +135,7 @@ async function check(browser,platform){
  assert.deepEqual(await page.evaluate(()=>[homeTileSelection(settings),homeRowSelection(settings).map(x=>x.kind)]),[[],['recommended']]);
  await page.evaluate(()=>{document.querySelector('[data-profile-editor]').remove();profileAppearancePanel()});
  assert(!await tiles.isChecked()&&!await sliders.isChecked()&&await rec.isChecked());
+ assert.equal(await language.inputValue(),'es');
  await rec.uncheck();await tiles.check();await sliders.check();await save.click();
  assert.deepEqual(await page.evaluate(()=>[homeTileSelection(settings).includes('shelves'),homeRowSelection(settings).map(x=>x.kind)]),[true,['recent','wishlist','recent']]);
  await rec.check();await save.click();

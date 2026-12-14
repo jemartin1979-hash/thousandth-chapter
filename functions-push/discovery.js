@@ -22,22 +22,32 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now}){
  const opted=async uid=>{const [p,g]=await Promise.all([prefs(uid).get(),grant(uid).get()]);const c=channelChoices(p.data(),'wishlistMatch');return g.data()?.enabled===true&&(c.email||c.push)};
  const books=uid=>db.collection('users/'+uid+'/books');
  const eligible=r=>r?.status==='accepted'&&r.guestUid&&r.ownerUid&&r.ownerUid!==r.guestUid&&r.collections?.includes('owned');
- async function enqueue(id,r){
+ // Keep one serialized worker per connection so parallel ISBN scans cannot
+ // race each other for a wishlist receipt. A baseline always wins over a delta.
+ function combine(prior,request){
+  const ids=prior.ownerBookIds&&request.ownerBookIds
+   ?[...new Set([...prior.ownerBookIds,...request.ownerBookIds])]:null;
+  return {...prior,ownerBookIds:ids&&ids.length<=300?ids:null};
+ }
+ async function enqueue(id,r,ownerBookId=null){
   if(!eligible(r)||!await opted(r.guestUid))return;
   const ref=work.doc(hash(['live',id,r.guestUid,r.acceptedAt]));
-  await liveWork(db,ref,{id,guest:r.guestUid,owner:r.ownerUid,acceptedAt:r.acceptedAt},scan,now);
+  const ownerBookIds=ownerBookId?[ownerBookId]:null;
+  await liveWork(db,ref,{id,guest:r.guestUid,owner:r.ownerUid,acceptedAt:r.acceptedAt,ownerBookIds},scan,now,combine);
  }
- async function byUser(uid,direction){
+ async function byUser(uid,direction,ownerBookId=null){
   const rows=await root.where(direction,'==',uid).limit(200).get();
-  await Promise.all(rows.docs.map(d=>enqueue(d.id,d.data())));
+  await Promise.all(rows.docs.map(d=>enqueue(d.id,d.data(),ownerBookId)));
  }
  async function bookEvent(event){
   if(!enabled())return;
   const {uid}=event.params,before=event.data.before.data(),after=event.data.after.data();
   if(!after)return;
-  const changed=JSON.stringify(discoveryIdentity(before))!==JSON.stringify(discoveryIdentity(after));
+  const old=discoveryIdentity(before),next=discoveryIdentity(after);
+  const changed=old.isbn!==next.isbn||old.work!==next.work;
+  if(!next.isbn&&!next.work)return;
   if(after.wishlist===true&&(before?.wishlist!==true||changed)&&await opted(uid))await byUser(uid,'guestUid');
-  if(after.owned===true&&!after.borrowed&&(before?.owned!==true||before?.borrowed||changed))await byUser(uid,'ownerUid');
+  if(after.owned===true&&!after.borrowed&&(before?.owned!==true||before?.borrowed||changed))await byUser(uid,'ownerUid',event.params.bookId);
  }
  async function connectionEvent(event){
   if(!enabled())return;
@@ -53,7 +63,20 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now}){
   const {id,guest,owner,acceptedAt}=item.data(),ref=root.doc(id);
   const valid=r=>eligible(r)&&r.guestUid===guest&&r.ownerUid===owner&&r.acceptedAt===acceptedAt;
   if(!await opted(guest)||!(await grant(owner).get()).data()?.enabled||!valid((await ref.get()).data())){if(!item.data().pass)await item.ref.delete();return}
-  const [wishes,inventory]=await Promise.all([books(guest).where('wishlist','==',true).select('title','author','isbn','format').limit(10000).get(),books(owner).where('owned','==',true).select('title','author','isbn','format','borrowed').limit(10000).get()]);
+  const wishes=await books(guest).where('wishlist','==',true).select('title','author','isbn').limit(10000).get();
+  if(!wishes.docs.length){if(!item.data().pass)await item.ref.delete();return}
+  const {ownerBookIds}=item.data(),fields=['title','author','isbn','owned','borrowed'];
+  let inventory;
+  if(ownerBookIds?.length){
+   // Only IDs are queued. Resolve current state so late events, deletion and
+   // removal from Owned cannot issue a stale match or expose private fields.
+   const docs=await db.getAll(...ownerBookIds.map(key=>books(owner).doc(key)),{fieldMask:fields});
+   inventory={docs:docs.filter(d=>d.data()?.owned===true)};
+  }else{
+   // A newly accepted connection, new wish, opt-in, legacy job or very large
+   // overlapping import still needs a baseline.
+   inventory=await books(owner).where('owned','==',true).select(...fields).limit(10000).get();
+  }
   const editions=new Map(),works=new Map();
   for(const d of inventory.docs){if(d.data().borrowed)continue;const x=discoveryIdentity(d.data());if(x.isbn&&!editions.has(x.isbn))editions.set(x.isbn,d);if(x.work&&!works.has(x.work))works.set(x.work,d)}
   const candidates=[];

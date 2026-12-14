@@ -14,12 +14,13 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{chromium}=requ
   settings=defaults();
   books=[{id:'poison',title:'A Poison Dark and Drowning',author:'Jessica Cluess',genre:'Young Adult',genres:['Young Adult'],isbn:'9780306406157',format:'Paperback',pages:300,owned:true,readings:[]}];
   const evidence={at:Date.now(),values:{genre:'Fantasy, Fiction, Magic',pages:310,author:'JESSICA CLUESS, Second Author',language:'English'},sources:{genre:'Open Library'},edition:true};
-  healthEvidenceCache.set(healthEvidenceKey(books[0]),evidence);
+  window.scans=0;researchHealthBook=async()=>{window.scans++;return evidence};
   window.allowSave=true;window.saves=0;
   commit=async()=>{window.saves++;return window.allowSave};
   document.querySelector('#app').replaceChildren();healthPanel();
  });
  await page.click('#healthVerify');
+ await page.waitForFunction(()=>!document.querySelector('#healthVerify').disabled);
  const row=name=>page.locator('article.ttc-metadata-suggestion').filter({has:page.locator('h4',{hasText:name})});
  const genre=row(/^Genre$/),author=row(/^Author/),pages=row(/^Page Count$/);
  const edit=page.locator('[data-combined]'),save=page.locator('.ttc-metadata-confirm [data-yes]');
@@ -53,6 +54,82 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{chromium}=requ
  assert.deepEqual(await page.locator('[data-review-counts] strong').allTextContents(),['0','3','1','0']);
  await page.click('[data-review-close]');await page.click('#healthVerify');
  assert.equal(await page.locator('.ttc-metadata-suggestion').count(),0);
+ await page.waitForFunction(()=>!document.querySelector('#healthVerify').disabled);
+ assert.equal(await page.evaluate(()=>scans),1,'accepted, merged and dismissed fields did not trigger a second scan');
+ await page.click('[data-review-close]');
+ // Use real IndexedDB and mock the network. An unchanged 545-book library
+ // must not re-query the catalog or issue one cloud read per book.
+ await page.evaluate(()=>{
+  window.remote=new Map();window.calls=[];window.reads=0;window.writes=0;
+  store={};sdk={
+   collection:(_,a,b,c)=>[a,b,c].join('/'),doc:(collection,id)=>collection+'/'+id,
+   getDocsFromServer:async path=>{
+    if(path!=='users/one/metadataReviewsV1')throw Error('Unexpected path');
+    reads++;return {docs:[...remote.values()].map(row=>({data:()=>structuredClone(row)}))};
+   },
+   setDoc:async(path,patch,opts)=>{
+    if(!opts.merge)throw Error('Replaced manifest');
+    writes++;remote.set(path,{...remote.get(path),...patch});
+   }
+  };
+  window.freshPanel=()=>{document.querySelector('#app').replaceChildren();healthEvidenceCache.clear();healthPanel()};
+  window.makeBook=i=>({id:'book'+i,title:'Entry '+i,author:'Reader',published:'2024',format:'Paperback',pages:200,
+    isbn:'9780306406157',owned:true,readings:[],cover:'sample'});
+  books=Array.from({length:545},(_,i)=>makeBook(i));settings=defaults();
+  researchHealthBook=async(book,fresh)=>{
+   if(!fresh)throw Error('Stale evidence');
+   calls.push(book.id);
+   if(book.id==='book548'&&window.outage)throw Error('Offline');
+   const values=book.id==='book545'?{pages:220,language:'English'}:{pages:200};
+   return {values,sources:{pages:'TTC Catalog',language:'TTC Catalog'},edition:true};
+  };
+  freshPanel()
+ });
+ const scan=async()=>{
+  await page.click('#healthVerify');
+  await page.waitForFunction(()=>!document.querySelector('#healthVerify').disabled,null,{timeout:25000});
+  assert.match(await page.locator('[data-review-status]').innerText(),/Checked/);
+  return page.evaluate(()=>calls.splice(0));
+ };
+ const reopen=async()=>{
+  await page.click('[data-review-close]');await page.evaluate(()=>freshPanel());return scan();
+ };
+ assert.equal((await scan()).length,545);
+ const totals=await page.evaluate(()=>[reads,writes]);
+ assert.equal(totals[0],1);assert(totals[1]>0&&totals[1]<=16);
+ assert.deepEqual(await reopen(),[]);
+ assert.deepEqual(await page.evaluate(()=>[reads,writes]),totals);
+ // A second device restores checkpoints without 545 catalog lookups.
+ await page.evaluate(()=>new Promise((resolve,reject)=>{
+  const tx=db.transaction('state','readwrite');tx.objectStore('state').clear();tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error)
+ }));
+ assert.deepEqual(await reopen(),[]);assert.equal(await page.evaluate(()=>reads),2);
+ assert.deepEqual(await reopen(),[]);assert.equal(await page.evaluate(()=>reads),2);
+ await page.evaluate(()=>{books[100].publisher='Changed';books.push(makeBook(545))});
+ assert.deepEqual(await reopen(),['book100','book545']);
+ assert.equal(await pages.count(),1);
+ assert.deepEqual(await reopen(),[],'unanswered suggestions reopen without researching');
+ assert.equal(await pages.count(),1);
+ await pages.locator('[data-remove]').click();await page.click('[data-later]');
+ await page.waitForSelector('.ttc-metadata-confirm',{state:'detached'});
+ await row(/^Language$/).locator('[data-accept]').click();await save.click();
+ await page.waitForSelector('.ttc-metadata-confirm',{state:'detached'});
+ await page.evaluate(()=>{books.push(makeBook(546));books[44].title='Edited Title'});
+ assert.deepEqual(await reopen(),['book44','book545','book546']);
+ await pages.locator('[data-remove]').click();await save.click();
+ await page.waitForSelector('.ttc-metadata-confirm',{state:'detached'});
+ assert.deepEqual(await reopen(),[]);
+ await page.evaluate(()=>{window.outage=true;books.push(makeBook(548))});
+ assert.deepEqual(await reopen(),['book548']);assert.match(await page.locator('[data-review-status]').innerText(),/1 To Retry/);
+ await page.evaluate(()=>{window.outage=false});
+ assert.deepEqual(await reopen(),['book548']);assert.deepEqual(await reopen(),[]);
+ assert.deepEqual(await page.evaluate(()=>[healthPercent(3292,3294),healthPercent(3294,3294),healthPercent(0,0)]),[99,100,0]);
+ await page.click('[data-review-close]');
+ await page.evaluate(()=>{books[0].isbn='';books[1].isbn='';freshPanel()});
+ assert.match(await page.locator('#healthTotals').innerText(),/Applicable Core Fields/);
+ assert.match(await page.locator('#healthTotals').innerText(),/99% core details complete/);
+ assert.equal(await page.locator('#healthTotals .bar i').evaluate(el=>el.style.width),'99%');
+ console.log('PASS 545 receipts, no repeat reads for unchanged completed books, cross-device restore, edit/new/defer/partial decisions, outage retry and 99% score');
  assert.deepEqual(errors,[]);
  console.log('Metadata merge passed at 360px. Genres, authors, cancellation, rollback, duplicate handling, stale edits, ordinary accept and removal verified.');
  }finally{await browser.close()}

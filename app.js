@@ -4687,8 +4687,8 @@ function freeHealthSummary(card,groups){
   }
  }
  card.innerHTML='<h3>Collection Health</h3><div class="audit-summary"><strong>'+rows.length+' owned books</strong><span>'+
-  (total?Math.round(100*complete/total)+'% core details complete':'No owned books to review')+'</span></div>'+
-  (total?bar(complete,total):'')+
+  (total?healthPercent(complete,total)+'% core details complete':'No owned books to review')+'</span></div>'+
+  (total?bar(healthPercent(complete,total),100):'')+
   (fix?'<div data-free-fix><h4>Suggested Fix</h4><p>'+esc(fix.book.title||'Untitled')+' · '+esc(fix.label)+' missing or incomplete</p><button type="button">Edit Book</button></div>':'')+
   '<h4>Collection Counts</h4><div class="stat-lines">'+[['All Records',books.length],['Owned',rows.length],
   ['To Be Read',books.filter(b=>b.tbr).length],['Wishlist',books.filter(b=>b.wishlist).length],
@@ -6114,7 +6114,7 @@ async function refreshSnapshot(owner){
  }
 }
 function refreshWouldInterruptEdit(){
- if(modal.open&&!modal.dataset.bookDetails||document.querySelector('dialog[open] .daily-body')||document.querySelector('.home-ordering,dialog.sharing-options[open],dialog.rank-all[open]'))return true;
+ if(modal.open&&!modal.dataset.bookDetails||document.querySelector('dialog[open] .daily-body')||document.querySelector('.home-ordering,dialog.sharing-options[open],dialog.rank-all[open],dialog.ttc-metadata-review[open]'))return true;
  const profile=document.querySelector('[data-profile-editor]');
  return !!(profile&&!profile.hidden&&profile._hasUnsaved?.()||document.activeElement?.matches('input,textarea,select'))
 }
@@ -7799,20 +7799,135 @@ function seriesAuditApplicability(b,sets){
  const links=sets.filter(s=>setKind(s)==='series').flatMap(s=>s.members.filter(m=>b.id&&m.bookId===b.id));
  return {series:has(b.series)||has(b.volume)||links.length>0,volume:has(b.volume)||links.some(m=>has(m.volume))};
 }
+function healthPercent(complete,total){return total>0?Math.floor(100*complete/total):0}
+// Per-reader review receipts live outside the library and its change feed.
+// Hash the saved entry, including the copy ID, so two copies of an ISBN,
+// a manual correction and a newly imported copy have independent results.
+async function metadataDigest(text){
+ const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+ return Array.from(new Uint8Array(hash,0,16),n=>n.toString(16).padStart(2,'0')).join('');
+}
+function metadataVersion(book){
+ return metadataDigest(JSON.stringify(book,(_,value)=>{
+  if(!value||typeof value!=='object'||Array.isArray(value))return value;
+  return Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]]))
+ }));
+}
+function metadataManifest(owner){
+ const prefix='metadata-review-v1:'+encodeURIComponent(owner)+':',records=new Map(),keys=new Map();
+ const active=()=>cloudUser?.uid===owner&&auth?.currentUser?.uid===owner;
+ const cloud=!!(sdk?.getDocsFromServer&&sdk?.setDoc&&store);
+ const collection=()=>sdk.collection(store,'users',owner,'metadataReviewsV1');
+ // One local range read. Each checkpoint writes only one small receipt,
+ // including while the reader is working through a long scan.
+ async function loadLocal(){
+  const rows=await new Promise((resolve,reject)=>{
+   const tx=db.transaction('state','readonly');
+   const req=tx.objectStore('state').getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+   tx.oncomplete=()=>resolve(req.result);tx.onabort=()=>reject(tx.error)
+  });
+  for(const row of rows)records.set(row.key,row);
+ }
+ async function put(row){
+  records.set(row.key,row);
+  await deviceRecord(prefix+row.key,()=>row)
+ }
+ async function prepare(library,live){
+  await loadLocal();
+  const entries=[];
+  // Bound simultaneous encoded covers on phones and tablets.
+  for(let i=0;i<library.length&&live();i+=12){
+   entries.push(...await Promise.all(library.slice(i,i+12).map(async book=>{
+    const key='b'+await metadataDigest(book.id),version=await metadataVersion(book);
+    keys.set(book.id,key);
+    return {book,key,version};
+   })));
+  }
+  if(!live())return [];
+  const needsRemote=entries.some(({key,version})=>{
+   const r=records.get(key);return r?.version!==version||r.state!=='complete'
+  });
+  // Only a new device, a change or an outstanding review needs remote state.
+  // No per-book Firestore reads and no extra work during Home or startup.
+  if(cloud&&needsRemote&&navigator.onLine!==false){
+   const snapshot=await offlineDeadline(sdk.getDocsFromServer(collection()));
+   if(!live())return [];
+   const remote=new Map();
+   for(const doc of snapshot.docs)for(const [key,raw] of Object.entries(doc.data())){
+    if(typeof raw!=='string')continue;
+    try{remote.set(key,JSON.parse(raw))}catch{}
+   }
+   const restored=[];
+   for(const {key,version} of entries){
+    const row=remote.get(key),local=records.get(key);
+    if(!row||row.version!==version||local?.dirty&&local.version===version)continue;
+    if(!['complete','pending','later'].includes(row.state)||row.state==='pending'&&!row.evidence?.values)continue;
+    if(!local||local.version!==version||local.state!==row.state||local.at!==row.at){
+     const receipt={...row,key,dirty:false};records.set(key,receipt);restored.push(receipt);
+    }
+   }
+   if(restored.length)await writeLocalBatch(restored);
+  }
+  return entries.map(({book,key,version})=>{
+   const row=records.get(key);
+   return {book,version,prior:row?.version===version?row:null}
+  })
+ }
+ async function writeLocalBatch(rows){
+  await new Promise((resolve,reject)=>{
+   const tx=db.transaction('state','readwrite'),state=tx.objectStore('state');
+   for(const row of rows)state.put(row,prefix+row.key);
+   tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+  });
+ }
+ async function remember(book,state,evidence,version){
+  const key=keys.get(book.id);
+  if(!active()||!key)return;
+  const row={key,version:version||await metadataVersion(book),state,at:Date.now(),dirty:cloud};
+  if(state==='pending')row.evidence=evidence;
+  if(active())await put(row)
+ }
+ let sending=Promise.resolve();
+ function sync(){
+  // Coalesce newly checked books by hashed ID. One field per copy allows
+  // simultaneous reviews of different books to merge without overwrites.
+  sending=sending.catch(()=>{}).then(async()=>{
+   if(!cloud||!active()||navigator.onLine===false)return;
+   const groups=new Map();
+   for(const [key,row] of records)if(row.dirty){
+    const bucket=key[1];
+    if(!groups.has(bucket))groups.set(bucket,[]);
+    groups.get(bucket).push(row)
+   }
+   const sent=[];
+   await Promise.all([...groups].map(async ([bucket,rows])=>{
+    const patch=Object.fromEntries(rows.map(({key,dirty,...data})=>[key,JSON.stringify(data)]));
+    await offlineDeadline(sdk.setDoc(sdk.doc(collection(),bucket),patch,{merge:true}));
+    for(const row of rows)if(records.get(row.key)===row){row.dirty=false;sent.push(row)}
+   }));
+   if(sent.length&&active())await writeLocalBatch(sent)
+  });
+  return sending
+ }
+ return {prepare,remember,sync}
+}
+const metadataReviewFields=['title','author','publisher','published','pages','series','volume','boxedSet','genre','language','edition','format'];
 const healthEvidenceCache=new Map();
-function healthEvidenceKey(b){return (cloudUser?.uid||'')+'|'+(validISBN(cleanISBN(b.isbn||''))?normISBN(b.isbn):[b.title,b.author,b.publisher,b.published,b.format,b.edition,isbnNotIssued(b)?'no-isbn':'unknown-isbn'].map(v=>cleanSearchText(v||'')).join('|'))}
+function healthEvidenceKey(b){return (cloudUser?.uid||'')+'|'+(b.id||'')+'|'+(validISBN(cleanISBN(b.isbn||''))?normISBN(b.isbn):[b.title,b.author,b.publisher,b.published,b.format,b.edition,isbnNotIssued(b)?'no-isbn':'unknown-isbn'].map(v=>cleanSearchText(v||'')).join('|'))}
 function healthEvidence(b){const e=healthEvidenceCache.get(healthEvidenceKey(b));return e&&Date.now()-e.at<7*86400000?e:null}
-async function researchHealthBook(b){
- const key=healthEvidenceKey(b),prior=healthEvidence(b);if(prior)return prior;
+async function researchHealthBook(b,fresh=false){
+ const key=healthEvidenceKey(b),prior=healthEvidence(b);if(!fresh&&prior)return prior;
  const isbn=!isbnNotIssued(b)&&validISBN(cleanISBN(b.isbn||''))?normISBN(b.isbn):'',title=String(b.title||'').trim(),author=String(b.author||'').trim();
- if(!isbn&&(!title||!author))return null;
+ if(!isbn&&(!title||!author))return {values:{},sources:{},edition:false};
  const query={q:isbn||title,mode:isbn?'isbn':'title-author',title,author,isbn};
  const identityMatch=x=>isbn?validISBN(cleanISBN(x.isbn||''))&&normISBN(x.isbn)===isbn:cleanSearchText(x.title)===cleanSearchText(title)&&cleanSearchText(x.author)===cleanSearchText(author);
- const results=await Promise.allSettled([ttcCatalogLookup(isbn||title,query.mode,author,isbn),fetchSearchSource(query,{name:'google',offset:0}),fetchSearchSource(query,{name:'openlibrary',offset:0})]);
+ const results=await Promise.allSettled([ttcCatalogLookup(isbn||title,query.mode,author,isbn,true),fetchSearchSource(query,{name:'google',offset:0}),fetchSearchSource(query,{name:'openlibrary',offset:0})]);
  if(isbn&&results[2].status==='rejected'&&!results[0].value?.some(x=>identityMatch(x.book))&&!results[1].value?.rows.some(identityMatch))
   results[2]=(await Promise.allSettled([fetchSearchSource(query,{name:'openlibrary',alternate:true,offset:0})]))[0];
  const hits=results.flatMap((p,i)=>p.status==='fulfilled'?(i===0?p.value.map(x=>({book:x.book,source:'TTC Catalog'})):p.value.rows.map(book=>({book,source:i===1?'Google Books':'Open Library'}))):[]).filter(x=>identityMatch(x.book));
- const fields=['title','author','publisher','published','pages','series','volume','boxedSet','genre','language','edition','format'];
+ // An outage with no usable match is not a clean review.
+ if(!hits.length&&results.some(r=>r.status==='rejected'))throw Error('Catalog unavailable');
+ const fields=metadataReviewFields;
  const editionKeys=['publisher','published','format','edition'],editionHits=isbn?hits:hits.filter(hit=>{const x=hit.book,knownKeys=editionKeys.filter(k=>String(b[k]||'').trim());return knownKeys.length>=2&&knownKeys.every(k=>String(x[k]||'').trim()&&cleanSearchText(x[k])===cleanSearchText(b[k]))});const values={},sources={};for(const k of fields){
   if(!isbn&&!['series','volume','boxedSet','genre'].includes(k)&&!editionHits.length)continue;
   const seen=new Map();
@@ -7836,11 +7951,12 @@ function auditIssueLabel(field){
  const entered=field.rows.filter(b=>String(b.isbn??'').trim()||enteredASIN(b)).length;
  return entered===field.rows.length?'invalid':entered?'to review':'missing';
 }
-function draw(){const all=entries(),base=all.filter(([g])=>g!=='Quality Checks').flatMap(x=>x[1]),core=base.filter(f=>!f.optional),n=core.reduce((a,f)=>a+f.total,0),m=core.reduce((a,f)=>a+f.rows.length,0);$('#healthTotals').innerHTML='<div class="audit-summary"><strong>'+books.length.toLocaleString()+(books.length===1?' book':' books')+' reviewed</strong><span>'+(n?Math.round(100*(n-m)/n)+'% core details complete':'No records to audit')+'</span></div>'+bar(n-m,n)+'<div class="stat-lines">'+[['Applicable core fields',n],['Complete',n-m],['Missing or invalid',m]].map(([l,c])=>'<div><span>'+l+'</span><strong>'+c+'</strong></div>').join('')+'</div><details class="health-score"><summary>Fields Included In Your Score</summary><div class="stat-lines">'+core.filter(f=>f.total||books.length).map(f=>'<div><span>'+esc(f.l)+'</span><strong>'+(f.total?(f.total-f.rows.length)+' of '+f.total:'Not applicable')+'</strong></div>').join('')+'</div>'+
+function draw(){const all=entries(),base=all.filter(([g])=>g!=='Quality Checks').flatMap(x=>x[1]),core=base.filter(f=>!f.optional),n=core.reduce((a,f)=>a+f.total,0),m=core.reduce((a,f)=>a+f.rows.length,0);$('#healthTotals').innerHTML='<div class="audit-summary"><strong>'+books.length.toLocaleString()+(books.length===1?' book':' books')+' reviewed</strong><span>'+(n?healthPercent(n-m,n)+'% core details complete':'No records to audit')+'</span></div>'+bar(healthPercent(n-m,n),100)+'<div class="stat-lines">'+[['Applicable Core Fields',n],['Complete',n-m],['Missing or invalid',m]].map(([l,c])=>'<div><span>'+l+'</span><strong>'+c+'</strong></div>').join('')+'</div><details class="health-score"><summary>Fields Included In Your Score</summary><div class="stat-lines">'+core.filter(f=>f.total||books.length).map(f=>'<div><span>'+esc(f.l)+'</span><strong>'+(f.total?(f.total-f.rows.length)+' of '+f.total:'Not applicable')+'</strong></div>').join('')+'</div>'+
  (core.some(f=>f.k==='format'&&f.rows.length)?'<p class="muted">Select a format so TTC can check the right details for each book.</p>':'')+
  (books.some(isbnOptionalForFormat)?'<p class="muted">For audiobooks and Kindle eBooks, enter an ISBN or a 10-character ASIN. If neither applies, leave both blank. Edition is optional for audiobooks. ISBN is optional for other Amazon eBooks and older eBooks with an ASIN.</p>':'')+
  '</details>';const check=document.createElement('label');check.className='check';check.append(missing,' Hide fields with no missing information');d.querySelector('.health-score').before(check);const holder=$('#healthGroups');holder.innerHTML='';for(const [g,fs] of all){if(healthCategory!=='all'&&healthCategory!==g)continue;const visible=fs.filter(f=>(f.total||f.undetermined)&&(!healthOnlyMissing||f.rows.length||f.undetermined));if(!visible.length)continue;const section=document.createElement('div');section.className='audit-group card';section.innerHTML='<h4>'+esc(g)+'</h4>';for(const f of visible){const btn=document.createElement('button');btn.className='audit-row';btn.innerHTML='<span><strong>'+esc(f.l)+'</strong><small>'+(f.optional?'':'Core detail · ')+f.total+' applicable'+(f.undetermined?' · '+f.undetermined+' undetermined':'')+'</small></span><span class="audit-count">'+f.rows.length+' '+auditIssueLabel(f)+' ›</span>';btn.onclick=()=>{healthField=f.k;healthPage=0;results(all,true)};section.append(btn)}holder.append(section)}results(all)}
-const verify=$('#healthVerify'),suggestions=$('#healthSuggestions'),attempted=new Set();let verifying=false;
+const verify=$('#healthVerify'),reviewRows=new Map(),deferredBooks=new Set();
+let verifying=false,manifest=null;
 function metadataValues(...values){
  const seen=new Set(),rows=[];
  for(const raw of values.flat().flatMap(v=>String(v??'').split(/[,;|\n]/))){
@@ -7853,21 +7969,44 @@ function metadataCurrent(book,key){
  const value=key==='genre'&&Array.isArray(book.genres)&&book.genres.length?book.genres:book[key];
  return metadataValues(value).join(', ')
 }
+function metadataChanges(b,e){
+ const changes=[];
+  for(const [k,value] of Object.entries(e.values)){
+   if(!metadataReviewFields.includes(k)||k==='pages'&&media(b)==='audio'||!catalogFieldPresent(value))continue;
+   const multi=k==='genre'||k==='author',current=multi?metadataCurrent(b,k):b[k];
+   const combined=multi?metadataValues(current,value):[];
+   if(multi?combined.length===metadataValues(current).length:String(current??'').trim().toLowerCase()===String(value).trim().toLowerCase())continue;
+   const key=JSON.stringify([b.id,k,String(b[k]??''),String(value)]);
+   if((settings.metadataDismissals||[]).includes(key))continue;
+   changes.push({b,k,value,old:b[k],current,merge:multi&&!!current?combined:null,source:e.sources?.[k],key,edition:e.edition,evidenceKey:healthEvidenceKey(b)})
+  }
+ return changes;
+}
+async function saveReviewResult(book,evidence,version){
+ const changes=metadataChanges(book,evidence);
+ const pending={edition:evidence.edition,values:{},sources:{}};
+ for(const change of changes){
+  pending.values[change.k]=change.value;pending.sources[change.k]=change.source||'Catalog'
+ }
+ if(changes.length)reviewRows.set(book.id,pending);else reviewRows.delete(book.id);
+ const state=deferredBooks.has(book.id)?'later':changes.length?'pending':'complete';
+ await manifest.remember(book,state,pending,version)
+}
+async function finishReviewChange(book,evidence){
+ // Never roll back an already committed book because its checkpoint failed.
+ try{
+  await saveReviewResult(book,evidence);
+  if(!verifying)await manifest.sync();
+  return ''
+ }catch{return 'Review history could not sync. Reopen to retry.'}
+}
 function drawSuggestions(){
  if(!reviewDialog?.open||!d.isConnected){if(reviewDialog?.open){reviewDialog.close();reviewDialog.remove();reviewDialog=null}return}
  const listNode=reviewDialog.querySelector('[data-review-list]'),counts=reviewDialog.querySelector('[data-review-counts]'),status=reviewDialog.querySelector('[data-review-status]');
  const changes=[];
  for(const b of list()){
-  const e=healthEvidence(b);if(!e)continue;
-  for(const [k,value] of Object.entries(e.values)){
-   if(k==='pages'&&media(b)==='audio'||k==='isbn'&&isbnNotIssued(b)||!catalogFieldPresent(value))continue;
-   const multi=k==='genre'||k==='author',current=multi?metadataCurrent(b,k):b[k];
-   const combined=multi?metadataValues(current,value):[];
-   if(multi?combined.length===metadataValues(current).length:String(current??'').trim().toLowerCase()===String(value).trim().toLowerCase())continue;
-   const key=JSON.stringify([b.id,k,String(b[k]??''),String(value)]);
-   if((settings.metadataDismissals||[]).includes(key)||sessionDeferred.has(key))continue;
-   changes.push({b,k,value,old:b[k],current,merge:multi&&!!current?combined:null,source:e.sources[k],key,edition:e.edition,evidenceKey:healthEvidenceKey(b)})
-  }
+  const evidence=reviewRows.get(b.id);
+  if(evidence)changes.push(...metadataChanges(b,evidence).filter(c=>!sessionDeferred.has(c.key)))
  }
  counts.innerHTML=[['Pending',changes.length],['Accepted',reviewCounts.accepted],['Removed',reviewCounts.removed],['Deferred',reviewCounts.deferred]].map(([l,n])=>'<div><strong>'+n+'</strong><small>'+l+'</small></div>').join('');
  const labels=Object.fromEntries(fields.map(([k,l])=>[k,l]));Object.assign(labels,{boxedSet:'Boxed Set',format:'Format',pages:'Page Count',published:'Publication Date',genre:'Genre',volume:'Volume'});
@@ -7886,7 +8025,17 @@ function drawSuggestions(){
    confirmation.setAttribute('aria-labelledby','metadataMergeTitle');
    confirmation.innerHTML='<div class="ttc-meta-confirm-content"><h2 id="metadataMergeTitle">Merge '+noun+'</h2><strong>'+esc(c.b.title)+'</strong><label class="ttc-meta-edit">'+esc(field)+'<textarea rows="3" data-combined aria-describedby="metadataHelp metadataProblem"></textarea></label><small id="metadataHelp">Separate '+noun.toLowerCase()+' with commas.</small><p id="metadataProblem" class="ttc-meta-old" role="alert" hidden></p></div><div class="ttc-meta-confirm-actions"><button type="button" data-yes data-confirm-action>Save Merge</button><button type="button" class="secondary" data-cancel>Cancel</button></div>';
    confirmation.querySelector('[data-combined]').value=c.merge.join(', ');
-  }else confirmation.innerHTML='<div class="ttc-meta-confirm-content"><h2>'+ (accept?'Are You Sure You Want To Make This Change?':'Do You Want To Remove This Suggestion?')+'</h2><strong>'+esc(c.b.title)+'</strong><small>'+esc(c.b.author||'')+'</small>'+compactReadingBadge(c.b)+'<h4>'+esc(field)+'</h4>'+(accept?'<div class="ttc-meta-comparison"><div><small>Current Value</small><s class="ttc-meta-old">'+esc(valueText(c.current))+'</s></div><span aria-hidden="true" class="ttc-meta-arrow">→</span><div><small>Replacement Value</small><strong class="ttc-meta-new">'+esc(valueText(c.value))+'</strong></div></div>':'<p>Current Value: '+esc(valueText(c.current))+'</p><p>Suggestion: '+esc(valueText(c.value))+'</p><p>Your existing book information will remain unchanged.</p>')+'</div><div class="ttc-meta-confirm-actions"><button type="button" data-yes '+(accept?'data-confirm-action':'data-destructive-action')+'>Yes</button>'+(accept?'<button type="button" class="danger" data-cancel>No</button>':'<button type="button" class="secondary" data-later>Remind Me Later</button><button type="button" class="secondary" data-cancel>Cancel</button>')+'</div>';document.body.append(confirmation);confirmation.showModal();const close=()=>{confirmation.close();confirmation.remove()};confirmation.oncancel=e=>{e.preventDefault();if(!reviewBusy)close()};confirmation.querySelector('[data-cancel]').onclick=close;confirmation.querySelector('[data-later]')?.addEventListener('click',()=>{sessionDeferred.add(c.key);reviewCounts.deferred++;close();drawSuggestions()});
+  }else confirmation.innerHTML='<div class="ttc-meta-confirm-content"><h2>'+ (accept?'Are You Sure You Want To Make This Change?':'Do You Want To Remove This Suggestion?')+'</h2><strong>'+esc(c.b.title)+'</strong><small>'+esc(c.b.author||'')+'</small>'+compactReadingBadge(c.b)+'<h4>'+esc(field)+'</h4>'+(accept?'<div class="ttc-meta-comparison"><div><small>Current Value</small><s class="ttc-meta-old">'+esc(valueText(c.current))+'</s></div><span aria-hidden="true" class="ttc-meta-arrow">→</span><div><small>Replacement Value</small><strong class="ttc-meta-new">'+esc(valueText(c.value))+'</strong></div></div>':'<p>Current Value: '+esc(valueText(c.current))+'</p><p>Suggestion: '+esc(valueText(c.value))+'</p><p>Your existing book information will remain unchanged.</p>')+'</div><div class="ttc-meta-confirm-actions"><button type="button" data-yes '+(accept?'data-confirm-action':'data-destructive-action')+'>Yes</button>'+(accept?'<button type="button" class="danger" data-cancel>No</button>':'<button type="button" class="secondary" data-later>Remind Me Later</button><button type="button" class="secondary" data-cancel>Cancel</button>')+'</div>';document.body.append(confirmation);confirmation.showModal();const close=()=>{confirmation.close();confirmation.remove()};confirmation.oncancel=e=>{e.preventDefault();if(!reviewBusy)close()};confirmation.querySelector('[data-cancel]').onclick=close;confirmation.querySelector('[data-later]')?.addEventListener('click',async()=>{
+   if(reviewBusy||!reviewRows.has(c.b.id))return;
+   reviewBusy=true;
+   try{
+    await manifest.remember(c.b,'later');
+    deferredBooks.add(c.b.id);sessionDeferred.add(c.key);reviewCounts.deferred++;
+    if(!verifying)await manifest.sync();
+    status.textContent='This book will be checked again next time.'
+   }catch{status.textContent='Could not save the reminder. Reopen to retry.'}
+   finally{reviewBusy=false;close();drawSuggestions()}
+  });
   confirmation.querySelector('[data-yes]').onclick=async()=>{
    if(reviewBusy||cloudBusy||!cloudUser?.uid)return;
    const owner=cloudUser.uid,latest=books.find(b=>b.id===c.b.id);
@@ -7918,7 +8067,10 @@ function drawSuggestions(){
     }else dismiss(c.key);
     if(!await commit({refreshView:false}))throw Error('Save Was Not Completed');
     if(cloudUser?.uid!==owner){close();return}
-    reviewCounts[accept?'accepted':'removed']++;close();status.textContent=merge?'Merge Saved Successfully':accept?'Changes Saved Successfully':'Suggestion Removed — Book Information Unchanged';draw();drawSuggestions()
+    const warning=await finishReviewChange(books.find(b=>b.id===latest.id),reviewRows.get(latest.id));
+    reviewCounts[accept?'accepted':'removed']++;close();
+    status.textContent=warning||(merge?'Merge Saved Successfully':accept?'Changes Saved Successfully':'Suggestion Removed — Book Information Unchanged');
+    draw();drawSuggestions()
    }catch(e){
     if(cloudUser?.uid===owner){books=previous;settings=previousSettings;status.textContent=e.message||'Save Was Not Completed'}
     close()
@@ -7930,7 +8082,52 @@ let reviewDialog=null,reviewBusy=false,reviewCounts={accepted:0,removed:0,deferr
 function openMetadataReview(){
  if(reviewDialog?.open)return;reviewCounts={accepted:0,removed:0,deferred:0};sessionDeferred=new Set();const dialog=document.createElement('dialog');reviewDialog=dialog;dialog.className='ttc-metadata-review';dialog.innerHTML='<div class="ttc-metadata-header"><div class="row spread"><h2>Verify Book Metadata</h2><button type="button" class="secondary" data-review-close>Close</button></div><div data-review-counts></div><p role="status" data-review-status></p></div><div data-review-list></div>';document.body.append(dialog);const position=()=>{if(!dialog.isConnected)return;const header=document.querySelector('body > header'),nav=document.querySelector('#nav'),v=window.visualViewport,top=Math.max(v?.offsetTop||0,header?.getBoundingClientRect().bottom||0)+3,bottom=Math.min((v?.offsetTop||0)+(v?.height||window.innerHeight),nav?.getBoundingClientRect().top||window.innerHeight)-3;dialog.style.setProperty('--ttc-review-top',top+'px');dialog.style.setProperty('--ttc-review-height',Math.max(80,bottom-top)+'px')};position();window.addEventListener('resize',position);window.visualViewport?.addEventListener('resize',position);window.visualViewport?.addEventListener('scroll',position);dialog.addEventListener('close',()=>{window.removeEventListener('resize',position);window.visualViewport?.removeEventListener('resize',position);window.visualViewport?.removeEventListener('scroll',position)},{once:true});dialog.showModal();position();const close=()=>{if(reviewBusy)return;dialog.close();dialog.remove();reviewDialog=null};dialog.querySelector('[data-review-close]').onclick=close;dialog.oncancel=e=>{e.preventDefault();close()};drawSuggestions()
 }
-verify.onclick=async()=>{openMetadataReview();if(verifying||!cloudUser?.uid||navigator.onLine===false)return;const owner=cloudUser.uid,scopeAtStart=healthScope,queue=list().filter(b=>!healthEvidence(b)&&!attempted.has(b.id));if(!queue.length){drawSuggestions();return}verifying=true;verify.disabled=true;let n=0;try{for(const b of queue){if(!d.isConnected||!reviewDialog?.open||cloudUser?.uid!==owner||healthScope!==scopeAtStart)break;const msg='Verifying '+(n+1)+' of '+queue.length+'…';reviewDialog.querySelector('[data-review-status]').textContent=msg;try{await researchHealthBook(b)}catch{}attempted.add(b.id);n++;drawSuggestions()}if(d.isConnected&&cloudUser?.uid===owner){draw();if(reviewDialog?.open)reviewDialog.querySelector('[data-review-status]').textContent=n+' Books Checked';drawSuggestions()}}finally{verifying=false;if(verify.isConnected)verify.disabled=false;drawSuggestions()}};
+verify.onclick=async()=>{
+ if(verifying||reviewDialog?.open||!cloudUser?.uid)return;
+ reviewRows.clear();deferredBooks.clear();
+ verifying=true;verify.disabled=true;openMetadataReview();
+ const owner=cloudUser.uid,scopeAtStart=healthScope,dialog=reviewDialog;
+ const live=()=>d.isConnected&&dialog===reviewDialog&&dialog.open&&cloudUser?.uid===owner&&auth?.currentUser?.uid===owner&&healthScope===scopeAtStart;
+ const status=message=>{if(live())dialog.querySelector('[data-review-status]').textContent=message};
+ manifest=metadataManifest(owner);
+ let checked=0,failed=0,skipped=0;
+ try{
+  status('Checking saved reviews…');
+  const entries=await manifest.prepare(list(),live),queue=[];
+  if(!live())return;
+  for(const {book,prior,version} of entries){
+   if(prior?.state==='complete'){skipped++;continue}
+   if(prior?.state==='pending'){
+    reviewRows.set(book.id,prior.evidence);skipped++;continue
+   }
+   queue.push({book,version})
+  }
+  drawSuggestions();
+  for(const {book,version} of queue){
+   if(!live()||navigator.onLine===false)break;
+   status('Verifying '+(checked+failed+1)+' of '+queue.length+'…');
+   let evidence;
+   try{evidence=await researchHealthBook(book,true)}catch{failed++;continue}
+   if(!live())break;
+   const latest=books.find(b=>b.id===book.id);
+   if(!latest||!evidence||await metadataVersion(latest)!==version){failed++;continue}
+   if(!live())break;
+   await saveReviewResult(latest,evidence,version);
+   checked++;
+   if(reviewRows.has(book.id)&&!reviewBusy)drawSuggestions()
+  }
+  if(live()){
+   draw();
+   const remaining=queue.length-checked;
+   status(checked+' Checked · '+skipped+' Previously Reviewed'+(remaining?' · '+remaining+' To Retry':''));
+  }
+ }catch{
+  status('Could not load or save review history. Reopen to retry.')
+ }finally{
+  try{await manifest.sync()}catch{status('Reviews saved on this device. Sync will retry next time.')}
+  verifying=false;if(verify.isConnected)verify.disabled=false;drawSuggestions()
+ }
+};
 missing.onchange=()=>{healthOnlyMissing=missing.checked;draw()};draw();drawSuggestions()}
 
 // Policy is fetched from development Hosting independently of the installed binary.

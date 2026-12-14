@@ -36,13 +36,34 @@ async function check(browser,platform){
  assert(await save.isEnabled());
  await editor.getByRole('checkbox',{name:'Physical Book Collection Goal'}).check();
  assert(await save.isDisabled());
+ const picker=editor.locator('.profile-home-dropdown');
+ const check=name=>editor.getByRole('checkbox',{name,exact:true});
+ const rec=check('Recommendations'),tiles=check('Tiles'),sliders=check('Sliders');
+ assert.deepEqual(await editor.locator('.customize-home label.check').allTextContents().then(a=>a.map(x=>x.trim())),['Recommendations','Physical Book Collection Goal','Annual Reading Challenge','Reading Streak','Tiles','Sliders']);
+ assert(await rec.isChecked()&&await tiles.isChecked()&&await sliders.isChecked());
+ for(const [control,kind] of [[tiles,'tiles'],[sliders,'rows']]){
+  const button=editor.locator('[data-'+kind+']');
+  const [a,b]=await Promise.all([control.boundingBox(),button.boundingBox()]);
+  assert(b.x>a.x&&Math.abs(a.y+a.height/2-b.y-b.height/2)<2);
+  await control.uncheck();assert(!await button.isVisible());assert(await rec.isChecked());
+  await control.check();assert(await button.isVisible());
+ }
+ assert(await save.isDisabled());
+ for(const width of [320,390,768]){
+  await page.setViewportSize({width,height:720});
+  const [a,b,c]=await Promise.all(['[data-physical]','[data-reading]','.goal-size'].map(s=>editor.locator(s).boundingBox()));
+  assert(c.x>a.x&&c.x+c.width<=width&&Math.abs((a.y+a.height/2+b.y+b.height/2)/2-(c.y+c.height/2))<2);
+  assert(await editor.locator('.customize-home').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ }
+ await page.setViewportSize({width:390,height:720});
  await editor.getByRole('button',{name:/Home Page Tiles/}).click();
- await dialog.getByRole('button',{name:'Apply',exact:true}).click();
+ await picker.getByRole('button',{name:'Apply',exact:true}).click();
  assert(await save.isDisabled());
  assert.match(await notice.innerText(),/No Changes To Apply/);
  await editor.getByRole('button',{name:/Home Page Tiles/}).click();
- await dialog.getByRole('checkbox',{name:'Virtual Bookshelf',exact:true}).check();
- await dialog.getByRole('button',{name:'Apply',exact:true}).click();
+ assert.equal(await picker.getByRole('checkbox').count(),20);
+ await picker.getByRole('checkbox',{name:'Virtual Bookshelf',exact:true}).check();
+ await picker.getByRole('button',{name:'Apply',exact:true}).click();
  assert(await save.isEnabled());
  assert.match(await notice.innerText(),/Save To Keep Changes/);
  {
@@ -54,18 +75,20 @@ async function check(browser,platform){
  await editor.getByRole('checkbox',{name:'Reading Streak',exact:true}).check();
  assert.equal(await notice.evaluate(el=>getComputedStyle(el).pointerEvents),'none','Notifications must not intercept clicks');
  await editor.getByRole('button',{name:/Home Page Book Sliders/}).click();
- await dialog.getByRole('checkbox',{name:'Wishlist',exact:true}).check();
- await dialog.locator('select').selectOption('a'.repeat(64));
- assert.equal(await dialog.getByRole('checkbox').count(),2);
- await dialog.getByRole('checkbox',{name:'Recently Added',exact:true}).check();
- await dialog.locator('select').selectOption('own');
- assert(await dialog.getByRole('checkbox',{name:'Wishlist',exact:true}).isChecked());
- await dialog.getByRole('button',{name:'Apply',exact:true}).click();
+ assert.equal(await picker.getByRole('checkbox').count(),11);
+ assert.equal(await picker.getByRole('checkbox',{name:/Recommended/}).count(),0);
+ await picker.getByRole('checkbox',{name:'Wishlist',exact:true}).check();
+ await picker.locator('select').selectOption('a'.repeat(64));
+ assert.equal(await picker.getByRole('checkbox').count(),2);
+ await picker.getByRole('checkbox',{name:'Recently Added',exact:true}).check();
+ await picker.locator('select').selectOption('own');
+ assert(await picker.getByRole('checkbox',{name:'Wishlist',exact:true}).isChecked());
+ await picker.getByRole('button',{name:'Apply',exact:true}).click();
  assert(await save.isEnabled());
  assert.equal(await page.evaluate(()=>settings.homeRows),undefined);
  await editor.getByRole('button',{name:/Home Page Book Sliders/}).click();
- await dialog.getByRole('checkbox',{name:'Wishlist',exact:true}).uncheck();
- await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+ await picker.getByRole('checkbox',{name:'Wishlist',exact:true}).uncheck();
+ await picker.getByRole('button',{name:'Cancel',exact:true}).click();
  await page.evaluate(()=>{failSave=true});
  await save.click();
  assert(await save.isEnabled());
@@ -80,6 +103,15 @@ async function check(browser,platform){
  assert.deepEqual(await page.evaluate(()=>[settings.physicalGoalWidth,settings.readingGoalWidth,settings.showReadingStreak]),[50,50,true]);
  assert.equal(await page.evaluate(()=>settings.goals[2026]),50);
  assert.equal(await page.evaluate(()=>settings.homeTiles.includes('shelves')),true);
+ await tiles.uncheck();await sliders.uncheck();assert(!await editor.locator('[data-slider-section]').isVisible());
+ await save.click();
+ assert.deepEqual(await page.evaluate(()=>[homeTileSelection(settings),homeRowSelection(settings).map(x=>x.kind)]),[[],['recommended']]);
+ await page.evaluate(()=>{document.querySelector('[data-profile-editor]').remove();profileAppearancePanel()});
+ assert(!await tiles.isChecked()&&!await sliders.isChecked()&&await rec.isChecked());
+ await rec.uncheck();await tiles.check();await sliders.check();await save.click();
+ assert.deepEqual(await page.evaluate(()=>[homeTileSelection(settings).includes('shelves'),homeRowSelection(settings).map(x=>x.kind)]),[true,['recent','wishlist','recent']]);
+ await rec.check();await save.click();
+ assert.equal(await page.evaluate(()=>homeRowSelection(settings).filter(x=>x.kind==='recommended').length),1);
  assert.equal(await page.evaluate(()=>readableThemeForeground('#ffffff','#ffffff')),'#000000');
  assert.equal(await page.evaluate(()=>readableThemeForeground('#000000','#000000')),'#ffffff');
  await editor.getByRole('checkbox',{name:'Annual Reading Challenge'}).uncheck();

@@ -215,13 +215,13 @@ function dashIcon(k){return '<svg class="dash-icon" viewBox="0 0 24 24" fill="no
 const defaultHomeTiles=['physical','digital','read','tbr','wishlist','bookClub','signed','firstEdition','arc'];
 const homeTileLabels={physical:'Owned Physical Books',digital:'Owned Digital Books',read:'Read',tbr:'To Be Read',wishlist:'Wishlist',bookClub:'Book Club',signed:'Signed Copies',firstEdition:'First Editions',arc:'Advanced Reader Copies',ebook:'Owned eBooks',audio:'Owned Audiobooks',favorites:'Favorites',borrowed:'Borrowed',reading:'Currently Reading',lendable:'Lendable Copies',shelves:'Virtual Bookshelf',collections:'Custom Collections',completeSets:'Completed Series',partialSets:'Incomplete Series',missingSetBooks:'Missing Series Books'};
 const homeRowLabels={recommended:'Recommended for You',recent:'Recently Added',finished:'Recently Read',reading:'Currently Reading',tbr:'To Be Read',wishlist:'Wishlist',favorites:'Favorites',bookClub:'Book Club',signed:'Signed Copies',firstEdition:'First Editions',arc:'Advanced Reader Copies',borrowed:'Borrowed'};
-function homeTileSelection(prefs){if(typeof freeMobile==='function'&&freeMobile())return defaultHomeTiles.slice();return Array.isArray(prefs.homeTiles)?[...new Set(prefs.homeTiles.filter(k=>Object.hasOwn(homeTileLabels,k)))]:defaultHomeTiles.slice()}
-function homeRowSelection(prefs){
+function homeTileSelection(prefs,includeHidden=false){if(typeof freeMobile==='function'&&freeMobile())return defaultHomeTiles.slice();if(!includeHidden&&prefs.showHomeTiles===false)return [];return Array.isArray(prefs.homeTiles)?[...new Set(prefs.homeTiles.filter(k=>Object.hasOwn(homeTileLabels,k)))]:defaultHomeTiles.slice()}
+function homeRowSelection(prefs,includeHidden=false){
  const limited=typeof freeMobile==='function'&&freeMobile();
  const raw=!limited&&Array.isArray(prefs.homeRows)?prefs.homeRows.slice():[{source:'own',kind:'recent'}],seen=new Set();
  // Include established layouts on upgrade, and respect a later explicit opt-out.
- if(prefs.hideRecommendations!==true)raw.push({source:'own',kind:'recommended'});
- return raw.filter(x=>x&&typeof x.source==='string'&&(x.source==='own'||/^[a-f0-9]{64}$/.test(x.source))&&Object.hasOwn(homeRowLabels,x.kind)&&(x.source==='own'||['recent','finished','reading','tbr','wishlist'].includes(x.kind))).filter(x=>{const k=x.source+':'+x.kind;if(seen.has(k))return false;seen.add(k);return true}).map(x=>({source:x.source,kind:x.kind}));}
+ raw.push({source:'own',kind:'recommended'});
+ return raw.filter(x=>x&&(includeHidden||(x.kind==='recommended'?prefs.hideRecommendations!==true:limited||prefs.showHomeSliders!==false))&&typeof x.source==='string'&&(x.source==='own'||/^[a-f0-9]{64}$/.test(x.source))&&Object.hasOwn(homeRowLabels,x.kind)&&(x.source==='own'||['recent','finished','reading','tbr','wishlist'].includes(x.kind))).filter(x=>{const k=x.source+':'+x.kind;if(seen.has(k))return false;seen.add(k);return true}).map(x=>({source:x.source,kind:x.kind}));}
 function symmetricHomeRows(n,columns=3){if(n<=0)return [];if(columns<=1)return Array(n).fill(1);if(columns===2||n===2||n===4)return [...Array(Math.floor(n/2)).fill(2),...(n%2?[1]:[])];if(n%3===0)return Array(n/3).fill(3);if(n%3===2){const rows=Array(Math.floor(n/3)).fill(3);rows.splice(Math.floor(rows.length/2),0,2);return rows}if(n===1)return [1];const rows=Array(Math.floor(n/3)-1).fill(3);return [2,...rows,2];}
 function readDate(b){return (b.readings||[]).map(x=>x.finished||'').concat(b.sharedLastRead||'').sort().at(-1)||''}
 function rowBooks(kind,rows){let result=rows.slice();if(kind==='recent')return result.filter(b=>b.added).sort((a,b)=>String(b.added).localeCompare(String(a.added)));if(kind==='finished')return result.filter(b=>readDate(b)).sort((a,b)=>readDate(b).localeCompare(readDate(a)));if(kind==='reading')return result.filter(b=>b.status==='Reading'||b.sharedReading===true).sort((a,b)=>String(a.title||'').localeCompare(String(b.title||'')));return result.filter(b=>libraryMatches(b,{mode:kind})).sort((a,b)=>String(a.title||'').localeCompare(String(b.title||'')))}
@@ -4357,7 +4357,10 @@ async function restoreLibrary(data){
  const prefs=data.settings||{};if(typeof prefs!=='object'||Array.isArray(prefs))throw Error('Invalid library preferences.');
  const restored={...defaults(),libraryName:typeof prefs.libraryName==='string'?prefs.libraryName.slice(0,100):defaults().libraryName,ownershipGoal:Math.max(1,Number(prefs.ownershipGoal)||1000),goals:Object.fromEntries(Object.entries(prefs.goals||{}).filter(([k,v])=>/^\d{4}$/.test(k)&&Number.isFinite(Number(v))&&Number(v)>0).map(([k,v])=>[k,Number(v)]))};
  for(const key of ['physicalGoalWidth','readingGoalWidth'])if([50,100].includes(prefs[key]))restored[key]=prefs[key];
- for(const key of ['showReadingStreak','trackReadingLog','hideRecommendations'])if(typeof prefs[key]==='boolean')restored[key]=prefs[key];
+ for(const key of ['showReadingStreak','trackReadingLog','hideRecommendations','showHomeTiles','showHomeSliders'])if(typeof prefs[key]==='boolean')restored[key]=prefs[key];
+ if(Array.isArray(prefs.homeTiles))restored.homeTiles=homeTileSelection(prefs,true);
+ if(Array.isArray(prefs.homeRows))restored.homeRows=homeRowSelection(prefs,true);
+ if(['cover','author','title'].includes(prefs.bookSliderDisplay))restored.bookSliderDisplay=prefs.bookSliderDisplay;
  if(Array.isArray(prefs.homeLayout))restored.homeLayout=prefs.homeLayout.filter(x=>typeof x?.key==='string'&&x.key.length<130).slice(0,200).map(x=>({key:x.key,column:[1,2,3].includes(x.column)?x.column:0}));
  if(Array.isArray(prefs.homeSummaryOrder))restored.homeSummaryOrder=[...new Set(prefs.homeSummaryOrder.filter(x=>['streak','physical','reading'].includes(x)))];
  if(typeof prefs.physicalGoalEnabled==='boolean')restored.physicalGoalEnabled=prefs.physicalGoalEnabled;if(typeof prefs.readingChallengeEnabled==='boolean')restored.readingChallengeEnabled=prefs.readingChallengeEnabled;
@@ -4482,7 +4485,7 @@ const premiumBookKeys=[
  'replacementValue','replacementQuote','valuationSource','valuationDate','valuationNotes',
  'boxedSet','matchingLinks','lendable'
 ];
-const premiumPreferenceKeys=['seriesSets','homeTiles','homeRows','hideRecommendations','bookSliderDisplay','customTheme','ownershipGoal',
+const premiumPreferenceKeys=['seriesSets','homeTiles','homeRows','hideRecommendations','showHomeTiles','showHomeSliders','bookSliderDisplay','customTheme','ownershipGoal',
  'physicalGoalEnabled','readingChallengeEnabled','physicalGoalWidth','readingGoalWidth','showReadingStreak','trackReadingLog','homeSummaryOrder','homeLayout','metadataDismissals'];
 function freeBookView(original){
  const book={...original};
@@ -7025,6 +7028,7 @@ function applyRememberedTheme(){try{const saved=JSON.parse(localStorage.getItem(
 function appearancePanel(){const d=document.createElement('div');d.className='card';d.innerHTML='<h3>Appearance & Themes</h3><label>Theme</label><select id="themeChoice">'+[...Object.keys(themes),'Custom'].map(k=>'<option value="'+k+'">'+(k==='Classic'?'Classic Library':k)+'</option>').join('')+'</select><div id="themeColors"></div><p><button id="saveTheme" data-confirm-action>Save Theme</button> <button class="secondary" id="resetTheme">Reset Default</button></p>';$('#app').append(d);const choice=$('#themeChoice');choice.value=settings.theme||'Classic';function preview(){const name=choice.value,colors=name==='Custom'?(settings.customTheme||themes.Classic):themes[name];$('#themeColors').innerHTML=name==='Custom'?['Header / buttons','Accent','Background','Text','Cards','Header text'].map((l,i)=>'<label>'+l+'</label><input type="color" data-color="'+i+'" value="'+colors[i]+'">').join(''):'';themeKeys.forEach((k,i)=>document.documentElement.style.setProperty(k,colors[i]));syncNativeStatusBar(colors[0]);$('#themeColors').querySelectorAll('input').forEach(x=>x.oninput=()=>{document.documentElement.style.setProperty(themeKeys[Number(x.dataset.color)],x.value);if(Number(x.dataset.color)===0)syncNativeStatusBar(x.value)})}choice.onchange=preview;preview();$('#saveTheme').onclick=async()=>{const old=clone(settings);settings.theme=choice.value;if(choice.value==='Custom')settings.customTheme=Array.from($('#themeColors').querySelectorAll('input')).map(x=>x.value);if(await commit())toast('Theme saved successfully','success');else{settings=old;applyTheme()}};$('#resetTheme').onclick=async()=>{const old=clone(settings);settings.theme='Classic';if(await commit())toast('Default theme restored','success');else{settings=old;applyTheme()}}}
 
 function profileAppearanceValues(prefs,user){
+ const homeTiles=homeTileSelection(prefs,true),homeRows=homeRowSelection(prefs,true);
  const name=Object.hasOwn(themes,prefs.theme)?prefs.theme:prefs.theme==='Custom'?'Custom':'Classic';
  return {userProfile:profilePrefill(user,prefs.userProfile),libraryName:prefs.libraryName||defaults().libraryName,
  theme:name,customTheme:Array.isArray(prefs.customTheme)&&prefs.customTheme.length===6?clone(prefs.customTheme):clone(themes.Classic),
@@ -7034,7 +7038,9 @@ function profileAppearanceValues(prefs,user){
  showReadingStreak:prefs.showReadingStreak??!!prefs.homeTiles?.includes('streak'),
  physicalGoalEnabled:prefs.physicalGoalEnabled!==false,readingChallengeEnabled:prefs.readingChallengeEnabled!==false,
  bookSliderDisplay:['cover','author','title'].includes(prefs.bookSliderDisplay)?prefs.bookSliderDisplay:'title',
- homeTiles:homeTileSelection(prefs),homeRows:homeRowSelection(prefs)};
+ homeTiles,homeRows,hideRecommendations:prefs.hideRecommendations===true,
+ showHomeTiles:prefs.showHomeTiles??(homeTiles.length>0),
+ showHomeSliders:prefs.showHomeSliders??homeRows.some(r=>r.kind!=='recommended')};
 }
 function profileAppearanceChanged(saved,draft){return !equalCanonical(saved,draft)}
 function allowProfileNavigation(proceed){
@@ -7050,7 +7056,16 @@ function profileAppearancePanel(){
   '<label class="check"><input type="checkbox" data-track-reading-log aria-describedby="readingLogHint"> Track Reading Log</label>'+
   '<small id="readingLogHint">Turn off to stop daily prompts and hide the log and streak. Your reading history stays saved.</small>'+
   '<h4>TTC Catalog</h4><small>Book details from existing and new editions automatically help build the shared catalog. Personal photos, reading history, prices, ratings and notes stay private.</small>'+
-  '</div><div class="profile-edit-section"><h4>Appearance</h4><label>Library Name<input maxlength="100" data-library required></label><label>Theme<select data-theme>'+[...Object.keys(themes),'Custom'].map(k=>'<option value="'+esc(k)+'">'+esc(k==='Classic'?'Classic Library':k)+'</option>').join('')+'</select></label><div data-custom></div><label class="check"><input type="checkbox" data-stretch-covers> Stretch Covers To Fill Placeholders</label></div><div class="profile-edit-section"><h4>Customize Home</h4><h5>Show On Home Screen</h5><div class="goal-choice"><label class="check"><input type="checkbox" data-physical> Physical Book Collection Goal</label></div><div class="goal-choice"><label class="check"><input type="checkbox" data-reading> Annual Reading Challenge</label></div><div class="goal-choice"><label class="goal-size">Goal Width &nbsp; 50%<input type="range" min="50" max="100" step="50" data-goals-width aria-label="Home goal width">100%</label></div><label class="check"><input type="checkbox" data-streak> Reading Streak</label><button type="button" class="secondary profile-home-option" data-tiles>Home Page Tiles <small data-tile-count></small></button><button type="button" class="secondary profile-home-option" data-rows>Home Page Book Sliders <small data-row-count></small></button></div>'+
+  '</div><div class="profile-edit-section"><h4>Appearance</h4><label>Library Name<input maxlength="100" data-library required></label><label>Theme<select data-theme>'+[...Object.keys(themes),'Custom'].map(k=>'<option value="'+esc(k)+'">'+esc(k==='Classic'?'Classic Library':k)+'</option>').join('')+'</select></label><div data-custom></div><label class="check"><input type="checkbox" data-stretch-covers> Stretch Covers To Fill Placeholders</label></div>'+
+  '<div class="profile-edit-section customize-home"><h4>Customize Home</h4><h5>Show On Home Screen</h5>'+
+  '<label class="check"><input type="checkbox" data-recommendations> Recommendations</label>'+
+  '<div class="home-goals"><div class="home-goal-options"><label class="check"><input type="checkbox" data-physical><span>Physical Book Collection Goal</span></label>'+
+  '<label class="check"><input type="checkbox" data-reading><span>Annual Reading Challenge</span></label></div>'+
+  '<label class="goal-size"><span>Goal Width</span><span class="width-track">50%<input type="range" min="50" max="100" step="50" data-goals-width aria-label="Home goal width">100%</span></label></div>'+
+  '<label class="check"><input type="checkbox" data-streak> Reading Streak</label>'+
+  '<div class="home-picker-line"><label class="check"><input type="checkbox" data-show-tiles> Tiles</label><button type="button" class="secondary profile-home-option" data-tiles aria-expanded="false" aria-label="Home Page Tiles" hidden><span data-tile-count></span><span class="home-chevron" aria-hidden="true"></span></button></div>'+
+  '<div class="home-picker-line"><label class="check"><input type="checkbox" data-show-rows> Sliders</label><button type="button" class="secondary profile-home-option" data-rows aria-expanded="false" aria-label="Home Page Book Sliders" hidden><span data-row-count></span><span class="home-chevron" aria-hidden="true"></span></button></div>'+
+  '</div>'+
   '<div data-slider-section class="profile-edit-section" hidden><h4>Book Slider Display</h4><div class="slider-choice" role="radiogroup" aria-label="Book Slider Display">'+
   [['cover','Cover Only'],['author','Cover &amp; Author'],['title','Cover &amp; Title']].map(([value,label])=>'<label><input type="radio" name="sliderDisplay" value="'+value+'"><span>'+label+'</span></label>').join('')+
   '</div><div class="dash-shelf" data-slider-sample></div></div><div class="profile-edit-footer"><div class="row"><button type="button" data-save data-confirm-action>Save</button><button type="button" class="secondary" data-close>Close</button></div></div>';
@@ -7060,7 +7075,8 @@ function profileAppearancePanel(){
   get('save').disabled=!dirty()||busy||photoBusy;
   get('close').disabled=busy;
   const section=get('slider-section');
-  section.hidden=!draft.homeRows.some(r=>r.kind!=='recommended');
+  const rows=draft.homeRows.filter(r=>r.kind!=='recommended');
+  section.hidden=!draft.showHomeSliders||!rows.length;
   if(section.hidden)delete section.dataset.mode;
   else if(section.dataset.mode!==draft.bookSliderDisplay){
    section.dataset.mode=draft.bookSliderDisplay;
@@ -7070,8 +7086,13 @@ function profileAppearancePanel(){
    sample.querySelectorAll('button').forEach(btn=>{btn.tabIndex=-1;btn.setAttribute('aria-disabled','true')});
    requestAnimationFrame(()=>{if(sample.isConnected)fitSliderCaptions(sample)});
   }
-  get('tile-count').textContent=draft.homeTiles.length+' Selected';
-  get('row-count').textContent=draft.homeRows.length+' Selected';
+  get('recommendations').checked=!draft.hideRecommendations;
+  for(const [key,enabled,count,label] of [['tiles',draft.showHomeTiles,draft.homeTiles.length,'Tiles'],['rows',draft.showHomeSliders,rows.length,'Sliders']]){
+   get('show-'+key).checked=enabled;
+   const button=get(key),summary=count?count+' Selected':'Select '+label;
+   button.hidden=!enabled;button.querySelector('span').textContent=summary;
+   button.setAttribute('aria-label','Home Page '+(key==='rows'?'Book ':'')+label+', '+summary);
+  }
   get('streak').disabled=busy||!draft.trackReadingLog;
   get('streak').checked=draft.trackReadingLog&&draft.showReadingStreak;
   get('remove-photo').disabled=!draft.userProfile.photo||photoBusy||busy;get('selfie').disabled=photoBusy||busy;
@@ -7100,6 +7121,10 @@ function profileAppearancePanel(){
  get('theme').onchange=()=>{draft.theme=get('theme').value;drawCustom();applyTheme(draft,false);update()};
  get('stretch-covers').onchange=()=>{draft.stretchCoverPhotos=get('stretch-covers').checked;update()};
  get('track-reading-log').onchange=()=>{draft.trackReadingLog=get('track-reading-log').checked;update()};
+ get('recommendations').onchange=()=>{draft.hideRecommendations=!get('recommendations').checked;update()};
+ for(const [kind,flag] of [['tiles','showHomeTiles'],['rows','showHomeSliders']]){
+  get('show-'+kind).onchange=()=>{closeOptions();draft[flag]=get('show-'+kind).checked;update()};
+ }
  get('streak').onchange=()=>{draft.showReadingStreak=get('streak').checked;update()};
  get('physical').onchange=()=>{draft.physicalGoalEnabled=get('physical').checked;update()};
  get('reading').onchange=()=>{draft.readingChallengeEnabled=get('reading').checked;update()};
@@ -7114,13 +7139,13 @@ function profileAppearancePanel(){
  get('remove-photo').onclick=confirmRemoval;
  async function save(){
   if(busy||photoBusy||!dirty()||!validOwner())return false;
-  const next=clone(draft);next.userProfile.firstName=next.userProfile.firstName.trim();next.userProfile.lastName=next.userProfile.lastName.trim();next.libraryName=next.libraryName.trim();
+  closeOptions();const next=clone(draft);next.userProfile.firstName=next.userProfile.firstName.trim();next.userProfile.lastName=next.userProfile.lastName.trim();next.libraryName=next.libraryName.trim();
   if(!profileComplete(next.userProfile)||!next.libraryName||next.libraryName.length>100||(next.userProfile.photo&&!profilePhotoValid(next.userProfile.photo))){toast('Please Complete All Required Fields.','error');return false}
   if(!profileAppearanceChanged(saved,next)){draft=clone(saved);fill();return true}
   const previous=settings;busy=true;d.querySelectorAll('input,select,button').forEach(el=>el.disabled=true);update();
   try{
    if(cloudBusy||offlineSyncOwner||pendingAdds.length||navigator.onLine===false)throw Error('Connect And Complete Pending Sync Before Saving.');
-   const edited=Object.fromEntries(Object.keys(next).filter(key=>!equalCanonical(next[key],saved[key])).map(key=>[key,next[key]]));if(edited.homeRows)edited.hideRecommendations=!edited.homeRows.some(r=>r.kind==='recommended');settings={...settings,...edited};await cloudSave();
+   const edited=Object.fromEntries(Object.keys(next).filter(key=>!equalCanonical(next[key],saved[key])).map(key=>[key,next[key]]));settings={...settings,...edited};await cloudSave();
    if(!validOwner())return false;
    saved=profileAppearanceValues(settings,cloudUser);draft=clone(saved);fill();applyTheme(settings);document.querySelector('header small').textContent=settings.libraryName;toast('Changes Saved Successfully.','success');return true;
   }catch(e){if(validOwner()){settings=previous;applyTheme(draft,false);toast('Unable To Save. '+(e.message||'Please Try Again.'),'error')}return false}
@@ -7134,44 +7159,62 @@ function profileAppearancePanel(){
   if(!dirty())return true;
   const box=orgShell('Unsaved Changes','<p>Would You Like To Save Your Changes Before Leaving?</p><div class="profile-leave-actions"><button type="button" data-save-leave data-confirm-action>Save And Close</button><button type="button" data-discard data-destructive-action>Discard Changes</button><button type="button" class="primary theme-cancel" data-stay>Cancel</button></div>');box.classList.add('unsaved-changes-dialog');box.querySelector('.row.spread button')?.remove();
   box.querySelector('[data-stay]').onclick=()=>closeModal();
-  box.querySelector('[data-discard]').onclick=()=>{closeModal();draft=clone(saved);fill();applyTheme(settings);proceed()};
+  box.querySelector('[data-discard]').onclick=()=>{closeModal();closeOptions();draft=clone(saved);fill();applyTheme(settings);proceed()};
   box.querySelector('[data-save-leave]').onclick=async()=>{closeModal();if(await save())proceed()};
   return false;
  };
  get('save').onclick=()=>save();
  get('close').onclick=()=>{if(d._allowLeave())exit()};
+ function closeOptions(){
+  const box=d.querySelector('.profile-home-dropdown');if(!box)return;
+  get(box.dataset.kind).setAttribute('aria-expanded','false');box.remove()
+ }
  function openOptions(kind){
-  let selection=clone(kind==='tiles'?draft.homeTiles:draft.homeRows),source='own';
-  const box=orgShell(kind==='tiles'?'Edit Home Page Tiles':'Edit Home Page Book Sliders','<div class="profile-option-scroll" data-options></div><div class="profile-popup-footer row"><button type="button" data-apply data-confirm-action>Apply</button><button type="button" class="secondary" data-cancel>Cancel</button></div>');
-  box.querySelector('.row.spread button')?.remove();box.classList.add('home-options-dialog');
+  const trigger=get(kind),expanded=trigger.getAttribute('aria-expanded')==='true';
+  closeOptions();if(expanded||trigger.hidden)return;
+  const tiles=kind==='tiles',key=tiles?'homeTiles':'homeRows',original=clone(draft[key]);
+  const position=tiles?-1:original.findIndex(r=>r.kind==='recommended');
+  let selection=clone(tiles?original:original.filter(r=>r.kind!=='recommended')),source='own';
+  const box=document.createElement('div');box.className='home-options-dialog profile-home-dropdown';box.dataset.kind=kind;
+  box.setAttribute('role','group');box.setAttribute('aria-label',tiles?'Choose Tiles':'Choose Sliders');
+  box.innerHTML='<div class="profile-option-scroll" data-options></div><div class="profile-popup-footer row"><button type="button" data-apply data-confirm-action>Apply</button><button type="button" class="secondary" data-cancel>Cancel</button></div>';
+  trigger.setAttribute('aria-expanded','true');trigger.parentElement.after(box);
   const area=box.querySelector('[data-options]');
+  function stage(){
+   const result=clone(selection);
+   if(position>=0)result.splice(position,0,original[position]);
+   draft[key]=result;update()
+  }
+  function cancel(){draft[key]=original;closeOptions();update();trigger.focus({preventScroll:true})}
+  box.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancel()}};
   function draw(){
    const pos=area.scrollTop;area.replaceChildren();
    function option(label,checked,change,index,indices){
-    const row=document.createElement('div');row.className='home-option';const l=document.createElement('label');l.className='check';const input=document.createElement('input');input.type='checkbox';input.checked=checked;l.append(input,document.createTextNode(' '+label));row.append(l);input.onchange=()=>{change(input.checked);draw()};
-    if(checked&&indices){for(const [direction,symbol] of [[-1,'↑'],[1,'↓']]){const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=symbol;b.setAttribute('aria-label',direction<0?'Move Up':'Move Down');const i=indices.indexOf(index),j=i+direction;b.disabled=j<0||j>=indices.length;b.onclick=()=>{const target=indices[j];[selection[index],selection[target]]=[selection[target],selection[index]];draw()};row.append(b)}}
+    const row=document.createElement('div');row.className='home-option';const l=document.createElement('label');l.className='check';const input=document.createElement('input');input.type='checkbox';input.checked=checked;l.append(input,document.createTextNode(' '+label));row.append(l);input.onchange=()=>{change(input.checked);stage();draw();[...area.querySelectorAll('.home-option label')].find(el=>el.textContent.trim()===label)?.querySelector('input')?.focus({preventScroll:true})};
+    if(checked&&indices){for(const [direction,symbol] of [[-1,'↑'],[1,'↓']]){const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=symbol;b.setAttribute('aria-label',direction<0?'Move Up':'Move Down');const i=indices.indexOf(index),j=i+direction;b.disabled=j<0||j>=indices.length;b.onclick=()=>{const target=indices[j];[selection[index],selection[target]]=[selection[target],selection[index]];stage();draw()};row.append(b)}}
     area.append(row);
    }
    if(kind==='tiles'){
     const indices=selection.map((_,i)=>i);
     for(const key of [...selection,...Object.keys(homeTileLabels).filter(k=>!selection.includes(k))])option(homeTileLabels[key],selection.includes(key),checked=>{selection=checked?[...selection,key]:selection.filter(k=>k!==key)},selection.indexOf(key),indices);
    }else{
-    const l=document.createElement('label');l.textContent='Library Source';const select=document.createElement('select');const available=[{id:'own',libraryName:'My Library'},...connections];for(const c of available){const o=document.createElement('option');o.value=c.id;o.textContent=c.libraryName;select.append(o)}if(!available.some(c=>c.id===source))source='own';select.value=source;select.onchange=()=>{source=select.value;draw()};l.append(select);area.append(l);
+    const l=document.createElement('label');l.textContent='Library Source';const select=document.createElement('select');const available=[{id:'own',libraryName:'My Library'},...connections];for(const c of available){const o=document.createElement('option');o.value=c.id;o.textContent=c.libraryName;select.append(o)}if(!available.some(c=>c.id===source))source='own';select.value=source;select.onchange=()=>{source=select.value;draw()};l.append(select);if(available.length>1)area.append(l);
     if(connectionState!=='ready'){const p=document.createElement('p');p.className='muted';p.textContent=connectionState==='loading'?'Loading Connected Libraries…':'Connected Libraries Unavailable. Existing Selections Are Preserved.';area.append(p)}
-    if(source==='own'){
-     const note=document.createElement('p');note.className='muted';note.textContent='Recommended for You shows covers and titles after you mark 20 different books as read. Owned and previously read books are excluded. Wishlist and TBR titles can appear.';area.append(note);
-    }
-    const allowed=source==='own'?Object.keys(homeRowLabels):Object.keys(homeRowLabels).filter(k=>connections.find(c=>c.id===source)?.collections?.includes(sharedRowScope(k)));
+    const allowed=Object.keys(homeRowLabels).filter(k=>k!=='recommended'&&(source==='own'||connections.find(c=>c.id===source)?.collections?.includes(sharedRowScope(k))));
     const indices=selection.flatMap((r,i)=>r.source===source&&allowed.includes(r.kind)?[i]:[]),chosen=indices.map(i=>selection[i].kind);
     for(const key of [...chosen,...allowed.filter(k=>!chosen.includes(k))])option(homeRowLabels[key],chosen.includes(key),checked=>{selection=checked?[...selection,{source,kind:key}]:selection.filter(r=>r.source!==source||r.kind!==key)},selection.findIndex(r=>r.source===source&&r.kind===key),indices);
-    if(new Set(selection.map(r=>r.source)).size>1){const h=document.createElement('h4');h.textContent='Overall Row Order';area.append(h);const indices=selection.map((_,i)=>i);selection.forEach((r,i)=>{const row=document.createElement('div');row.className='home-option';const label=document.createElement('span');label.textContent=(r.source==='own'?'My Library':connections.find(c=>c.id===r.source)?.libraryName||'Unavailable Connected Library')+' · '+homeRowLabels[r.kind];row.append(label);for(const delta of [-1,1]){const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=delta<0?'↑':'↓';b.setAttribute('aria-label',delta<0?'Move Up':'Move Down');b.disabled=i+delta<0||i+delta>=indices.length;b.onclick=()=>{[selection[i],selection[i+delta]]=[selection[i+delta],selection[i]];draw()};row.append(b)}area.append(row)})}
+    if(new Set(selection.map(r=>r.source)).size>1){const h=document.createElement('h4');h.textContent='Overall Row Order';area.append(h);const indices=selection.map((_,i)=>i);selection.forEach((r,i)=>{const row=document.createElement('div');row.className='home-option';const label=document.createElement('span');label.textContent=(r.source==='own'?'My Library':connections.find(c=>c.id===r.source)?.libraryName||'Unavailable Connected Library')+' · '+homeRowLabels[r.kind];row.append(label);for(const delta of [-1,1]){const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=delta<0?'↑':'↓';b.setAttribute('aria-label',delta<0?'Move Up':'Move Down');b.disabled=i+delta<0||i+delta>=indices.length;b.onclick=()=>{[selection[i],selection[i+delta]]=[selection[i+delta],selection[i]];stage();draw()};row.append(b)}area.append(row)})}
    }
-   const reset=document.createElement('button');reset.type='button';reset.className='secondary';reset.textContent=kind==='tiles'?'Restore Default Tiles':'Restore Default Sliders';reset.onclick=()=>{selection=kind==='tiles'?defaultHomeTiles.slice():homeRowSelection({});draw()};area.append(reset);area.scrollTop=pos;
+   const reset=document.createElement('button');reset.type='button';reset.className='secondary';reset.textContent=kind==='tiles'?'Restore Default Tiles':'Restore Default Sliders';reset.onclick=()=>{selection=kind==='tiles'?defaultHomeTiles.slice():homeRowSelection({}).filter(r=>r.kind!=='recommended');stage();draw()};area.append(reset);area.scrollTop=pos;
   }
-  box.querySelector('[data-apply]').onclick=()=>{const key=kind==='tiles'?'homeTiles':'homeRows',changed=!equalCanonical(draft[key],selection);draft[key]=clone(selection);closeModal();update();if(changed)toast(dirty()?'Changes Applied Successfully. Save To Keep Changes.':'Changes Applied. All Changes Saved.','success');else toast(dirty()?'No New Changes To Apply. Unsaved Changes Remain.':'No Changes To Apply.')};
-  box.querySelector('[data-cancel]').onclick=()=>closeModal();
+  box.querySelector('[data-apply]').onclick=()=>{
+   const changed=!equalCanonical(original,draft[key]);closeOptions();trigger.focus({preventScroll:true});
+   if(changed)toast(dirty()?'Changes Applied Successfully. Save To Keep Changes.':'Changes Applied. All Changes Saved.','success');else toast(dirty()?'No New Changes To Apply. Unsaved Changes Remain.':'No Changes To Apply.')
+  };
+  box.querySelector('[data-cancel]').onclick=cancel;
   draw();
-  if(kind==='rows'&&connectionState==='loading')connectionPromise.then(()=>{if(box.open&&area.isConnected)draw()});
+  requestAnimationFrame(()=>{if(box.isConnected)box.scrollIntoView({block:'nearest'})});
+  if(kind==='rows'&&connectionState==='loading')connectionPromise.then(()=>{if(area.isConnected)draw()});
  }
  get('slider-section').onchange=e=>{draft.bookSliderDisplay=e.target.value;update()};
  get('tiles').onclick=()=>openOptions('tiles');get('rows').onclick=()=>openOptions('rows');

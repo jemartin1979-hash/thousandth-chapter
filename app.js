@@ -7061,7 +7061,7 @@ function profileAppearancePanel(){
   '<label class="check"><input type="checkbox" data-recommendations> Recommendations</label>'+
   '<div class="home-goals"><div class="home-goal-options"><label class="check"><input type="checkbox" data-physical><span>Physical Book Collection Goal</span></label>'+
   '<label class="check"><input type="checkbox" data-reading><span>Annual Reading Challenge</span></label></div>'+
-  '<label class="goal-size"><span>Goal Width</span><span class="width-track">50%<input type="range" min="50" max="100" step="50" data-goals-width aria-label="Home goal width">100%</span></label></div>'+
+  '<label class="goal-size"><span>Goal Width</span><input type="range" min="50" max="100" step="50" data-goals-width aria-label="Home goal width"><span class="width-track" aria-hidden="true"><span>50%</span><span>100%</span></span></label></div>'+
   '<label class="check"><input type="checkbox" data-streak> Reading Streak</label>'+
   '<div class="home-picker-line"><label class="check"><input type="checkbox" data-show-tiles> Tiles</label><button type="button" class="secondary profile-home-option" data-tiles aria-expanded="false" aria-label="Home Page Tiles" hidden><span data-tile-count></span><span class="home-chevron" aria-hidden="true"></span></button></div>'+
   '<div class="home-picker-line"><label class="check"><input type="checkbox" data-show-rows> Sliders</label><button type="button" class="secondary profile-home-option" data-rows aria-expanded="false" aria-label="Home Page Book Sliders" hidden><span data-row-count></span><span class="home-chevron" aria-hidden="true"></span></button></div>'+

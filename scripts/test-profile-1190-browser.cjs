@@ -49,11 +49,20 @@ async function check(browser,platform){
   await control.check();assert(await button.isVisible());
  }
  assert(await save.isDisabled());
- for(const width of [320,390,768]){
+ for(const width of [320,360,390,430,768]){
   await page.setViewportSize({width,height:720});
   const [a,b,c]=await Promise.all(['[data-physical]','[data-reading]','.goal-size'].map(s=>editor.locator(s).boundingBox()));
   assert(c.x>a.x&&c.x+c.width<=width&&Math.abs((a.y+a.height/2+b.y+b.height/2)/2-(c.y+c.height/2))<2);
   assert(await editor.locator('.customize-home').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  const goals=editor.locator('.home-goals'),track=await goals.locator('[data-goals-width]').boundingBox();
+  const labels=await goals.locator('.home-goal-options span').evaluateAll(nodes=>nodes.map(el=>{
+   const text=document.createRange();text.selectNodeContents(el);
+   return {lines:text.getClientRects().length,right:text.getBoundingClientRect().right}
+  }));
+  assert(labels.every(label=>label.lines===1&&label.right+3<=c.x),'Both goal labels fit beside the selector at '+width);
+  const pitch=await editor.locator('.customize-home > label.check').first().evaluate(el=>el.getBoundingClientRect().height);
+  assert(Math.abs(b.y-a.y-pitch)<1,'The two goal rows keep normal checkbox spacing');
+  assert(Math.abs(track.y+track.height/2-(a.y+a.height/2+b.y+b.height/2)/2)<1,'Width slider is centered between both checkboxes');
  }
  await page.setViewportSize({width:390,height:720});
  await editor.getByRole('button',{name:/Home Page Tiles/}).click();

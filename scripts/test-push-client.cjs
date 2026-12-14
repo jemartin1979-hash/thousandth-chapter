@@ -28,6 +28,23 @@ const run=s=>vm.runInContext(s,ctx);
    run(`openPushDestination('${kind}')`);
    assert.deepEqual(dest, ['goals']);
  }
+ dest.length=0;
+ const announce={kind:'adminAnnouncement',recipientUid:'a',destination:'backup',title:'Back Up Your Library'};
+ ctx.announce=announce;
+ run('openPushDestination(announce)');assert.deepEqual(dest,['backup']);
+ dest.length=0;
+ run("openPushDestination({...announce,recipientUid:'wrong'})");assert.deepEqual(dest,[]);
+ run("openPushDestination({...announce,destination:'https://invalid.example'})");assert.deepEqual(dest,[]);
+ run("openPushDestination({...announce,recipientUid:''})");assert.deepEqual(dest,[]);
+ const old=sent.length;
+ await run("presentAndroidPush({notification:{data:announce,body:'Export both backups.'}})");
+ assert.equal(sent.length,old+1);
+ assert.equal(sent.at(-1).notifications[0].title,'Back Up Your Library');
+ assert.equal(sent.at(-1).notifications[0].body,'Export both backups.');
+ assert.equal(sent.at(-1).notifications[0].extra.destination,'backup');
+ dest.length=0;
+ ctx.cloudReady=false;run('openPushDestination(announce)');assert.deepEqual(dest,[]);
+ ctx.cloudReady=true;run('flushPendingPushDestination()');assert.deepEqual(dest,['backup']);
  console.log('PASS: Android native notification details, channel, revocation, account switch, iOS isolation and tap routing');
 })().catch(e=>{console.error(e);process.exitCode=1});
 

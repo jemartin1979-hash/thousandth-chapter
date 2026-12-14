@@ -6221,7 +6221,80 @@ function firestoreTargetConflict(error){
  const code=error?.code;
  return (!code||code==='already-exists'||code==='firestore/already-exists')&&/\bTarget ID already exists:\s*\d+\b/i.test(error?.message||'');
 }
-async function cloudSave(scanBookId=null){
+// Metadata decisions have a narrower write set than the general book editor.
+// Compare only the approved fields and the identity of this copy. Firestore can
+// replay this callback, so no UI, local state or counters are changed inside it.
+async function writeMetadataDecision(tx,refs,review){
+ const {owner,prior,field,next,dismissal,sets,baseSets}=review;
+ requireMobileOwner(owner);
+ const ref=sdk.doc(refs.books,prior.id);
+ const snap=await tx.get(ref);
+ if(!snap.exists())return {outcome:'deleted'};
+ const current=snapshotBook(snap,prior.id);
+ const keys=[field];
+ if(field==='genre')keys.push('genres','genreManual');
+ if(field==='format')keys.push('pages','currentPage','durationMinutes','listeningMinutes','listeningPercent','narrator');
+ const differs=(a,b,k)=>!equalCanonical(a[k],b[k]);
+ const changed=keys.some(k=>differs(current,prior,k));
+ const identity=['isbn','noISBN','asin','title','author','format','edition','publisher','published'];
+ if(identity.some(k=>k!==field&&differs(current,prior,k)))return {outcome:'identity',book:current};
+ // Honor a matching edit that already committed, including when a response
+ // was lost. Never replace a newer competing value without a fresh decision.
+ const matches=next&&keys.every(k=>!differs(current,next,k));
+ if(changed&&!matches)return {outcome:'changed',book:current};
+ const preferences={};
+ if(sets||dismissal){
+  const prefs=await tx.get(refs.settings),remote=prefs.exists()?prefs.data():{};
+  if(sets){
+   const existing=remote.seriesSets||[];
+   if(!equalCanonical(existing,baseSets)&&!equalCanonical(existing,sets))
+    return {outcome:'checklist',book:current,preferences:{seriesSets:existing}};
+   preferences.seriesSets=sets;
+  }
+  if(dismissal){
+   const saved=Array.isArray(remote.metadataDismissals)?remote.metadataDismissals:[];
+   preferences.metadataDismissals=[...new Set([...saved,dismissal])].slice(-3000);
+  }
+ }
+ requireMobileOwner(owner);
+ const updated={...current},patch={};
+ if(next)for(const key of keys){
+  // Changes in other fields (including notes, reading progress and photos)
+  // come straight from the transaction snapshot and are never sent back.
+  if(!differs(current,next,key))continue;
+  if(next[key]===undefined){delete updated[key];patch[key]=sdk.deleteField()}
+  else updated[key]=patch[key]=next[key];
+ }
+ const wrote=Object.keys(patch).length>0;
+ if(wrote){
+  if(new TextEncoder().encode(JSON.stringify(updated)).length>900000)throw Error('Book photo data is too large. Use a smaller photo before saving.');
+  tx.update(ref,patch);
+ }
+ if(Object.keys(preferences).length)tx.set(refs.settings,preferences,{merge:true});
+ return {outcome:'saved',book:updated,preferences,wrote};
+}
+async function applyMetadataDecision(review,result){
+ const {owner,prior}=review;
+ requireMobileOwner(owner);
+ const replace=rows=>result.book?rows.map(b=>b.id===prior.id?result.book:b):rows.filter(b=>b.id!==prior.id);
+ books=replace(books);
+ // Update the conflict baseline only for this copy. Do not mark unrelated
+ // local changes as saved or advance the library's change-feed cursor.
+ cloudBase.books=result.book?cloudBase.books.map(b=>b.id===prior.id?clone(result.book):b):replace(cloudBase.books);
+ if(result.preferences){
+  Object.assign(settings,result.preferences);
+  Object.assign(cloudBase.settings,clone(result.preferences));
+ }
+ offlineCached=false;
+ await cacheSnapshot(owner,{...cloudBase,hasSettings:true});
+ requireMobileOwner(owner);
+ if(result.wrote)scheduleCatalogIndex(owner);
+ status(syncLabel());
+ return result;
+}
+async function cloudSave(scanBookId=null,review=null){
+ if(review&&(freeMobile()||review.owner!==cloudUser?.uid||review.owner!==auth?.currentUser?.uid))
+  throw Error('Sign in to the library you are reviewing.');
  if(typeof readOnlyArchive==='function'&&readOnlyArchive())throw Error('Your annual library is read-only.');
  if(freeMobile())return saveFreeLibrary(scanBookId);
  if(!cloudReady||!cloudUser)throw Error('Sign in before saving');if(cloudBusy)throw Error('Sync in progress; please try again');const owner=cloudUser.uid;cloudBusy=true;try{
@@ -6232,20 +6305,31 @@ async function cloudSave(scanBookId=null){
   requireMobileOwner(owner);
   if(mobileAccess!==session||!activeMobilePremium(owner))throw Error('Premium access could not be confirmed. Your edit is still open.');
  }
- const refs=cloudRefs(owner), before=new Map(cloudBase.books.map(b=>[b.id,b])), after=new Map(books.map(b=>[b.id,b])), changes=[...new Set([...before.keys(),...after.keys()])].filter(id=>!equal(before.get(id),after.get(id))), settingChanged=!equalCanonical(settings,cloudBase.settings),basePreferences=clone(cloudBase.settings),editedPreferences=clone(settings);let mergedPreferences=editedPreferences;if(changes.length>400)throw Error('Too many changes at once; import in smaller batches');for(const id of changes){if(after.has(id)&&new TextEncoder().encode(JSON.stringify(after.get(id))).length>900000)throw Error('Book photo data is too large; use smaller photographs')}if(changes.length&&!settingChanged&&changes.every(id=>!before.has(id)&&after.has(id))){await queueBookAdditions(owner,changes.map(id=>after.get(id)));return}if(pendingAdds.length||offlineSyncOwner)throw Error('New books are waiting to sync. Editing existing records requires a connection and completed sync');status('Saving to cloud…',{working:true});const recover=async({restartWatch=false}={})=>{if(cloudUser?.uid!==owner||auth?.currentUser&&auth.currentUser.uid!==owner)throw Error('Account changed.');if(auth?.currentUser?.getIdToken)await offlineDeadline(auth.currentUser.getIdToken(true));if(restartWatch&&typeof sdk.disableNetwork==='function'&&typeof sdk.enableNetwork==='function'){
+ const refs=cloudRefs(owner);
+ const before=review?null:new Map(cloudBase.books.map(b=>[b.id,b])),after=review?null:new Map(books.map(b=>[b.id,b]));
+ const changes=review?[]:[...new Set([...before.keys(),...after.keys()])].filter(id=>!equal(before.get(id),after.get(id)));
+ const settingChanged=!review&&!equalCanonical(settings,cloudBase.settings);
+ const basePreferences=settingChanged?clone(cloudBase.settings):null,editedPreferences=settingChanged?clone(settings):null;
+ let mergedPreferences=editedPreferences;
+ if(changes.length>400)throw Error('Too many changes at once; import in smaller batches');for(const id of changes){if(after.has(id)&&new TextEncoder().encode(JSON.stringify(after.get(id))).length>900000)throw Error('Book photo data is too large; use smaller photographs')}if(changes.length&&!settingChanged&&changes.every(id=>!before.has(id)&&after.has(id))){await queueBookAdditions(owner,changes.map(id=>after.get(id)));return}if(pendingAdds.length||offlineSyncOwner)throw Error('New books are waiting to sync. Editing existing records requires a connection and completed sync');status('Saving to cloud…',{working:true});const recover=async({restartWatch=false}={})=>{if(cloudUser?.uid!==owner||auth?.currentUser&&auth.currentUser.uid!==owner)throw Error('Account changed.');if(auth?.currentUser?.getIdToken)await offlineDeadline(auth.currentUser.getIdToken(true));if(restartWatch&&typeof sdk.disableNetwork==='function'&&typeof sdk.enableNetwork==='function'){
  try{await offlineDeadline(sdk.disableNetwork(store))}
  finally{await offlineDeadline(sdk.enableNetwork(store))}
-}else if(typeof sdk.enableNetwork==='function')await offlineDeadline(sdk.enableNetwork(store));const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',owner)));if(cloudUser?.uid!==owner||auth?.currentUser&&auth.currentUser.uid!==owner)throw Error('Account changed.');if(!access.exists()||access.data()?.enabled!==true)throw Object.assign(Error('Account is not approved'),{code:'permission-denied'});offlineCached=false};let retried=false;const saveTransaction=()=>sdk.runTransaction(store,async tx=>{if(cloudUser?.uid!==owner||auth?.currentUser&&auth.currentUser.uid!==owner)throw Error('Account changed.');const rows=await Promise.all(changes.map(id=>tx.get(sdk.doc(refs.books,id))));const pref=settingChanged?await tx.get(refs.settings):null;rows.forEach((snap,i)=>{const id=changes[i], current=snap.exists()?snapshotBook(snap,id):undefined;if(!equalCanonical(current,before.get(id))&&!(retried&&equalCanonical(current,after.get(id))))throw Error('This book changed on another device. Refresh before editing again')});if(pref)mergedPreferences=mergePreferenceChanges(basePreferences,editedPreferences,{...defaults(),...(pref.exists()?pref.data():{})});changes.forEach(id=>{const ref=sdk.doc(refs.books,id);if(after.has(id))tx.set(ref,clone(after.get(id)));else tx.delete(ref)});if(settingChanged)tx.set(refs.settings,clone(mergedPreferences))});try{
+}else if(typeof sdk.enableNetwork==='function')await offlineDeadline(sdk.enableNetwork(store));const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',owner)));if(cloudUser?.uid!==owner||auth?.currentUser&&auth.currentUser.uid!==owner)throw Error('Account changed.');if(!access.exists()||access.data()?.enabled!==true)throw Object.assign(Error('Account is not approved'),{code:'permission-denied'});offlineCached=false};let retried=false,result;
+ const saveTransaction=()=>sdk.runTransaction(store,async tx=>{
+  if(review)return writeMetadataDecision(tx,refs,review);
+  if(cloudUser?.uid!==owner||auth?.currentUser&&auth.currentUser.uid!==owner)throw Error('Account changed.');const rows=await Promise.all(changes.map(id=>tx.get(sdk.doc(refs.books,id))));const pref=settingChanged?await tx.get(refs.settings):null;rows.forEach((snap,i)=>{const id=changes[i], current=snap.exists()?snapshotBook(snap,id):undefined;if(!equalCanonical(current,before.get(id))&&!(retried&&equalCanonical(current,after.get(id))))throw Error('This book changed on another device. Refresh before editing again')});if(pref)mergedPreferences=mergePreferenceChanges(basePreferences,editedPreferences,{...defaults(),...(pref.exists()?pref.data():{})});changes.forEach(id=>{const ref=sdk.doc(refs.books,id);if(after.has(id))tx.set(ref,clone(after.get(id)));else tx.delete(ref)});if(settingChanged)tx.set(refs.settings,clone(mergedPreferences))});try{
  if(offlineCached||navigator.onLine===false){status('Reconnecting to cloud…');await recover()}
- await saveTransaction();
+ result=await saveTransaction();
 }catch(error){
  const restartWatch=firestoreTargetConflict(error);
  if((!restartWatch&&!networkFailure(error))||cloudUser?.uid!==owner)throw error;
  status('Reconnecting and retrying save…',{working:true});
  await recover({restartWatch});
  retried=true;
- await saveTransaction();
-}if(cloudUser?.uid===owner){offlineCached=false;if(settingChanged)settings=clone(mergedPreferences);await cacheSnapshot(owner,{books,settings,hasSettings:true});cloudBase={books:clone(books),settings:clone(settings)};if(changes.length)scheduleCatalogIndex(owner);status(syncLabel())}}catch(e){if(cloudUser?.uid===owner){if(networkFailure(e))offlineCached=true;status(pendingAdds.length?syncLabel():'Not Synced')}throw e}finally{if(cloudUser?.uid===owner)cloudBusy=false}}
+ result=await saveTransaction();
+}
+ if(review)return await applyMetadataDecision(review,result);
+ if(cloudUser?.uid===owner){offlineCached=false;if(settingChanged)settings=clone(mergedPreferences);await cacheSnapshot(owner,{books,settings,hasSettings:true});cloudBase={books:clone(books),settings:clone(settings)};if(changes.length)scheduleCatalogIndex(owner);status(syncLabel())}}catch(e){if(cloudUser?.uid===owner){if(networkFailure(e))offlineCached=true;status(pendingAdds.length?syncLabel():'Not Synced')}throw e}finally{if(cloudUser?.uid===owner)cloudBusy=false}}
 function equalCanonical(a,b){const norm=x=>Array.isArray(x)?x.map(norm):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,norm(x[k])])):x;return equal(norm(a),norm(b))}
 function mergePreferenceChanges(base,local,remote,path=[]){
  const copy=x=>x===undefined?undefined:clone(x);
@@ -7825,10 +7909,11 @@ async function metadataDigest(text){
  return Array.from(new Uint8Array(hash,0,16),n=>n.toString(16).padStart(2,'0')).join('');
 }
 function metadataVersion(book){
- return metadataDigest(JSON.stringify(book,(_,value)=>{
-  if(!value||typeof value!=='object'||Array.isArray(value))return value;
-  return Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]]))
- }));
+ // Only changes that affect matching or a suggested value need a new
+ // lookup. A device can restore fields in a different order, update
+ // reading progress or load a cover separately from the catalog data.
+ const fields=['id','isbn','noISBN','asin','digitalPlatform','genres','firstEdition',...metadataReviewFields];
+ return metadataDigest(JSON.stringify(fields.map(k=>book[k]??'')));
 }
 function metadataManifest(owner){
  const prefix='metadata-review-v1:'+encodeURIComponent(owner)+':',records=new Map(),keys=new Map();
@@ -7854,7 +7939,7 @@ function metadataManifest(owner){
   remoteUnavailable=false;
   await loadLocal();
   const entries=[];
-  // Bound simultaneous encoded covers on phones and tablets.
+  // Limit simultaneous digest requests on phones and tablets.
   for(let i=0;i<library.length&&live();i+=12){
    entries.push(...await Promise.all(library.slice(i,i+12).map(async book=>{
     const key='b'+await metadataDigest(book.id),version=await metadataVersion(book);
@@ -7924,13 +8009,15 @@ function metadataManifest(owner){
   // Coalesce newly checked books by hashed ID. One field per copy allows
   // simultaneous reviews of different books to merge without overwrites.
   sending=sending.catch(()=>{}).then(async()=>{
-   if(!cloud||!active()||navigator.onLine===false)return;
+   if(!cloud||!active())return;
    const groups=new Map();
    for(const [key,row] of records)if(row.dirty){
     const bucket=key[1];
     if(!groups.has(bucket))groups.set(bucket,[]);
     groups.get(bucket).push(row)
    }
+   if(!groups.size)return;
+   if(navigator.onLine===false)throw Error('Offline');
    const sent=[];
    const writes=await Promise.allSettled([...groups].map(async ([bucket,rows])=>{
     const patch=Object.fromEntries(rows.map(({key,bookId,dirty,...data})=>[key,JSON.stringify(data)]));
@@ -8005,6 +8092,8 @@ function draw(){const all=entries(),base=all.filter(([g])=>g!=='Quality Checks')
  (books.some(isbnOptionalForFormat)?'<p class="muted">For audiobooks and Kindle eBooks, enter an ISBN or a 10-character ASIN. If neither applies, leave both blank. ISBN is optional for other Amazon eBooks and older eBooks with an ASIN.</p>':'')+
  '</details>';const check=document.createElement('label');check.className='check';check.append(missing,' Hide fields with no missing information');d.querySelector('.health-score').before(check);const holder=$('#healthGroups');holder.innerHTML='';for(const [g,fs] of all){if(healthCategory!=='all'&&healthCategory!==g)continue;const visible=fs.filter(f=>(f.total||f.undetermined)&&(!healthOnlyMissing||f.rows.length||f.undetermined));if(!visible.length)continue;const section=document.createElement('div');section.className='audit-group card';section.innerHTML='<h4>'+esc(g)+'</h4>';for(const f of visible){const btn=document.createElement('button');btn.className='audit-row';btn.innerHTML='<span><strong>'+esc(f.l)+'</strong><small>'+(f.optional?'':'Core detail · ')+f.total+' applicable'+(f.undetermined?' · '+f.undetermined+' undetermined':'')+'</small></span><span class="audit-count">'+f.rows.length+' '+auditIssueLabel(f)+' ›</span>';btn.onclick=()=>{healthField=f.k;healthPage=0;results(all,true)};section.append(btn)}holder.append(section)}results(all)}
 const verify=$('#healthVerify'),reviewRows=new Map(),deferredBooks=new Set(),editionEvidence=new WeakMap();
+const reviewOwner=cloudUser?.uid;
+const activeReview=()=>d.isConnected&&reviewDialog?.open&&cloudUser?.uid===reviewOwner&&auth?.currentUser?.uid===reviewOwner;
 let verifying=false,manifest=null;
 function metadataValues(...values){
  const seen=new Set(),rows=[];
@@ -8044,13 +8133,23 @@ async function saveReviewResult(book,evidence,version){
  const state=deferredBooks.has(book.id)?'later':changes.length?'pending':'complete';
  await manifest.remember(book,state,pending,version)
 }
+async function syncReviewHistory(){
+ const dialog=reviewDialog,history=manifest;
+ const retry=dialog?.querySelector('[data-retry-sync]');
+ try{
+  await history.sync();
+  if(retry&&dialog===reviewDialog)retry.hidden=true;
+  return '';
+ }catch{
+  if(retry&&dialog===reviewDialog)retry.hidden=false;
+  return 'Reviews saved on this device. Sync will retry when connected.';
+ }
+}
 async function finishReviewChange(book,evidence){
  // Never roll back an already committed book because its checkpoint failed.
- try{
-  await saveReviewResult(book,evidence);
-  if(!verifying)await manifest.sync();
-  return ''
- }catch{return 'Review history could not sync. Reopen to retry.'}
+ try{await saveReviewResult(book,evidence)}
+ catch{return 'Could not save this review on this device. Check available storage.'}
+ return syncReviewHistory()
 }
 function drawSuggestions(){
  if(!reviewDialog?.open||!d.isConnected){if(reviewDialog?.open){reviewDialog.close();reviewDialog.remove();reviewDialog=null}return}
@@ -8078,19 +8177,20 @@ function drawSuggestions(){
    confirmation.innerHTML='<div class="ttc-meta-confirm-content"><h2 id="metadataMergeTitle">Merge '+noun+'</h2><strong>'+esc(c.b.title)+'</strong><label class="ttc-meta-edit">'+esc(field)+'<textarea rows="3" data-combined aria-describedby="metadataHelp metadataProblem"></textarea></label><small id="metadataHelp">Separate '+noun.toLowerCase()+' with commas.</small><p id="metadataProblem" class="ttc-meta-old" role="alert" hidden></p></div><div class="ttc-meta-confirm-actions"><button type="button" data-yes data-confirm-action>Save Merge</button><button type="button" class="secondary" data-cancel>Cancel</button></div>';
    confirmation.querySelector('[data-combined]').value=c.merge.join(', ');
   }else confirmation.innerHTML='<div class="ttc-meta-confirm-content"><h2>'+ (accept?'Are You Sure You Want To Make This Change?':'Do You Want To Remove This Suggestion?')+'</h2><strong>'+esc(c.b.title)+'</strong><small>'+esc(c.b.author||'')+'</small>'+compactReadingBadge(c.b)+'<h4>'+esc(field)+'</h4>'+(accept?'<div class="ttc-meta-comparison"><div><small>Current Value</small><s class="ttc-meta-old">'+esc(valueText(c.current))+'</s></div><span aria-hidden="true" class="ttc-meta-arrow">→</span><div><small>Replacement Value</small><strong class="ttc-meta-new">'+esc(valueText(c.value))+'</strong></div></div>':'<p>Current Value: '+esc(valueText(c.current))+'</p><p>Suggestion: '+esc(valueText(c.value))+'</p><p>Your existing book information will remain unchanged.</p>')+'</div><div class="ttc-meta-confirm-actions"><button type="button" data-yes '+(accept?'data-confirm-action':'data-destructive-action')+'>Yes</button>'+(accept?'<button type="button" class="danger" data-cancel>No</button>':'<button type="button" class="secondary" data-later>Remind Me Later</button><button type="button" class="secondary" data-cancel>Cancel</button>')+'</div>';document.body.append(confirmation);confirmation.showModal();const close=()=>{confirmation.close();confirmation.remove()};confirmation.oncancel=e=>{e.preventDefault();if(!reviewBusy)close()};confirmation.querySelector('[data-cancel]').onclick=close;confirmation.querySelector('[data-later]')?.addEventListener('click',async()=>{
-   if(reviewBusy||!reviewRows.has(c.b.id))return;
+   if(reviewBusy||!activeReview()||!reviewRows.has(c.b.id))return;
    reviewBusy=true;
    try{
     await manifest.remember(c.b,'later',reviewRows.get(c.b.id));
     deferredBooks.add(c.b.id);sessionDeferred.add(c.key);reviewCounts.deferred++;
-    if(!verifying)await manifest.sync();
-    status.textContent='This book will be checked again next time.'
-   }catch{status.textContent='Could not save the reminder. Reopen to retry.'}
+    status.textContent=(await syncReviewHistory())||'This book will be checked again next time.'
+   }catch{status.textContent='Could not save the reminder. Try again.'}
    finally{reviewBusy=false;close();drawSuggestions()}
   });
   confirmation.querySelector('[data-yes]').onclick=async()=>{
-   if(reviewBusy||cloudBusy||!cloudUser?.uid)return;
-   const owner=cloudUser.uid,latest=books.find(b=>b.id===c.b.id);
+   if(reviewBusy)return;
+   if(cloudBusy){close();status.textContent='Finishing a sync. Try this suggestion again in a moment.';return}
+   if(!activeReview()){close();return}
+   const owner=reviewOwner,latest=books.find(b=>b.id===c.b.id);
    if(!latest||!equalCanonical(latest[c.k],c.old)||healthEvidenceKey(latest)!==c.evidenceKey||c.k==='genre'&&metadataCurrent(latest,c.k)!==c.current){
     close();status.textContent='The Book Changed. Review The Updated Suggestion.';drawSuggestions();return
    }
@@ -8102,47 +8202,82 @@ function drawSuggestions(){
    }
    reviewBusy=true;
    confirmation.querySelectorAll('button,textarea').forEach(x=>x.disabled=true);
-   const previous=books,previousSettings=clone(settings);
-   const dismiss=key=>{settings.metadataDismissals=[...new Set([...(settings.metadataDismissals||[]),key])].slice(-3000)};
    try{
+    let next=null,sets=null,dismissal=null;
     if(accept){
-     const next={...latest,[c.k]:merge?merged.join(', '):c.value};
+     next={...latest,[c.k]:merge?merged.join(', '):c.value};
      if(c.k==='format')formatSpecificBook(next);
      if(c.k==='genre'){
       if(merge){next.genres=merged;next.genreManual=true}
       else{delete next.genres;next.genreManual=false}
      }
-     // Respect suggested entries that the reader deliberately left out.
-     if(merge&&metadataValues(merged,c.value).length>merged.length) dismiss(JSON.stringify([next.id,c.k,next[c.k],String(c.value)]));
-     if(['series','boxedSet','volume'].includes(c.k)){const nextSets=syncBookSetDraft(next,latest);if(nextSets)settings.seriesSets=nextSets}
-     books=books.map(b=>b.id===next.id?next:b)
-    }else dismiss(c.key);
-    if(!await commit({refreshView:false}))throw Error('Save Was Not Completed');
-    if(cloudUser?.uid!==owner){close();return}
-    const warning=await finishReviewChange(books.find(b=>b.id===latest.id),reviewRows.get(latest.id));
-    reviewCounts[accept?'accepted':'removed']++;close();
-    status.textContent=warning||(merge?'Merge Saved Successfully':accept?'Changes Saved Successfully':'Suggestion Removed — Book Information Unchanged');
-    draw();drawSuggestions()
+     if(merge&&metadataValues(merged,c.value).length>merged.length)
+      dismissal=JSON.stringify([next.id,c.k,next[c.k],String(c.value)]);
+     if(['series','boxedSet','volume'].includes(c.k))sets=syncBookSetDraft(next,latest);
+    }else dismissal=c.key;
+    const result=await cloudSave(null,{owner,prior:latest,field:c.k,next,dismissal,sets,baseSets:settings.seriesSets||[]});
+    if(!activeReview())return;
+    const {outcome,book}=result;
+    if(outcome==='deleted'){
+     reviewRows.delete(latest.id);deferredBooks.delete(latest.id);
+     status.textContent='This book was deleted elsewhere. The remaining suggestions are ready.';
+    }else if(outcome==='identity'){
+     // Never offer evidence for a replaced copy. Only recheck this one.
+     reviewRows.delete(book.id);deferredBooks.delete(book.id);
+     let evidence;
+     try{evidence=await researchHealthBook(book,true)}catch{}
+     if(!activeReview())return;
+     const warning=evidence?await finishReviewChange(book,evidence):'This copy changed. Check it again when connected.';
+     status.textContent=warning||'This copy changed. Review the refreshed suggestions.';
+    }else{
+     const warning=await finishReviewChange(book,reviewRows.get(latest.id));
+     if(outcome==='saved'){
+      reviewCounts[accept?'accepted':'removed']++;
+      status.textContent=warning||(merge?'Merge Saved Successfully':accept?'Changes Saved Successfully':'Suggestion Removed — Book Information Unchanged');
+     }else{
+      status.textContent=outcome==='checklist'?'The checklist changed. Review it before confirming again.':
+       field+' changed elsewhere. The current value is shown below. Review it before confirming again.';
+     }
+    }
+    if(activeReview()){draw();drawSuggestions()}
    }catch(e){
-    if(cloudUser?.uid===owner){books=previous;settings=previousSettings;status.textContent=e.message||'Save Was Not Completed'}
-    close()
-   }finally{reviewBusy=false}
+    if(activeReview())status.textContent=networkFailure(e)||navigator.onLine===false?
+     'Connection interrupted. Your suggestion is still pending. Try again when connected.':
+     'Could not save. '+(e.message||'Try this suggestion again.');
+   }finally{reviewBusy=false;close()}
   };
  }
 }
 let reviewDialog=null,reviewBusy=false,reviewCounts={accepted:0,removed:0,deferred:0},sessionDeferred=new Set();
 function openMetadataReview(){
- if(reviewDialog?.open)return;reviewCounts={accepted:0,removed:0,deferred:0};sessionDeferred=new Set();const dialog=document.createElement('dialog');reviewDialog=dialog;dialog.className='ttc-metadata-review';dialog.innerHTML='<div class="ttc-metadata-header"><div class="row spread"><h2>Verify Book Metadata</h2><button type="button" class="secondary" data-review-close>Close</button></div><div data-review-counts></div><p role="status" data-review-status></p></div><div data-review-list></div>';document.body.append(dialog);const position=()=>{if(!dialog.isConnected)return;const header=document.querySelector('body > header'),nav=document.querySelector('#nav'),v=window.visualViewport,top=Math.max(v?.offsetTop||0,header?.getBoundingClientRect().bottom||0)+3,bottom=Math.min((v?.offsetTop||0)+(v?.height||window.innerHeight),nav?.getBoundingClientRect().top||window.innerHeight)-3;dialog.style.setProperty('--ttc-review-top',top+'px');dialog.style.setProperty('--ttc-review-height',Math.max(80,bottom-top)+'px')};position();window.addEventListener('resize',position);window.visualViewport?.addEventListener('resize',position);window.visualViewport?.addEventListener('scroll',position);dialog.addEventListener('close',()=>{window.removeEventListener('resize',position);window.visualViewport?.removeEventListener('resize',position);window.visualViewport?.removeEventListener('scroll',position)},{once:true});dialog.showModal();position();const close=()=>{if(reviewBusy)return;dialog.close();dialog.remove();reviewDialog=null};dialog.querySelector('[data-review-close]').onclick=close;dialog.oncancel=e=>{e.preventDefault();close()};drawSuggestions()
+ if(reviewDialog?.open)return;reviewCounts={accepted:0,removed:0,deferred:0};sessionDeferred=new Set();const dialog=document.createElement('dialog');reviewDialog=dialog;dialog.className='ttc-metadata-review';dialog.innerHTML='<div class="ttc-metadata-header"><div class="row spread"><h2>Verify Book Metadata</h2><button type="button" class="secondary" data-review-close>Close</button></div><div data-review-counts></div><p role="status" data-review-status></p><button type="button" hidden class="secondary" data-retry-sync>Retry Sync</button></div><div data-review-list></div>';document.body.append(dialog);const position=()=>{if(!dialog.isConnected)return;const header=document.querySelector('body > header'),nav=document.querySelector('#nav'),v=window.visualViewport,top=Math.max(v?.offsetTop||0,header?.getBoundingClientRect().bottom||0)+3,bottom=Math.min((v?.offsetTop||0)+(v?.height||window.innerHeight),nav?.getBoundingClientRect().top||window.innerHeight)-3;dialog.style.setProperty('--ttc-review-top',top+'px');dialog.style.setProperty('--ttc-review-height',Math.max(80,bottom-top)+'px')};position();window.addEventListener('resize',position);window.visualViewport?.addEventListener('resize',position);window.visualViewport?.addEventListener('scroll',position);dialog.addEventListener('close',()=>{window.removeEventListener('resize',position);window.visualViewport?.removeEventListener('resize',position);window.visualViewport?.removeEventListener('scroll',position)},{once:true});dialog.showModal();position();const close=()=>{if(reviewBusy)return;dialog.close();dialog.remove();reviewDialog=null};dialog.querySelector('[data-review-close]').onclick=close;dialog.oncancel=e=>{e.preventDefault();close()};drawSuggestions()
 }
 verify.onclick=async()=>{
- if(verifying||reviewDialog?.open||!cloudUser?.uid)return;
+ if(verifying||reviewDialog?.open||!reviewOwner||cloudUser?.uid!==reviewOwner||auth?.currentUser?.uid!==reviewOwner)return;
  reviewRows.clear();deferredBooks.clear();
  verifying=true;verify.disabled=true;openMetadataReview();
  const owner=cloudUser.uid,scopeAtStart=healthScope,dialog=reviewDialog;
  const live=()=>d.isConnected&&dialog===reviewDialog&&dialog.open&&cloudUser?.uid===owner&&auth?.currentUser?.uid===owner&&healthScope===scopeAtStart;
  const status=message=>{if(live())dialog.querySelector('[data-review-status]').textContent=message};
  manifest=metadataManifest(owner);
- let checked=0,failed=0,skipped=0;
+ const retry=dialog.querySelector('[data-retry-sync]');
+ const retrySync=async()=>{
+  if(!live()||retry.disabled||retry.hidden)return;
+  retry.disabled=true;
+  try{status((await syncReviewHistory())||'Review history synced.')}
+  finally{retry.disabled=false}
+ };
+ retry.onclick=retrySync;
+ // iPadOS can suspend the web view as soon as the reader switches apps.
+ // Every result is already in IndexedDB. Flush any outstanding groups too.
+ const pause=()=>{if(document.hidden&&live())syncReviewHistory()};
+ document.addEventListener('visibilitychange',pause);
+ window.addEventListener('online',retrySync);
+ dialog.addEventListener('close',()=>{
+  document.removeEventListener('visibilitychange',pause);
+  window.removeEventListener('online',retrySync);
+ },{once:true});
+ let checked=0,failed=0,skipped=0,summary='';
  try{
   status('Checking saved reviews…');
   const entries=await manifest.prepare(list(),live),queue=[];
@@ -8174,13 +8309,15 @@ verify.onclick=async()=>{
   if(live()){
    draw();
    const remaining=queue.length-checked;
-   status(checked+' Checked · '+skipped+' Previously Reviewed'+(remaining?' · '+remaining+' To Retry':'')+
-    (manifest.remoteUnavailable?' · Showing saved reviews. Reopen when connected.':''));
+   summary=checked+' Checked · '+skipped+' Previously Reviewed'+(remaining?' · '+remaining+' To Retry':'')+
+    (manifest.remoteUnavailable?' · Showing saved reviews. Open View Book Metadata again when connected.':'');
+   if(checked)status('Saving review history…');
   }
  }catch{
-  status('Could not load or save review history. Reopen to retry.')
+  summary='Could not load or save review history. Try View Book Metadata again.'
  }finally{
-  try{await manifest.sync()}catch{status('Reviews saved on this device. Sync will retry next time.')}
+  const warning=await syncReviewHistory();
+  if(warning||summary)status(warning||summary);
   verifying=false;if(verify.isConnected)verify.disabled=false;drawSuggestions()
  }
 };

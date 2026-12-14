@@ -16,7 +16,20 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{chromium}=requ
   const evidence={at:Date.now(),values:{genre:'Fantasy, Fiction, Magic',pages:310,author:'JESSICA CLUESS, Second Author',language:'English'},sources:{genre:'Open Library'},edition:true};
   window.scans=0;researchHealthBook=async()=>{window.scans++;return evidence};
   window.allowSave=true;window.saves=0;
-  commit=async()=>{window.saves++;return window.allowSave};
+  // Exercise the real review save path. The separate two-device test keeps
+  // independent remote state and also checks the actual database patches.
+  scheduleCatalogIndex=()=>{};
+  store={};sdk={
+   collection:(_,a,b,c)=>[a,b,c].join('/'),doc:(base,...parts)=>[...(typeof base==='string'?[base]:[]),...parts].join('/'),
+   deleteField:()=>null,
+   runTransaction:async(_,run)=>{
+    window.saves++;if(!window.allowSave)throw Error('Storage unavailable');
+    return run({get:async key=>{
+     const id=key.split('/').pop(),row=key.includes('/books/')?books.find(b=>b.id===id):settings;
+     return {id,exists:()=>!!row,data:()=>structuredClone(row)};
+    },update(){},set(){}});
+   }
+  };
   document.querySelector('#app').replaceChildren();healthPanel();
  });
  await page.click('#healthVerify');
@@ -65,8 +78,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{chromium}=requ
  // must not re-query the catalog or issue one cloud read per book.
  await page.evaluate(()=>{
   window.remote=new Map();window.calls=[];window.reads=0;window.writes=0;
-  store={};sdk={
-   collection:(_,a,b,c)=>[a,b,c].join('/'),doc:(collection,id)=>collection+'/'+id,
+  store={};sdk={...sdk,
    documentId:()=>'__name__',where:(field,op,ids)=>({field,op,ids}),
    query:(path,filter)=>({path,...filter}),
    getDocsFromServer:async query=>{
@@ -207,6 +219,12 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{chromium}=requ
  assert.deepEqual(await page.evaluate(()=>[reads,writes]),[afterFailure[0],afterFailure[1]+1]);
  console.log('PASS failed manifest read keeps local results and interrupted sync retries only failed writes');
  assert.deepEqual(errors,[]);
+ const sessions=require('./test-metadata-sessions-browser.cjs');
+ await sessions(browser);
+ if(!process.env.CHROMIUM_PATH){
+  const webkit=await require('playwright').webkit.launch();
+  try{await sessions(webkit)}finally{await webkit.close()}
+ }
  console.log('Metadata merge passed at 360px. Genres, authors, cancellation, rollback, duplicate handling, stale edits, ordinary accept and removal verified.');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

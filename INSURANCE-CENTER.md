@@ -18,8 +18,10 @@ as an undated baseline rather than inventing its save date. Clearing a value is
 recorded too. Saving an unchanged valuation does not create another history
 entry. No prior history is automatically deleted.
 
-The existing **Get Estimated Replacement Value** flow keeps its exact-ISBN,
-condition, shipping, stale-response and collectible-copy checks. A live result
+**Get Estimated Replacement Value** checks both new and used offers for the
+exact ISBN and includes shipping. The seller’s grade stays with the quote.
+TTC no longer asks readers to grade a copy. Stale responses are discarded
+and collectible copies still require a separate estimate. A live result
 requires the deployed pricing callable and provider configuration described in
 [Pricing Setup](PRICING-FUNCTION.md). The interface never substitutes a missing
 quote with a fabricated value or ordinary-copy price for a collectible.

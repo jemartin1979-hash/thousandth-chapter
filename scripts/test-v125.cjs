@@ -11,6 +11,8 @@ assert.deepEqual(merge({homeRows:[{source:'own',kind:'recent'}],theme:'Classic'}
 assert.deepEqual(merge({goals:{2026:20}}, {goals:{2026:20,2027:40}}, {goals:{2026:30}}),{goals:{2026:30,2027:40}});
 assert.throws(()=>merge({theme:'Classic'},{theme:'Lavender'},{theme:'Midnight'}),/Same Preference Changed/);
 assert.deepEqual(merge({old:true},{},{old:true,new:true}),{new:true});
+assert.match(ctx.goalStats(999,1000),/99% Complete.*1 Remaining/);
+assert.match(ctx.goalStats(29,100),/29% Complete.*71 Remaining/);
 assert.match(ctx.goalStats(20,50),/40% Complete.*30 Remaining/);
 assert.match(ctx.goalStats(60,50),/120% Complete.*0 Remaining/);
 assert.equal(ctx.goalStats(1,0),'');

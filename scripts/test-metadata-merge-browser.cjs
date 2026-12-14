@@ -67,12 +67,19 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{chromium}=requ
   window.remote=new Map();window.calls=[];window.reads=0;window.writes=0;
   store={};sdk={
    collection:(_,a,b,c)=>[a,b,c].join('/'),doc:(collection,id)=>collection+'/'+id,
-   getDocsFromServer:async path=>{
-    if(path!=='users/one/metadataReviewsV1')throw Error('Unexpected path');
-    reads++;return {docs:[...remote.values()].map(row=>({data:()=>structuredClone(row)}))};
+   documentId:()=>'__name__',where:(field,op,ids)=>({field,op,ids}),
+   query:(path,filter)=>({path,...filter}),
+   getDocsFromServer:async query=>{
+    const {path,field,op,ids}=typeof query==='string'?{path:query}:query;
+    if(path!=='users/one/metadataReviewsV1'||ids&&(field!=='__name__'||op!=='in'||!ids.length))throw Error('Unexpected query');
+    if(window.readOutage)throw Object.assign(Error('Network unavailable'),{code:'unavailable'});
+    const rows=ids?ids.map(id=>remote.get(path+'/'+id)).filter(Boolean):[...remote.values()];
+    reads++;window.lastRows=rows.length;
+    return {docs:rows.map(row=>({data:()=>structuredClone(row)}))};
    },
    setDoc:async(path,patch,opts)=>{
     if(!opts.merge)throw Error('Replaced manifest');
+    if(window.failNextWrite){window.failNextWrite=false;throw Error('Network interrupted')}
     writes++;remote.set(path,{...remote.get(path),...patch});
    }
   };
@@ -114,6 +121,14 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{chromium}=requ
  assert.equal(await pages.count(),1);
  assert.deepEqual(await reopen(),[],'unanswered suggestions reopen without researching');
  assert.equal(await pages.count(),1);
+ assert.equal(await page.evaluate(()=>lastRows),1,'one pending book reads only its manifest document');
+ // A failed manifest read must not hide a pending review or start a mass rescan.
+ await page.evaluate(()=>{window.readOutage=true;books.push(makeBook(547))});
+ assert.deepEqual(await reopen(),[]);
+ assert.equal(await pages.count(),1);
+ assert.match(await page.locator('[data-review-status]').innerText(),/1 To Retry/);
+ await page.evaluate(()=>{window.readOutage=false});
+ assert.deepEqual(await reopen(),['book547']);
  await pages.locator('[data-remove]').click();await page.click('[data-later]');
  await page.waitForSelector('.ttc-metadata-confirm',{state:'detached'});
  await row(/^Language$/).locator('[data-accept]').click();await save.click();
@@ -142,11 +157,12 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{chromium}=requ
   books=[makeBook(900),makeBook(901)];
   researchHealthBook=async book=>{
    calls.push(book.id);
-   return {values:book.id==='book900'?{edition:'Revised'}:{},sources:{edition:'TTC Catalog'},edition:true};
+   return {values:{edition:book.id==='book900'?'Revised':'Unknown'},sources:{edition:'TTC Catalog'},edition:true};
   };
   freshPanel()
  });
  assert.deepEqual(await scan(),['book900','book901']);
+ assert.equal(await row(/^Edition$/).count(),1,'do not offer placeholder editions');
  await page.click('[data-review-close]');
  assert.equal(await editions.locator('.audit-count').textContent(),'1 missing ›');
  const beforeRestore=await page.evaluate(()=>reads);
@@ -162,7 +178,34 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{chromium}=requ
  assert.deepEqual(await scan(),[]);
  await page.click('[data-review-close]');
  assert.equal(await editions.count(),0);
- console.log('PASS edition evidence is per copy, restored locally, and cleared by a permanent dismissal');
+ // A dismissal saved on a second device must also clear the old local audit warning.
+ await page.evaluate(()=>{books[0].title='Different Copy';settings.metadataDismissals=[]});
+ assert.deepEqual(await scan(),['book900']);
+ await page.click('[data-review-close]');
+ assert.equal(await editions.count(),1);
+ await page.evaluate(async()=>{
+  const key='b'+await metadataDigest('book900'),doc=remote.get('users/one/metadataReviewsV1/'+key[1]);
+  const row=JSON.parse(doc[key]);
+  doc[key]=JSON.stringify({version:row.version,state:'complete',at:row.at+1});
+ });
+ assert.deepEqual(await scan(),[]);
+ await page.click('[data-review-close]');
+ assert.equal(await editions.count(),0,'completed elsewhere');
+ console.log('PASS edition evidence is specific to the copy, restored locally, and cleared by local and remote dismissals');
+ // If just one document fails to sync, do not resend the other 15.
+ await page.evaluate(()=>{
+  books=Array.from({length:120},(_,i)=>makeBook(2000+i));
+  researchHealthBook=async book=>{calls.push(book.id);return {values:{},sources:{}}};
+  window.failNextWrite=true;freshPanel();
+ });
+ await page.click('#healthVerify');
+ await page.waitForFunction(()=>!document.querySelector('#healthVerify').disabled);
+ assert.match(await page.locator('[data-review-status]').innerText(),/Sync will retry/);
+ assert.equal(await page.evaluate(()=>calls.splice(0).length),120);
+ const afterFailure=await page.evaluate(()=>[reads,writes]);
+ assert.deepEqual(await reopen(),[]);
+ assert.deepEqual(await page.evaluate(()=>[reads,writes]),[afterFailure[0],afterFailure[1]+1]);
+ console.log('PASS failed manifest read keeps local results and interrupted sync retries only failed writes');
  assert.deepEqual(errors,[]);
  console.log('Metadata merge passed at 360px. Genres, authors, cancellation, rollback, duplicate handling, stale edits, ordinary accept and removal verified.');
  }finally{await browser.close()}

@@ -1407,3 +1407,22 @@ html[style*="color-scheme: dark"] .ttc-metadata-review .ttc-metadata-identity bu
 @media(max-width:420px){
  .symbols-guide li:has(.guide-plan,.guide-cloud){grid-template-columns:1fr;gap:5px;text-align:center}
 }
+
+#app .card>h3.genre-heading,#app dialog.all-genres>h3.genre-heading{
+ display:flex;align-items:center;justify-content:flex-start;gap:6px;text-align:left!important;
+ background:var(--green);color:var(--headerInk);padding:4px 6px;margin:0;flex:none;font:bold 1rem/1.2 system-ui
+}
+#app h3.genre-heading>button{
+ margin:0 0 0 auto;flex:none;width:auto;white-space:nowrap;padding:4px 8px;
+ font:bold .85rem system-ui;background:var(--paper);color:var(--green);border:1px solid currentColor
+}
+#app dialog.all-genres[open]{
+ position:fixed;inset:var(--genres-top) 0 auto;box-sizing:border-box;width:100%;max-width:100%;
+ max-height:calc(100vh - var(--genres-top));max-height:calc(100dvh - var(--genres-top));
+ display:flex;flex-direction:column;margin:0;padding:0;border:0;border-radius:0;overflow:hidden
+}
+#app dialog.all-genres::backdrop{background:transparent}
+#app .all-genres .genre-scroll{
+ overflow-y:auto;overscroll-behavior:contain;min-height:0;
+ padding:6px max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))
+}

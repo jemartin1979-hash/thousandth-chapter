@@ -162,8 +162,9 @@ for(const engine of [chromium,webkit]){
   });
   assert.ok(buttons.every(Boolean),JSON.stringify(buttons));
  }
- await page.locator('[data-more="statistics"]').evaluate(el=>el.click());
- assert.deepEqual(await page.locator('#app > [data-more-section="statistics"]:visible > h3').allTextContents(),['Collection Statistics','Genres','Library Valuation']);
+ assert.equal(await page.locator('[data-more="statistics"]').count(),0);
+ await page.locator('[data-more="insurance"]').evaluate(el=>el.click());
+ assert.deepEqual(await page.locator('#app > [data-more-section="insurance"]:visible > h3').allTextContents(),['Library Valuation','Insurance Center']);
  await page.setViewportSize({width:390,height:800});
  await page.evaluate(()=>{
   tab='add';window.simulatedCode='';window.signals=[];window.releaseCount=0;

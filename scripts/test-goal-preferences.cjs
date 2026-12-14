@@ -15,7 +15,7 @@ const prefs = {
   get isConnected() { return preferencePanel !== null; },
   querySelector: selector => selector === 'button' ? saveButton : null
 };
-const selects = {'#year': {value: String(year)}, '#goalSlot': {}, '#goalContent': {}, '#goalReports': {}, '#ownershipForm': {}, '#annualForm': {}, '#goalPreferences': prefs};
+const selects = {'#year': {value: String(year)}, '#goalSlot': {}, '#goalContent': {}, '#goalReports': {prepend:()=>{}}, '#ownershipForm': {}, '#annualForm': {}, '#goalPreferences': prefs};
 const heading = {after(panel) {
   preferencePanel = panel;
   for (const name of ['physical', 'reading']) {
@@ -39,7 +39,7 @@ const noop = () => {};
 let saveSucceeds = true;
 const context = vm.createContext({
   books, yearNow: year, tab: 'goals', settings: {ownershipGoal: 1000, goals: {[year]: 50, [previousYear]: 20}}, $,
-  document: {querySelector: $, querySelectorAll:()=>[], createElement: () => ({})}, cloudUser:null, clone: structuredClone,
+  document: {querySelector: $, querySelectorAll:()=>[], createElement: () => ({append(){}})}, cloudUser:null, clone: structuredClone,
   bar: () => '', dashIcon: () => '', cover: () => '', esc: String, genrePie: () => '', bookRow: book => book.title,
   toast: noop, applyTheme: noop, updateOfflineReview: noop, status: noop, cloudStatus: '',
   async commit({refreshView = true} = {}) {
@@ -53,7 +53,7 @@ for (const name of ['library', 'add', 'more', 'cloudPanel', 'profileAppearancePa
 function part(start, end) { return source.slice(source.indexOf(start), source.indexOf(end)); }
 function run(code) { return vm.runInContext(code, context); }
 run(part('const owned=', 'function valueCard(') + part('function render(){', 'function go(') +
-  part('const defaultHomeTiles=', 'function bookRow(') + part('function libraryMatches(', 'function library(){') + part('function normalizedGenre(', 'function showGenre(') + part('function goals(){', 'function downloadFile(') +
+  part('const defaultHomeTiles=', 'function bookRow(') + part('function libraryMatches(', 'function library(){') + part('function normalizedGenre(', 'function showGenre(') + part('function yearCurrent(', 'function yearCollection(') + part('function savedYear(', 'function yearRefresh(') + 'let yearSession=null;' + part('function yearBookRow(', 'function downloadFile(') +
   part('function goalPreferencesPanel(){', 'async function findMissingCover('));
 run('homeCustomizationPanel=()=>{}'); // Real customization is covered by the dedicated Home browser and unit tests.
 

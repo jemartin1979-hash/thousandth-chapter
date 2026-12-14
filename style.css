@@ -1255,10 +1255,10 @@ body #nav>button b{margin:0 auto 2px;line-height:1}
 #app .collection-stat-grid .stat{font-size:clamp(1.35rem,6vw,2rem);line-height:1.1}
 #app .collection-stat-grid small{font-size:clamp(.72rem,3.2vw,.88rem)}
 #app .year-books-warning{display:block;width:100%;white-space:nowrap;text-align:center;margin:6px auto 0;font-size:clamp(.65rem,3.25vw,.84rem)}
-#app .profile-photo-row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:6px 0 10px}
-#app .profile-photo-row .profile-preview{justify-content:start;margin:0}
+#app .profile-photo-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:0;margin:6px 0 10px}
+#app .profile-photo-row .profile-preview{justify-content:center;align-items:center;margin:0;min-width:0}
 #app .profile-photo-row .profile-avatar{width:clamp(78px,27vw,116px);height:clamp(78px,27vw,116px)}
-#app .profile-photo-row .profile-actions{display:grid;grid-template-columns:1fr;gap:5px;width:min(55%,190px);margin:0}
+#app .profile-photo-row .profile-actions{display:grid;grid-template-columns:1fr;gap:5px;width:100%;min-width:0;margin:0}
 #app .profile-photo-row .profile-actions>:is(button,label){display:flex;align-items:center;justify-content:center;font:bold clamp(.76rem,3.2vw,.88rem) system-ui!important;min-width:0;width:100%!important;box-sizing:border-box;min-height:36px!important;height:36px!important;max-height:none!important;padding:2px!important;margin:0!important}
 #app .profile-name-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 #app .profile-name-row :is(label,input){min-width:0;width:100%}
@@ -1361,3 +1361,27 @@ html[style*="color-scheme: dark"] .ttc-metadata-review .ttc-metadata-identity bu
 .customize-home .home-option button.secondary{padding:2px 5px;min-height:36px;min-width:36px;width:auto;margin:0}
 .customize-home .profile-popup-footer{display:flex;gap:7px;border-top:1px solid var(--line);margin-top:4px;padding-top:6px}
 .customize-home .profile-popup-footer button{flex:1;margin:0}
+
+/* Manage > Icons & Badges. Examples use the same symbols and colors as book rows. */
+#app .symbols-guide{display:grid;gap:7px;padding:0;background:none;border:none;box-shadow:none}
+#app .symbols-guide[hidden]{display:none}
+.symbols-guide details{border:1px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden}
+.symbols-guide summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:10px 12px;min-height:44px;font-weight:bold;line-height:1.2}
+.symbols-guide summary::-webkit-details-marker{display:none}
+.symbols-guide summary:focus-visible{outline:2px solid var(--gold);outline-offset:-3px}
+.symbols-guide summary::after{content:'';flex:none;width:7px;height:7px;margin:0 3px 4px auto;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.symbols-guide details[open]>summary{background:var(--green);color:var(--headerInk)}
+.symbols-guide details[open]>summary::after{transform:rotate(225deg);margin-bottom:-3px}
+.symbols-guide ul{list-style:none;padding:0 10px;margin:0}
+.symbols-guide li{display:grid;grid-template-columns:minmax(0,38%) minmax(0,1fr);align-items:center;gap:10px;padding:10px 0;line-height:1.35;font-size:.88rem}
+.symbols-guide li+li{border-top:1px solid var(--line)}
+.symbols-guide li strong{display:block;margin-bottom:2px}
+.symbols-guide .symbol-sample{display:flex;align-items:center;justify-content:center;min-width:0;font-size:1.14rem;text-align:center}
+.symbols-guide summary svg,.symbols-guide .symbol-sample>svg{flex:none;width:22px;height:22px;margin:0}
+.symbols-guide .symbol-sample .book-badge,.symbols-guide .symbol-sample .connection-status{max-width:100%;white-space:normal;font-size:12px;line-height:1.2}
+.symbols-guide .symbol-sample .star-strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;width:min(100%,120px)}
+.symbols-guide .symbol-sample .star-shape{width:100%;min-width:0}
+.symbols-guide .guide-plan{display:inline-flex;gap:3px;align-items:center;background:var(--finish);font-size:12px;font-weight:bold;color:#22192c;border-radius:6px;padding:4px}
+.symbols-guide .guide-positive{color:#258345}
+.symbols-guide .guide-negative{color:#b0383b}
+.symbols-guide .guide-merge{color:#2776ce}

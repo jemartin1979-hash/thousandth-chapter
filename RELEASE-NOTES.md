@@ -1,3 +1,9 @@
+# Version 1.24.1 — TTC beta
+
+- The web app can open while another tab still has the previous library open. If startup stalls, the tester notice offers help and a Retry button.
+- Find Icons & Badges in the Manage menu. All sections start closed. Opening one closes the previous section.
+- Profile & Appearance centers your photo in the left half and stacks the three photo controls in the right half.
+
 # Version 1.24.0 — TTC beta
 
 - Find books in Recommended for You on Home after marking 20 different books as read. Wishlist and TBR titles can appear if you do not own them and have never read them. Each suggestion has a cover, title and author.

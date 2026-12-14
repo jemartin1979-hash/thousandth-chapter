@@ -2,28 +2,39 @@
 const $=s=>document.querySelector(s), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let yearNow=new Date().getFullYear();const  today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};let db, books=[], settings={ownershipGoal:1000,goals:{},libraryName:"Trista's Personal Library"}, tab='home', listMode='owned', stream=null, scanStop=null;
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
-// Upgrade all local libraries together, including signed-out accounts and
-// unsent scans. A failed upgrade rolls back the version and can be retried.
+// The state store did not change. Opening the existing version avoids an
+// exclusive upgrade that an older open tab cannot acknowledge. v1.24.1
+// databases already at v2 were cleaned atomically during that upgrade.
 function openDB(){
  return new Promise((resolve,reject)=>{
-  const request=indexedDB.open('thousandth-chapter',2);
-  request.onupgradeneeded=event=>{
-   if(event.oldVersion===0){request.result.createObjectStore('state');return}
-   const cursor=request.transaction.objectStore('state').openCursor();
-   cursor.onsuccess=()=>{
-    const row=cursor.result;
-    if(!row)return;
-    const state=row.value;
-    if(stripStoredBookPriority(row.key,state))row.update(state);
-    row.continue();
-   };
-  };
+  const request=indexedDB.open('thousandth-chapter');
+  request.onupgradeneeded=()=>request.result.createObjectStore('state');
+  request.onerror=()=>reject(request.error);
   request.onsuccess=()=>{
    const connection=request.result;
    connection.onversionchange=()=>connection.close();
-   resolve(connection);
+   if(connection.version>=2){resolve(connection);return}
+   // Keep cleanup and its marker in one transaction, including unopened
+   // accounts, pending scans and drafts. Concurrent tabs serialize here.
+   const key='maintenance:book-fields:124';
+   try{
+    const tx=connection.transaction('state','readwrite'),store=tx.objectStore('state');
+    tx.oncomplete=()=>resolve(connection);
+    tx.onabort=()=>{connection.close();reject(tx.error||Error('Unable to update the local library.'))};
+    const check=store.get(key);
+    check.onsuccess=()=>{
+     if(check.result===true)return;
+     const cursor=store.openCursor();
+     cursor.onsuccess=()=>{
+      const row=cursor.result;
+      if(!row){store.put(true,key);return}
+      const state=row.value;
+      if(stripStoredBookPriority(row.key,state))row.update(state);
+      row.continue();
+     };
+    };
+   }catch(error){connection.close();reject(error)}
   };
-  request.onerror=()=>reject(request.error);
  });
 }
 function read(){return new Promise((resolve,reject)=>{const r=db.transaction('state').objectStore('state').get('library');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
@@ -6773,7 +6784,7 @@ function pendingApprovalScreen(user){
 }
 function loginScreen(message=''){
  cloudReady=false;document.querySelector('header small').textContent='Your Personal Library';applyRememberedTheme();$('#nav').innerHTML='';
- $('#app').innerHTML='<h2>The Thousandth Chapter</h2><div class="card"><h3>Welcome to Your Library</h3><p>Use the same account on your iPhone and computer.</p><form id="loginForm"><div id="loginPasswordError" class="login-password-error" role="alert" hidden><strong>INCORRECT PASSWORD</strong><small>Check your email address and password.</small></div><label>Email</label><input id="loginEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required><p><label><input type="checkbox" id="showPassword"> Show password</label></p><p><button data-confirm-action>Sign in</button> <button type="button" class="secondary" id="resetPassword">Forgot password?</button></p></form><p id="emailLoginAvailability" role="status" hidden></p><div id="providerLogin"></div><p id="loginMessage" role="status"></p><small>Version 1.24.0</small></div>';
+ $('#app').innerHTML='<h2>The Thousandth Chapter</h2><div class="card"><h3>Welcome to Your Library</h3><p>Use the same account on your iPhone and computer.</p><form id="loginForm"><div id="loginPasswordError" class="login-password-error" role="alert" hidden><strong>INCORRECT PASSWORD</strong><small>Check your email address and password.</small></div><label>Email</label><input id="loginEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required><p><label><input type="checkbox" id="showPassword"> Show password</label></p><p><button data-confirm-action>Sign in</button> <button type="button" class="secondary" id="resetPassword">Forgot password?</button></p></form><p id="emailLoginAvailability" role="status" hidden></p><div id="providerLogin"></div><p id="loginMessage" role="status"></p><small>Version 1.24.1</small></div>';
  $('#loginMessage').textContent=message;
  const form=$('#loginForm'),submit=form.querySelector('button'),availability=$('#emailLoginAvailability');
  let signingIn=false;
@@ -7442,8 +7453,91 @@ function quickReview(b,catalog=false){if(freeMobile())return alert('Rapid Scan r
 let moreTab='account',healthScope='all',healthCategory='all',healthField='',healthOnlyMissing=false,healthPage=0,healthScroll=false;
 function openCustomizeHome(){if(freeMobile())return alert('Custom Home layouts require Premium.');openMore('profile');requestAnimationFrame(()=>requestAnimationFrame(()=>{if(moreTab!=='profile')return;const heading=[...document.querySelectorAll('#app h3,#app h4')].find(h=>h.textContent.trim()==='Customize Home'&&!h.closest('[hidden]')),target=heading?.closest('.profile-edit-section')||heading;if(!target)return;const root=ttcScrollRoot(),native=root!==document.scrollingElement,rail=document.querySelector('.more-rail'),offset=(native?root.getBoundingClientRect().top:document.querySelector('body>header').getBoundingClientRect().bottom)+(rail?.getBoundingClientRect().height||0)+6;const top=Math.max(0,Math.min(root.scrollHeight-root.clientHeight,root.scrollTop+target.getBoundingClientRect().top-offset));root.scrollTo({top,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}))}
 function openMore(t){if(t==='health'&&globalThis.TTCCollectionIntelligence?.open)return globalThis.TTCCollectionIntelligence.open();go('more',t)}
-function organizeMore(){const app=$('#app'),cards=[...app.children].filter(x=>x.classList.contains('card'));const tabs=[['account','Account & Updates'],['health','Collection Health'],['statistics','Statistics & Value'],['insurance','Insurance Center'],['profile','Profile & Appearance'],['sharing','Sharing & Invitations'],['backup','Backup & Data'],['feedback','Feedback & Support'],['about','About']];if(typeof freeMobile==='function'&&freeMobile()){
- for(let i=tabs.length-1;i>=0;i--)if(!['account','health','profile','backup','feedback','about'].includes(tabs[i][0]))tabs.splice(i,1);
+function iconsAndBadgesPanel(){
+ const panel=document.createElement('section');
+ panel.className='card symbols-guide';
+ panel.dataset.moreSection='guide';
+ panel.setAttribute('aria-label','Icons & Badges');
+ const row=(icon,title,text)=>'<li><span class="symbol-sample">'+icon+'</span><div>'+(title?'<strong>'+esc(title)+'</strong>':'')+esc(text)+'</div></li>';
+ const badge=(caption,text,kind='')=>row(collectionPill(caption,kind),'',text);
+ const section=(title,icon,items)=>'<details name="ttc-symbols"><summary>'+icon+'<span>'+esc(title)+'</span></summary><ul>'+items.join('')+'</ul></details>';
+ const bookIcon=content=>'<svg width="22" height="22" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+content+'</svg>';
+ const scanner="<svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" aria-hidden=\"true\"><path d=\"M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M7 7v10m3-10v10m4-10v10m3-10v10\"/></svg>";
+ const editionTypes=[
+  ['Physical','A printed copy without a specified binding.'],['Hardcover','A book with a rigid cover.'],
+  ['Paperback','A book with a flexible cover.'],['Mass Market Paperback','A pocket-size paperback.'],
+  ['eBook','A digital text edition.'],['Kindle eBook','An edition for Kindle.'],
+  ['Audiobook','A recorded edition. Progress uses time or a percentage.'],['Other','A format outside the listed choices.']
+ ];
+ const tileText={
+  physical:'Print copies you own.',digital:'Your eBooks and audiobooks together.',ebook:'Digital text editions you own.',audio:'Audio editions you own.',
+  signed:'Copies marked as signed.',firstEdition:'Copies marked as first editions.',arc:'Advance copies in your collection.',
+  read:'Books you’ve finished.',tbr:'Books you plan to read.',wishlist:'Books you want to get.',bookClub:'Your book club selections.',
+  favorites:'Books marked as favorites.',borrowed:'Books you borrowed.',reading:'Books in progress, including audiobooks.',lendable:'Copies you offer to lend.',
+  shelves:'Browse your virtual shelves.',collections:'Browse your custom groups.',completeSets:'Series with every listed volume.',
+  partialSets:'Series with missing volumes.',missingSetBooks:'Volumes you still need to complete a series.'
+ };
+ panel.innerHTML=[
+  section('ISBN & ASIN',scanner,[
+   row('<b class="guide-positive">✓</b>','Valid ISBN','The check digit is correct. Confirm the edition matches your copy.'),
+   row('<b class="guide-negative">✕</b>','Invalid ISBN','Check the digits or scan the barcode again.'),
+   row(scanner,'Scan ISBN','Point the camera at the barcode. Green corners indicate a valid number.'),
+   row(asinMark('verified'),'Verified ASIN','Open Library matched the identifier to the edition.'),
+   row(asinMark('unverified'),'Unverified ASIN','The format looks right, but the edition is unconfirmed. The source may be offline.'),
+   row(asinMark('invalid'),'Invalid ASIN','Use ten letters or digits, without spaces or hyphens.')
+  ]),
+  section('Reading Progress',dashIcon('ebook'),[
+   row(collectionPill('Reading','',72),'Print or eBook','Yellow shows the percentage read.'),
+   row(collectionPill('Reading','',40,true),'Audiobook','Headphones mark audio progress. The status is still Reading.'),
+   badge('Read','You marked this book as finished.')
+  ]),
+  section('Book Details & Notes',dashIcon('library'),[
+   row(bookIcon("<rect x=\"2\" y=\"5\" width=\"12\" height=\"23\" rx=\"2\"/><rect x=\"18\" y=\"5\" width=\"12\" height=\"23\" rx=\"2\"/><path d=\"M6 5V28 M22 5V28 M9 12H11 M9 16H11 M25 12H27 M25 16H27\"/>"),'Book Match','View matching copies, including books you linked by hand.'),
+   row(bookIcon("<circle cx=\"11\" cy=\"8\" r=\"5\"/><path d=\"M2 28V23Q2 17 11 17Q15 17 17 19 M18 23L26 8L30 10L22 25L16 29Z M24 12L28 14\"/>"),'Author Match','Find books by the same author in connected libraries.'),
+   row("<svg aria-hidden=\"true\" viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M16 3C8 3 2 8 2 15c0 4 2 7 6 9l-2 6 9-4h1c8 0 14-5 14-11S24 3 16 3Z\"/><path d=\"M10 15h.5m5.3 0h.5m5.3 0h.5\" stroke-width=\"3\"/></svg>",'Thoughts & Feelings','Open your private notes for this book.'),
+   row(ratingStars(3.5),'Personal Rating','Each filled book is one point. This shows 3½ out of 5.'),
+   row(bookBadgeIcon('ebook'),'Open eBook','Follow the link you saved for this eBook.'),
+   row(bookBadgeIcon('audiobook'),'Open Audiobook','Open the saved audiobook link.'),
+   row('›','Book Details','Open the full record for this copy.'),
+   row('<b class="guide-positive">✓</b>','Accept','Replace the current field with the suggested value.'),
+   row('<span class="guide-merge"><svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.35"><path d="M5 20v-3c0-5 7-3 7-9V4m7 16v-3c0-5-7-3-7-9M8 8l4-4 4 4"/></svg></span>','Merge','Combine current and suggested genres or authors, then edit the result.'),
+   row('<b class="guide-negative">✕</b>','Dismiss','Keep your current value.')
+  ]),
+  section('Collections',dashIcon('wishlist'),[
+   badge('Owned','You own this copy.'),badge('Wishlist','You want to get a copy.'),badge('TBR','To Be Read. You plan to read this book.'),
+   badge('Book Club','You selected this book for your book club.'),badge('Borrowed','You borrowed this copy.'),badge('Lendable','You marked this copy as available to lend.')
+  ]),
+  section('Formats & Special Editions',dashIcon('signed'),[
+   ...editionTypes.map(([name,text])=>badge(name,text)),badge('Signed Copy','Your copy has a signature.','signed'),
+   badge('First Edition','You identified this copy as a first edition.','first'),badge('ARC','An advance reader copy distributed before publication.','arc')
+  ]),
+  section('Sharing & Cloud Sync',dashIcon('bookClub'),[
+   badge('Inventory','Books the owner has shared with you.'),badge('Recently Added','Latest additions to the shared library.'),badge('Recently Read','Books the reader finished most recently.'),
+   ...[['Pending','Waiting for a reply.'],['Accepted','The reader accepted the invitation.'],['Connected','Library access is active.'],['Declined','The reader declined the invitation.'],['Paused','Access is temporarily suspended.'],['Revoked','The owner withdrew access.'],['Expired','The invitation or access ended.'],['Disconnected','Library access is inactive.']].map(([name,text])=>row(statusBadge(name).outerHTML,'',text)),
+   row('✓','Synced','Your latest changes have synced to the cloud.'),row('!','Disconnected from cloud','Sync can resume when the connection returns.')
+  ]),
+  section('Reading Streak',dashIcon('goals'),[
+   row('✓','Logged Day','You recorded reading for this date.'),row('–','No Entry','Select the date to log reading.'),
+   ...[[0,'0 days'],[1,'1 day'],[2,'2–3 days'],[4,'4–6 days'],[7,'7–13 days'],[14,'14–29 days'],[30,'30+ days']].map(([n,label])=>row(streakIcon(n),label,n?'Consecutive days of reading.':'No active reading streak.'))
+  ]),
+  section('Membership',dashIcon('favorites'),[
+   ...[['free','Bronze','Your library stays on this device.'],['monthly','Silver','Monthly Premium access.'],['annual','Gold','Annual Premium access.'],['lifetime','Diamond','Premium for the life of the app.']].map(([plan,name,text])=>row('<span class="guide-plan" data-account-plan="'+plan+'">'+name+'</span>',billingNames[plan]||'Free',text))
+  ]),
+  section('Navigation',dashIcon('more'),[
+   ...[['home','Home','Your sliders, goals and totals.'],['library','Library','Browse, search and filter your books.'],['add','Add','Search, scan or enter a book by hand.'],['goals','Goals','Check your reading goals and progress.'],['more','Manage','Open settings, guides and library tools.']].map(([key,label,text])=>row(dashIcon(key),label,text))
+  ]),
+  section('Home & Organization',dashIcon('home'),[
+   ...Object.entries(tileText).map(([key,text])=>row(dashIcon(key),homeTileLabels[key],text))
+  ])
+ ].join('');
+ // Use the same accordion behavior in WebViews without named details support.
+ panel.addEventListener('toggle',event=>{
+  if(event.target.open)for(const other of panel.querySelectorAll('details[open]'))if(other!==event.target)other.open=false;
+ },true);
+ return panel;
+}
+function organizeMore(){const app=$('#app'),cards=[...app.children].filter(x=>x.classList.contains('card'));const tabs=[['account','Account & Updates'],['health','Collection Health'],['statistics','Statistics & Value'],['insurance','Insurance Center'],['profile','Profile & Appearance'],['sharing','Sharing & Invitations'],['backup','Backup & Data'],['guide','Icons & Badges'],['feedback','Feedback & Support'],['about','About']];if(typeof freeMobile==='function'&&freeMobile()){
+ for(let i=tabs.length-1;i>=0;i--)if(!['account','health','profile','backup','guide','feedback','about'].includes(tabs[i][0]))tabs.splice(i,1);
 }if(cards.some(c=>c._loadBeta))tabs.push(['beta','Admin Panel']);const sectionByHeading={'Free Account':'account','Admin Panel':'beta','Library Valuation':'statistics','Insurance Center':'insurance','Personalize Your Library':'profile','Collection Statistics':'statistics','Genre Breakdown':'statistics','Back Up Your Library':'backup','Import':'backup','Cloud Account':'account','My Profile':'profile','Profile & Appearance':'profile','My Invitations':'sharing','Appearance & Themes':'profile','Customize Home':'profile','Demo Library & Protected Reset':'backup','Book Covers':'health','Collection Health':'health','Application Updates':'account','Notifications':'account','Connected Libraries':'sharing','Users With Access To My Library':'sharing','Feedback & Support':'feedback','About The Thousandth Chapter':'about','Collection Intelligence':'health'};cards.forEach(c=>{const title=c.querySelector('h3');c.dataset.moreSection=sectionByHeading[title?.dataset?.statTitle||title?.querySelector?.('span:first-child')?.textContent||title?.textContent]||'profile'});const ordered=['Collection Statistics','Genre Breakdown','Library Valuation','My Profile','Personalize Your Library','Appearance & Themes','Customize Home'];for(const heading of ordered){const card=cards.find(c=>(c.querySelector('h3')?.dataset?.statTitle||c.querySelector('h3')?.textContent)===heading);if(card&&card.parentNode===app)app.append(card)}const nav=document.createElement('div');nav.className='manage-menu-list';nav.id='moreTabList';nav.setAttribute('aria-label','Manage sections');nav.hidden=true;nav.innerHTML=tabs.map(([k,l])=>'<button type="button" data-more="'+k+'">'+l+'</button>').join('');
  const h=[...app.children].find(c=>c.tagName==='H2'),rail=document.createElement('div'),heading=document.createElement('div'),menu=document.createElement('button');rail.className='more-rail';heading.className='manage-menu-heading';menu.type='button';menu.textContent='Menu ▾';menu.setAttribute('aria-label','Menu');menu.setAttribute('aria-controls',nav.id);menu.setAttribute('aria-expanded','false');if(h)heading.append(h);heading.append(menu);rail.append(heading,nav);app.prepend(rail);
  const picker=app.querySelector('.admin-picker');
@@ -7459,7 +7553,13 @@ function organizeMore(){const app=$('#app'),cards=[...app.children].filter(x=>x.
  function dismissOutside(e){if(!rail.isConnected||!nav.contains(e.target)&&!menu.contains(e.target))toggleMenu(false)}
  function toggleMenu(open){nav.hidden=!open;menu.textContent=open?'Menu ▴':'Menu ▾';menu.setAttribute('aria-expanded',String(open));if(open){nav.scrollTop=0;document.addEventListener('click',dismissOutside,true)}else document.removeEventListener('click',dismissOutside,true)}
  menu.onclick=()=>toggleMenu(nav.hidden);rail.addEventListener('keydown',e=>{if(e.key==='Escape'&&!nav.hidden){toggleMenu(false);menu.focus();e.stopPropagation()}});
- function select(k){moreTab=k;if(h)h.textContent='Manage > '+(tabs.find(([key])=>key===k)?.[1]||'Account & Updates');cards.forEach(c=>{c.hidden=c.dataset.moreSection!==k});nav.querySelectorAll('button').forEach(b=>{const active=b.dataset.more===k;b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false')});if(k!=='profile')applyTheme();globalThis.TTCCollectionIntelligence?.mount?.(k==='health'?cards.find(c=>c.id==='collectionIntelligencePage'):null,rail);if(k==='sharing')refreshSharing();if(k==='beta')cards.find(c=>c.dataset.moreSection==='beta')?._loadBeta?.();if(k==='account'){
+ function select(k){
+  if(k==='guide'){
+   let page=cards.find(c=>c.dataset.moreSection==='guide');
+   if(!page){page=iconsAndBadgesPanel();cards.push(page);app.append(page)}
+   else for(const group of page.querySelectorAll('details[open]'))group.open=false;
+  }
+  moreTab=k;if(h)h.textContent='Manage > '+(tabs.find(([key])=>key===k)?.[1]||'Account & Updates');cards.forEach(c=>{c.hidden=c.dataset.moreSection!==k});nav.querySelectorAll('button').forEach(b=>{const active=b.dataset.more===k;b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false')});if(k!=='profile')applyTheme();globalThis.TTCCollectionIntelligence?.mount?.(k==='health'?cards.find(c=>c.id==='collectionIntelligencePage'):null,rail);if(k==='sharing')refreshSharing();if(k==='beta')cards.find(c=>c.dataset.moreSection==='beta')?._loadBeta?.();if(k==='account'){
   cards.find(c=>c._recoverSync)?._recoverSync();
   if(playDistribution&&isAndroidNative())refreshPlayOnAccount()
  }}
@@ -7623,7 +7723,7 @@ function renderRequiredUpdate(){clearTimeout(requiredGateTimer);if(!requiredUpda
  }
 }
 async function refreshWebUpdate(){if(globalThis.Capacitor?.isNativePlatform?.())return;await loadUpdatePolicy();try{const res=await fetch('sw.js?check='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!res.ok)return;const version=(await res.text()).match(/thousandth-chapter-v([0-9.]+)/)?.[1];webAvailableVersion=version&&compareUpdateVersions(version,nativeUpdateVersion)>0?version:'';const button=document.querySelector('#checkAppUpdate');if(button)setUpdateButton(button,webAvailableVersion?'Update Now':'Check For Updates',!!webAvailableVersion);if(!version||compareUpdateVersions(version,nativeUpdateVersion)<=0){clearRequiredUpdate('web');return}if(!updateRequired('web',nativeUpdateVersion)){clearRequiredUpdate('web');toast('Version '+version+' is available in Manage → Account & Updates');return}queueRequiredUpdate('web','Version '+version+' is available.',async()=>{const reg=await navigator.serviceWorker?.getRegistration();if(reg)await reg.update();const url=new URL(location.href);url.searchParams.set('update',Date.now());location.replace(url.href)})}catch{}}
-const nativeUpdateVersion='1.24.0';
+const nativeUpdateVersion='1.24.1';
 const iosInstalledBuild=0;
 const iosTestFlightDistribution=false;
 const playDistribution=false;
@@ -8377,6 +8477,19 @@ async function acknowledgeTestingNotice() {
   await new Promise(resolve => button.addEventListener('click', resolve, {once: true}));
   button.disabled = true;
   button.textContent = 'Opening…';
+  if(!globalThis.Capacitor?.isNativePlatform?.()){
+   // An older pending upgrade or a stalled sign-in can hold up the browser.
+   // Keep the original request alive so closing an old tab can still recover.
+   setTimeout(()=>{
+    if(!notice.isConnected||!notice.open)return;
+    const message=document.createElement('p');
+    message.setAttribute('role','status');
+    message.textContent=db?'Still opening your library. Check your connection and retry if needed.':'Waiting for local storage. Save your work and close other TTC tabs or windows. Your library will open automatically when ready.';
+    notice.querySelector('.testing-notice-copy').replaceChildren(message);
+    button.textContent='Retry';button.disabled=false;
+    button.onclick=()=>location.reload();
+   },15000);
+  }
 }
 
 // Calendar days stay local even across DST and zone changes.

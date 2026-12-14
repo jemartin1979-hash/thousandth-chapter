@@ -24,13 +24,13 @@ JOBS = [
 
 
 def check(label, expected, change=None, subscriptions_only=False):
-    for version in ('1.21.0', '1.21.1', '1.21.2', '1.21.3', '1.22.0', '1.22.1', '1.22.2', '1.22.3', '1.22.5', '1.22.6', '1.22.7', '1.22.8', '1.22.9', '1.22.10', '1.22.11', '1.22.12', '1.23.0','1.23.1','1.23.2','1.23.3','1.23.4','1.23.5','1.23.6','1.24.0'):
-        if subscriptions_only and version not in ('1.23.0','1.23.1','1.23.2','1.23.3','1.23.4','1.23.5','1.23.6','1.24.0'):
+    for version in ('1.21.0', '1.21.1', '1.21.2', '1.21.3', '1.22.0', '1.22.1', '1.22.2', '1.22.3', '1.22.5', '1.22.6', '1.22.7', '1.22.8', '1.22.9', '1.22.10', '1.22.11', '1.22.12', '1.23.0','1.23.1','1.23.2','1.23.3','1.23.4','1.23.5','1.23.6','1.24.0','1.24.1'):
+        if subscriptions_only and version not in ('1.23.0','1.23.1','1.23.2','1.23.3','1.23.4','1.23.5','1.23.6','1.24.0','1.24.1'):
             continue
         branch = 'candidate-v' + version + ('-app' if version=='1.23.1' else '')
         fixture = {'workflow_runs': [{**copy.deepcopy(CLIENT), 'head_branch': branch}, {**copy.deepcopy(NATIVE), 'head_branch': branch}],
                    'jobs': copy.deepcopy(JOBS)}
-        if version in ('1.23.0','1.23.1','1.23.2','1.23.3','1.23.4','1.23.5','1.23.6','1.24.0'):
+        if version in ('1.23.0','1.23.1','1.23.2','1.23.3','1.23.4','1.23.5','1.23.6','1.24.0','1.24.1'):
             for idx, name in enumerate(('subscription-security','v122-candidate-checks'), 102):
                 fixture['workflow_runs'].append({**CLIENT, 'id':idx, 'head_branch':branch,
                     'path':'.github/workflows/'+name+'.yml'})

@@ -31,6 +31,8 @@ jobs:
           node scripts/test-metadata-merge-browser.cjs
           node scripts/test-asin-indicator-browser.cjs
           node scripts/test-catalog-recovery-browser.cjs
+          node scripts/test-web-library-upgrade-browser.cjs
+          node scripts/test-icons-profile-browser.cjs
       - name: Capture audiobook layouts using offline sample data
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         run: node scripts/capture-audio-screens.cjs

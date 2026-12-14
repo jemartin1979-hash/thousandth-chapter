@@ -205,8 +205,8 @@ for(const engine of [chromium,webkit]){
  await review([...digital,print,{title:'Invalid',format:'Audiobook',isbn:'9780306406158'},
   {title:'Valid',format:'Audiobook',isbn:'9780306406157'},
   {title:'Exempt',format:'Hardcover',noISBN:true,edition:'First'}]);
- // Four details for each of five exempt copies, five for each other copy. Two ISBNs need attention.
- assert.match(await page.locator('#healthTotals').innerText(),/94% core details complete/);
+ // Five details for each of five exempt copies, six for each other copy. Two ISBNs need attention.
+ assert.match(await page.locator('#healthTotals').innerText(),/95% core details complete/);
  assert.equal(await catalogISBN(),'1');
  await page.locator('[data-v122-picker]').selectOption('audit');
  assert.equal(await auditRow('Valid ISBN').locator('.audit-count').textContent(),'2 to review ›');
@@ -219,6 +219,33 @@ for(const engine of [chromium,webkit]){
  assert.equal(await auditRow('Valid ISBN').locator('.audit-count').textContent(),'1 invalid ›');
  assert.equal(await auditRow('Edition').count(),0);
  assert.equal(await catalogISBN(),'0');
+ // A saved book can lack a format even if all of its other core details are present.
+ const unknown={title:'Unknown',isbn:'9780306406157'};
+ await review([unknown]);
+ assert.match(await page.locator('#healthTotals').innerText(),/83% core details complete/);
+ assert.equal(await page.locator('.v122-stat').filter({hasText:'Missing Format'}).locator('strong').innerText(),'1');
+ assert.equal(await page.locator('.v122-content [data-v122-book="Unknown"]').count(),1);
+ await page.locator('[data-v122-picker]').selectOption('audit');
+ await page.check('#healthOnlyMissing');
+ assert.equal(await auditRow('Format').count(),1);
+ assert.match(await auditRow('Format').innerText(),/Core detail.*1 applicable/);
+ await auditRow('Format').click();
+ assert.deepEqual(await resultIDs(),['Unknown']);
+ assert.doesNotMatch(await page.locator('#healthResults').innerText(),/Physical/);
+ await review([{title:'Unknown',format:'  ',status:'Reading'}]);
+ assert.equal(await catalogISBN(),'0');
+ for(const field of ['Page count','Current page','Edition','Valid ISBN','Narrator'])assert.equal(await auditRow(field).count(),0,field);
+ await review([{...unknown,format:'Audiobook'}]);
+ assert.match(await page.locator('#healthTotals').innerText(),/100% core details complete/);
+ assert.equal(await auditRow('Narrator').count(),1);
+ assert.equal(await auditRow('Page count').count(),0);
+ await review([{title:'Unknown',format:'Paperback'}]);
+ assert.equal(await auditRow('Page count').count(),1);
+ assert.equal(await auditRow('Narrator').count(),0);
+ assert.equal(await catalogISBN(),'1');
+ await review([{title:'Blank',format:''}],true);
+ assert.match(await page.locator('[data-free-fix]').innerText(),/Blank · Format/);
+ assert.match(await page.locator('#app').innerText(),/80% core details complete/);
  await review(digital,true);
  assert.match(await page.locator('#app').innerText(),/100% core details complete/);
  assert.equal(await page.locator('[data-free-fix]').count(),0);

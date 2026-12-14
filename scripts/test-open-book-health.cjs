@@ -10,8 +10,8 @@ assert.equal(ctx.seriesAuditApplicability({id:'b'},[{kind:'box',members:[{bookId
 assert.equal(ctx.seriesAuditApplicability({id:'b',series:'Example'},[]).volume,false);
 assert.equal(ctx.seriesAuditApplicability({id:'b'},[{kind:'series',members:[{bookId:'b',volume:2}]}]).volume,true);
 assert.equal(ctx.seriesAuditApplicability({id:'b',volume:0},[]).series,true);
-assert.match(s,/Fields Included In Your Score/);assert.match(s,/T\('published','Publication Date',always,false\)/);assert.doesNotMatch(s,/T\('description','Description'\)/);assert.match(s,/T\('format','Format'\)/);assert.match(s,/T\('collections','Collections',always,true,/);assert.match(s,/T\('isbn','Valid ISBN',isbnAuditApplies,false/);assert.match(s,/delete values.currentlyReading/);
-console.log('PASS: open-book rating, quarter values, conservative series applicability and five-field score');
+assert.match(s,/Fields Included In Your Score/);assert.match(s,/T\('published','Publication Date',always,false\)/);assert.doesNotMatch(s,/T\('description','Description'\)/);assert.match(s,/T\('format','Format',always,false,hasBookFormat\)/);assert.match(s,/T\('collections','Collections',always,true,/);assert.match(s,/T\('isbn','Valid ISBN',isbnAuditApplies,false/);assert.match(s,/delete values.currentlyReading/);
+console.log('PASS: open-book rating, quarter values, conservative series applicability and six-field score');
 
 vm.runInContext(s.match(/^const media=.*$/m)[0]+'\n'+s.slice(s.indexOf('function isbnNotIssued('),s.indexOf('function bindISBNIndicator(')),ctx);
 for(const book of [
@@ -23,12 +23,19 @@ for(const book of [
  for(const isbn of ['9780306406157','incorrect'])assert.equal(ctx.isbnAuditApplies({...book,isbn}),true);
 }
 for(const book of [
- {format:'Paperback',digitalPlatform:'Amazon',asin:'B012345678'},{format:'Hardcover'},{},
+ {format:'Paperback',digitalPlatform:'Amazon',asin:'B012345678'},{format:'Hardcover'},{format:'Other'},
  {format:'eBook',digitalPlatform:'Kobo',publisher:'Amazon',asin:'short'},{format:'eBook',digitalPlatform:'Libby'}
 ]){
  assert.equal(ctx.isbnAuditApplies(book),true);
  assert.equal(ctx.isbnAuditApplies({...book,noISBN:true}),false);
 }
+for(const format of [undefined,null,'','   ']){
+ assert.equal(ctx.hasBookFormat({format}),false);
+ assert.equal(ctx.isbnAuditApplies({format}),false);
+ assert.equal(ctx.isbnAuditApplies({format,isbn:'wrong'}),true);
+ assert.equal(ctx.editionAuditApplies({format}),false);
+}
+assert.equal(ctx.hasBookFormat({format:'Other'}),true);
 assert.equal(ctx.editionAuditApplies({format:'Audiobook',edition:'  '}),false);
 assert.equal(ctx.editionAuditApplies({format:'Audiobook',edition:'Unabridged'}),true);
 assert.equal(ctx.editionAuditApplies({format:'Paperback'}),true);

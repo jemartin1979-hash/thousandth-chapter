@@ -52,7 +52,8 @@ test('barcode shortcut, rapid review, next, failure and recovery use one inline 
 test('all collectible badges share the First Edition gold and preserve their icons',()=>{
  const ctx=vm.createContext({esc:String,bookCompletionPercent:()=>0,lendableCopy:()=>false,media:()=> 'physical'});
  vm.runInContext(src.slice(src.indexOf('const badgeSymbols='),src.indexOf('function openBookThoughts(')),ctx);
- const markup=ctx.bookCollectionPills({owned:true,signed:true,firstEdition:true,arc:true});
+ assert.doesNotMatch(ctx.bookCollectionPills({owned:true}),/>Physical</);
+ const markup=ctx.bookCollectionPills({owned:true,format:'Paperback',signed:true,firstEdition:true,arc:true});
  assert.equal(markup.match(/collectible-pill"/g).length,3);
  assert.doesNotMatch(ctx.bookCollectionPills({signed:true,firstEdition:true,arc:true,borrowed:true}),/collectible-pill/);
  assert.equal(new Set([...markup.matchAll(/<path d="([^"]+)"/g)].map(m=>m[1])).size,5);

@@ -76,3 +76,4 @@ dialog.rank-full-name{position:fixed;inset:auto 0 auto 0;margin:0 auto;width:fit
 
 .v122-shelf:has(.reading-tag){grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
 .v122-shelf:has(.reading-tag) .v122-shelf-book{height:auto;min-height:174px}
+.v122-content[data-section=catalog] .v122-stat:last-child:nth-child(odd){grid-column:1/-1}

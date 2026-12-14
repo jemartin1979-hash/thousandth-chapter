@@ -1282,8 +1282,15 @@ body #nav>button b{margin:0 auto 2px;line-height:1}
 #app .profile-edit-footer,#app .profile-submit-actions,#app .notification-actions,dialog .permission-footer,dialog .profile-popup-footer,dialog .photo-dialog-actions,dialog .book-form-footer,dialog .insurance-evidence-footer{background:#fff!important;position:sticky;bottom:0;z-index:6;padding:7px 4px!important;margin-bottom:0!important;border-top:1px solid #deddd7;display:flex;align-items:center;justify-content:center;gap:8px}
 #app .profile-edit-footer .row{justify-content:center;gap:8px}
 html:not(.native-app) body:has(#nav:not(:empty)) #app :is(.profile-edit-footer,.profile-submit-actions,.notification-actions){bottom:calc(60px + env(safe-area-inset-bottom,0px))}
-#app .connection-actions.permissions{width:100%;display:flex;gap:4px;flex-wrap:wrap;justify-content:center}
-#app .permissions>button{padding:4px 5px!important;flex:1 0 auto;font-size:clamp(.69rem,3vw,.85rem)!important}
+#app .connection-actions.permissions{
+ display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(4px,1vw,8px);
+ width:min(100%,28rem);margin:6px auto 0;container-type:inline-size
+}
+#app .connection-actions.permissions>button{
+ width:auto;min-width:0;margin:0;padding:4px 1px!important;align-self:stretch;justify-self:stretch;
+ display:flex;align-items:center;justify-content:center;text-align:center;white-space:nowrap;
+ font-size:clamp(10px,3vw,14px)!important;font-size:clamp(10px,3.9cqi,14px)!important
+}
 .sharing-options{max-width:min(94vw,420px);max-height:88dvh;overflow:auto}
 .sharing-options .check{display:flex;gap:8px;align-items:center;min-height:42px}
 .sharing-options p:empty{display:none}
@@ -1409,3 +1416,50 @@ html[style*="color-scheme: dark"] .ttc-metadata-review .ttc-metadata-identity bu
 /* The last scroll position must survive the transition from checking to synced. */
 #app>.classic-dashboard~.sync-footer{line-height:1.5;min-height:1.5em}
 #app>.classic-dashboard~.sync-footer[hidden]{display:block!important;visibility:hidden}
+
+/* Keep the same footprint across plans, including guide samples. */
+#app #testerPlan[data-account-plan]:not([data-account-plan=""]),
+#app .beta-access .member-heading .beta-plan-label[data-account-plan],
+#app .symbols-guide .guide-plan{
+ display:inline-flex;align-items:center;justify-content:center;gap:4px;
+ box-sizing:border-box;width:144px;min-width:144px;height:26px;max-height:26px;
+ padding:0 4px;font-size:12px;line-height:1;white-space:nowrap;border:1px solid #0003
+}
+#app .symbols-guide .symbol-sample .guide-cloud{
+ display:grid;place-items:center;margin:0;width:9rem;max-width:none;height:26px;padding:0 4px;font-size:14px;line-height:1
+}
+.symbols-guide li:has(.guide-plan,.guide-cloud){grid-template-columns:max(144px,9rem) minmax(0,1fr)}
+@media(max-width:420px){
+ .symbols-guide li:has(.guide-plan,.guide-cloud){grid-template-columns:1fr;gap:5px;text-align:center}
+}
+
+#app .card>h3.genre-heading,#app dialog.all-genres>h3.genre-heading{
+ display:flex;align-items:center;justify-content:flex-start;gap:6px;text-align:left!important;
+ background:var(--green);color:var(--headerInk);padding:4px 6px;margin:0;flex:none;font:bold 1rem/1.2 system-ui
+}
+#app h3.genre-heading>button{
+ margin:0 0 0 auto;flex:none;width:auto;white-space:nowrap;padding:4px 8px;
+ font:bold .85rem system-ui;background:var(--paper);color:var(--green);border:1px solid currentColor
+}
+#app dialog.all-genres[open]{
+ position:fixed;inset:var(--genres-top) 0 auto;box-sizing:border-box;width:100%;max-width:100%;
+ max-height:calc(100vh - var(--genres-top));max-height:calc(100dvh - var(--genres-top));
+ display:flex;flex-direction:column;margin:0;padding:0;border:0;border-radius:0;overflow:hidden
+}
+#app dialog.all-genres::backdrop{background:transparent}
+#app .all-genres .genre-scroll{
+ overflow-y:auto;overscroll-behavior:contain;min-height:0;
+ padding:6px max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))
+}
+
+/* Year In Books */
+#app .year-book{display:grid;grid-template-columns:38px minmax(0,1fr) auto;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#app .year-book img{width:38px;height:55px;object-fit:contain}
+#app .year-book small{white-space:nowrap}
+.year-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;margin:6px auto}
+.year-actions button{margin:0;width:auto;min-height:34px;padding:5px 9px}
+dialog.book-photo-dialog.year-prompt[open]{position:fixed;inset:var(--year-top) 0 0;margin:auto;max-height:calc(100vh - var(--year-top) - 12px);max-height:calc(100dvh - var(--year-top) - 12px)}
+.year-prompt .year-question{padding:0 14px;overflow:auto;min-height:0}
+.year-prompt .year-actions{flex:none;padding:0 6px}
+.year-prompt .photo-dialog-heading{flex:none}
+.year-prompt [data-cancel]{display:none!important}

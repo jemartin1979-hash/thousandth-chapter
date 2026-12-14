@@ -1,3 +1,9 @@
+# Version 1.24.3 — TTC beta
+
+- Preserve a past Year In Books under My Goals. Review your ten most-read genres and open Show More for the full list.
+- Find Library Valuation in Insurance Center and collection statistics in Collection Health. See updated home icons, membership badges and sharing controls.
+- Start Library with all books, save recommendation choices, and resume metadata review across devices. Corrected percentage and edition checks, removed Condition and adjusted Date Acquired.
+
 # Version 1.24.2 — TTC beta
 
 - Stay on Home while another device changes your collection. Your sliders keep moving and your place on the page stays put. Leave Home and return to see the latest totals and books.

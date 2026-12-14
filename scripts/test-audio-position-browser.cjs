@@ -70,7 +70,18 @@ for(const engine of [chromium,webkit]){
  const checkIdentifierControls=async(optional,audio)=>{
   assert.equal(await form.locator('label[for="f-isbn"]').textContent(),optional?'ISBN (Optional)':'ISBN');
   assert.equal(await form.locator('label[for="f-edition"]').textContent(),audio?'Edition (Optional)':'Edition');
-  assert.equal(await field('noISBN').isVisible(),!optional);
+  const showASIN=['Audiobook','Kindle eBook'].includes(await field('format').inputValue());
+  assert.equal(await field('noISBN').isVisible(),showASIN||!optional);
+  assert.equal(await field('asin').isVisible(),showASIN);
+  assert.equal(await field('asin').isEnabled(),showASIN);
+  assert.equal(await form.locator('label[for="f-asin"]').isVisible(),showASIN);
+  assert.ok(await form.evaluate(el=>{
+   const f=el.elements;
+   return f.format.nextElementSibling.htmlFor==='f-isbn'&&
+    f.noISBN.closest('label').nextElementSibling.htmlFor==='f-asin'&&
+    f.asin.previousElementSibling.htmlFor==='f-asin'&&
+    !el.querySelector('input[name="priority"]')&&!el.querySelector('select[name="priority"]');
+  }));
   assert.equal(await field('noISBN').isChecked(),false);
   assert.equal(await field('isbn').isEnabled(),true);
  };
@@ -86,12 +97,17 @@ for(const engine of [chromium,webkit]){
  await prices(true,false);
  await field('price').fill('12.50');
  await field('narrator').fill('Example Narrator');
+ await field('isbn').fill('9780306406157');
+ await field('asin').fill('B012345678');
  await field('durationMins').fill('244');await field('durationMins').blur();
  assert.deepEqual(await values('durationHours','durationMins'),['4','4']);
  assert.deepEqual(await position(),['2','2','50']);
  await verifyLiveProgress(form);
  await save();
  const details=()=>page.locator('.book-detail-list').innerText();
+ const detailLabels=()=>page.locator('.community-rating + .book-detail-list dt').allTextContents();
+ assert.deepEqual((await detailLabels()).slice(0,3),['Reading Status','ISBN','ASIN']);
+ assert.match(await details(),/B012345678/);
  assert.match(await details(),/Reading Progress/);
  assert.match(await details(),/Purchase Price/);
  assert.doesNotMatch(await details(),/No ISBN Issued/);
@@ -120,7 +136,9 @@ for(const engine of [chromium,webkit]){
  for(const format of ['Paperback','eBook','Kindle eBook']){
   await field('format').selectOption({label:format});
   await prices(true,format==='Paperback');
-  await checkIdentifierControls(format==='Kindle eBook',false);
+  // This copy already carries a saved ASIN. The generic eBook exemption is
+  // independent of whether this format exposes an ASIN control.
+  await checkIdentifierControls(format==='Kindle eBook'||format==='eBook',false);
   for(const name of ['pages','currentPage'])assert.ok(await field(name).isVisible());
   for(const name of ['durationHours','durationMins','listeningHours','listeningMins','narrator','listeningPercent'])assert.ok(await field(name).isDisabled()&&!await field(name).isVisible());
  }
@@ -166,11 +184,33 @@ for(const engine of [chromium,webkit]){
  await field('isbn').fill('9780306406157');
  await field('edition').fill('Unabridged');
  await field('format').selectOption({label:'eBook'});
+ await checkIdentifierControls(false,false);
  await field('digitalPlatform').fill('Kindle+');await checkIdentifierControls(true,false);
  await field('digitalPlatform').fill('Kobo');await checkIdentifierControls(false,false);
- await field('asin').fill('B012345678');await checkIdentifierControls(true,false);
+ await field('format').selectOption({label:'Kindle eBook'});await checkIdentifierControls(true,false);
+ await field('asin').fill('B012345678');
+ await field('format').selectOption({label:'eBook'});await checkIdentifierControls(false,false);
+ assert.equal(await form.evaluate(el=>new FormData(el).has('asin')),false);
+ await field('format').selectOption({label:'Audiobook'});await checkIdentifierControls(true,true);
+ assert.equal(await field('asin').inputValue(),'B012345678');
  await field('format').selectOption({label:'Hardcover'});await checkIdentifierControls(false,false);
  assert.deepEqual(await values('isbn','edition'),['9780306406157','Unabridged']);
+ for(const [format,asin,show] of [['Kindle eBook','B012345678',true],['Audiobook','   ',false],['eBook','B012345678',false],['Paperback','B012345678',false]]){
+  await page.evaluate(({format,asin})=>{closeModal();Object.assign(books[0],{format,asin,isbn:'9780306406157'});viewBook('a')},{format,asin});
+  const labels=await detailLabels();
+  assert.deepEqual(labels.slice(0,2),['Reading Status','ISBN']);
+  assert.equal(labels.indexOf('ASIN'),show?2:-1);
+  assert.ok(!labels.includes('Priority'));
+ }
+ await page.evaluate(()=>{closeModal();editBook('a',{},true)});
+ await checkIdentifierControls(false,false);
+ await field('format').selectOption({label:'Kindle eBook'});
+ await checkIdentifierControls(true,false);
+ assert.equal(await field('asin').inputValue(),'B012345678');
+ await field('noISBN').check();await field('asin').fill('B098765432');await save();
+ assert.deepEqual((await detailLabels()).slice(0,3),['Reading Status','ISBN','ASIN']);
+ assert.match(await details(),/No ISBN Issued/);
+ assert.match(await details(),/B098765432/);
  assert.deepEqual(errors,[]);
  console.log('PASS',engine.name(),'Reading Progress updates in both directions before blur, validation, saved log, details and format switching');
  }finally{await browser.close()}

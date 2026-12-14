@@ -193,12 +193,16 @@ for(const engine of [chromium,webkit]){
  const audio={title:'Audio',format:'Audiobook'},print={title:'Print',format:'Paperback'};
  const auditRow=label=>page.locator('#healthGroups .audit-row').filter({has:page.getByText(label,{exact:true})});
  const catalogISBN=()=>page.locator('.v122-stat').filter({hasText:'Missing ISBN'}).locator('strong').textContent();
+ const scoreCounts=()=>page.locator('#healthTotals .health-score .stat-lines>div').evaluateAll(rows=>
+  Object.fromEntries(rows.map(row=>[row.querySelector('span').textContent,row.querySelector('strong').textContent])));
  const digital=[audio,{title:'Kindle',format:'Kindle eBook',edition:'Revised'},
   {title:'Amazon',format:'eBook',digitalPlatform:'Kindle Unlimited',edition:'Revised'},
   {title:'ASIN',format:'eBook',asin:'B012345678',edition:'Revised'}];
  await review(digital);
  assert.match(await page.locator('#healthTotals').innerText(),/100% core details complete/);
- assert.equal(await auditRow('Valid ISBN').count(),0);
+ assert.equal(await auditRow('Valid ISBN or ASIN').count(),0);
+ assert.equal((await scoreCounts())['Valid ISBN or ASIN'],'Not applicable');
+ assert.equal((await scoreCounts()).Format,'4 of 4');
  assert.equal(await auditRow('Edition').locator('.audit-count').textContent(),'0 missing ›');
  assert.equal(await catalogISBN(),'0');
  assert.equal(await page.locator('.v122-content [data-v122-book]').count(),0);
@@ -209,20 +213,43 @@ for(const engine of [chromium,webkit]){
  assert.match(await page.locator('#healthTotals').innerText(),/95% core details complete/);
  assert.equal(await catalogISBN(),'1');
  await page.locator('[data-v122-picker]').selectOption('audit');
- assert.equal(await auditRow('Valid ISBN').locator('.audit-count').textContent(),'2 to review ›');
- await auditRow('Valid ISBN').click();
+ assert.equal(await auditRow('Valid ISBN or ASIN').locator('.audit-count').textContent(),'2 to review ›');
+ await auditRow('Valid ISBN or ASIN').click();
  const resultIDs=()=>page.locator('#healthResults [data-book]').evaluateAll(els=>els.map(el=>el.dataset.book));
  assert.deepEqual(await resultIDs(),['Print','Invalid']);
  await auditRow('Edition').click();
  assert.deepEqual(await resultIDs(),['Print']);
  await review([audio,{title:'Invalid',format:'Audiobook',isbn:'9780306406158'}]);
- assert.equal(await auditRow('Valid ISBN').locator('.audit-count').textContent(),'1 invalid ›');
+ assert.equal(await auditRow('Valid ISBN or ASIN').locator('.audit-count').textContent(),'1 invalid ›');
  assert.equal(await auditRow('Edition').count(),0);
  assert.equal(await catalogISBN(),'0');
+ const ids=[
+  {...audio,asin:'B012345678',noISBN:true},
+  {title:'Kindle',format:'Kindle eBook',asin:' b012345678 ',isbn:'bad'},
+  {...print,isbn:'9780306406157',asin:'bad'},
+  {title:'Both',format:'Audiobook',isbn:'9780306406157',asin:'B012345678'},
+  {title:'Short',format:'Kindle eBook',asin:'B01'},
+  {title:'Print ASIN',format:'Paperback',asin:'B012345678'}];
+ await review(ids);
+ assert.match(await page.locator('#healthTotals').innerText(),/94% core details complete/);
+ assert.equal((await scoreCounts()).Format,'6 of 6');
+ assert.equal((await scoreCounts())['Valid ISBN or ASIN'],'4 of 6');
+ assert.equal(await auditRow('Amazon ASIN').count(),0);
+ assert.equal(await catalogISBN(),'1');
+ await page.locator('[data-v122-picker]').selectOption('audit');
+ await auditRow('Valid ISBN or ASIN').click();
+ assert.deepEqual(await resultIDs(),['Short','Print ASIN']);
+ await review([ids[4]]);
+ assert.equal(await auditRow('Valid ISBN or ASIN').locator('.audit-count').textContent(),'1 invalid ›');
+ await review(ids,true);
+ assert.match(await page.locator('#app').innerText(),/94% core details complete/);
+ assert.match(await page.locator('[data-free-fix]').innerText(),/Short · Valid ISBN or ASIN/);
  // A saved book can lack a format even if all of its other core details are present.
  const unknown={title:'Unknown',isbn:'9780306406157'};
  await review([unknown]);
  assert.match(await page.locator('#healthTotals').innerText(),/83% core details complete/);
+ assert.equal((await scoreCounts()).Format,'0 of 1');
+ assert.match(await page.locator('#healthTotals').innerText(),/1 book reviewed/);
  assert.equal(await page.locator('.v122-stat').filter({hasText:'Missing Format'}).locator('strong').innerText(),'1');
  assert.equal(await page.locator('.v122-content [data-v122-book="Unknown"]').count(),1);
  await page.locator('[data-v122-picker]').selectOption('audit');
@@ -234,7 +261,7 @@ for(const engine of [chromium,webkit]){
  assert.doesNotMatch(await page.locator('#healthResults').innerText(),/Physical/);
  await review([{title:'Unknown',format:'  ',status:'Reading'}]);
  assert.equal(await catalogISBN(),'0');
- for(const field of ['Page count','Current page','Edition','Valid ISBN','Narrator'])assert.equal(await auditRow(field).count(),0,field);
+ for(const field of ['Page count','Current page','Edition','Valid ISBN or ASIN','Narrator'])assert.equal(await auditRow(field).count(),0,field);
  await review([{...unknown,format:'Audiobook'}]);
  assert.match(await page.locator('#healthTotals').innerText(),/100% core details complete/);
  assert.equal(await auditRow('Narrator').count(),1);

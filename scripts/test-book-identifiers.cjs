@@ -50,7 +50,7 @@ async function lookup(query,mode='auto'){called=[];chosen=null;await ctx.lookup(
  await lookup('https://www.goodreads.com/book/show/6383507-slow-reading?ref=private');
  assert.equal(state().results.length,1);assert.equal(state().results[0].title,'Slow Reading');assert.equal(state().results[0].pages,'');assert.equal(state().results[0].publisher,'Litwin Books');
  scenarios.noMatch=true;
- await lookup('B00UFWTMUC');assert.equal(state().results.length,0);page.children.find(e=>e.textContent==='Enter ASIN manually').onclick();assert.equal(chosen.asin,'B00UFWTMUC');
+ await lookup('B00UFWTMUC');assert.equal(state().results.length,0);page.children.find(e=>e.textContent==='Enter ASIN manually').onclick();assert.equal(chosen.asin,'B00UFWTMUC');assert.equal(chosen.format,'Kindle eBook');
  await lookup('https://goodreads.com/book/show/6383507.Slow_Reading');assert.equal(state().results.length,0);page.children.find(e=>e.textContent==='Enter Book Manually').onclick();assert.ok(chosen);
  scenarios.noMatch=false;scenarios.dropDetails=true;
  await lookup('B00UFWTMUC');assert.ok(state().sources[0].failed);assert.equal(state().results.length,0);
@@ -58,6 +58,6 @@ async function lookup(query,mode='auto'){called=[];chosen=null;await ctx.lookup(
  for(const q of ['https://goodreads.com.evil.example/book/show/6383507','https://someone@www.amazon.com/dp/B00UFWTMUC']){
   await lookup(q);assert.equal(called.length,0);assert.match(page.textContent,/Enter a book link/);
  }
- ctx.navigator.onLine=false;await lookup('B00UFWTMUC');assert.equal(called.length,0);assert.equal(chosen.asin,'B00UFWTMUC');
+ ctx.navigator.onLine=false;await lookup('B00UFWTMUC');assert.equal(called.length,0);assert.equal(chosen.asin,'B00UFWTMUC');assert.equal(chosen.format,'Kindle eBook');
  console.log('PASS: exact edition IDs, book links, no borrowed metadata, retry, offline and manual entry');
 })().catch(e=>{console.error(e);process.exitCode=1});

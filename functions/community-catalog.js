@@ -249,6 +249,41 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
   if(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id))fail('invalid-argument','Invalid catalog proposal.');
   const ref=reviews.doc(id),proposal=(await ref.get()).data();if(!proposal||proposal.status!=='underReview')fail('not-found','Review proposal unavailable.');
   const incoming=bibliographic(proposal.record);if(!incoming?.title||!incoming.author)fail('invalid-argument','Incomplete edition identity.');
+  // Owner-only corrections: compare the exact proposal and edition seen in the editor.
+  if(action==='editReview'||action==='publishCorrection'){
+   if(!ownerUid||request.auth?.uid!==ownerUid)fail('permission-denied','Owner required.');
+   return db.runTransaction(async tx=>{
+    const pending=(await tx.get(ref)).data();
+    if(pending?.status!=='underReview')fail('failed-precondition','Already reviewed.');
+    const submitted=bibliographic(pending.record);
+    if(!submitted?.title||!submitted.author)fail('failed-precondition','Incomplete proposal.');
+    const prior=(await tx.get(editions.doc(submitted.isbn))).data();
+    const verified=publicEdition(prior);
+    if(prior&&!verified)fail('failed-precondition','Edition unavailable.');
+    const revision=digest([id,submitted,verified]);
+    if(action==='editReview')return {submitted,verified,revision};
+    const {record:input,expected}=request.data;
+    if(expected!==revision)fail('aborted','Catalog changed. Reopen the review.');
+    if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!FIELDS.includes(k)))
+     fail('invalid-argument','Only public edition fields are permitted.');
+    const record=bibliographic(input);
+    if(!record?.title||!record.author||!searchKey(record.title)||!searchKey(record.author))
+     fail('invalid-argument','Check title, author and ISBN.');
+    for(const [k,v] of Object.entries(input)){
+     if(typeof v!=='string'&&typeof v!=='number')fail('invalid-argument','Invalid field type.');
+     if(k!=='isbn'&&String(v).trim()&&String(record[k]??'')!==String(v).trim().replace(/\s+/g,' '))
+      fail('invalid-argument','Check '+k+' for invalid or private details.');
+    }
+    const target=editions.doc(record.isbn),moved=record.isbn!==submitted.isbn;
+    if(moved&&(await tx.get(target)).data())fail('already-exists','Corrected ISBN already exists.');
+    const sources={};
+    if(!moved&&verified?.cover)record.cover=verified.cover;
+    for(const k of Object.keys(record))sources[k]=!moved&&verified?.[k]===record[k]&&prior?.sources?.[k]||'owner';
+    tx.set(target,{status:'verified',record,sources,titleKey:searchKey(record.title),authorKey:searchKey(record.author),updatedAt:now()});
+    tx.update(ref,{status:'verified',decision:'ownerCorrection',reviewedAt:now(),confirmations:[],approvedRecord:record,previousEdition:verified||null});
+    return {status:'verified',isbn:record.isbn};
+   });
+  }
   if(request.data.action==='reject'){await db.runTransaction(async tx=>{await assertReviewer(tx);if((await tx.get(ref)).data()?.status!=='underReview')fail('failed-precondition','Proposal already reviewed.');tx.update(ref,{status:'rejected',confirmations:[],reviewedAt:now()})});return {status:'rejected'}}
   if(request.data.action!=='verify')fail('invalid-argument','Choose verify or reject.');
   const isbn=incoming.isbn,urls=[['openlibrary','https://openlibrary.org/api/books?bibkeys=ISBN:'+isbn+'&jscmd=data&format=json'],

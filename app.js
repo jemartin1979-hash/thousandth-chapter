@@ -5252,8 +5252,6 @@ async function indexCatalogEditions(owner){
   catalogLinkState.reviewer=access?.trusted===true;
   catalogLinkState.refreshAfter=Date.now()+300000;
  }
- const panel=document.querySelector('[data-catalog-review-slot]');
- if(panel)mountCatalogReview(panel);
  const promoted=catalogLinkState.reviewer&&!saved.trusted;
  const pendingChecks=new Map(promoted?[]:saved.pending||[]);
  const staged=new Map(),recheck=new Map(),encoder=new TextEncoder(),seen=new Set();
@@ -6487,18 +6485,11 @@ async function catalogAction(name,data,owner=cloudUser?.uid){
  if(!owner||cloudUser?.uid!==owner||auth?.currentUser?.uid!==owner)throw Error('Account changed');
  return (await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),name,{timeout:35000})(data)).data;
 }
-function mountCatalogReview(panel){
- if(typeof catalogLinkState==='undefined'||!cloudUser||isBetaOwner(cloudUser))return;
- panel.dataset.catalogReviewSlot='';
- if(catalogLinkState.owner!==cloudUser.uid||!catalogLinkState.reviewer)panel.querySelector('.catalog-review-panel')?.remove();
- if(catalogLinkState.owner===cloudUser.uid&&catalogLinkState.reviewer&&!panel.querySelector('.catalog-review-panel'))
-  panel.append(catalogReviewPanel(cloudUser,true));
-}
-function catalogReviewPanel(user,delegated=false){
+function catalogReviewPanel(user){
  const section=document.createElement('section');section.className='catalog-review-panel';
  section.innerHTML='<h4>TTC Catalog</h4><button type="button">Refresh Catalog</button><p role="status"></p><div></div>';
  const refresh=section.querySelector('button'),status=section.querySelector('p'),results=section.querySelector('div');
- const current=()=>section.isConnected&&cloudUser?.uid===user.uid&&(delegated?catalogLinkState.owner===user.uid&&catalogLinkState.reviewer:isBetaOwner(cloudUser));
+ const current=()=>section.isConnected&&cloudUser?.uid===user.uid&&isBetaOwner(cloudUser);
  let pending=false;
  async function load(action='list',id){
   if(pending||!current())return;
@@ -6516,7 +6507,7 @@ function catalogReviewPanel(user,delegated=false){
    function control(parent,title,run){
     const btn=document.createElement('button');btn.type='button';btn.textContent=title;btn.onclick=run;parent.append(btn);
    }
-   if(!delegated&&!response.verified&&!response.items.length)control(results,'Queue The Great Gatsby · 9781982146702',()=>load('queueStarter'));
+   if(!response.verified&&!response.items.length)control(results,'Queue The Great Gatsby · 9781982146702',()=>load('queueStarter'));
    for(const {id,record,count,conflicting} of response.items){
     const row=document.createElement('div');row.className='card';
     const detail=document.createElement('p');detail.textContent=Object.entries(record).map(([k,v])=>k+' · '+v).join(' / ');row.append(detail);
@@ -6896,7 +6887,7 @@ function freeManagePanel(){
  panel.innerHTML='<h3>Free Account</h3><div class="account-status-row"><span id="cloudStatus" role="status"></span><button id="cloudLogout" class="secondary">Sign Out</button></div><small>'+esc(cloudUser.email||'')+'</small>';
  const catalogNote=document.createElement('p');
  catalogNote.textContent='Your Free library stays on this device. Book details such as ISBN, title, author and publisher automatically go to the TTC Catalog. Your name, photos, notes and reading history stay out of the catalog.';
- panel.append(catalogNote);mountCatalogReview(panel);
+ panel.append(catalogNote);
  $('#app').prepend(panel);status(freeLibraryStatus());addBillingButton(panel);
  $('#cloudLogout').onclick=async()=>{if(!cloudBusy&&confirm('Sign out? Your Free library will stay on this device.'))await signOutAccount()};
  $('#restore').previousElementSibling.remove();$('#restore').remove();$('#export').remove();
@@ -6927,7 +6918,7 @@ function freeManagePanel(){
   if(await commit())toast('Appearance saved','success');else settings=old;
  };
 }
-function cloudPanel(){const panel=document.createElement('div');panel.className='card';panel.innerHTML='<h3>Cloud Account</h3><div class="account-status-row"><span id="cloudStatus" class="connection-status status-neutral" role="status"></span><button id="cloudLogout" class="secondary">Sign Out</button></div><small id="cloudEmail"></small>'+(legacy?.books?.length?'<button id="cloudImport" data-confirm-action>Import existing local books ('+legacy.books.length+')</button><p class="muted">Original device records are retained as a safety backup.</p>':'');$('#app').prepend(panel);$('#cloudEmail').textContent=cloudUser.email||'';mountCatalogReview(panel);if(typeof addBillingButton==='function')addBillingButton(panel);const methods=document.createElement('div');panel.append(methods);providerControls(methods,true);status();
+function cloudPanel(){const panel=document.createElement('div');panel.className='card';panel.innerHTML='<h3>Cloud Account</h3><div class="account-status-row"><span id="cloudStatus" class="connection-status status-neutral" role="status"></span><button id="cloudLogout" class="secondary">Sign Out</button></div><small id="cloudEmail"></small>'+(legacy?.books?.length?'<button id="cloudImport" data-confirm-action>Import existing local books ('+legacy.books.length+')</button><p class="muted">Original device records are retained as a safety backup.</p>':'');$('#app').prepend(panel);$('#cloudEmail').textContent=cloudUser.email||'';if(typeof addBillingButton==='function')addBillingButton(panel);const methods=document.createElement('div');panel.append(methods);providerControls(methods,true);status();
  panel._recoverSync=()=>{if(needsCloudRecovery()&&!cloudBusy&&!offlineSyncOwner)void refreshCloud()};
  const account=cloudUser?.uid;const active=auth?.currentUser;if(account&&active?.uid===account&&typeof sdk.reload==='function')void sdk.reload(active).then(()=>{if(panel.isConnected&&cloudUser?.uid===account&&auth?.currentUser?.uid===account)providerControls(methods,true,false)}).catch(error=>console.warn('Linked sign-in methods will retry on account refresh',error));$('#cloudLogout').onclick=async()=>{if(cloudBusy)return;if(confirm(pendingAdds.length?'Sign out? Unsynced books stay on this device and will sync when you sign back into this account.':'Sign out of the cloud library?'))await signOutWithPush()};if($('#cloudImport'))$('#cloudImport').onclick=importLegacy}
 // Native iOS uses bundled Firebase modules; no remote script imports or browser OAuth iframe at startup.

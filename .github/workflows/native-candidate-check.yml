@@ -1,7 +1,7 @@
 name: Verify native release candidate
 on:
   push:
-    branches: [candidate-v1.21.0, candidate-v1.21.1, candidate-v1.21.2, candidate-v1.21.3, candidate-v1.22.0, candidate-v1.22.1, candidate-v1.22.2, candidate-v1.22.3, candidate-v1.22.5, candidate-v1.22.6, candidate-v1.22.7, candidate-v1.22.8, candidate-v1.22.9, candidate-v1.22.10, candidate-v1.22.11, candidate-v1.22.12, candidate-v1.23.1-app, candidate-v1.23.2, candidate-v1.23.3, candidate-v1.23.4, candidate-v1.23.5, candidate-v1.23.6]
+    branches: [candidate-v1.21.0, candidate-v1.21.1, candidate-v1.21.2, candidate-v1.21.3, candidate-v1.22.0, candidate-v1.22.1, candidate-v1.22.2, candidate-v1.22.3, candidate-v1.22.5, candidate-v1.22.6, candidate-v1.22.7, candidate-v1.22.8, candidate-v1.22.9, candidate-v1.22.10, candidate-v1.22.11, candidate-v1.22.12, candidate-v1.23.1-app, candidate-v1.23.2, candidate-v1.23.3, candidate-v1.23.4, candidate-v1.23.5, candidate-v1.23.6, candidate-v1.24.0]
 permissions:
   contents: read
 env:
@@ -78,7 +78,7 @@ jobs:
   ios:
     name: iOS candidate compile
     # Use the existing fallback for this beta after the hosted Mac queue timed out.
-    runs-on: ${{ (github.ref_name == 'candidate-v1.23.4' || github.ref_name == 'candidate-v1.23.5' || github.ref_name == 'candidate-v1.23.6' || vars.TTC_IOS_RUNNER == 'avrea-macos-27-8-vcpu') && 'avrea-macos-27-8-vcpu' || 'xcode-27' }}
+    runs-on: ${{ (github.ref_name == 'candidate-v1.23.4' || github.ref_name == 'candidate-v1.23.5' || github.ref_name == 'candidate-v1.23.6' || github.ref_name == 'candidate-v1.24.0' || vars.TTC_IOS_RUNNER == 'avrea-macos-27-8-vcpu') && 'avrea-macos-27-8-vcpu' || 'xcode-27' }}
     timeout-minutes: 65
     env:
       TTC_IOS_BUILD_NUMBER: ${{ github.run_number }}

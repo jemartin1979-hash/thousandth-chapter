@@ -1,7 +1,7 @@
 name: Subscription permissions
 on:
   push:
-    branches: ['work-v1.23.*', 'candidate-v1.23.*']
+    branches: ['work-v1.23.*', 'candidate-v1.23.*', 'candidate-v1.24.0']
   workflow_dispatch:
 permissions:
   contents: read

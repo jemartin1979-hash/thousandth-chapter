@@ -94,7 +94,7 @@ const {chromium}=require('playwright'),fs=require('node:fs');
   await page.locator('[data-rows]').click();await shot('preferences');
  });
  await step('insights',async()=>{
-  await page.locator('dialog[open] [data-cancel], dialog[open] button:has-text("Cancel")').first().click();
+  await page.locator('.profile-home-dropdown [data-cancel]').click();
   await page.addScriptTag({path:'v122-intelligence.js'});
   await page.evaluate(()=>{
    const authors=['Nora Vale','Emil Shaw','June Lake','Sage Hill','Iris Reed','Nick Bell','Wren Hart','Cora Day','Lane West','Anne Park','Mina Hale','Kit Finch'];

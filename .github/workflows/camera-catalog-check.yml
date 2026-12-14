@@ -24,6 +24,13 @@ jobs:
       - run: npm run build
       - id: browsers
         run: npx playwright install --with-deps chromium webkit
+      - name: Check v1.24 recommendations, reading badges, metadata merging, ASIN and catalog recovery
+        run: |
+          node scripts/test-recommendations-browser.cjs
+          node scripts/test-reading-badges-browser.cjs
+          node scripts/test-metadata-merge-browser.cjs
+          node scripts/test-asin-indicator-browser.cjs
+          node scripts/test-catalog-recovery-browser.cjs
       - name: Capture audiobook layouts using offline sample data
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         run: node scripts/capture-audio-screens.cjs

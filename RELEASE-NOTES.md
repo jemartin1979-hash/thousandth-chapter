@@ -1,3 +1,14 @@
+# Version 1.24.0 — TTC beta
+
+- Find books in Recommended for You on Home after marking 20 different books as read. Wishlist and TBR titles can appear if you do not own them and have never read them. Each suggestion has a cover, title and author.
+- In Profile & Appearance, choose Recommendations separately from Tiles and Sliders. Both Home goals share the 50% or 100% width selector.
+- Scroll Home normally while rearranging it. Press and hold each item before dragging.
+- Audiobooks use the Reading label and a headphones icon. The reading log and progress badges use consistent language across formats.
+- ISBN lookups try additional cover sources. The TTC catalog can link matching editions across libraries. Book information contributes automatically to the catalog. Personal notes, prices, reading history and personal photos stay out of catalog submissions.
+- Verify Book Metadata can merge genres or authors in an editable list.
+- Format is part of the Collection Score. Identifier and edition checks depend on format. The ASIN indicator distinguishes confirmed, unconfirmed and malformed entries.
+- Add Book, Edit Book and Book Details have revised field spacing and order. This update removes the former Priority field and its saved values.
+
 # Version 1.22.1 — Android Account And Shared Library Startup Recovery
 
 - Retry transient shared-library connection lookup errors immediately on the next automatic refresh instead of throttling the failed startup lookup for a full interval.

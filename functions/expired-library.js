@@ -7,7 +7,7 @@ const metadata = [
   'tbr','wishlist','status','rating','shelf','notes','signed','firstEdition','arc','price',
   'signatureType','signedBy','signedDate','signingEvent','signatureNotes','retailValue',
   'marketValue','replacementValue','valuationSource','valuationDate','valuationNotes',
-  'digitalPlatform','asin','narrator','durationMinutes','volume','edition','condition',
+  'digitalPlatform','asin','narrator','durationMinutes','volume','edition',
   'language','acquired','bookClub','borrowed','borrowedSource','returnDueDate',
   'currentPage','quotes','added','noISBN','boxedSet',
 ];

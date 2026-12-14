@@ -36,7 +36,7 @@ test('only approved verified owners of the current expired production plan reach
 });
 
 test('export metadata includes dates and prices without attachments, hidden notes or raw cloud fields',()=>{
- const raw={id:'spoof',title:'ABC',price:16.25,valuationNotes:'Value',cover:'data:image/jpeg;base64,abc',
+ const raw={id:'spoof',title:'ABC',price:16.25,priority:'High',valuationNotes:'Value',cover:'data:image/jpeg;base64,abc',
   insuranceDocuments:[{data:'secret'}],signaturePhoto:'secret',userProfile:{name:'secret'},
   readings:[{started:'2000-01-01'},{started:'2025-01-01',finished:'2025-01-30',note:'secret'}]};
  const ref={id:'real',data:()=>raw};
@@ -45,4 +45,5 @@ test('export metadata includes dates and prices without attachments, hidden note
  assert.equal(projectBook(ref,true).cover,raw.cover);
  assert.doesNotMatch(JSON.stringify(projectBook(ref,true)),/secret/);
  assert.equal(metadata.includes('cover'),false);
+ assert.ok(!Object.hasOwn(projectBook(ref,true),'priority'));
 });

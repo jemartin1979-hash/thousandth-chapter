@@ -9,6 +9,7 @@ on:
       - functions-push/**
       - functions-account/**
       - functions-pricing/**
+      - scripts/retire-book-priority.cjs
       - scripts/test-shared-changes-emulator.cjs
       - scripts/test-beta.cjs
       - scripts/inspect-library-coverage.cjs
@@ -71,6 +72,7 @@ jobs:
         run: |
           node --check functions/index.js
           node --check functions-push/index.js
+          node --test functions-push/test-retired-book-field.cjs
           npm --prefix functions test
           node scripts/test-beta.cjs
           node scripts/test-beta-matches.cjs
@@ -343,6 +345,9 @@ jobs:
               --project thousandth-chapter-dev --format='value(state)')
             test "$state" = ACTIVE
           done
+      - name: Remove retired metadata from existing beta books once
+        if: github.event_name == 'push' && steps.changes.outputs.functions-push == 'true' && steps.changes.outputs.timer-only != 'true'
+        run: NODE_PATH="$PWD/functions-push/node_modules" node scripts/retire-book-priority.cjs thousandth-chapter-dev
       - name: Verify public feature availability from the deployed callable
         if: steps.changes.outputs.functions-push == 'true' && steps.changes.outputs.timer-only != 'true'
         run: |

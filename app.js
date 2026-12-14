@@ -211,7 +211,7 @@ function cover(b,large=false,{preview=false}={}){const fallback=b.demo?coverArt(
   return wrapper+'<svg class="cover '+(large?'coverlarge':'')+'" viewBox="0 0 '+f.w+' '+f.h+'"'+(stretch?' preserveAspectRatio="none"':'')+' role="img" aria-label="'+label+'"><svg width="'+f.w+'" height="'+f.h+'" overflow="hidden"><image x="'+(-f.x)+'" y="'+(-f.y)+'" width="'+f.width+'" height="'+f.height+'" preserveAspectRatio="none" href="'+esc(b.cover)+'" onerror="const outer=this.closest(&quot;.cover-wrap&quot;);outer.firstElementChild.style.display=&quot;none&quot;;outer.lastElementChild.hidden=false"/></svg></svg><div class="cover-fallback" hidden>'+fallback+'</div></div>';
  }
  return '<div class="cover-wrap" style="--cover-zoom:'+crop.zoom+';--cover-x:'+crop.x+'%;--cover-y:'+crop.y+'%"><img class="cover '+(large?'coverlarge':'')+'" src="'+esc(b.cover)+'"'+(stretch?' style="object-fit:fill"':'')+' alt="'+esc((b.title||'Book')+' cover')+'" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><div class="cover-fallback" hidden>'+fallback+'</div></div>'}
-function render(){if(deferVisibleHome())return;if(typeof rankSources==='object'){rankSources.clear();document.querySelectorAll('dialog.rank-all,dialog.rank-full-name').forEach(d=>d.close())}if(typeof readOnlyArchive==='function'&&readOnlyArchive())return renderAnnualArchive();yearNow=new Date().getFullYear();applyTheme();document.querySelector('header small').textContent=settings.libraryName||"Trista's Personal Library";const tabs=[['home','⌂','Home'],['library','▤','Library'],['add','＋','Add'],['goals','☆','Goals'],['more','☰','Manage']];$('#nav').innerHTML=tabs.map(([id,i,t])=>`<button class="${tab===id?'active':''}" data-tab="${id}"><b>${dashIcon(id)}</b>${t}</button>`).join('');$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.tab));({home,library,add,goals,more}[tab]||home)();if(tab==='more'&&globalThis.Capacitor?.isNativePlatform?.()&&freeMobile()){freeManagePanel();updatePanel();feedbackPanel();aboutPanel();organizeMore();}else if(tab==='more'){cloudPanel();invitationPanel();profileAppearancePanel();importPanel();bulkPanel();coverPanel();healthPanel();updatePanel();pushPanel();connectedLibrariesPanel();feedbackPanel();aboutPanel();globalThis.TTCCollectionIntelligence?.panel?.();organizeMore();}else if(tab==='home'){const p=document.createElement('p');p.id='cloudStatus';p.className='muted sync-footer';p.hidden=true;$('#app').append(p);status()}updateOfflineReview();if(typeof showFreeTransfer==='function')showFreeTransfer();if(typeof showBillingGrace==='function')showBillingGrace()}
+function render(){if(typeof yearTick==='function')queueMicrotask(()=>yearTick(tab==='goals'));if(deferVisibleHome())return;if(typeof rankSources==='object'){rankSources.clear();document.querySelectorAll('dialog.rank-all,dialog.rank-full-name').forEach(d=>d.close())}if(typeof readOnlyArchive==='function'&&readOnlyArchive())return renderAnnualArchive();yearNow=new Date().getFullYear();applyTheme();document.querySelector('header small').textContent=settings.libraryName||"Trista's Personal Library";const tabs=[['home','⌂','Home'],['library','▤','Library'],['add','＋','Add'],['goals','☆','Goals'],['more','☰','Manage']];$('#nav').innerHTML=tabs.map(([id,i,t])=>`<button class="${tab===id?'active':''}" data-tab="${id}"><b>${dashIcon(id)}</b>${t}</button>`).join('');$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.tab));({home,library,add,goals,more}[tab]||home)();if(tab==='more'&&globalThis.Capacitor?.isNativePlatform?.()&&freeMobile()){freeManagePanel();updatePanel();feedbackPanel();aboutPanel();organizeMore();}else if(tab==='more'){cloudPanel();invitationPanel();profileAppearancePanel();importPanel();bulkPanel();coverPanel();healthPanel();updatePanel();pushPanel();connectedLibrariesPanel();feedbackPanel();aboutPanel();globalThis.TTCCollectionIntelligence?.panel?.();organizeMore();}else if(tab==='home'){const p=document.createElement('p');p.id='cloudStatus';p.className='muted sync-footer';p.hidden=true;$('#app').append(p);status()}updateOfflineReview();if(typeof showFreeTransfer==='function')showFreeTransfer();if(typeof showBillingGrace==='function')showBillingGrace()}
 // The live model and device cache keep syncing. A visible Home holds one
 // pending repaint, never a second copy of the books or an edit replay queue.
 // Leaving disposes this view. Returning builds once from the newest model.
@@ -4372,8 +4372,272 @@ function showAllGenres(reads){
  dialog.showModal();
 }
 function bindGoalDirtyState(form,base){const input=form?.querySelector?.('input'),button=form?.querySelector?.('button');if(!input||!button)return;const update=()=>{button.disabled=Number(input.value)===Number(base)||!input.checkValidity()};input.addEventListener('input',update);update()}
-function goals(){yearNow=new Date().getFullYear();if(typeof freeMobile==='function'&&freeMobile())return freeGoals();const years=[...new Set([...Array.from({length:11},(_,i)=>yearNow+i),...Object.keys(settings.goals).map(Number),...books.flatMap(b=>(b.readings||[]).filter(r=>r.finished).map(r=>Number(r.finished.slice(0,4))))])].filter(Number.isFinite).sort((a,b)=>b-a);$('#app').innerHTML=`<h2 class="ttc-compact-page-heading">My Goals</h2><div class="card goal-card"><h3>Library Milestone</h3><label>Physical Library Goal</label><form id="ownershipForm" class="row"><input style="flex:1" type="number" min="1" max="100000" required value="${settings.ownershipGoal}"><button data-confirm-action>Save</button></form><div class="stat">${physical().length} / ${settings.ownershipGoal}</div>${bar(physical().length,settings.ownershipGoal,'goal')}${goalStats(physical().length,settings.ownershipGoal)}</div><div class="card goal-card"><h3>Annual Reading Challenge</h3><div class="goal-controls"><label for="year">Select Year</label><label for="bookGoal">Book Goal</label><select id="year">${years.map(y=>`<option ${y===yearNow?'selected':''}>${y}</option>`).join('')}</select><div id="goalSlot"></div></div><div id="goalContent"></div></div><div id="goalReports"></div>`;if(typeof bindGoalDirtyState==='function')bindGoalDirtyState($('#ownershipForm'),settings.ownershipGoal);if($('#ownershipForm'))$('#ownershipForm').onsubmit=async e=>{e.preventDefault();const old=settings.ownershipGoal;settings.ownershipGoal=Number(e.target.querySelector('input').value);if(await commit())toast('Goal updated','success');else settings.ownershipGoal=old};function update(){const y=Number($('#year').value),r=completions(y),g=goal(y),months=Array(12).fill(0);r.forEach(x=>months[Number(x.finished.slice(5,7))-1]++);const elapsed=y===yearNow?(Date.now()-new Date(y,0,1))/(new Date(y+1,0,1)-new Date(y,0,1)):y<yearNow?1:0,expected=Math.floor(g*elapsed);$('#goalContent').innerHTML=`<div class="stat" style="margin-top:15px">${g?r.length+' / '+g:r.length+' completed · No goal recorded'}</div>${g?bar(r.length,g,'goal'):''}${g?goalStats(r.length,g,y):'<p class="muted">'+(y<yearNow?'Year Complete · No Goal Recorded':'Set Your Reading Goal')+'</p>'}`;$('#goalReports').innerHTML=`<section class="year-books card"><h3>${y} Year In Books</h3><div class="year-books-grid"><div><div class="year-books-total">${r.length.toLocaleString()}</div><strong>Completed</strong></div><div><div class="year-books-total">${r.filter(x=>media(x.book)!=='audio').reduce((s,x)=>s+(Number(x.book.pages)||0),0).toLocaleString()}</div><strong>Pages Read</strong></div><div><div class="year-books-total">${(()=>{const known=r.filter(x=>media(x.book)!=='audio').map(x=>Number(x.book.pages)).filter(n=>n>0);return known.length?Math.round(known.reduce((a,b)=>a+b,0)/known.length):'—'})()}</div><strong>Avg. Pages</strong></div></div>${(()=>{const missing=new Set(r.filter(x=>media(x.book)!=='audio'&&(!known(x.book.pages)||Number(x.book.pages)<=0)).map(x=>x.book.id)).size;return missing?'<small class="year-books-warning">'+missing+' Book'+(missing===1?'':'s')+' Without Page Count!</small>':''})()}</section><section class="card">${genrePie(r)}</section><section class="card"><h3>Monthly Reading</h3><div class="month-bars">${months.map((n,i)=>`<div title="${new Date(2020,i,1).toLocaleString('en',{month:'long'})}"><b>${n}</b><i style="height:${n*54/Math.max(1,...months)}px"></i>${'JFMAMJJASOND'[i]}</div>`).join('')}</div></section><section class="card"><h3>Completed Books</h3>${r.slice().sort((a,b)=>b.finished.localeCompare(a.finished)).map(x=>bookRow(x.book,x.finished)).join('')||'<p class="muted">Nothing recorded yet.</p>'}</section>`;const moreGenres=$('#moreGenres');if(moreGenres)moreGenres.onclick=()=>showAllGenres(r);$('#goalSlot').innerHTML=`<form id="annualForm" class="row"><input id="bookGoal" type="number" min="1" max="10000" required value="${g||''}"><button data-confirm-action>Save</button></form>`;
-if(typeof bindGoalDirtyState==='function')bindGoalDirtyState($('#annualForm'),g);$('#annualForm').onsubmit=async e=>{e.preventDefault();if(y<yearNow&&!confirm('Change the recorded reading goal for '+y+'?'))return;const old=clone(settings.goals);settings.goals[y]=Number(e.target.querySelector('input').value);if(await commit()){if($('#year')){$('#year').value=String(y);update()}toast('Reading goal updated','success')}else settings.goals=old}}if($('#year')){$('#year').onchange=update;update()}if(typeof readingPanel==='function')readingPanel()}
+// Year In Books: private records, independent of the editable library and shared catalogs.
+let yearSession=null;
+function yearIdentity(){
+ const owner=cloudUser?.uid;
+ if(!owner||auth?.currentUser?.uid!==owner||readOnlyArchive())return '';
+ return freeMobile()?'local:'+owner:cloudReady?'premium:'+owner:'';
+}
+function yearSnapshot(year){
+ const rows=completions(year).map(({book:b,finished})=>({
+  finished,book:{id:b.id,title:b.title||'',author:b.author||'',pages:Number(b.pages)||0,
+   format:b.format||'',genres:genreLabels(b),cover:hasBookCover(b)?b.cover:''}
+ }));
+ return {year,goal:goal(year),rows,captured:today()};
+}
+function yearPages(rows){
+ const pages=[];let page=[],bytes=0;
+ for(const row of rows){
+  const size=new TextEncoder().encode(JSON.stringify(row)).length+128;
+  if(size>800000)throw Error('A reading is too large to archive.');
+  if(bytes+size>800000){pages.push(page);page=[];bytes=0}
+  page.push(row);bytes+=size;
+ }
+ if(page.length)pages.push(page);
+ return pages;
+}
+async function yearThumbnails(snapshot){
+ const covers=new Map(),rows=[];
+ for(const {book,finished} of snapshot.rows){
+  let cover=book.cover;
+  if(cover.startsWith('data:')&&cover.length>12000){
+   if(!covers.has(cover)){
+    try{
+     const image=await readCatalogImage(cover),canvas=document.createElement('canvas');
+     const scale=Math.min(1,160/Math.max(image.naturalWidth,image.naturalHeight));
+     canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+     canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+     canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+     covers.set(cover,canvas.toDataURL('image/jpeg',.78));
+    }catch{covers.set(cover,cover)}
+   }
+   cover=covers.get(cover);
+  }
+  rows.push({finished,book:{...book,cover}});
+ }
+ return {...snapshot,rows};
+}
+function yearCurrent(s){return !!s&&s===yearSession&&s.key===yearIdentity()}
+function yearCollection(s){return sdk.collection(store,'users',s.owner,'readingYears')}
+function yearCache(s){return 'reading-years-v1:'+s.key}
+function yearDraftKey(s,y){return yearCache(s)+':checkpoint:'+y}
+async function readYears(s){
+ const local=await deviceRecord(yearCache(s),null,()=>({}));
+ if(!yearCurrent(s))return;
+ s.records=local;
+ if(!s.free){
+  if(navigator.onLine===false)throw Error('Offline');
+  const result=await sdk.getDocsFromServer(yearCollection(s)),records={};
+  for(const doc of result.docs){
+   const meta=doc.data();
+   if(!/^\d{4}$/.test(doc.id)||meta.year!==Number(doc.id))continue;
+   if(local[doc.id]?.revision===meta.revision){records[doc.id]=local[doc.id];continue}
+   const rows=[];
+   for(let i=0;i<meta.parts;i++){
+    const part=await sdk.getDocFromServer(sdk.doc(doc.ref,'pages',String(i)));
+    if(!part.exists()||part.data().revision!==meta.revision)throw Error('Archive changed');
+    rows.push(...part.data().rows);
+   }
+   records[doc.id]={...meta,rows};
+  }
+  if(!yearCurrent(s))return;
+  s.records=records;
+  await deviceRecord(yearCache(s),()=>records);
+ }
+ s.ready=true;
+}
+async function storeYear(s,snapshot,state){
+ if(!yearCurrent(s)||!s.ready||s.writing||(['unlocked','editable'].includes(state)&&snapshot!==s.records[snapshot.year]))throw Error('Archive unavailable');
+ s.writing=true;
+ const y=snapshot.year,old=s.records[y],revision=uid();
+ try{
+  const data=state==='editable'?{year:y,rows:[]}:snapshot===old?old:await yearThumbnails(snapshot);
+  const {rows,...fields}=data,pages=yearPages(rows);
+  const meta={...fields,state,revision,parts:pages.length};
+  const check=prior=>{
+   if(!yearCurrent(s)||prior?.revision!==old?.revision)throw Error('Archive changed on another device');
+  };
+  if(!s.free){
+   const ref=sdk.doc(yearCollection(s),String(y));
+   await sdk.runTransaction(store,async tx=>{
+    const current=await tx.get(ref);
+    check(current.data());
+    tx.set(ref,meta);
+    if(snapshot!==old||state==='editable'){
+     pages.forEach((part,i)=>tx.set(sdk.doc(ref,'pages',String(i)),{revision,rows:part}));
+     for(let i=pages.length;i<(old?.parts||0);i++)tx.delete(sdk.doc(ref,'pages',String(i)));
+    }else for(let i=0;i<pages.length;i++)tx.update(sdk.doc(ref,'pages',String(i)),{revision});
+   });
+  }
+  const record={...meta,rows};
+  s.records=await deviceRecord(yearCache(s),all=>{
+   if(s.free)check(all[y]);
+   return {...all,[y]:record};
+  },()=>({}));
+  await deviceRecord(yearDraftKey(s,y),()=>null);
+ }catch(e){s.ready=false;s.retry=Date.now()+5000;throw e}
+ finally{s.writing=false}
+}
+function savedYear(y){
+ const s=yearSession;
+ return yearCurrent(s)?s.records[y]:null;
+}
+function yearChoices(){
+ return yearCurrent(yearSession)?Object.keys(yearSession.records).map(Number):[];
+}
+function yearRefresh(s){
+ if(!yearCurrent(s)||tab!=='goals'||document.querySelector('dialog[open]'))return;
+ const picker=$('#year'),prior=picker?.value,freePrior=Number($('#pastYear')?.value);
+ if(document.activeElement?.matches('input,textarea')||document.querySelector('#annualForm button:enabled,#ownershipForm button:enabled'))return;
+ if(s.free)freeGoals(freePrior);else goals();
+ if(prior&&$('#year')&&Array.from($('#year').options).some(o=>o.value===prior)){
+  $('#year').value=prior;$('#year').onchange();
+ }
+}
+function yearCheckpoint(s,y){
+ if(s.checkpointing)return;
+ const snap=yearSnapshot(y);
+ const same=s.last&&s.last.year===y&&s.last.goal===snap.goal&&s.last.rows.length===snap.rows.length&&
+  snap.rows.every((row,i)=>{const a=s.last.rows[i];return row.book.cover===a.book.cover&&
+   row.finished===a.finished&&equal({...row.book,cover:''},{...a.book,cover:''})});
+ if(same&&!s.checkpointFailed)return;
+ s.checkpointing=true;
+ deviceRecord(yearDraftKey(s,y),()=>snap).then(()=>{s.last=snap;s.checkpointFailed=false}).catch(()=>{s.last=snap;s.checkpointFailed=true}).finally(()=>{s.checkpointing=false});
+}
+async function yearTick(force=false){
+ const key=yearIdentity();
+ if(!key||cloudBusy||document.hidden||mobileAccess?.transfer||!db)return;
+ const now=new Date(),year=now.getFullYear();
+ if(yearSession?.key!==key)yearSession={key,owner:cloudUser.uid,free:freeMobile(),records:{},retry:0};
+ const s=yearSession;
+ if(s.running||s.writing||s.prompt||Date.now()<s.retry)return;
+ s.running=true;
+ try{
+  if(now.getMonth()===11&&year>=2026)yearCheckpoint(s,year);
+  if(year<2027&&!force)return;
+  if(s.year&&s.year!==year&&tab==='goals'&&!document.querySelector('dialog[open],input:focus,textarea:focus'))goals();
+  if(!s.ready||force||s.year!==year){
+   const before=s.records,wasReady=s.ready;
+   if(s.year!==year)s.checked=false;
+   await readYears(s);
+   if(!yearCurrent(s))return;
+   s.year=year;
+   if(!wasReady||Object.keys({...before,...s.records}).some(y=>before[y]?.revision!==s.records[y]?.revision))yearRefresh(s);
+  }
+  const y=year-1;
+  if(y>=2026&&!s.records[y]&&!s.checked&&!offlineCached&&!pendingAdds.length){
+   const draft=s.last?.year===y?s.last:await deviceRecord(yearDraftKey(s,y));
+   if(!yearCurrent(s))return;
+   const snapshot=draft||yearSnapshot(y);
+   if(snapshot.goal||snapshot.rows.length){
+    await storeYear(s,snapshot,'pending');
+    yearRefresh(s);
+   }
+   s.checked=true;
+  }
+  const pending=Object.values(s.records).find(r=>r.state==='pending'&&r.year<year&&s.snooze?.[r.year]!==today());
+  if(pending&&yearCurrent(s)&&!cloudBusy&&!document.hidden&&['home','goals'].includes(tab)&&
+   !document.querySelector('dialog[open],input:focus,textarea:focus,select:focus')){
+   const until=await deviceRecord(yearCache(s)+':later:'+pending.year);
+   if(!yearCurrent(s)||cloudBusy||document.hidden||!['home','goals'].includes(tab)||document.querySelector('dialog[open],input:focus,textarea:focus,select:focus'))return;
+   if(until===today()){(s.snooze??={})[pending.year]=until;return}
+   await yearPrompt(s,pending);
+  }
+ }catch(e){
+  s.retry=Date.now()+60000;s.ready=false;
+  if(yearCurrent(s)&&tab==='goals')yearRefresh(s);
+ }finally{s.running=false}
+}
+async function yearPrompt(s,snap){
+ const y=snap.year,pages=snap.rows.reduce((n,r)=>n+(media(r.book)==='audio'?0:r.book.pages),0);
+ const popup=openPhotoDialog('Preserve Your '+y+' Year In Books?',
+  '<div class="year-question"><p>You completed '+snap.rows.length+' books and read '+pages.toLocaleString()+' pages in '+y+'.</p><p>Preserve this report so editing or deleting a book won’t change it? You can unlock it later in My Goals.</p></div>'+
+  '<div class="year-actions"><button data-choice="locked">Preserve My Statistics</button><button class="secondary" data-choice="later">Remind Me Later</button><button class="secondary" data-choice="editable">Keep Editable</button></div>');
+ s.prompt=popup;
+ popup.dialog.classList.add('year-prompt');
+ const place=()=>popup.dialog.style.setProperty('--year-top',Math.ceil(document.querySelector('body>header')?.getBoundingClientRect().bottom||0)+'px');
+ place();window.addEventListener('resize',place);
+ popup.dialog.querySelector('[data-cancel]').hidden=true;
+ popup.dialog.querySelectorAll('[data-choice]').forEach(b=>b.onclick=()=>popup.finish(b.dataset.choice));
+ const choice=await popup.result;
+ window.removeEventListener('resize',place);
+ s.prompt=null;
+ if(!yearCurrent(s))return;
+ if(!choice||choice==='later'){
+  (s.snooze??={})[y]=today();
+  await deviceRecord(yearCache(s)+':later:'+y,()=>today());
+  return;
+ }
+ await yearChange(y,choice,snap);
+}
+async function yearChange(y,state,snapshot){
+ const s=yearSession;
+ if(!yearCurrent(s)||s.writing)return;
+ if(!s.ready){toast('Reconnect and reopen My Goals to sync archives.','error');return}
+ try{
+  await storeYear(s,snapshot,state);
+  if(!yearCurrent(s))return;
+  if(tab==='goals'){
+   if(s.free)freeGoals(y);else{goals();$('#year').value=String(y);$('#year').onchange()}
+  }
+  toast(state==='locked'?y+' preserved':y+' is editable','success');
+ }catch{if(yearCurrent(s))toast('Archive could not be saved. Reopen My Goals to refresh and retry.','error')}
+}
+function yearBookRow({book,finished}){
+ return '<div class="year-book">'+(hasBookCover(book)?'<img loading="lazy" referrerpolicy="no-referrer" alt="" src="'+esc(book.cover)+'">':'<span></span>')+
+  '<div><strong>'+esc(book.title)+'</strong><br>'+esc(book.author)+'</div><small>'+esc(finished)+'</small></div>';
+}
+function yearControls(y,host){
+ if(y>=new Date().getFullYear())return;
+ const record=savedYear(y),state=record?.state;
+ const box=document.createElement('div');box.className='year-actions';
+ const action=(label,run)=>{
+  const button=document.createElement('button');button.type='button';button.textContent=label;
+  button.onclick=run;box.append(button);
+ };
+ if(!yearCurrent(yearSession)||!yearSession.ready){
+  box.textContent='Showing '+(state==='locked'?'cached archive':'available history')+'. Checking archive sync…';
+  action('Retry',()=>{if(yearCurrent(yearSession))yearSession.retry=0;yearTick(true)});
+ }else if(state==='locked'){
+  action('Unlock Year',()=>{
+   if(confirm('Show live reading history for '+y+'? The preserved copy will remain available until you replace it.'))yearChange(y,'unlocked',record);
+  });
+ }else if(state==='pending'){
+  action('Preserve My Statistics',()=>yearChange(y,'locked',record));
+  action('Keep Editable',()=>yearChange(y,'editable',record));
+ }else{
+  if(state==='unlocked')action('Restore Saved Year',()=>yearChange(y,'locked',record));
+  action(state==='unlocked'?'Update And Lock':'Preserve My Statistics',()=>{
+   if(state==='unlocked'&&!confirm('Replace the preserved '+y+' report with the current history? Removed books will no longer be included.'))return;
+   yearChange(y,'locked',yearSnapshot(y));
+  });
+ }
+ host.prepend(box);
+}
+function freeYearHistory(selected){
+ const now=new Date().getFullYear();
+ const years=[...new Set([...yearChoices(),...Object.keys(settings.goals||{}).map(Number),...books.flatMap(b=>(b.readings||[]).map(r=>Number(r.finished?.slice(0,4))))])].filter(y=>y>0&&y<now).sort((a,b)=>b-a);
+ if(!years.length)return;
+ const root=document.createElement('section');root.className='card';
+ root.innerHTML='<h3>Year In Books Archive</h3><label for="pastYear">Select Year</label><select id="pastYear">'+years.map(y=>'<option value="'+y+'">'+y+yearMark(y)+'</option>').join('')+'</select><div class="past-report"></div>';
+ $('#app').append(root);
+ const picker=root.querySelector('select'),host=root.querySelector('.past-report');
+ if(years.includes(selected))picker.value=String(selected);
+ picker.onchange=()=>{
+  const y=Number(picker.value),record=savedYear(y),fixed=yearFixed(record);
+  const r=fixed?record.rows:completions(y),g=fixed?record.goal:goal(y);
+  host.innerHTML='<p>'+r.length+(g?' / '+g:'')+' Completed</p>'+yearReport(y,r,true);
+  yearControls(y,host);
+  const more=host.querySelector('#moreGenres');if(more)more.onclick=()=>showAllGenres(r);
+ };
+ picker.onchange();
+}
+function yearFixed(record){return record?.state==='locked'||record?.state==='pending'}
+function yearMark(y){return savedYear(y)?.state==='locked'?' 🔒':''}
+function yearReport(y,r,fixed){const months=Array(12).fill(0);r.forEach(x=>months[Number(x.finished.slice(5,7))-1]++);return `<section class="year-books card"><h3>${y} Year In Books${yearMark(y)}</h3><div class="year-books-grid"><div><div class="year-books-total">${r.length.toLocaleString()}</div><strong>Completed</strong></div><div><div class="year-books-total">${r.filter(x=>media(x.book)!=='audio').reduce((s,x)=>s+(Number(x.book.pages)||0),0).toLocaleString()}</div><strong>Pages Read</strong></div><div><div class="year-books-total">${(()=>{const known=r.filter(x=>media(x.book)!=='audio').map(x=>Number(x.book.pages)).filter(n=>n>0);return known.length?Math.round(known.reduce((a,b)=>a+b,0)/known.length):'—'})()}</div><strong>Avg. Pages</strong></div></div>${(()=>{const missing=new Set(r.filter(x=>media(x.book)!=='audio'&&(!known(x.book.pages)||Number(x.book.pages)<=0)).map(x=>x.book.id)).size;return missing?'<small class="year-books-warning">'+missing+' Book'+(missing===1?'':'s')+' Without Page Count!</small>':''})()}</section><section class="card">${genrePie(r)}</section><section class="card"><h3>Monthly Reading</h3><div class="month-bars">${months.map((n,i)=>`<div title="${new Date(2020,i,1).toLocaleString('en',{month:'long'})}"><b>${n}</b><i style="height:${n*54/Math.max(1,...months)}px"></i>${'JFMAMJJASOND'[i]}</div>`).join('')}</div></section><section class="card"><h3>Completed Books</h3>${r.slice().sort((a,b)=>b.finished.localeCompare(a.finished)).map(x=>fixed?yearBookRow(x):bookRow(x.book,x.finished)).join('')||'<p class="muted">Nothing recorded yet.</p>'}</section>`}
+function goals(){yearNow=new Date().getFullYear();if(typeof freeMobile==='function'&&freeMobile())return freeGoals();const years=[...new Set([...Array.from({length:11},(_,i)=>yearNow+i),...yearChoices(),...Object.keys(settings.goals).map(Number),...books.flatMap(b=>(b.readings||[]).filter(r=>r.finished).map(r=>Number(r.finished.slice(0,4))))])].filter(Number.isFinite).sort((a,b)=>b-a);$('#app').innerHTML=`<h2 class="ttc-compact-page-heading">My Goals</h2><div class="card goal-card"><h3>Library Milestone</h3><label>Physical Library Goal</label><form id="ownershipForm" class="row"><input style="flex:1" type="number" min="1" max="100000" required value="${settings.ownershipGoal}"><button data-confirm-action>Save</button></form><div class="stat">${physical().length} / ${settings.ownershipGoal}</div>${bar(physical().length,settings.ownershipGoal,'goal')}${goalStats(physical().length,settings.ownershipGoal)}</div><div class="card goal-card"><h3>Annual Reading Challenge</h3><div class="goal-controls"><label for="year">Select Year</label><label for="bookGoal">Book Goal</label><select id="year">${years.map(y=>`<option value="${y}" ${y===yearNow?'selected':''}>${y}${yearMark(y)}</option>`).join('')}</select><div id="goalSlot"></div></div><div id="goalContent"></div></div><div id="goalReports"></div>`;if(typeof bindGoalDirtyState==='function')bindGoalDirtyState($('#ownershipForm'),settings.ownershipGoal);if($('#ownershipForm'))$('#ownershipForm').onsubmit=async e=>{e.preventDefault();const old=settings.ownershipGoal;settings.ownershipGoal=Number(e.target.querySelector('input').value);if(await commit())toast('Goal updated','success');else settings.ownershipGoal=old};function update(){const y=Number($('#year').value),record=savedYear(y),fixed=yearFixed(record),r=fixed?record.rows:completions(y),g=fixed?record.goal:goal(y);$('#goalContent').innerHTML=`<div class="stat" style="margin-top:15px">${g?r.length+' / '+g:r.length+' completed · No goal recorded'}</div>${g?bar(r.length,g,'goal'):''}${g?goalStats(r.length,g,y):'<p class="muted">'+(y<yearNow?'Year Complete · No Goal Recorded':'Set Your Reading Goal')+'</p>'}`;$('#goalReports').innerHTML=yearReport(y,r,fixed);yearControls(y,$('#goalReports'));const moreGenres=$('#moreGenres');if(moreGenres)moreGenres.onclick=()=>showAllGenres(r);$('#goalSlot').innerHTML=`<form id="annualForm" class="row"><input id="bookGoal" type="number" min="1" max="10000" required value="${g||''}"><button data-confirm-action>Save</button></form>`;
+if(fixed){$('#annualForm').querySelector('input').disabled=true;$('#annualForm').querySelector('button').disabled=true;$('#annualForm').onsubmit=e=>e.preventDefault();return}if(typeof bindGoalDirtyState==='function')bindGoalDirtyState($('#annualForm'),g);$('#annualForm').onsubmit=async e=>{e.preventDefault();if(y<yearNow&&!confirm('Change the recorded reading goal for '+y+'?'))return;const old=clone(settings.goals);settings.goals[y]=Number(e.target.querySelector('input').value);if(await commit()){if($('#year')){$('#year').value=String(y);update()}toast('Reading goal updated','success')}else settings.goals=old}}if($('#year')){$('#year').onchange=update;update()}if(typeof readingPanel==='function')readingPanel()}
 function downloadFile(name,data,type){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 async function exportLibraryFile(button,name,type,createData){
  const owner=cloudUser?.uid;
@@ -4685,13 +4949,13 @@ function freeHealthSummary(card,groups){
   ['Finished',books.filter(b=>b.status==='Finished').length]].map(([label,n])=>'<div><span>'+label+'</span><strong>'+n+'</strong></div>').join('')+'</div>';
  if(fix)card.querySelector('[data-free-fix] button').onclick=()=>editBook(fix.book.id,{},true);
 }
-function freeGoals(){
+function freeGoals(selected){
  const year=new Date().getFullYear(),count=completions(year).length,target=goal(year);
  $('#app').innerHTML='<h2 class="ttc-compact-page-heading">My Goals</h2><section class="card goal-card">'+
   '<h3>'+year+' Annual Reading Challenge</h3><div class="stat">'+count+(target?' / '+target:' completed')+'</div>'+
   (target?bar(count,target,'goal')+goalStats(count,target):'')+
   '<label for="freeAnnualGoal">Books To Read</label><form id="annualForm" class="row"><input id="freeAnnualGoal" type="number" min="1" max="10000" required placeholder="Enter target" value="'+(target||'')+'"><button data-confirm-action>Save</button></form></section>';
- const form=$('#annualForm');bindGoalDirtyState(form,target);
+ freeYearHistory(selected);const form=$('#annualForm');bindGoalDirtyState(form,target);
  form.onsubmit=async event=>{
   event.preventDefault();
   if(cloudBusy)return;
@@ -7075,7 +7339,7 @@ async function closeExpiredWebLibrary(owner){
  try{await signOutAccount()}finally{if(!auth.currentUser)loginScreen(message)}
 
 }
-async function startCloud(){try{checkAndroidAtStartup();initializeIOSUpdates();initializeNativePush()}catch(e){console.warn("Optional update initialization failed",e)};if(!globalThis.Capacitor?.isNativePlatform?.()){refreshWebUpdate();window.addEventListener('focus',refreshWebUpdate)}try{db=await iosStartupDeadline(openDB(),'Opening local library');legacy=await iosStartupDeadline(read(),'Reading local library');if(!globalThis.Capacitor?.isNativePlatform?.()&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});const [a,b,c]=await iosStartupDeadline(Promise.all([firebaseModule('app'),firebaseModule('auth'),firebaseModule('firestore')]),'Loading Firebase modules');sdk={...a,...b,...c};const config=globalThis.TTC_TEST_CONFIG;if(!config?.projectId||config.projectId==='thousandth-chapter')throw Error('Version 1.7 requires a separate test Firebase project. Production library is protected.');const firebaseApp=a.initializeApp(config);await iosStartupDeadline(clearNativeIdentitySession(),'Clearing the previous native sign-in session');auth=isIOSNative()?b.initializeAuth(firebaseApp,{persistence:[b.browserLocalPersistence,b.indexedDBLocalPersistence]}):b.getAuth(firebaseApp);store=c.getFirestore(firebaseApp);initializeFeatureAvailability();const actionParams=new URLSearchParams(location.search);if(actionParams.has('mode')&&actionParams.has('oobCode')){await authActionScreen(actionParams);return}if(actionParams.has('share')){history.replaceState(null,'',location.pathname);}if(isIOSNative()){await iosStartupDeadline(auth.authStateReady(),'Checking your sign-in session')}else await b.setPersistence(auth,b.browserLocalPersistence);b.onAuthStateChanged(auth,async user=>{if(typeof armReadingPrompt==='function')armReadingPrompt(user);if(typeof closeDailyReading==='function')closeDailyReading();clearInterval(refreshTimer);stopLibraryWatch();bookFeed=null;stopHomeThumbs();webSubscriptionAccess=null;mobileAccess=null;cloudReady=false;cloudBusy=false;syncedOwner=null;pendingAdds=[];offlineCached=false;offlineConflicts.clear();stopPushPreferences();pushMessage='';if(connectedCache)stopConnectedCache(!user||user.uid!==cloudUser?.uid);cloudUser=user;rapidActive=false;rapid={added:0,duplicates:0,review:0};if(user?.uid){try{const prior=JSON.parse(localStorage.getItem('ttc-rapid-progress:'+user.uid)||'null');if(prior&&['added','duplicates','review'].every(k=>Number.isSafeInteger(prior[k])&&prior[k]>=0)){rapid=prior}}catch{}}librarySource='own';libraryFilters={};listMode='owned';books=[];settings=defaults();cloudBase={books:[],settings:defaults()};if(modal.open)closeModal();if(enrollmentPending)return;if(!user){loginScreen(actionParams.has('share')?'Public library links are retired. Sign in to view libraries shared directly with your account.':'');return}$('#nav').innerHTML='';showStartupStatus();let savedState=null;try{if(!user.emailVerified&&user.email){verificationScreen(user);return}if(!globalThis.Capacitor?.isNativePlatform?.())await offlineDeadline(requireWebSubscription(user.uid));savedState=await offlineRecord(user.uid).catch(()=>null);if(cloudUser?.uid!==user.uid)return;pendingAdds=savedState?.pending||[];if(navigator.onLine===false)throw Object.assign(Error('Offline'),{code:'unavailable'});const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',user.uid)));const enrollment=access.exists()?(access.data().enabled===true?'accepted':'suspended'):await enrollAccount(user);if(enrollment==='pending'){pendingApprovalScreen(user);return}if(enrollment!=='accepted'){const message={closed:'Registration is closed. Contact the administrator.',suspended:'This account is suspended. Contact the administrator.',verify:'Verify your email before continuing.',pending:'Your access request is awaiting administrator approval. Sign in again after approval.',declined:'Your access request was declined. Contact the administrator.',unavailable:'Registration is temporarily unavailable. Contact the administrator.',unlisted:'This email is not on the approved tester list. Sign in with the email you used for testing, or contact the organizer.'}[enrollment]||'Access unavailable.';await signOutAccount();loginScreen(message);return}
+async function startCloud(){try{checkAndroidAtStartup();initializeIOSUpdates();initializeNativePush()}catch(e){console.warn("Optional update initialization failed",e)};if(!globalThis.Capacitor?.isNativePlatform?.()){refreshWebUpdate();window.addEventListener('focus',refreshWebUpdate)}try{db=await iosStartupDeadline(openDB(),'Opening local library');legacy=await iosStartupDeadline(read(),'Reading local library');if(!globalThis.Capacitor?.isNativePlatform?.()&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});const [a,b,c]=await iosStartupDeadline(Promise.all([firebaseModule('app'),firebaseModule('auth'),firebaseModule('firestore')]),'Loading Firebase modules');sdk={...a,...b,...c};const config=globalThis.TTC_TEST_CONFIG;if(!config?.projectId||config.projectId==='thousandth-chapter')throw Error('Version 1.7 requires a separate test Firebase project. Production library is protected.');const firebaseApp=a.initializeApp(config);await iosStartupDeadline(clearNativeIdentitySession(),'Clearing the previous native sign-in session');auth=isIOSNative()?b.initializeAuth(firebaseApp,{persistence:[b.browserLocalPersistence,b.indexedDBLocalPersistence]}):b.getAuth(firebaseApp);store=c.getFirestore(firebaseApp);initializeFeatureAvailability();const actionParams=new URLSearchParams(location.search);if(actionParams.has('mode')&&actionParams.has('oobCode')){await authActionScreen(actionParams);return}if(actionParams.has('share')){history.replaceState(null,'',location.pathname);}if(isIOSNative()){await iosStartupDeadline(auth.authStateReady(),'Checking your sign-in session')}else await b.setPersistence(auth,b.browserLocalPersistence);b.onAuthStateChanged(auth,async user=>{if(typeof armReadingPrompt==='function')armReadingPrompt(user);if(typeof closeDailyReading==='function')closeDailyReading();clearInterval(refreshTimer);stopLibraryWatch();bookFeed=null;stopHomeThumbs();yearSession?.prompt?.finish();yearSession=null;webSubscriptionAccess=null;mobileAccess=null;cloudReady=false;cloudBusy=false;syncedOwner=null;pendingAdds=[];offlineCached=false;offlineConflicts.clear();stopPushPreferences();pushMessage='';if(connectedCache)stopConnectedCache(!user||user.uid!==cloudUser?.uid);cloudUser=user;rapidActive=false;rapid={added:0,duplicates:0,review:0};if(user?.uid){try{const prior=JSON.parse(localStorage.getItem('ttc-rapid-progress:'+user.uid)||'null');if(prior&&['added','duplicates','review'].every(k=>Number.isSafeInteger(prior[k])&&prior[k]>=0)){rapid=prior}}catch{}}librarySource='own';libraryFilters={};listMode='owned';books=[];settings=defaults();cloudBase={books:[],settings:defaults()};if(modal.open)closeModal();if(enrollmentPending)return;if(!user){loginScreen(actionParams.has('share')?'Public library links are retired. Sign in to view libraries shared directly with your account.':'');return}$('#nav').innerHTML='';showStartupStatus();let savedState=null;try{if(!user.emailVerified&&user.email){verificationScreen(user);return}if(!globalThis.Capacitor?.isNativePlatform?.())await offlineDeadline(requireWebSubscription(user.uid));savedState=await offlineRecord(user.uid).catch(()=>null);if(cloudUser?.uid!==user.uid)return;pendingAdds=savedState?.pending||[];if(navigator.onLine===false)throw Object.assign(Error('Offline'),{code:'unavailable'});const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',user.uid)));const enrollment=access.exists()?(access.data().enabled===true?'accepted':'suspended'):await enrollAccount(user);if(enrollment==='pending'){pendingApprovalScreen(user);return}if(enrollment!=='accepted'){const message={closed:'Registration is closed. Contact the administrator.',suspended:'This account is suspended. Contact the administrator.',verify:'Verify your email before continuing.',pending:'Your access request is awaiting administrator approval. Sign in again after approval.',declined:'Your access request was declined. Contact the administrator.',unavailable:'Registration is temporarily unavailable. Contact the administrator.',unlisted:'This email is not on the approved tester list. Sign in with the email you used for testing, or contact the organizer.'}[enrollment]||'Access unavailable.';await signOutAccount();loginScreen(message);return}
  if(globalThis.Capacitor?.isNativePlatform?.()&&await openMobileLibrary(user))return;
  if(cloudUser?.uid!==user.uid)return;
  startHomeThumbs(user.uid);
@@ -8693,6 +8957,8 @@ function readingPanel(){
  }
  $('#app').append(section)
 }
+setInterval(()=>{if(yearSession?.key!==yearIdentity()){yearSession?.prompt?.finish();yearSession=null}yearTick()},30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)yearTick(true)});
 function armReadingPrompt(user){
  promptedReading='';
  if(!user?.uid)return;

@@ -1391,3 +1391,19 @@ html[style*="color-scheme: dark"] .ttc-metadata-review .ttc-metadata-identity bu
 /* The last scroll position must survive the transition from checking to synced. */
 #app>.classic-dashboard~.sync-footer{line-height:1.5;min-height:1.5em}
 #app>.classic-dashboard~.sync-footer[hidden]{display:block!important;visibility:hidden}
+
+/* Keep the same footprint across plans, including guide samples. */
+#app #testerPlan[data-account-plan]:not([data-account-plan=""]),
+#app .beta-access .member-heading .beta-plan-label[data-account-plan],
+#app .symbols-guide .guide-plan{
+ display:inline-flex;align-items:center;justify-content:center;gap:4px;
+ box-sizing:border-box;width:144px;min-width:144px;height:26px;max-height:26px;
+ padding:0 4px;font-size:12px;line-height:1;white-space:nowrap;border:1px solid #0003
+}
+#app .symbols-guide .symbol-sample .guide-cloud{
+ display:grid;place-items:center;margin:0;width:9rem;max-width:none;height:26px;padding:0 4px;font-size:14px;line-height:1
+}
+.symbols-guide li:has(.guide-plan,.guide-cloud){grid-template-columns:max(144px,9rem) minmax(0,1fr)}
+@media(max-width:420px){
+ .symbols-guide li:has(.guide-plan,.guide-cloud){grid-template-columns:1fr;gap:5px;text-align:center}
+}

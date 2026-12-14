@@ -8,7 +8,7 @@ const metadata = [
   'signatureType','signedBy','signedDate','signingEvent','signatureNotes','retailValue',
   'marketValue','replacementValue','valuationSource','valuationDate','valuationNotes',
   'digitalPlatform','asin','narrator','durationMinutes','volume','edition','condition',
-  'language','acquired','bookClub','borrowed','borrowedSource','returnDueDate','priority',
+  'language','acquired','bookClub','borrowed','borrowedSource','returnDueDate',
   'currentPage','quotes','added','noISBN','boxedSet',
 ];
 const display = ['cover','coverZoom','coverX','coverY','catalogCoverFrame'];

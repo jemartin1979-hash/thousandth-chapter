@@ -48,6 +48,14 @@ function state(owner='a'){return disk.get('offline-v1:'+owner)}
  remote(book('other','Different','Different','9780061120084'));ctx.navigator.onLine=true;
  await run('syncPendingBooks()');assert.equal(state().pending.length,0);assert(server.has('users/a/books/local'));assert(server.has('users/a/books/other'));
  await run('syncPendingBooks()');assert.equal(server.size,2);
+ // Late legacy data is ignored on read and cannot cause a spurious conflict or get written back.
+ server.get('users/a/books/other').priority='High';
+ await run('pullCloud().then(adopt)');
+ assert.equal(run('books.some(b=>Object.hasOwn(b,"priority"))'),false);
+ assert.equal(state().snapshot.books.some(b=>Object.hasOwn(b,'priority')),false);
+ await run('books.find(b=>b.id==="other").notes="Keep this note";cloudSave()');
+ assert.equal(server.get('users/a/books/other').notes,'Keep this note');
+ assert.ok(!Object.hasOwn(server.get('users/a/books/other'),'priority'));
  // Same ISBN added offline: no second server record before explicit review.
  ctx.navigator.onLine=false;run('offlineCached=true');await add({...book('dup'),notes:'Local note',genres:['Fantasy'],readings:[{finished:'2026-11-01'}]});
  ctx.navigator.onLine=true;await run('syncPendingBooks()');assert.equal(run('offlineConflicts.size'),1);assert.equal(state().pending.length,1);assert(!server.has('users/a/books/dup'));

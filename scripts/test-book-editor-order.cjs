@@ -2,6 +2,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const s=fs.readFileSync('app.js','utf8'),css=fs.readFileSync('style.css','utf8');
 const start=s.indexOf('function editBook(id,prefill={}'),end=s.indexOf('\nfunction syncCollections()',start);
 const editor=s.slice(start,end);
+assert.doesNotMatch(editor,/priority|Next up/i);
 const at=x=>{const i=editor.indexOf(x);assert.ok(i>=0,x);return i};
 const order=['class="card book-required-fields"','id="coverPreview"','id="setCoverPhoto"','id="bookCollections"','class="book-core-fields"',"fields.filter(([k])=>['title','author','isbn'].includes(k))",'name="format"','class="card book-optional-fields"','<label class="personal-rating-label">Personal Rating: ','name="status"','name="notes"','id="borrowedWrap"',"fields.filter(([k])=>!['title','author','isbn'].includes(k))",'id="digitalBookFields"'];
 order.slice(1).forEach((x,i)=>assert.ok(at(order[i])<at(x),order[i]+' before '+x));
@@ -17,6 +18,7 @@ assert.match(s,/if\(ownedBox.checked\)borrowed.checked=false/);
 assert.match(s,/if\(borrowed.checked\)ownedBox.checked=false/);
 assert.match(css,/\.book-collections-dropdown\{width:100%/);
 const health=s.slice(s.indexOf('function healthPanel()'),s.indexOf('// Policy is fetched'));
+assert.doesNotMatch(health,/priority/i);
 assert.equal((health.match(/always,false/g)||[]).length,5);assert.equal((health.match(/isbnAuditApplies,false/g)||[]).length,1);
 assert.match(health,/T\('isbn','Valid ISBN',isbnAuditApplies,false,b=>[^,]*validISBN\(cleanISBN\(b.isbn/);
 const fieldsLine=s.match(/^const fields=\[[^\n]+/m)[0];assert.ok(fieldsLine.indexOf("['author',")<fieldsLine.indexOf("['isbn',")&&fieldsLine.indexOf("['isbn',")<fieldsLine.indexOf("['genre',"));
@@ -24,6 +26,7 @@ assert.doesNotMatch(editor,/book-description|name="description"/,'Description ha
 const context=vm.createContext({media:b=>/audio/i.test(b.format)?'audio':'physical',esc:value=>String(value??''),bookGenres:()=>[],linkedSets:()=>[],replacementEvidenceHtml:()=>'',cover:()=>'',shareChoices:[],collectionPillRows:()=>''});
 vm.runInContext(fieldsLine+'\n'+s.slice(s.indexOf('function isbnNotIssued('),s.indexOf('function bindISBNIndicator('))+'\n'+s.slice(s.indexOf('function bookDetailFields('),s.indexOf('function viewBook('))+'\n'+s.slice(s.indexOf('function connectedBookRow('),s.indexOf('// Account-scoped, permission-checked connected library cache.')),context);
 const stored={id:'book',title:'Original Title',description:'Keep this stored catalog description',notes:'Keep private thoughts'};
+assert.equal(context.bookDetailFields({id:'old',priority:'Next up'}),'');
 assert.doesNotMatch(context.bookDetailFields(stored),/Description|Keep this stored catalog description/);
 assert.match(context.bookDetailFields(stored),/My Thoughts and Feelings.*Keep private thoughts/);
 assert.equal(context.bookDetailFields({id:'book',description:stored.description}),'','Hidden Description leaves no empty details row');

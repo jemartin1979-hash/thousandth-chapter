@@ -8,6 +8,47 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),{chromium}=requ
  await page.route('**/*',r=>r.request().resourceType()==='document'?r.fulfill({contentType:'text/html',body:html}):r.abort());
  await page.goto('https://test.invalid/');await page.addStyleTag({path:'style.css'});
  await page.addScriptTag({content:fs.readFileSync('app.js','utf8').split('acknowledgeTestingNotice().then')[0]});
+ // A real v1 database with unopened accounts, outstanding scans and drafts.
+ const kept={id:'old',title:'Old title',status:'Reading',wishlist:true,rating:4,notes:'Next up',readings:[{note:'High priority'}]};
+ const old={...kept,priority:'High'},revision=7;
+ const oldStates={
+  library:{books:[old],settings:{priority:'unrelated preference'}},
+  'free-library-v1:inactive':{revision,books:[old],staged:{books:[old]},receipt:'abc'},
+  'retained-v1:previous':{books:[old],localChanges:[{id:'old',keys:['priority','notes']},{id:'only',keys:['priority']}]},
+  'offline-v1:inactive':{snapshot:{books:[old],bookCursor:{count:1}},pending:[old],draftsV122:{old:{base:old,changes:{priority:'Low',title:'Edit'}}}},
+  'shared-library-cache-v1:inactive':[['shared',{rows:[old]}]],
+  'other-v1:key':{books:[old]}
+ };
+ const migrated=await page.evaluate(async states=>{
+  await new Promise((resolve,reject)=>{
+   const request=indexedDB.open('thousandth-chapter',1);
+   request.onupgradeneeded=()=>{
+    const store=request.result.createObjectStore('state');
+    for(const [key,value] of Object.entries(states))store.put(value,key);
+   };
+   request.onsuccess=()=>{request.result.close();resolve()};
+   request.onerror=()=>reject(request.error);
+  });
+  db=await openDB();db.close();db=await openDB();
+  const values={};
+  for(const key of Object.keys(states))values[key]=await deviceRecord(key);
+  db.close();
+  const raw=states.library.books[0];
+  return {values,backup:withoutRetiredBookFields(raw),transfer:transferBook(raw,raw,['priority']),
+          csv:libraryCsv([raw]).split('\r\n')[0]};
+ },oldStates);
+ assert.deepEqual(migrated.values,{
+  library:{books:[kept],settings:oldStates.library.settings},
+  'free-library-v1:inactive':{revision,books:[kept],staged:{books:[kept]},receipt:'abc'},
+  'retained-v1:previous':{books:[kept],localChanges:[{id:'old',keys:['notes']}]},
+  'offline-v1:inactive':{snapshot:{books:[kept],bookCursor:{count:1}},pending:[kept],draftsV122:{old:{base:kept,changes:{title:'Edit'}}}},
+  'shared-library-cache-v1:inactive':[['shared',{rows:[kept]}]],
+  'other-v1:key':{books:[old]}
+ });
+ assert.deepEqual(migrated.backup,kept);
+ assert.ok(!Object.hasOwn(migrated.transfer,'priority'));
+ assert.doesNotMatch(migrated.csv,/priority/i);
+ console.log('PASS: device upgrade removes retired book data from retained, staged, cached and pending records, preserving unrelated values');
  await page.evaluate(async()=>{
   document.getElementById('testingNotice').remove();
   db=await openDB();cloudUser={uid:'A'};auth={currentUser:cloudUser};cloudReady=true;

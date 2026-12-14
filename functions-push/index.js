@@ -39,7 +39,7 @@ async function finishJobs(tasks) {
  const failed=results.find(result=>result.status==='rejected');
  if(failed)throw failed.reason;
 }
-const {priorityOnlyChange}=require('./retired-book-field');
+const {priorityOnlyChange,migrate}=require('./retired-book-field');
 const recordBookChange=require('./book-changes').bookChangeRecorder({
  db:getFirestore,serverTimestamp:()=>FieldValue.serverTimestamp()
 });
@@ -90,4 +90,7 @@ const {githubAlertTimer}=require('./github-alert-timer');
 exports.githubLibraryAlertTimer=onRequest({...workerOptions,invoker:'public'},githubAlertTimer(processDueAlerts,undefined,async event=>{
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')throw Error('Wrong project');
  await alertJobs().releases.announce(event);
+},async ()=>{
+ if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')throw Error('Wrong project');
+ await migrate(getFirestore(),FieldPath.documentId(),()=>FieldValue.delete());
 }));

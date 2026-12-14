@@ -30,6 +30,12 @@ test('accepts the exact signed scheduled or dispatched workflow on main',async (
     for(const bad of [{ref:'refs/heads/main'},{event_name:'pull_request'},{workflow_ref:claims.workflow_ref},{repository_id:'999'},{sub:claims.sub}])
       await assert.rejects(authenticate(await sign({...release,...bad})));
   }
+  const backend='refs/heads/backend-release';
+  const cleanup={ref:backend,sub:'repo:'+repository+':ref:'+backend,event_name:'push',
+   workflow_ref:repository+'/.github/workflows/firebase-functions.yml@'+backend};
+  assert.deepEqual(await authenticate(await sign(cleanup)),{cleanup:true});
+  for(const bad of [{ref},{sub:claims.sub},{event_name:'pull_request'},{repository_id:'999'},{workflow_ref:claims.workflow_ref},{job_workflow_ref:'other'}])
+    await assert.rejects(authenticate(await sign({...cleanup,...bad})));
   const badClaims = [
     {iss:'https://example.net'},{aud:'unrelated'},{aud:[claims.aud,'another-service']},{sub:'arbitrary'},
     {repository:'somebody-else/thousandth-chapter'},{repository_id:'1234'},{repository_owner_id:'1234'},
@@ -64,4 +70,17 @@ test('authenticates before invoking the shared worker, returns status only, and 
   assert.equal(calls.length,0);
   assert.equal(await result('Bearer valid'),204);
   assert.equal(calls.length,1);
+});
+
+test('deployment can invoke only the fixed cleanup, with no parameters or alert fan-out',async()=>{
+ let calls=0;
+ const timer=githubAlertTimer(()=>assert.fail(),async()=>({cleanup:true}),()=>assert.fail(),async()=>{calls++});
+ const response={status(code){this.code=code;return this},end(){return this.code}};
+ const empty={method:'POST',get:key=>key==='authorization'?'Bearer signed':undefined,query:{}};
+ for(const bad of [{method:'GET'},{query:{data:'x'}},{rawBody:Buffer.from('x')}]){
+  assert.equal(await timer({...empty,...bad},response),400);
+ }
+ assert.equal(calls,0);
+ assert.equal(await timer(empty,response),204);
+ assert.equal(calls,1);
 });

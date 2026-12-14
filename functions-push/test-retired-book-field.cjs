@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {priorityOnlyChange,clearPriority}=require('./retired-book-field');
-const {migrate}=require('../scripts/retire-book-priority.cjs');
+const {migrate}=require('./retired-book-field');
 const sentinel=Symbol('delete'),deleteField=()=>sentinel;
 const book={title:'An old copy',rating:4,notes:'High priority',readings:[{note:'Next up'}]};
 function snapshot(path,row,update){

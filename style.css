@@ -1433,3 +1433,15 @@ html[style*="color-scheme: dark"] .ttc-metadata-review .ttc-metadata-identity bu
  overflow-y:auto;overscroll-behavior:contain;min-height:0;
  padding:6px max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))
 }
+
+/* Year In Books */
+#app .year-book{display:grid;grid-template-columns:38px minmax(0,1fr) auto;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#app .year-book img{width:38px;height:55px;object-fit:contain}
+#app .year-book small{white-space:nowrap}
+.year-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;margin:6px auto}
+.year-actions button{margin:0;width:auto;min-height:34px;padding:5px 9px}
+dialog.book-photo-dialog.year-prompt[open]{position:fixed;inset:var(--year-top) 0 0;margin:auto;max-height:calc(100vh - var(--year-top) - 12px);max-height:calc(100dvh - var(--year-top) - 12px)}
+.year-prompt .year-question{padding:0 14px;overflow:auto;min-height:0}
+.year-prompt .year-actions{flex:none;padding:0 6px}
+.year-prompt .photo-dialog-heading{flex:none}
+.year-prompt [data-cancel]{display:none!important}

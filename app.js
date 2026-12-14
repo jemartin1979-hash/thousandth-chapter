@@ -220,6 +220,11 @@ function deferVisibleHome(){
  const root=document.querySelector('#app > .classic-dashboard'),view=root?._ttcHomeView;
  if(!view||view.owner!==cloudUser?.uid||view.free!==freeMobile()||readOnlyArchive())return false;
  view.pending=true;
+ // These controls live outside the dashboard. Keep account actions current
+ // without replacing any slider, tile or active review button.
+ updateOfflineReview();
+ showFreeTransfer();
+ showBillingGrace();
  return true;
 }
 const ttcNavigationStack=[];let ttcNavigationOwner='',ttcRestoringNavigation=false,ttcPageState=null;
@@ -4797,8 +4802,10 @@ async function applyFreeTransfer(session,selection,record,reviewedIds,includeSet
  adopt(data);
 }
 function showFreeTransfer(){
- if(!globalThis.Capacitor?.isNativePlatform?.()||!mobileAccess?.transfer||!activeMobilePremium(cloudUser?.uid)||!cloudReady)return;
- if(tab!=='home'&&!(tab==='more'&&moreTab==='account'))return;
+ const existing=$('#app .free-transfer');
+ if(!globalThis.Capacitor?.isNativePlatform?.()||!mobileAccess?.transfer||!activeMobilePremium(cloudUser?.uid)||!cloudReady||
+    tab!=='home'&&!(tab==='more'&&moreTab==='account')){existing?.remove();return}
+ if(existing)return;
  const offer=document.createElement('section');
  offer.className='card free-transfer';
  offer.innerHTML='<strong>Free Library On This Device</strong><button id="reviewFreeTransfer" class="secondary">Review Books</button>';

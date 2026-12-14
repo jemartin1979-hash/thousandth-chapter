@@ -3,6 +3,7 @@
 - Stay on Home while another device changes your collection. Your sliders keep moving and your place on the page stays put. Leave Home and return to see the latest totals and books.
 - On a personal Home screen, TTC skips unnecessary connected library checks. Shared access still expires and revocations take effect immediately.
 - Wishlist alerts check the book that changed when someone adds to a shared collection.
+- If the main Open Library ISBN lookup fails, TTC can still find the exact edition through its alternative search when adding a book, filling shared book details or verifying metadata.
 - Search Manage > Icons & Badges. Sections start closed and expand one at a time.
 - Includes the recent web startup, profile photo layout, and Reading Journal improvements.
 

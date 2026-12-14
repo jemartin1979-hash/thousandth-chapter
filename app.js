@@ -2626,8 +2626,10 @@ async function sharedBookPrefill(entry){
  try{
   const terms={q:identity.isbn,mode:'isbn',title:info.title||'',author:info.author||'',isbn:identity.isbn};
   const responses=await Promise.allSettled(['google','openlibrary'].map(name=>fetchSearchSource(terms,{name,offset:0})));
+  const retryEdition=responses[1].status==='rejected'&&!responses[0].value?.rows.some(b=>b.isbn&&normISBN(b.isbn)===identity.isbn);
+  if(retryEdition)responses[1]=(await Promise.allSettled([fetchSearchSource(terms,{name:'openlibrary',alternate:true,offset:0})]))[0];
   const matches=responses.flatMap(r=>r.status==='fulfilled'?r.value.rows:[]).filter(candidate=>discoveryIdentity(candidate).isbn===identity.isbn);
-  catalogChecked.set(info,new Set(['openlibrary','google',...(!googleBooksConfigured()||Date.now()<googleBooksRetryAt?['supplemental']:[])]));
+  catalogChecked.set(info,new Set(['openlibrary','google',...(retryEdition?['openlibrary2']:[]),...(!googleBooksConfigured()||Date.now()<googleBooksRetryAt?['supplemental']:[])]));
   catalogImageChoices.set(info,[...new Set([info.cover,...matches.map(b=>catalogCoverFromProvider(b.cover))].filter(Boolean))]);
   for(const candidate of matches)for(const key of ttcCatalogFields){
    if(!catalogFieldPresent(info[key])&&catalogFieldPresent(candidate[key])&&(key!=='cover'||catalogCoverFromProvider(candidate[key])))info[key]=candidate[key];
@@ -2683,7 +2685,9 @@ async function showSearchPage(s,page,retry=false){
    if(!searchCurrent(s))return;
    const strong=s.results.some(b=>s.isbn?!!b.author:searchRank(b,s)===0);
    if(!s.identifier&&!strong){
-    const alternatives=s.sources.filter(p=>!p.failed&&!p.feed).map(p=>({name:p.name,alternate:true,offset:0,done:false,failed:false}));
+    // Open Library's ISBN book endpoint can fail while edition search still
+    // works. Both requests use fetchJSON's shared Retry-After protection.
+    const alternatives=s.sources.filter(p=>!p.feed&&(!p.failed||(s.isbn&&p.name==='openlibrary'))).map(p=>({name:p.name,alternate:true,offset:0,done:false,failed:false}));
     if(!s.sources.some(p=>p.feed))alternatives.push({name:'supplemental',offset:0,done:false,failed:false});
     if(s.isbn)alternatives.push({name:'crossref',offset:0,done:false,failed:false});
     s.sources.push(...alternatives);
@@ -7662,6 +7666,8 @@ async function researchHealthBook(b){
  const query={q:isbn||title,mode:isbn?'isbn':'title-author',title,author,isbn};
  const identityMatch=x=>isbn?validISBN(cleanISBN(x.isbn||''))&&normISBN(x.isbn)===isbn:cleanSearchText(x.title)===cleanSearchText(title)&&cleanSearchText(x.author)===cleanSearchText(author);
  const results=await Promise.allSettled([ttcCatalogLookup(isbn||title,query.mode,author,isbn),fetchSearchSource(query,{name:'google',offset:0}),fetchSearchSource(query,{name:'openlibrary',offset:0})]);
+ if(isbn&&results[2].status==='rejected'&&!results[0].value?.some(x=>identityMatch(x.book))&&!results[1].value?.rows.some(identityMatch))
+  results[2]=(await Promise.allSettled([fetchSearchSource(query,{name:'openlibrary',alternate:true,offset:0})]))[0];
  const hits=results.flatMap((p,i)=>p.status==='fulfilled'?(i===0?p.value.map(x=>({book:x.book,source:'TTC Catalog'})):p.value.rows.map(book=>({book,source:i===1?'Google Books':'Open Library'}))):[]).filter(x=>identityMatch(x.book));
  const fields=['title','author','publisher','published','pages','series','volume','boxedSet','genre','language','edition','format'];
  const editionKeys=['publisher','published','format','edition'],editionHits=isbn?hits:hits.filter(hit=>{const x=hit.book,knownKeys=editionKeys.filter(k=>String(b[k]||'').trim());return knownKeys.length>=2&&knownKeys.every(k=>String(x[k]||'').trim()&&cleanSearchText(x[k])===cleanSearchText(b[k]))});const values={},sources={};for(const k of fields){

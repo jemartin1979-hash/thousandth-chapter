@@ -161,6 +161,37 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),{chromium}=requ
   return (await crossrefEdition(testISBN)).rows.map(b=>b.title);
  });
  assert.deepEqual(crossref,['Pride and Prejudice']);
+ const recovery=await page.evaluate(async()=>{
+  const edition={key:'/books/OL123M',title:book.title,isbn:['0141439513']};
+  const work={author_name:[book.author],editions:{docs:[
+   {...edition,key:'/books/OL124M',title:'Wrong edition',isbn:['9780980200447']},edition
+  ]}};
+  let attempts=[],limited=false;
+  window.fetch=async u=>{
+   const url=new URL(u);
+   if(url.hostname==='openlibrary.org'){
+    attempts.push([url.pathname,url.searchParams.get('isbn')]);
+    if(url.pathname==='/api/books')return {ok:false,status:limited?429:404};
+    if(url.pathname==='/search.json')return {ok:true,json:async()=>({numFound:1,docs:[work]})};
+   }
+   if(url.hostname==='api.crossref.org')return {ok:true,json:async()=>({message:{items:[]}})};
+   return {ok:true,json:async()=>({feed:{'openSearch$totalResults':{$t:'0'},entry:[]}})};
+  };
+  catalogRetryAt.clear();cloudBase={books:[],settings};books=[];
+  sharedLookupCandidates=ttcCatalogLookup=async()=>[];
+  tab='add';add();await lookup(testISBN,'isbn');
+  const matches=activeBookSearch.results.map(b=>[b.title,b.isbn]);
+  const first=attempts;attempts=[];
+  const prefill=await sharedBookPrefill({book:{isbn:testISBN,title:book.title},source:{}});
+  const shared=attempts;attempts=[];
+  const evidence=await researchHealthBook({isbn:testISBN,title:book.title,format:'Paperback'});
+  const metadata=attempts;attempts=[];
+  limited=true;await lookup(testISBN,'isbn');
+  return {matches,first,shared,author:prefill.author,metadata,verifiedAuthor:evidence?.values?.author,limited:attempts};
+ });
+ const paths=[['/api/books',null],['/search.json','9780141439518']];
+ assert.deepEqual(recovery,{matches:[['Pride and Prejudice','9780141439518']],first:paths,shared:paths,
+  author:'Jane Austen',metadata:paths,verifiedAuthor:'Jane Austen',limited:[paths[0]]});
  assert.deepEqual(errors,[]);
  console.log('PASS catalog fallback, single and rapid save races, stale ISBN, automatic matching, private fields and account isolation');
  }finally{await browser.close()}

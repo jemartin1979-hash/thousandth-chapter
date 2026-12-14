@@ -55,9 +55,14 @@ for(const engine of [chromium,webkit]){
  const checkEditorSpacing=async()=>{
   await field('price').focus();
   for(const [name,heading] of [['price','Reading Journal'],['quotes','Reading History']]){
-   const box=await field(name).boundingBox();
-   const title=await form.getByRole('heading',{name:heading,exact:true}).boundingBox();
-   assert.ok(title.y-(box.y+box.height)>=11,heading+' must be separated from the preceding field');
+   // WebKit may scroll a focused field between separate boundingBox calls.
+   const title=form.getByRole('heading',{name:heading,exact:true});
+   assert(await title.isVisible()&&await field(name).isVisible());
+   const gap=await title.evaluate((el,key)=>{
+    const input=el.closest('form').elements.namedItem(key);
+    return el.getBoundingClientRect().top-input.getBoundingClientRect().bottom;
+   },name);
+   assert.ok(gap>=11,heading+' must be separated from the preceding field, got '+gap+'px');
   }
   for(const selector of ['#f-title','#f-isbn','[name=format]','#book-price','#started','#finished','[name=notes]']){
    const metrics=await form.locator(selector).evaluate(el=>{

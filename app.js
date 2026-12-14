@@ -7218,6 +7218,20 @@ function profileAppearancePanel(){
  }
  get('slider-section').onchange=e=>{draft.bookSliderDisplay=e.target.value;update()};
  get('tiles').onclick=()=>openOptions('tiles');get('rows').onclick=()=>openOptions('rows');
+ // Some system fonts are wider even at the same font size. Keep the full
+ // labels on one line and leave the width control and row height untouched.
+ const goalLabels=d.querySelector('.home-goal-options');
+ function fitGoalLabels(){
+  if(!goalLabels.clientWidth)return;
+  const spans=[...goalLabels.querySelectorAll('.check span')];
+  const fit=Math.min(1,...spans.map(el=>el.clientWidth/Math.max(1,el.scrollWidth)));
+  for(const el of spans)el.style.transform=fit<1?'scaleX('+fit+')':'';
+ }
+ if(typeof ResizeObserver==='function'){
+  const observer=new ResizeObserver(()=>{if(d.isConnected)fitGoalLabels();else observer.disconnect()});
+  observer.observe(goalLabels)
+ }
+ fitGoalLabels();
  const connectionPromise=connectionCall({action:'list'},owner).then(data=>{if(validOwner()){connections=data.connections.filter(c=>c.direction==='incoming'&&c.status==='accepted');connectionState='ready'}}).catch(()=>{connectionState='error'});
  fill();
 }

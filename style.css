@@ -705,7 +705,7 @@ button.insurance-book{display:flex;width:100%;justify-content:space-between;alig
 :is(#bookform,[data-contributor-form]) :is(input,select,textarea):not([type=checkbox],[type=radio],[type=file],[type=range],[type=hidden],.duration-step input){
  min-height:40px;padding-block:7px
 }
-#bookform textarea:not([hidden]){display:block}
+#bookform textarea:not([hidden]),#bookform #book-price:not([hidden]){display:block}
 #bookform .book-optional-fields>h3{margin-top:12px!important}
 .book-optional-fields .personal-rating-label{text-align:center;display:block;width:100%}
 .book-optional-fields #rating{justify-content:center}
@@ -1328,7 +1328,7 @@ html[style*="color-scheme: dark"] .ttc-metadata-review .ttc-metadata-identity bu
 .profile-appearance-editor .customize-home .check input[type=checkbox]{flex:0 0 18px;width:18px;height:18px;margin:0;accent-color:var(--green)}
 .customize-home .home-goals{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:6px;container-type:inline-size}
 .customize-home .home-goal-options{display:grid;grid-template-rows:1fr 1fr;min-width:0}
-.customize-home .home-goal-options span{white-space:nowrap}
+.customize-home .home-goal-options span{white-space:nowrap;min-width:0;transform-origin:left center}
 .profile-appearance-editor .customize-home .goal-size{display:grid;grid-template-rows:1fr 28px 1fr;justify-items:center;align-items:center;justify-self:end;align-self:center;width:76px;gap:0;margin:0;white-space:nowrap;font-size:.8rem;line-height:1.2;font-weight:600}
 .customize-home .width-track{display:flex;justify-content:space-between;width:100%;font-size:.76rem}
 .profile-appearance-editor .customize-home .goal-size input[type=range]{width:100%;min-width:0;min-height:0;height:28px;accent-color:var(--green);padding:0;margin:0;border:0;background:transparent}

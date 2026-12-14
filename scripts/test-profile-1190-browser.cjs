@@ -51,16 +51,22 @@ async function check(browser,platform){
  assert(await save.isDisabled());
  for(const width of [320,360,390,430,768]){
   await page.setViewportSize({width,height:720});
-  const [a,b,c]=await Promise.all(['[data-physical]','[data-reading]','.goal-size'].map(s=>editor.locator(s).boundingBox()));
+  // Wait for responsive fonts and ResizeObserver, then measure a single frame.
+  const {a,b,c,track,labels,pitch,overflow}=await editor.locator('.customize-home').evaluate(async root=>{
+   await document.fonts.ready;
+   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+   const rect=selector=>root.querySelector(selector).getBoundingClientRect().toJSON();
+   const labels=Array.from(root.querySelectorAll('.home-goal-options span'),el=>{
+    const text=document.createRange();text.selectNodeContents(el);
+    const boxes=Array.from(text.getClientRects()).filter(r=>r.width>0);
+    return {lines:new Set(boxes.map(r=>Math.round(r.y))).size,right:text.getBoundingClientRect().right}
+   });
+   return {a:rect('[data-physical]'),b:rect('[data-reading]'),c:rect('.goal-size'),track:rect('[data-goals-width]'),
+           labels,pitch:rect(':scope > label.check').height,overflow:root.scrollWidth-root.clientWidth};
+  });
   assert(c.x>a.x&&c.x+c.width<=width&&Math.abs((a.y+a.height/2+b.y+b.height/2)/2-(c.y+c.height/2))<2);
-  assert(await editor.locator('.customize-home').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
-  const goals=editor.locator('.home-goals'),track=await goals.locator('[data-goals-width]').boundingBox();
-  const labels=await goals.locator('.home-goal-options span').evaluateAll(nodes=>nodes.map(el=>{
-   const text=document.createRange();text.selectNodeContents(el);
-   return {lines:text.getClientRects().length,right:text.getBoundingClientRect().right}
-  }));
-  assert(labels.every(label=>label.lines===1&&label.right+3<=c.x),'Both goal labels fit beside the selector at '+width);
-  const pitch=await editor.locator('.customize-home > label.check').first().evaluate(el=>el.getBoundingClientRect().height);
+  assert(overflow<=1);
+  assert(labels.every(label=>label.lines===1&&label.right+3<=c.x),'Both goal labels must fit beside the selector at '+width+' '+JSON.stringify({labels,c}));
   assert(Math.abs(b.y-a.y-pitch)<1,'The two goal rows keep normal checkbox spacing');
   assert(Math.abs(track.y+track.height/2-(a.y+a.height/2+b.y+b.height/2)/2)<1,'Width slider is centered between both checkboxes');
  }

@@ -1692,7 +1692,30 @@ function add(){
   query.addEventListener('input',()=>{if(mode.value==='isbn'&&!query.dataset.scannedIsbn){mode.value='auto';mode.onchange?.()}});
   $('.add-book-actions button:last-child').remove();
  }
- const isbnIndicator=$('#queryISBNStatus');function updateQueryISBN(){const enabled=mode.value==='isbn',valid=/^[0-9Xx\s-]+$/.test(query.value)&&validISBN(cleanISBN(query.value));isbnIndicator.hidden=!enabled;query.classList.toggle('isbn-query-active',enabled);isbnIndicator.textContent=valid?'✓':'✕';isbnIndicator.classList.toggle('isbn-valid',valid);isbnIndicator.setAttribute('aria-label',valid?'Valid ISBN':'Incomplete or invalid ISBN')}query.addEventListener('input',updateQueryISBN);updateQueryISBN();for(const field of [query,author])field.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing){event.preventDefault();field.blur();$('#lookup').requestSubmit()}});mode.onchange=()=>{const both=mode.value==='title-author';author.hidden=!both;author.required=both;query.placeholder=both?'Book title':freeMobile()?(mode.value==='isbn'?'Scanned ISBN':'Title or author'):'ISBN, title, author, ASIN or link';updateQueryISBN()};$('#lookup').onsubmit=e=>{e.preventDefault();if(document.activeElement===query||document.activeElement===author)document.activeElement.blur();lookup(query.value,mode.value,author.hidden?'':author.value,query.dataset.scannedIsbn)};
+ const isbnIndicator=$('#queryISBNStatus');
+ function updateQueryISBN(){
+  const id=searchIdentifier(query.value.trim(),mode.value);
+  const asin=mode.value==='asin'||mode.value==='auto'&&id?.field==='amazon'&&!freeMobile();
+  const enabled=mode.value==='isbn'||asin;
+  isbnIndicator.hidden=!enabled;
+  query.classList.toggle('isbn-query-active',enabled);
+  isbnIndicator.classList.remove('isbn-valid');
+  isbnIndicator.removeAttribute('aria-label');
+  if(asin){
+   const code=id?.field==='amazon'?id.value:query.value;
+   const search=activeBookSearch;
+   const match=search?.out===$('#lookupResults')&&searchCurrent(search)&&search.identifier?.field==='amazon'&&
+    search.results.find(b=>b.asin===id?.value&&asinState(b)==='verified');
+   isbnIndicator.innerHTML=asinMark(asinState(match||{asin:code}));
+   return;
+  }
+  const valid=/^[0-9Xx\s-]+$/.test(query.value)&&validISBN(cleanISBN(query.value));
+  isbnIndicator.textContent=valid?'✓':'✕';
+  isbnIndicator.classList.toggle('isbn-valid',valid);
+  isbnIndicator.setAttribute('aria-label',valid?'Valid ISBN':'Incomplete or invalid ISBN');
+ }
+ $('#lookupResults').addEventListener('asinchange',updateQueryISBN);
+ query.addEventListener('input',updateQueryISBN);updateQueryISBN();for(const field of [query,author])field.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing){event.preventDefault();field.blur();$('#lookup').requestSubmit()}});mode.onchange=()=>{const both=mode.value==='title-author';author.hidden=!both;author.required=both;query.placeholder=both?'Book title':freeMobile()?(mode.value==='isbn'?'Scanned ISBN':'Title or author'):'ISBN, title, author, ASIN or link';updateQueryISBN()};$('#lookup').onsubmit=e=>{e.preventDefault();if(document.activeElement===query||document.activeElement===author)document.activeElement.blur();lookup(query.value,mode.value,author.hidden?'':author.value,query.dataset.scannedIsbn)};
 rapidSummary();mountBookScanner()}
 function cleanISBN(s){return String(s).replace(/[^0-9X]/gi,'').toUpperCase()}
 function validISBN(s){if(/^97[89]\d{10}$/.test(s))return [...s].reduce((a,c,i)=>a+Number(c)*(i%2?3:1),0)%10===0;if(/^\d{9}[\dX]$/.test(s))return [...s].reduce((a,c,i)=>a+(c==='X'?10:Number(c))*(10-i),0)%11===0;return false}
@@ -2015,6 +2038,29 @@ function googleBook(x){const v=x.volumeInfo||{};return {title:v.title||'',author
 function openLibraryBook(v,isbn){if(isbn)return {title:v.title,author:(v.authors||[]).map(a=>a.name).join(', '),isbn,publisher:(v.publishers||[]).map(a=>a.name).join(', '),published:v.publish_date||'',pages:v.number_of_pages||'',series:Array.isArray(v.series)?v.series.map(x=>typeof x==='string'?x:x.name||'').join(', '):typeof v.series==='string'?v.series:'',description:typeof v.notes==='string'?v.notes:'',genre:(v.subjects||[]).slice(0,3).map(a=>a.name).join(', '),cover:catalogCoverURL(v.cover?.large||v.cover?.medium||v.cover?.small)};
  return {title:v.title,author:(v.author_name||[]).join(', '),published:v.first_publish_year||'',genre:(v.subject||[]).slice(0,5).join(', '),language:v.language?.includes('eng')?'English':v.language?.[0]||'',publisher:(v.publisher||[]).length===1?v.publisher[0]:'',cover:v.cover_i?'https://covers.openlibrary.org/b/id/'+v.cover_i+'-M.jpg':'',isbn:'',pages:v.number_of_pages_median||''};
 }
+// Shape alone cannot verify an ASIN. Keep the exact identifier confirmation from
+// verifiedEdition with the selected edition. Personal notes and ratings are unrelated.
+function asinState(book){
+ const raw=String(book?.asin??'').trim();
+ if(!raw)return '';
+ if(!/^[a-z0-9]{10}$/i.test(raw))return 'invalid';
+ const proof=book.asinEdition;
+ const comparable=value=>String(value||'').trim().replace(/\s+/g,' ').toLowerCase();
+ if(!proof||proof.asin!==raw.toUpperCase()||!/^\/books\/OL\d+M$/.test(proof.key)||(book.editionKey&&proof.key!==book.editionKey)||
+    !comparable(proof.title)||comparable(proof.title)!==comparable(book.title)||
+    !comparable(proof.author)||comparable(proof.author)!==comparable(book.author)||!proof.format||proof.format!==book.format)return 'unverified';
+ return 'verified';
+}
+function asinMark(state,decorative=false){
+ if(!state)return '';
+ const [glyph,label]={
+  verified:['✓','Verified ASIN in Open Library'],
+  unverified:['?','Unverified ASIN. Format accepted, edition unconfirmed.'],
+  invalid:['✕','Invalid ASIN. Enter 10 letters or digits.']
+ }[state];
+ const attributes=decorative?'aria-hidden="true"':'role="img" aria-label="'+label+'" title="'+label+'"';
+ return '<span class="asin-mark asin-'+state+'" '+attributes+'>'+glyph+'</span>';
+}
 function searchIdentifier(input,mode) {
  if(mode!=='auto'&&mode!=='asin')return null;
  if(/^(?:https?:\/\/|www\.|(?:goodreads\.com|amazon\.[a-z.]+)\/)/i.test(input)){
@@ -2049,12 +2095,16 @@ function verifiedEdition(details,id,expectedKey,work){
  const formats={'hardcover':'Hardcover','hardback':'Hardcover','paperback':'Paperback','mass market paperback':'Mass market paperback'};
  const cover=details.covers?.find?.(v=>Number.isSafeInteger(v)&&v>0);
  const asin=details.identifiers.amazon?.find?.(v=>typeof v==='string'&&/^[a-z0-9]{10}$/i.test(v));
- return {title:details.title,author,isbn:isbn?cleanISBN(isbn):'',
+ const book={title:details.title,author,isbn:isbn?cleanISBN(isbn):'',
   asin:id.field==='amazon'?id.value:asin?.toUpperCase()||'',publisher:names(details.publishers),published:details.publish_date||'',
   pages:details.number_of_pages||'',series:typeof details.series==='string'?details.series:names(details.series),genre:names(details.subjects?.slice?.(0,5)),
   description:typeof details.description==='string'?details.description:details.description?.value||'',
   language:language==='eng'?'English':language,format:formats[format]||(/kindle/.test(format)?'Kindle eBook':/audio/.test(format)?'Audiobook':/ebook|e-book|electronic resource/.test(format)?'eBook':''),
   cover:cover?'https://covers.openlibrary.org/b/id/'+cover+'-M.jpg':'',editionKey:expectedKey};
+ if(id.field==='amazon'&&book.format){
+  book.asinEdition={key:expectedKey,asin:book.asin,title:book.title,author:book.author,format:book.format};
+ }
+ return book;
 }
 async function fetchIdentifierEditions(identifier,offset){
  // Search finds works. The matching edition subquery identifies the edition records to verify.
@@ -2414,6 +2464,7 @@ function reviewSingleScan(s){
  else quickReview(s.results[0],true);
 }
 function renderSearchPage(s){
+ if(s.identifier?.field==='amazon'&&s.out.dispatchEvent)s.out.dispatchEvent(new Event('asinchange'));
  const {out,q,mode,isbn,results,page}=s,start=(page-1)*SEARCH_PAGE_SIZE,visible=results.slice(start,start+SEARCH_PAGE_SIZE),pages=Math.max(1,Math.ceil(results.length/SEARCH_PAGE_SIZE)),more=searchHasMore(s),failed=s.sources.some(p=>p.failed);
  const allFailed=s.sources.every(p=>p.failed);
  const incomplete=failed&&!results.some(b=>isbn?normISBN(b.isbn||'')===isbn&&b.title&&b.author:searchRank(b,s)===0);
@@ -3304,7 +3355,7 @@ function bindBookFormat(form,book){
  const totalBox=form.querySelector('[data-time="duration"]');
  const durationLabel=totalBox.previousElementSibling;
  // Keep length and progress below the entire identifier block in both layouts.
- form.elements.asin.after(pages.previousElementSibling,pages,current.previousElementSibling,current,
+ form.elements.asin.closest('.asin-wrap').after(pages.previousElementSibling,pages,current.previousElementSibling,current,
   durationLabel,totalBox,narrator.previousElementSibling,narrator);
  narrator.insertAdjacentHTML('afterend',listeningFields());
  const total=bindTimeFields(totalBox,()=>position.refresh());
@@ -3691,6 +3742,44 @@ function validBookIdentifier(b){
 function editionAuditApplies(b){
  return !!String(b.edition??'').trim()||(hasBookFormat(b)&&media(b)!=='audio');
 }
+// No network on page load or while typing. Only a changed ASIN can trigger
+// a lookup on blur. Send the identifier alone and compare edition details locally.
+function bindAsinIndicator(form,book){
+ const {asin,title,author,format}=form.elements;
+ const wrap=asin.closest('.asin-wrap'),mark=wrap.querySelector('[role=status]');
+ let proofs=book.asinEdition?[book.asinEdition]:[],last='',edited=false;
+ const current=()=>({title:title.value,author:author.value,format:format.value,asin:asin.value,editionKey:book.editionKey});
+ const proofFor=copy=>proofs.find(asinEdition=>asinState({...copy,asinEdition})==='verified');
+ function update(){
+  const copy=current(),visible=supportsASIN(copy);
+  wrap.hidden=!visible;
+  const state=visible?asinState({...copy,asinEdition:proofFor(copy)}):'';
+  if(mark.dataset.state!==state){mark.dataset.state=state;mark.innerHTML=asinMark(state)}
+  asin.setAttribute('aria-invalid',String(state==='invalid'));
+ }
+ async function check(){
+  const code=asin.value.trim().toUpperCase();
+  if(!edited||last===code||!validASIN(code)||asin.disabled||freeMobile()||navigator.onLine===false||proofFor(current()))return;
+  last=code;
+  try{
+   const result=await fetchIdentifierEditions({field:'amazon',value:code},0);
+   if(!form.isConnected||!modal.open||last!==code||asin.value.trim().toUpperCase()!==code)return;
+   proofs=[book.asinEdition,...result.rows.map(x=>x.asinEdition)].filter(Boolean);
+   update();
+  }catch{if(last===code)last=''}
+ }
+ asin.addEventListener('input',()=>{edited=true;last=''});
+ for(const field of [asin,title,author,format]){
+  field.addEventListener('input',update);field.addEventListener('change',update);
+ }
+ asin.addEventListener('blur',check);update();
+ return next=>{
+  if(!supportsASIN(next))return;
+  if(validASIN(next.asin))next.asin=next.asin.trim().toUpperCase();
+  const proof=proofFor(next);
+  if(proof)next.asinEdition=proof;else delete next.asinEdition;
+ };
+}
 function bindISBNIndicator(field){
  if(!field||field.closest('.isbn-input-wrap'))return;
  const wrap=document.createElement('div');wrap.className='isbn-input-wrap';field.before(wrap);wrap.append(field);
@@ -3711,7 +3800,7 @@ ${fields.filter(([k])=>['title','author'].includes(k)).map(([k,l])=>`<label for=
 <label for="f-format">Format</label><select id="f-format" name="format">${['','Hardcover','Paperback','Mass market paperback','Other','eBook','Kindle eBook','Audiobook'].map(v=>`<option ${b.format===v?'selected':''}>${v}</option>`).join('')}</select>
 <label for="f-isbn">ISBN</label><input id="f-isbn" name="isbn" type="text" value="${esc(b.isbn)}">
 <label class="check ttc-no-isbn"><input type="checkbox" name="noISBN"> This Edition Does Not Have An ISBN</label>
-<label for="f-asin" hidden>ASIN</label><input id="f-asin" name="asin" type="text" autocapitalize="characters" spellcheck="false" value="${esc(b.asin)}" hidden disabled>
+<label for="f-asin" hidden>ASIN</label><div class="asin-wrap" hidden><input id="f-asin" name="asin" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="asinStatus" value="${esc(b.asin)}" hidden disabled><span id="asinStatus" role="status" aria-live="polite"></span></div>
 </div></section><section class="card book-optional-fields"><label class="personal-rating-label">Personal Rating: <strong class="personal-rating-number" id="personalRatingValue" aria-live="polite"></strong></label><div class="row" id="rating"></div><div class="personal-rating-footer"><button type="button" class="secondary" id="clearPersonalRating" data-destructive-action>Clear Rating</button></div><label>Reading Status</label><select name="status">${['Not started','Reading','Finished','Did not finish'].map(v=>`<option ${b.status===v?'selected':''}>${v}</option>`).join('')}</select><label>My Thoughts And Feelings</label><textarea name="notes" rows="5">${esc(b.notes)}</textarea><div id="borrowedWrap" hidden><label>Borrowed From (optional)</label><input name="borrowedSource" placeholder="Library, friend, Kindle+…" value="${esc(currentReadingService(b.borrowedSource))}"><label for="borrowedDueDate">Return Due Date (optional)</label><input type="date" id="borrowedDueDate" name="returnDueDate" value="${esc(b.returnDueDate)}"></div>${fields.filter(([k])=>!['title','author','isbn'].includes(k)).map(([k,l,t])=>`<label for="f-${k}">${l}</label><input id="f-${k}" name="${k}" type="${t||'text'}" ${k==='title'?'required':''} ${t==='number'?'min="0" step="'+(k==='price'?'0.01':'1')+'"':''} value="${esc(b[k])}">`).join('')}<label for="book-price">Purchase Price ($)</label><input id="book-price" name="price" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(b.price)}"><section id="digitalBookFields" hidden><label>Digital Platform</label><input name="digitalPlatform" placeholder="Kindle, Audible, etc." value="${esc(currentReadingService(b.digitalPlatform))}"><label>Narrator</label><input name="narrator" value="${esc(b.narrator)}"><label>Audiobook Duration</label>${durationInputs(b.durationMinutes)}</section>${[['signed','Signed by author'],['firstEdition','First edition'],['arc','Advance Reader Copy (ARC)']].map(([k,l])=>`<label class="check"><input type="checkbox" name="${k}" ${b[k]?'checked':''}>${l}</label>`).join('')}<section id="signatureDetails" class="card" ${b.signed?'':'hidden'}><h3>Signed Copy Details</h3><label>Signature Type</label><select name="signatureType">${['','Personally signed','Personalized inscription','Signed edition','Signed bookplate','Multiple author signatures'].map(v=>`<option ${b.signatureType===v?'selected':''}>${v}</option>`).join('')}</select><label>Signed by</label><input name="signedBy" value="${esc(b.signedBy)}" placeholder="Author name"><label>Date signed (optional)</label><input type="date" name="signedDate" value="${esc(b.signedDate)}"><label>Signing Event or Location</label><input name="signingEvent" value="${esc(b.signingEvent)}"><label>Inscription or Memories</label><textarea name="signatureNotes" rows="3">${esc(b.signatureNotes)}</textarea><label>Photograph of Signed Page</label><div id="signaturePreview">${signaturePhotoImage(signaturePhoto)}</div><button type="button" id="signatureCamera" class="primary action-button" aria-label="Take Signature Photo">Take Signature Photo</button><input id="signatureCameraFile" type="file" accept="image/*" capture="environment" hidden><label for="signatureFile">Choose Existing Signature Image</label><input id="signatureFile" type="file" accept="image/*"><button type="button" class="secondary" id="removeSignature" data-destructive-action>Remove Signature Photo</button></section><h3>Reading Journal</h3><div id="readDateWrap" class="reading-date-row"><div><label for="started">Date Started</label><input id="started" type="date"></div><div><label for="finished">Date Finished</label><input id="finished" type="date"></div></div><div class="reading-session-action"><button type="button" class="secondary" id="addReading" data-confirm-action disabled>Enter Reading Session</button></div><label>Current Page</label><input name="currentPage" type="number" min="0" value="${esc(b.currentPage)}"><label>Favorite Quotes</label><textarea name="quotes" rows="3">${esc(b.quotes)}</textarea><h3>Reading History</h3><div id="readingHistory"></div><section class="card"><h3>Optional Valuation</h3><p class="muted">Enter USD amounts only when known. Physical copies count toward insurance totals.</p>${b.retailSource?`<p class="muted">Suggested retail price: ${esc(b.retailSource)} · ${esc(b.retailDate)}. Verify the format and price before saving.</p>`:""}${[['retailValue','Original retail price'],['marketValue','Estimated market value'],['replacementValue','Estimated replacement cost']].map(([k,l])=>`<label for="book-${k}">${l} ($)</label><input id="book-${k}" name="${k}" type="number" min="0" step="0.01" value="${esc(b[k])}">`).join('')}<button type="button" class="secondary" id="getReplacementQuote" aria-describedby="replacementShippingBasis">Get Estimated Replacement Value</button><small id="replacementShippingBasis">Current book price plus US standard shipping, before tax.</small><p id="replacementQuoteStatus" role="status" aria-live="polite"></p><button type="button" class="secondary" id="applyReplacementQuote" data-confirm-action hidden></button><label>Valuation Source</label><select name="valuationSource">${['','Personal estimate','Publisher retail price','Comparable online sale','Professional appraisal','Purchase receipt'].map(v=>`<option ${b.valuationSource===v?'selected':''}>${v}</option>`).join('')}</select><label>Valuation Date</label><input type="date" name="valuationDate" value="${esc(b.valuationDate)}"><label>Valuation Notes / Evidence Links</label><textarea name="valuationNotes" rows="3">${esc(b.valuationNotes)}</textarea><h4>Private Supporting Records</h4><p class="muted">Keep receipts, appraisals and collectible-edition evidence with this book.</p><button type="button" class="secondary" data-insurance-edit>Manage Supporting Records</button><p data-insurance-count></p>${insuranceHistoryHtml(b)}</section></section></form>`;bookDialogLayout();const form=$('#bookform');let dirty=false,saveAndCloseRequested=false,bookBaseline=null;bindPublicationDate(form);bindISBNIndicator(form.elements.isbn);const seriesInput=form.elements.series;if(seriesInput){seriesInput.setAttribute('list','book-series-names');seriesInput.insertAdjacentHTML('afterend','<datalist id="book-series-names">'+setNameOptions('series')+'</datalist><label for="book-boxed-set">Boxed Set</label><input id="book-boxed-set" name="boxedSet" list="book-boxed-set-names" value="'+esc(linkedSets(existing?.id,'box')[0]?.name||b.boxedSet||'')+'"><datalist id="book-boxed-set-names">'+setNameOptions('box')+'</datalist>');if(linkedSets(existing?.id,'series')[0])seriesInput.value=linkedSets(existing?.id,'series')[0].name}for(const k of ['author','publisher','series','boxedSet','volume','edition'])form.elements[k]?.setAttribute('autocapitalize','words');if(limited){
  form.querySelector('[data-insurance-edit]').closest('section').remove();
  form.querySelector('#signatureDetails').remove();
@@ -3763,6 +3852,7 @@ function addGenre(g){if(String(g||'').includes(',')){for(const part of String(g)
 function genreMenu(){const q=genreInput.value.trim().toLowerCase(),matches=[...new Map([...choices,...selectedGenres].map(g=>[g.toLowerCase(),g])).values()].filter(g=>g.toLowerCase().includes(q));const scroll=genreRows.scrollTop;genreRows.replaceChildren();genreCount.textContent=selectedGenres.length+' Selected';for(const g of matches){const checked=selectedGenres.some(x=>x.toLowerCase()===g.toLowerCase()),button=document.createElement('button');button.type='button';button.className='secondary genre-menu-option';button.setAttribute('role','checkbox');button.setAttribute('aria-checked',String(checked));const mark=document.createElement('span');mark.className='genre-menu-check';mark.textContent=checked?'✓':'□';mark.setAttribute('aria-hidden','true');button.append(mark,document.createTextNode(g));button.onclick=()=>{if(checked){selectedGenres=selectedGenres.filter(x=>x.toLowerCase()!==g.toLowerCase());dirty=true;(typeof refreshBookSave==='function'&&queueMicrotask(refreshBookSave));drawGenres();genreMenu()}else addGenre(g)};genreRows.append(button)}if(q&&!matches.some(g=>g.toLowerCase()===q)){const add=document.createElement('button');add.type='button';add.textContent='Add “'+genreInput.value.trim()+'”';add.onclick=()=>addGenre(genreInput.value);genreRows.append(add)}genreRows.scrollTop=scroll;list.hidden=false}
 actions.querySelector('[data-genre-browse]').onclick=()=>{if(!list.hidden){list.hidden=true;return}genreInput.value='';genreMenu()};actions.querySelector('[data-genre-add]').onclick=()=>addGenre(genreInput.value);
 function dismissGenre(e){if(!list.isConnected){modal.removeEventListener('pointerdown',dismissGenre,true);return}if(!list.contains(e.target)&&!actions.contains(e.target)&&!tags.contains(e.target)&&e.target!==genreInput)list.hidden=true}modal.addEventListener('pointerdown',dismissGenre,true);modal.addEventListener('close',()=>modal.removeEventListener('pointerdown',dismissGenre,true),{once:true});genreInput.addEventListener('focus',genreMenu);genreInput.addEventListener('click',genreMenu);genreInput.addEventListener('input',genreMenu);genreInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addGenre(genreInput.value)}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();list.hidden=true}else if(e.key==='ArrowDown'&&!list.hidden){e.preventDefault();genreRows.querySelector('button')?.focus()}});drawGenres();
+const collectAsin=bindAsinIndicator(form,b);
 const collectBookFormat=bindBookFormat(form,b);
 let frame=b.catalogCoverFrame||null, allowAutomaticCover=!existing&&(catalog||!currentCover);
 if(!existing&&b.isbn){const setBtn=document.createElement('button');setBtn.type='button';setBtn.className='secondary';setBtn.textContent='This is a boxed set';setBtn.onclick=()=>{if(confirm('Open a collection checklist instead of saving this as a single book?'))editSeriesSet('',{isbn:b.isbn,title:form.elements.title.value||b.title})};modal.querySelector('.book-scroll')?.prepend(setBtn)}
@@ -3950,7 +4040,7 @@ form.onsubmit=async e=>{
  }else if(canValueCopy(next)){
   try{next.insuranceDocuments=getInsuranceDocuments();recordInsuranceValuation(existing?b:null,next);validateInsuranceDocuments(next.insuranceDocuments,next);}catch(e){return alert(e.message);}
  }
- formatSpecificBook(next);applyOwnership(next,existing);
+ collectAsin(next);formatSpecificBook(next);applyOwnership(next,existing);
  if(limited)keepPremiumBookFields(next,existing);
  if(!existing&&b.matchingLinks&&normISBN(next.isbn||'')!==normISBN(b.isbn||''))delete next.matchingLinks;
  // Keep a stable edition link when a reader changes the title, genre or
@@ -4324,7 +4414,7 @@ const transferFields=[
  'borrowedSource','returnDueDate','returnDueZone','genre','genres','publisher','published',
  'pages','series','volume','edition','language','acquired','condition','signed','firstEdition',
  'arc','cover','coverX','coverY','coverZoom','catalogCoverFrame','shelf','price',
- 'currentPage','status','rating','readings','quotes','notes','digitalPlatform','asin','narrator','durationMinutes','listeningMinutes','listeningPercent'
+ 'currentPage','status','rating','readings','quotes','notes','digitalPlatform','asin','asinEdition','narrator','durationMinutes','listeningMinutes','listeningPercent'
 ];
 function transferBook(local,remote,keys){
  const next=remote?clone(remote):{id:local.id,added:local.added||new Date().toISOString()};

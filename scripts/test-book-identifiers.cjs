@@ -44,6 +44,14 @@ async function lookup(query,mode='auto'){called=[];chosen=null;await ctx.lookup(
  for(const q of ['b00ufwtmuc','https://www.amazon.com/title/dp/B00UFWTMUC/ref=abc?tag=private','amazon.de/gp/product/B00UFWTMUC']){
   await lookup(q);assert.equal(state().results.length,1);
   const b=state().results[0];assert.equal(b.title,kindle.title);assert.equal(b.asin,'B00UFWTMUC');assert.equal(b.publisher,'Orbit');assert.equal(b.author,'N. K. Jemisin');assert.equal(b.isbn,'9780356504889');
+  assert.equal(ctx.asinState(b),'verified');
+  assert.equal(ctx.asinState({...b,asin:'B00UFWTMU1'}),'unverified');
+  assert.equal(ctx.asinState({...b,format:'Audiobook'}),'unverified');
+  assert.equal(ctx.asinState({...b,asin:'B00UFWTMU'}),'invalid');
+  assert.equal(ctx.asinState({...b,asin:'B00UFWTMU-'}),'invalid');
+  assert.equal(ctx.asinState({...b,asin:'',asinEdition:undefined}),'');
+  assert.equal(ctx.asinState({...b,notes:'my notes'}),'verified');
+  assert.equal(ctx.asinState({asin:b.asin,editionKey:b.editionKey}),'unverified');
   assert.equal(b.pages,464);assert.equal(b.cover,'https://covers.openlibrary.org/b/id/9158524-M.jpg');assert.equal(b.series,'The Broken Earth: Book One');assert.equal(b.format,'Kindle eBook');assert.equal(called.length,2);
   assert.ok(called.every(u=>!u.href.includes('private')));page.children.find(el=>el.className==='book').onclick();assert.equal(chosen.editionKey,kindle.key);
  }

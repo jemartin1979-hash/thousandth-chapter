@@ -79,7 +79,7 @@ for(const engine of [chromium,webkit]){
    const f=el.elements;
    return f.format.nextElementSibling.htmlFor==='f-isbn'&&
     f.noISBN.closest('label').nextElementSibling.htmlFor==='f-asin'&&
-    f.asin.previousElementSibling.htmlFor==='f-asin'&&
+    f.asin.closest('.asin-wrap').previousElementSibling.htmlFor==='f-asin'&&
     !el.querySelector('input[name="priority"]')&&!el.querySelector('select[name="priority"]');
   }));
   assert.equal(await field('noISBN').isChecked(),false);

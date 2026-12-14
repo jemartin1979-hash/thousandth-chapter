@@ -1299,3 +1299,14 @@ html:not(.native-app) body:has(#nav:not(:empty)) #app :is(.profile-edit-footer,.
 dialog.book-photo-dialog.compact-reading-log[open]{overflow-y:auto;overscroll-behavior:contain}
 .compact-reading-log .daily-body{flex:none;overflow:visible}
 .compact-reading-log .daily-actions{position:static}
+
+/* Use both shape and color. Yellow has a dark edge for light book fields. */
+.asin-wrap{position:relative;min-width:0;width:100%}
+.asin-wrap>input{width:100%;padding-inline-end:36px!important}
+.asin-wrap>[role=status]{position:absolute;inset-inline-end:11px;top:50%;transform:translateY(-50%);pointer-events:none}
+.asin-mark{display:inline-block;font:bold 21px/1 Arial,sans-serif;vertical-align:middle;text-align:center;min-width:20px}
+.asin-verified{color:var(--ttc-meta-green,#14743c)}
+.asin-invalid{color:var(--ttc-meta-red,#b12c37)}
+.asin-unverified{color:#ffce22;-webkit-text-stroke:1px #715500;font-size:23px;font-weight:900}
+#bookform .asin-wrap[hidden]{display:none!important}
+.asin-wrap>input{margin-block:0}

@@ -1,3 +1,8 @@
+# Version 1.24.4 — TTC beta
+
+- Reuse the confirmed library connection when checking new books for duplicates.
+- Reduce background checks for shared libraries, sign-in options and unchanged notification registrations.
+
 # Version 1.24.3 — TTC beta
 
 - Preserve a past Year In Books under My Goals. Review your ten most-read genres and open Show More for the full list.

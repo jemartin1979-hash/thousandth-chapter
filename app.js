@@ -1505,6 +1505,11 @@ function wishlistMatchSources(rows,connections,local=books){
  return b=>{const sources=new Map();for(const group of matches.get(b)||[])for(const [id,source] of group)sources.set(id,source);return [...sources.values()].sort((a,b)=>(a.sourceOwnerName||a.sourceName||'').localeCompare(b.sourceOwnerName||b.sourceName||'')||String(a.sourceName||'').localeCompare(String(b.sourceName||'')))};
 }
 // Account-scoped, permission-checked connected library cache. Only server-projected records are stored.
+// Local diagnostic counts only. Never include identifiers, tokens or book data.
+function ttcCount(key,n=1){
+ const counts=globalThis.__ttcUsage;
+ if(counts&&typeof counts==='object')counts[key]=(counts[key]||0)+n;
+}
 const SHARED_CHECK_MS=15000,SHARED_FULL_MS=60000,SHARED_GRANT_MS=90000,SHARED_RENEW_MS=60000;
 function createConnectedCache({call,read,write,active,online,homeRows,now=()=>Date.now(),notify=()=>{}}){
  const records=new Map(),valid=new Map(),home=new Map(),failures=new Set();
@@ -1581,7 +1586,9 @@ function createConnectedCache({call,read,write,active,online,homeRows,now=()=>Da
   if(!alive())return Promise.resolve();
   if(pending)return pending;
   const configured=homeRows().filter(r=>r.source!=='own'),homeKey=JSON.stringify(configured);
-  const period=incremental?SHARED_RENEW_MS:SHARED_CHECK_MS;
+  // With no incoming shelves, use grant renewal cadence. Hints and explicit
+  // refreshes still bypass the timer, including permission changes.
+  const period=incremental||!connections.length?SHARED_RENEW_MS:SHARED_CHECK_MS;
   if(!force&&ready&&!error&&!failures.size&&now()-lastCheck<period&&homeKey===lastHome)return Promise.resolve();
   lastCheck=now();lastHome=homeKey;const run=epoch,live=()=>alive()&&epoch===run;
   pending=(async()=>{
@@ -1628,7 +1635,7 @@ function createConnectedCache({call,read,write,active,online,homeRows,now=()=>Da
        if(!verify(page))throw Object.assign(Error('Sharing permissions changed'),{code:'permission-denied'});
        data.push(...page.books);cursor=page.nextCursor;
       }
-      records.set(c.id,{scope:scopes(c),first:signature,fullAt:now(),name:first.libraryName||c.libraryName,partial,rows:data.slice(0,10000).map(b=>({...b,sourceId:c.id,sourceName:first.libraryName||c.libraryName}))});
+      dirty=true;records.set(c.id,{scope:scopes(c),first:signature,fullAt:now(),name:first.libraryName||c.libraryName,partial,rows:data.slice(0,10000).map(b=>({...b,sourceId:c.id,sourceName:first.libraryName||c.libraryName}))});
       valid.set(c.id,now()+SHARED_GRANT_MS);notify();
      }catch(e){if(!live())return;valid.delete(c.id);failures.add(c.id);if(String(e?.code||'').endsWith('permission-denied')){records.delete(c.id);dirty=true}notify()}
     }
@@ -1641,7 +1648,7 @@ function createConnectedCache({call,read,write,active,online,homeRows,now=()=>Da
      try{const data=await call({action:'homeRow',id:c.id,kind:row.kind,all:true});if(!live())return;if(!Array.isArray(data.books))throw Error('Invalid shared list');home.set(key,{id:c.id,scope:scopes(c),head:c.sync?.head,expires:incremental?until:now()+SHARED_GRANT_MS,data});notify()}
      catch{if(!live())return;home.delete(key);notify()}
     }
-    if(live()&&(dirty||!incremental))try{await write([...records]);dirty=false}catch{} // Retry on the next renewal.
+    if(live()&&dirty)try{await write([...records]);dirty=false}catch{} // Retry on the next renewal.
    }catch(e){if(live()){
     valid.clear();home.clear();connections=[];ready=false;error=true;notify();
     if(String(e?.code||'').endsWith('permission-denied')){records.clear();dirty=true;try{await write([]);dirty=false}catch{}}
@@ -1702,6 +1709,8 @@ function offlineConnectedCache(){connectedCache?.invalidate();emitConnectedCache
 // A personal Home consumes no shared data. Expire old grants normally and
 // reauthorize on demand when opening Library, a shared shelf or a dialog.
 function personalHomeOnly(){
+ // The personal Add screen has no shared shelves. On-demand searches still refresh.
+ if(tab==='add'&&!modal.open)return true;
  if(tab!=='home'||modal.open)return false;
  const view=document.querySelector('#app > .classic-dashboard');
  return !!view&&!view.querySelector('[data-ttc-shared-shelf]')&&
@@ -6008,8 +6017,15 @@ async function syncPendingBooks(){
   const access=await offlineDeadline(sdk.getDocFromServer(sdk.doc(store,'approvedUsers',owner)));
   if(cloudUser?.uid!==owner)return;if(!access.exists()||access.data().enabled!==true)throw Object.assign(Error('Account is not approved'),{code:'permission-denied'});
   const refs=cloudRefs(owner);
-  const fresh=bookFeed?.owner===owner&&bookFeed.rows?
-   (await offlineDeadline(readWatchedLibrary(owner,true))).data:await offlineDeadline(pullCloud());
+  // Reuse the active server-confirmed listener even without bookChangesV1.
+  // initial=true returns the current snapshot even when its revision is unchanged.
+  const watched=await offlineDeadline(readWatchedLibrary(owner,true));
+  typeof ttcCount==='function'&&ttcCount(!watched.watch?'add.fullQuery':watched.watch.feed?'add.feed':'add.liveSnapshot');
+  const fresh=watched.data;
+  if(watched.watch&&(watched.watch!==libraryWatch||watched.watch.error||
+      !watched.watch.books||!watched.watch.settings||watched.revision!==watched.watch.revision))
+   throw Object.assign(Error('Library changed while checking duplicates'),{code:'book-sync-retry'});
+  if(!fresh.bookCursor&&cloudUser?.uid===owner)await cacheSnapshot(owner,fresh);
   if(cloudUser?.uid!==owner)return;
   if(fresh.bookCursor){
    await cacheSnapshot(owner,fresh);
@@ -6199,6 +6215,7 @@ async function readBookChanges(watch){
  if(rows===null){
   // First install, old or invalid cache, or an explicit generation change.
   // A failed or partial bootstrap must never certify the old device snapshot.
+  typeof ttcCount==='function'&&ttcCount("books.bootstrap");
   const all=await sdk.getDocsFromServer(refs.books);
   check();
   if(all.metadata?.fromCache||all.metadata?.hasPendingWrites)throw Object.assign(Error('Library not confirmed.'),{code:'book-sync-retry'});
@@ -6347,6 +6364,7 @@ async function loadPersonalLibrary(user,state){
  return first.data;
 }
 async function fetchLibrarySnapshot(owner){
+ typeof ttcCount==='function'&&ttcCount("books.fullQuery");
  const refs=cloudRefs(owner);
  const [a,b]=await Promise.all([sdk.getDocsFromServer(refs.books),sdk.getDocFromServer(refs.settings)]);
  return snapshotData(a,b);
@@ -7365,7 +7383,7 @@ function pendingApprovalScreen(user){
 }
 function loginScreen(message=''){
  cloudReady=false;document.querySelector('header small').textContent='Your Personal Library';applyRememberedTheme();$('#nav').innerHTML='';
- $('#app').innerHTML='<h2>The Thousandth Chapter</h2><div class="card"><h3>Welcome to Your Library</h3><p>Use the same account on your iPhone and computer.</p><form id="loginForm"><div id="loginPasswordError" class="login-password-error" role="alert" hidden><strong>INCORRECT PASSWORD</strong><small>Check your email address and password.</small></div><label>Email</label><input id="loginEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required><p><label><input type="checkbox" id="showPassword"> Show password</label></p><p><button data-confirm-action>Sign in</button> <button type="button" class="secondary" id="resetPassword">Forgot password?</button></p></form><p id="emailLoginAvailability" role="status" hidden></p><div id="providerLogin"></div><p id="loginMessage" role="status"></p><small>Version 1.24.3</small></div>';
+ $('#app').innerHTML='<h2>The Thousandth Chapter</h2><div class="card"><h3>Welcome to Your Library</h3><p>Use the same account on your iPhone and computer.</p><form id="loginForm"><div id="loginPasswordError" class="login-password-error" role="alert" hidden><strong>INCORRECT PASSWORD</strong><small>Check your email address and password.</small></div><label>Email</label><input id="loginEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required><p><label><input type="checkbox" id="showPassword"> Show password</label></p><p><button data-confirm-action>Sign in</button> <button type="button" class="secondary" id="resetPassword">Forgot password?</button></p></form><p id="emailLoginAvailability" role="status" hidden></p><div id="providerLogin"></div><p id="loginMessage" role="status"></p><small>Version 1.24.4</small></div>';
  $('#loginMessage').textContent=message;
  const form=$('#loginForm'),submit=form.querySelector('button'),availability=$('#emailLoginAvailability');
  let signingIn=false;
@@ -7509,6 +7527,7 @@ const featureAvailabilityRuntime=createFeatureAvailabilityRuntime({
  fetchSettings:async()=>{
   if(!sdk?.getApp)throw Error('Account services are not ready.');
   const f=await firebaseModule('functions');
+  typeof ttcCount==='function'&&ttcCount('betaAdministration.getFeatureAvailability');
   return (await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),'betaAdministration',{timeout:5000})({action:'getFeatureAvailability'})).data;
  }
 });
@@ -7538,7 +7557,7 @@ async function requireFeatureAvailable(key,options={force:true}){
 let featureAvailabilityStarted=false;
 function initializeFeatureAvailability(){
  if(featureAvailabilityStarted)return;featureAvailabilityStarted=true;
- const refresh=()=>{if(!globalThis.document?.hidden)void refreshFeatureAvailability({force:true})};
+ const refresh=event=>{if(!globalThis.document?.hidden)void refreshFeatureAvailability({force:!event||event.type==='online'})};
  refresh();
  globalThis.window?.addEventListener?.('focus',refresh);
  globalThis.window?.addEventListener?.('online',refresh);
@@ -7917,8 +7936,11 @@ const shareChoices=[['owned','Inventory'],['tbr','TBR'],['wishlist','Wishlist'],
 async function connectionCall(data,owner=cloudUser?.uid){
  const f=await firebaseModule('functions');
  if(!owner||cloudUser?.uid!==owner||auth.currentUser?.uid!==owner)throw Error('Account changed');
+ typeof ttcCount==='function'&&ttcCount('connections.'+data.action);
  const result=await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),(['list','leave','revoke','setAccess','editCollections','editRole','editBorrowing','homeRow'].includes(data.action)||String(data.action).startsWith('loan')?'libraryProfileConnections':'libraryConnections'))(data);
- if(cloudUser?.uid!==owner||auth.currentUser?.uid!==owner)throw Error('Account changed');return result.data;
+ if(cloudUser?.uid!==owner||auth.currentUser?.uid!==owner)throw Error('Account changed');
+ if(Array.isArray(result.data?.books))typeof ttcCount==='function'&&ttcCount('connections.'+data.action+'.rows',result.data.books.length);
+ return result.data;
 }
 function canShareBack(item,connections){return item.direction==='incoming'&&item.status==='accepted'&&!connections.some(c=>c.direction==='outgoing'&&normalizedEmail(c.recipientEmail)===normalizedEmail(item.ownerEmail)&&['accepted','pending'].includes(c.status))}
 function statusBadge(value){const b=document.createElement('span');const label=String(value||'Unknown');b.textContent=label.charAt(0).toUpperCase()+label.slice(1);b.className='connection-status '+(['connected','accepted'].includes(label.toLowerCase())?'status-positive':['disconnected','declined','revoked','expired'].includes(label.toLowerCase())?'status-negative':'status-neutral');return b}
@@ -8651,7 +8673,7 @@ function renderRequiredUpdate(){clearTimeout(requiredGateTimer);if(!requiredUpda
  }
 }
 async function refreshWebUpdate(){if(globalThis.Capacitor?.isNativePlatform?.())return;await loadUpdatePolicy();try{const res=await fetch('sw.js?check='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!res.ok)return;const version=(await res.text()).match(/thousandth-chapter-v([0-9.]+)/)?.[1];webAvailableVersion=version&&compareUpdateVersions(version,nativeUpdateVersion)>0?version:'';const button=document.querySelector('#checkAppUpdate');if(button)setUpdateButton(button,webAvailableVersion?'Update Now':'Check For Updates',!!webAvailableVersion);if(!version||compareUpdateVersions(version,nativeUpdateVersion)<=0){clearRequiredUpdate('web');return}if(!updateRequired('web',nativeUpdateVersion)){clearRequiredUpdate('web');toast('Version '+version+' is available in Manage → Account & Updates');return}queueRequiredUpdate('web','Version '+version+' is available.',async()=>{const reg=await navigator.serviceWorker?.getRegistration();if(reg)await reg.update();const url=new URL(location.href);url.searchParams.set('update',Date.now());location.replace(url.href)})}catch{}}
-const nativeUpdateVersion='1.24.3';
+const nativeUpdateVersion='1.24.4';
 const iosInstalledBuild=0;
 const iosTestFlightDistribution=false;
 const playDistribution=false;
@@ -9257,6 +9279,7 @@ function savePushLocal(value){try{if(value)localStorage.setItem(pushStorageKey,J
 function queuePush(work){const next=pushQueue.then(work,work);pushQueue=next.catch(()=>{});return next}
 async function pushCall(action,token,uid){
  const f=await firebaseModule('functions');if(auth.currentUser?.uid!==uid)throw Error('Account changed.');
+ typeof ttcCount==='function'&&ttcCount('nativePush.'+action);
  const result=await f.httpsCallable(f.getFunctions(sdk.getApp(),'us-central1'),'nativePush',{timeout:15000})({action,token,platform:globalThis.Capacitor.getPlatform(),distribution:isIOSNative()?'ios':playDistribution?'androidPlay':'androidDev',version:nativeUpdateVersion,build:isIOSNative()?iosInstalledBuild:0,installationId:localStorage.getItem('ttc-alert-installation')||''});
  if(auth.currentUser?.uid!==uid)throw Error('Account changed.');return result.data;
 }
@@ -9265,8 +9288,12 @@ async function registerPushToken(uid,token){
  if(!cloudReady||cloudUser?.uid!==uid||auth.currentUser?.uid!==uid||!token)throw Error('Sign in to your library first.');
  const prior=pushLocal();
  if(prior?.uid===uid&&prior.token!==token)await pushCall('unregister',prior.token,uid).catch(()=>{});
+ const fingerprint=JSON.stringify([globalThis.Capacitor.getPlatform(),isIOSNative()?'ios':playDistribution?'androidPlay':'androidDev',nativeUpdateVersion,isIOSNative()?iosInstalledBuild:0,localStorage.getItem('ttc-alert-installation')||'']);
+ const age=Date.now()-prior?.confirmedAt;
+ if(prior?.uid===uid&&prior.token===token&&prior.fingerprint===fingerprint&&age>=0&&age<86400000)return;
  await pushCall('register',token,uid);
- localStorage.removeItem(pushStorageKey+':choice:'+uid);savePushLocal({uid,token});showPushStatus('Notifications enabled on this device.');
+ if(cloudUser?.uid!==uid||auth.currentUser?.uid!==uid)return;
+ localStorage.removeItem(pushStorageKey+':choice:'+uid);savePushLocal({uid,token,fingerprint,confirmedAt:Date.now()});showPushStatus('Notifications enabled on this device.');
 }
 async function refreshNativePush(){
  const plugin=pushPlugin(),uid=cloudUser?.uid;if(!plugin||!cloudReady||!uid)return;

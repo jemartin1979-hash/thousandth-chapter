@@ -1,14 +1,13 @@
 import React from "react";
 import {Image, Linking, Platform, View} from "react-native";
 import {Body, Button, Card, Label, fill, row, useApp} from "./ui";
-import {expo} from "../app.json";
+import {releaseIdentity,releaseLabel} from "./releaseIdentity";
 import story from "./aboutStory.json";
 import icon from "./aboutIcon.json";
 
 export function About(){
   const {t}=useApp();
-  const build=Platform.OS==="ios"?expo.ios.buildNumber:expo.android.versionCode;
-  const version="Version "+expo.version+" · Build "+String(build).padStart(3,"0");
+  const version=releaseLabel(releaseIdentity());
   const paragraph={fontSize:14,lineHeight:20};
   return <Body actions={<View style={{...row,...fill}}>
     <Label style={{...fill,fontSize:12}}>{version}</Label>

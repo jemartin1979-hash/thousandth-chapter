@@ -1,0 +1,25 @@
+const assert=require("node:assert/strict");
+const {installedRelease,comparePolicy,checkPublishedRelease}=require("./updateCheck");
+const config={version:"1.25.3",ios:{buildNumber:"87"}};
+const android=installedRelease({platform:"android",nativeVersion:"1.25.3",nativeBuild:"125005",config});
+const ios=installedRelease({platform:"ios",nativeVersion:"1.25.3",nativeBuild:"86",config});
+const web=installedRelease({platform:"web",config});
+const policy={beta:true,latest:"1.25.3",releaseBuild:"087",nativeBuilds:{android:125005,ios:87}};
+assert.equal(android.build,"087");assert.equal(android.nativeBuild,125005);
+assert.equal(ios.build,"086");
+assert.equal(comparePolicy(android,policy).status,"current");
+assert.equal(comparePolicy(ios,policy).status,"update");
+assert.equal(comparePolicy(web,policy).status,"current");
+assert.equal(comparePolicy(android,{beta:true,latest:"1.25.2"}).status,"newer");
+assert.equal(comparePolicy(android,{beta:true,latest:"1.25.3"}).status,"version");
+assert.equal(comparePolicy(android,{...policy,latest:"1.25.10"}).status,"update");
+assert.throws(()=>comparePolicy(android,{beta:false,latest:"1.25.3"}));
+assert.equal(installedRelease({platform:"android",nativeVersion:"1.25.1",nativeBuild:"125003",config}).build,null);
+(async()=>{
+ let calls=0;
+ const result=await checkPublishedRelease(android,{fetcher:async (url,opts)=>{calls++;assert.equal(url,"https://thousandth-chapter-dev.web.app/update-policy.json?check=42");assert.equal(opts.method,"GET");assert.equal(opts.cache,"no-store");return {ok:true,json:async()=>policy}},now:()=>42});
+ assert.equal(calls,1);assert.equal(result.status,"current");
+ await assert.rejects(checkPublishedRelease(web,{fetcher:async()=>({ok:false})}));
+ await assert.rejects(checkPublishedRelease(web,{timeoutMs:5,fetcher:()=>new Promise(()=>{})}),/timed out/i);
+ console.log("Update check: native runtime identity, per-platform version comparison, old policy, HTTP failures and timeout PASS");
+})().catch(e=>{console.error(e);process.exitCode=1});

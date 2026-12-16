@@ -1,17 +1,50 @@
-import React,{useState} from "react";
-import {View,Platform,Linking} from "react-native";
+import React,{useEffect,useRef,useState} from "react";
+import {View,Platform,Linking,ActivityIndicator} from "react-native";
 import {Card,Label,Button,row,fill,useApp} from "./ui";
 import {Popup} from "./Popup";
-import {expo} from "../app.json";
+import {betaCandidate} from "./releaseChannel";
+import {releaseIdentity,releaseLabel} from "./releaseIdentity";
+import {checkPublishedRelease} from "../port/updateCheck";
+const distribution={
+ android:"Open Google Play to install the update from the existing testing track.",
+ ios:"Open TestFlight to install the update from your existing tester invitation.",
+ web:"Reload this page to load the latest web release."
+};
 export function ApplicationUpdates(){
-  const [visible,show]=useState(false);
-  const build=String(Platform.OS==="ios"?expo.ios.buildNumber:expo.android.versionCode).padStart(3,"0");
-  return <Card title="Application Updates" gap={3}>
-    <View style={row}><Label style={fill}>Version {expo.version} · Build {build}</Label><Button small tone="soft" onPress={()=>show(true)}>Check for Updates</Button></View>
-    {visible&&<Popup title="Application Updates" close={()=>show(false)}>
-      <Label>Installed build: {build}</Label>
-      <Label>Install updates through the same distribution channel used for this app. Automatic update checks are not available for this build.</Label>
-      <View style={row}><Button small tone="soft" onPress={()=>show(false)}>Close</Button></View>
-    </Popup>}
-  </Card>;
+ const {t}=useApp(),[visible,show]=useState(false),[result,setResult]=useState(null),[loading,wait]=useState(false);
+ const pending=useRef(null),installed=releaseIdentity();
+ const close=()=>{pending.current?.abort();pending.current=null;show(false);wait(false);};
+ useEffect(()=>()=>pending.current?.abort(),[]);
+ async function check(){
+  show(true);setResult(null);
+  if(!betaCandidate){setResult({status:"review"});return;}
+  pending.current?.abort();
+  const controller=new AbortController();pending.current=controller;wait(true);
+  try{const next=await checkPublishedRelease(installed,{signal:controller.signal});if(pending.current===controller)setResult(next);}
+  catch{if(pending.current===controller&&!controller.signal.aborted)setResult({status:"error"});}
+  finally{if(pending.current===controller){pending.current=null;wait(false);}}
+ }
+ async function openStore(){try{await Linking.openURL("https://play.google.com/store/apps/details?id=com.thethousandthchapter.app")}catch{setResult(v=>({...v,storeError:true}))}}
+ return <Card title="Application Updates" gap={3}>
+  <View style={row}><Label style={fill}>{releaseLabel(installed)}</Label><Button small onPress={check}>Check for Updates</Button></View>
+  {visible&&<Popup title="Application Updates" close={close}>
+   <Label>Installed version: {installed.version}</Label>
+   <Label>Installed TTC build: {installed.build||"Unavailable"}</Label>
+   {Platform.OS==="android"&&installed.nativeBuild!==null&&<Label>Android version code: {installed.nativeBuild}</Label>}
+   {loading?<View style={row}><ActivityIndicator color={t.green}/><Label>Checking for updates…</Label></View>:result&&<>
+    {!!result.version&&<Label>Latest published version: {result.version}{result.build?" · Build "+result.build:""}</Label>}
+    {result.status==="current"&&<Label color={t.positive} bold>You’re up to date.</Label>}
+    {result.status==="version"&&<Label>You’re on the published version. The release service does not list a verified build for this channel yet.</Label>}
+    {result.status==="newer"&&<Label>Your installed build is newer than the published release.</Label>}
+    {result.status==="update"&&<><Label color={t.positive} bold>An update is available.</Label><Label>{distribution[Platform.OS]}</Label>
+     {Platform.OS==="android"&&<Button onPress={openStore}>Open Google Play</Button>}
+     {Platform.OS==="web"&&<Button onPress={()=>globalThis.location?.reload?.()}>Reload App</Button>}
+     {result.storeError&&<Label>Open Google Play manually to update.</Label>}
+    </>}
+    {result.status==="error"&&<Label color={t.negative}>Couldn’t check for updates. Please try again.</Label>}
+    {result.status==="review"&&<Label>This is a private review build. Use the same channel that supplied it to install an update.</Label>}
+   </>}
+   <View style={row}>{result?.status==="error"&&<Button onPress={check}>Retry</Button>}<Button onPress={close}>Close</Button></View>
+  </Popup>}
+ </Card>;
 }

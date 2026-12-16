@@ -1187,7 +1187,7 @@ async function test() {
     stub.BackHandler.addEventListener=(_,f)=>{backKey=f;return {remove(){}}};
     const fixture=repo.snapshot();fixture.settings.trackReadingLog=false;fixture.settings.hideRecommendations=true;
     await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:{snapshot:()=>fixture},account:{...u,providerData:[{providerId:"password"},{providerId:"google.com"}]},plan:{plan:"lifetime"}}))});
-    await tap("Manage");assert(button("Application Updates")&&button("Notifications"));
+    await tap("Manage");assert(button("Appearance & Themes")&&button("Customize Home"));
     await pressLabel("Manage section menu");
     const bounds=ui.root.findByProps({testID:"manage-body-bounds"}),overlay=bounds.findByProps({testID:"manage-dropdown-overlay"});
     assert.equal(overlay.props.style.top,0);
@@ -1197,7 +1197,7 @@ async function test() {
     assert(selectorRow.parent===bounds.parent||selectorRow.parent.parent===bounds.parent,"selector and content share bounded parent");
     const choices=overlay.findAllByProps({testID:"manage-dropdown-option"});
     assert.equal(choices.filter(n=>n.props.accessibilityState.selected).length,1);
-    const expectedManageOrder=["About","Admin Panel","Appearance & Layout","Backup & Data","Collection Health","Feedback & Support","Icons & Badges","Insurance Center","Notifications & Updates","Profile","Sharing & Invitations"];
+    const expectedManageOrder=["Appearance & Layout","Backup & Data","Collection Health","Feedback & Support","Icons & Badges","Insurance Center","Notifications & Updates","Profile","Sharing & Invitations","About","Admin Panel"];
     const menuTitles=nodes=>nodes.map(n=>n.findAllByType("Text")[0].children.join(""));
     assert.deepEqual(menuTitles(choices),expectedManageOrder);
 
@@ -1225,11 +1225,14 @@ async function test() {
     await act(async()=>ui.unmount());stub.BackHandler.addEventListener=originalBack;ui=originalUI;
     console.log("PASS matching sign-out, connect and disconnect dimensions, menu dismissal and double back");
     await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:{snapshot:()=>fixture},account:{...u,uid:"ordinary-member",email:"member@example.invalid"},plan:{plan:"lifetime"}}))});
-    await tap("Manage");assert(button("Application Updates"));
+    await tap("Manage");assert(button("Appearance & Themes"));
     await pressLabel("Manage section menu");
     assert.deepEqual(menuTitles(ui.root.findAllByProps({testID:"manage-dropdown-option"})),expectedManageOrder.filter(x=>x!=="Admin Panel"));
+    await tap("Notifications & Updates");assert(button("Application Updates")&&button("Notifications"));
+    await tap("Manage");assert(button("Appearance & Themes"));
+    await tap("Home");await tap("Manage");assert(button("Appearance & Themes"));
     await act(async()=>ui.unmount());ui=originalUI;
-    console.log("PASS alphabetized main Manage menu for owner and regular accounts, admin visibility and unchanged default section");
+    console.log("PASS alphabetized Manage menu with About and owner-only Admin Panel pinned at bottom, Appearance & Layout default on entry and tab reselection");
 
   }
   {
@@ -1873,6 +1876,68 @@ async function test() {
       console.log("PASS compact theme tile colors and early recommendations for 18 finished titles");
       await act(async()=>ui.unmount());ui=originalUI;
       console.log("PASS Home swipe cancellation, hold and drag, full-width goal reorder, fixed cover placeholders, audio and print icons, tile and slider drags, undo, save, restart and cancel");
+    }
+    {
+      // Native cache fixture: previously loaded covers must be present on the
+      // first Home paint after a tab change, without another async disk scan.
+      const oldMocks={fs:mocks["expo-file-system"],crypto:mocks["expo-crypto"]};
+      const {createHash}=require("node:crypto");
+      const files=new Map();let hashes=0,downloads=0,blockHashes=false;
+      const hash=url=>createHash("sha256").update(url).digest("hex");
+      const path=(...parts)=>parts.map(p=>p?.uri||p).join("/");
+      class File {
+        constructor(...parts){this.uri=path(...parts)}
+        get name(){return this.uri.split("/").at(-1)}
+        get exists(){return files.has(this.uri)}
+        get size(){return files.get(this.uri)||0}
+        get modificationTime(){return 1}
+        delete(){files.delete(this.uri)}
+        move(target){files.set(target.uri,this.size);files.delete(this.uri);this.uri=target.uri}
+        static async downloadFileAsync(url,target){downloads++;files.set(target.uri,1000);return target}
+      }
+      class Directory{
+        constructor(...parts){this.uri=path(...parts)}
+        create(){}
+        list(){return [...files.keys()].filter(x=>x.startsWith(this.uri+"/")).map(x=>new File(x))}
+      }
+      mocks["expo-file-system"]={File,Directory,Paths:{document:{uri:"file:///test-documents"}}};
+      mocks["expo-crypto"]={CryptoDigestAlgorithm:{SHA256:"SHA-256"},digestStringAsync:async(_,url)=>{
+        hashes++;if(blockHashes)return new Promise(()=>{});return hash(url);
+      }};
+      const fixture=structuredClone(data);
+      fixture.settings={...fixture.settings,trackReadingLog:false,hideRecommendations:true,homeRows:[{source:"own",kind:"recent"},{source:"own",kind:"reading"}]};
+      fixture.books=Array.from({length:8},(_,i)=>({id:"warm-cover-"+i,title:"Warm Cover "+i,cover:"https://example.invalid/warm-cover-"+i+".jpg",format:"Paperback",added:"2026-01-01",status:"Reading",currentPage:2,pages:100}));
+      const user={...u,uid:"warm-cover-fixture"};
+      const local=b=>"file:///test-documents/ttc-cover-cache-v1/"+user.uid+"/"+hash(b.cover)+".img";
+      for(const b of fixture.books.slice(0,4))files.set(local(b),1000);
+      const store={snapshot:()=>structuredClone(fixture)};
+      const original=ui;
+      try{
+        await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:store,account:user,plan:{plan:"lifetime"}}))});
+        const covers=()=>ui.root.findAllByType("Image").filter(n=>n.props.accessibilityLabel?.startsWith("Warm Cover "));
+        const expected=()=>fixture.books.map(local).sort();
+        assert.equal(hashes,8);assert.equal(downloads,4); // two shelves share the same files
+        assert.equal(covers().length,16);
+        assert.deepEqual([...new Set(covers().map(n=>n.props.source.uri))].sort(),expected());
+        assert(covers().every(n=>n.props.fadeDuration===0));
+        blockHashes=true;
+        for(const other of ["Library","Goals","Manage","Library"]){
+          await tap(other);await tap("Home");
+          assert.equal(covers().length,16,other);
+          assert.deepEqual([...new Set(covers().map(n=>n.props.source.uri))].sort(),expected(),other);
+        }
+        assert.equal(hashes,8);assert.equal(downloads,4);
+        // A deleted/corrupt cached file falls back to the URL without making
+        // every remount re-fetch it through the download queue.
+        const bad=covers().find(n=>n.props.accessibilityLabel==="Warm Cover 0");
+        await act(async()=>bad.props.onError());
+        assert(covers().some(n=>n.props.source.uri===fixture.books[0].cover));
+        assert(!files.has(local(fixture.books[0])));
+        await tap("Library");await tap("Home");
+        assert(covers().filter(n=>n.props.accessibilityLabel==="Warm Cover 0").every(n=>n.props.source.uri===fixture.books[0].cover));
+        assert.equal(hashes,8);assert.equal(downloads,4);
+      }finally{await act(async()=>ui.unmount());ui=original;mocks["expo-file-system"]=oldMocks.fs;mocks["expo-crypto"]=oldMocks.crypto}
+      console.log("PASS warm Home slider covers across Library, Goals and Manage navigation, overlapping sliders deduplicate files, zero repeat disk lookups/downloads, no image fade and corrupt-file fallback");
     }
     let saved=structuredClone(data);
     saved.settings.hideRecommendations=true;
@@ -3271,7 +3336,7 @@ async function test() {
       }),
     );
   });
-  await tap("Manage");
+  await tap("Manage");await pressLabel("Manage section menu");await tap("Notifications & Updates");
   await act(async()=>ui.root.findAllByType("Pressable").find(x=>x.props.accessibilityLabel?.startsWith("Notification history")).props.onPress());
   await tap("Open Record");
   assert(challenge(new Date().getFullYear()));
@@ -3284,7 +3349,7 @@ async function test() {
     "PASS saved milestone inbox entry opens Goals and marks only that entry read",
   );
   const beforeHistory = calls.length;
-  await tap("Manage");
+  await tap("Manage");await pressLabel("Manage section menu");await tap("Notifications & Updates");
   await pressLabel("Test notification locally");await tap("Run Local Test");
   assert(button("This is your test notification."));
   await tap("Mark All As Read");
@@ -3821,7 +3886,7 @@ async function test() {
       await tap("Apply");
       assert.equal(data.alerts.email_invitation, true);
       assert.equal(data.alerts.email_accepted, undefined);
-      await tap("Manage");
+      await tap("Manage");await pressLabel("Manage section menu");await tap("Notifications & Updates");
       // Master disable is staged; individual settings survive apply and reenable.
       let confirm;
       const oldAlert=stub.Alert.alert;
@@ -3833,11 +3898,11 @@ async function test() {
         await tap("Apply");
         assert.equal(data.alerts.notificationsEnabled,false);
         assert.equal(data.alerts.email_invitation,true);
-        await tap("Manage");
+        await tap("Manage");await pressLabel("Manage section menu");await tap("Notifications & Updates");
         await pressLabel("Enable notifications");
         await tap("Enable"); await tap("Apply");
         assert.equal(data.alerts.notificationsEnabled,true);
-        await tap("Manage");
+        await tap("Manage");await pressLabel("Manage section menu");await tap("Notifications & Updates");
         assert(email().props.accessibilityState.checked);
         await pressLabel("Restore notification defaults");
         await tap("Restore");

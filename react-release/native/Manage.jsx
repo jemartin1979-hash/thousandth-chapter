@@ -29,7 +29,7 @@ import { isBetaOwner } from "./owner";
 import { exportInsurance, exportPDF } from "./Collection";
 import { Transfer } from "./Transfer";
 import { Connections, Feedback, Alerts } from "./Connected";
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { View, Alert, Pressable } from "react-native";
 import { About } from "./About";
 import {
@@ -315,17 +315,23 @@ export function Organization() {
     </Body>
   );
 }
+export const DEFAULT_MANAGE_SECTION="appearance";
 export function Manage() {
   const {route,account,logout,plan,open,back,t,stackDepth,remember,scrollPositions,guard,busy} = useApp();
-  const sections = [...R.manage,...(isBetaOwner(account)?[["beta","Admin Panel"]]:[])].sort((a,b)=>a[1].localeCompare(b[1],"en"));
-  const section=sections.some(([k])=>k===route.section)?route.section:"account";
+  const sections = [
+    ...R.manage.filter(([k])=>k!=="about").sort((a,b)=>a[1].localeCompare(b[1],"en")),
+    ...R.manage.filter(([k])=>k==="about"),
+    ...(isBetaOwner(account)?[["beta","Admin Panel"]]:[])
+  ];
+  const section=sections.some(([k])=>k===route.section)?route.section:DEFAULT_MANAGE_SECTION;
   const submenu=section==="health"?healthSections:section==="beta"?adminSections:null;
   const active=submenu?.includes(section==="health"?route.healthSection:route.adminSection)
     ? (section==="health"?route.healthSection:route.adminSection) : submenu?.[0];
   const [menu,setMenu]=useState("");
   const close=()=>setMenu("");
+  useEffect(()=>setMenu(""),[section]);
   useBackOverlay(!!menu,close);
-  const title=sections.find(([k])=>k===section)?.[1]||"Notifications & Updates";
+  const title=sections.find(([k])=>k===section)?.[1]||"Appearance & Layout";
   const toggle=()=>setMenu(v=>v?"":submenu?"sub":"main");
   const pickMain=k=>{
     if(k===section){submenu?setMenu("sub"):close();return;}

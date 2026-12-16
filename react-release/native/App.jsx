@@ -83,7 +83,7 @@ import {
 import { tabs } from "./rules";
 import { Library, Editor, Details } from "./Books";
 import { Home, Goals, Log, Genres } from "./Reading";
-import { Manage, Organization } from "./Manage";
+import { Manage, Organization, DEFAULT_MANAGE_SECTION } from "./Manage";
 const auth = initializeAuth(initializeApp(config, betaCandidate?"ttc-beta":"private-review"), {
   persistence: betaCandidate?(Platform.OS==="web"?browserLocalPersistence:getReactNativePersistence(require("@react-native-async-storage/async-storage").default)):inMemoryPersistence,
 });
@@ -585,7 +585,14 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
                     backgroundColor:
                       activeTab === titles[i] ? "#ffffff22" : "transparent",
                   }}
-                  onPress={() => !limited&&titles[i]==="Manage" ? route.name!=="Manage"?open("Manage"):route.section&&route.section!=="account"?transition(stack.slice(0,Math.max(1,stack.findIndex(x=>x.name==="Manage")+1))):null : transition([{ name: titles[i] }])}
+                  onPress={() => {
+                    if(limited||titles[i]!=="Manage")return transition([{name:titles[i]}]);
+                    if(route.name!=="Manage")return open("Manage");
+                    if(route.section&&route.section!==DEFAULT_MANAGE_SECTION){
+                      const first=stack.findIndex(x=>x.name==="Manage");
+                      return transition([...stack.slice(0,first),{name:"Manage",section:DEFAULT_MANAGE_SECTION,navKey:++navSerial.current}]);
+                    }
+                  }}
                 >
                   <SymbolIcon name={label} color={t.headerInk} size={22}/>
                   <Label color={t.headerInk} style={{ fontSize: 13 }}>

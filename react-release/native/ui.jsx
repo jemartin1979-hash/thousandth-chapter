@@ -287,6 +287,7 @@ export function Cover({ book: b, width = 78, compactProgress = false }) {
     hasProgress = b.status === "Reading" && p != null;
   const [broken,failed]=React.useState(null);
   const cachedCover=useCachedCover(account,data,b);
+  const hasCover=hasBookCover(b),showImage=hasCover&&cachedCover.uri&&broken!==b.cover;
   const f = b.catalogCoverFrame,
     frame = validCatalogFrame(f),
     crop = coverCrop(b);
@@ -319,11 +320,11 @@ export function Cover({ book: b, width = 78, compactProgress = false }) {
           height: width * 1.46 - (compactProgress && hasProgress ? 19 : 0),
           borderRadius: 6,
           overflow: "hidden",
-          backgroundColor: t.green,
+          backgroundColor: hasCover&&broken!==b.cover?t.card:t.green,
           justifyContent: "center",
         }}
       >
-        {hasBookCover(b)&&cachedCover.uri&&broken!==b.cover ? (
+        {showImage ? (
           <View
             style={{
               width: "100%",
@@ -336,6 +337,7 @@ export function Cover({ book: b, width = 78, compactProgress = false }) {
             <Image
               accessibilityLabel={b.title}
               source={{ uri: cachedCover.uri, cache:"force-cache" }}
+              fadeDuration={0}
               onError={()=>{if(!cachedCover.fail())failed(b.cover)}}
               resizeMode={
                 frame || data.settings.stretchCoverPhotos || (compactProgress && hasProgress)
@@ -345,14 +347,14 @@ export function Cover({ book: b, width = 78, compactProgress = false }) {
               style={imageStyle}
             />
           </View>
-        ) : (
+        ) : (!hasCover||broken===b.cover) ? (
           <Text
             numberOfLines={5}
             style={{ color: t.headerInk, textAlign: "center", padding: 4 }}
           >
             {b.title}
           </Text>
-        )}
+        ) : null}
       </View>
     </View>
   );

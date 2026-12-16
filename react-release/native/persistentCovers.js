@@ -6,6 +6,23 @@ import React from "react";
 import {Platform} from "react-native";
 import {count} from "../port/usage";
 const pending=new Map(),queue=[];let active=0;
+// A bounded session index retains resolved file URIs across component mounts.
+// The on-disk files are still the single persistent cache, not a second copy.
+const resolved=new Map();
+const RETRY_MS=60000;
+function lookup(key){
+ const hit=resolved.get(key);
+ return hit&&hit.expires>Date.now()?hit.uri:null;
+}
+function remember(key,uri,local=true){
+ resolved.delete(key);
+ resolved.set(key,{uri,expires:local?Infinity:Date.now()+RETRY_MS});
+ while(resolved.size>MAX_COUNT)resolved.delete(resolved.keys().next().value);
+ return uri;
+}
+function forgetFile(uri){
+ for(const [key,hit] of resolved)if(hit.uri===uri)resolved.delete(key);
+}
 function pump(){while(active<4&&queue.length){active++;const job=queue.shift();job().finally(()=>{active--;pump()})}}
 function schedule(fn){return new Promise((resolve,reject)=>{queue.push(async()=>{try{resolve(await fn())}catch(e){reject(e)}});pump()})}
 const MAX_FILE=10*1024*1024,MAX_TOTAL=256*1024*1024,MAX_COUNT=1600;
@@ -22,7 +39,7 @@ function prune(dir,File,keep){
   for(const f of items){
     if(total<=MAX_TOTAL&&count<=MAX_COUNT)break;
     if(f.uri===keep)continue;
-    const size=f.size||0;f.delete();total-=size;count--;
+    const size=f.size||0;f.delete();forgetFile(f.uri);total-=size;count--;
   }
  }catch{}
 }
@@ -33,7 +50,11 @@ async function localCover(uid,url){
  dir.create({intermediates:true,idempotent:true});
  const file=new File(dir,hash+".img");
  if(file.exists&&file.size>0&&file.size<=MAX_FILE){count("covers.diskHits");return file.uri;}
- if(file.exists)file.delete();
+ // Only genuine downloads enter the limited-concurrency queue. A disk hit
+ // must never wait behind unrelated slow cover servers.
+ return schedule(async()=>{
+ if(file.exists&&file.size>0&&file.size<=MAX_FILE){count("covers.diskHits");return file.uri;}
+ if(file.exists){file.delete();forgetFile(file.uri);}
  const temp=new File(dir,hash+".part");
  try{
   if(temp.exists)temp.delete();
@@ -43,11 +64,15 @@ async function localCover(uid,url){
   prune(dir,File,file.uri);
   return file.uri;
  }finally{try{if(temp.exists&&temp.name.endsWith(".part"))temp.delete()}catch{}}
+ });
 }
 function cached(uid,url){
  const key=uid+"|"+url;
+ const hit=lookup(key);
+ if(hit){count("covers.sessionHits");return Promise.resolve(hit);}
  if(!pending.has(key)){
-  const task=schedule(()=>localCover(uid,url)).catch(()=>url).finally(()=>pending.delete(key));
+  const task=localCover(uid,url).then(uri=>remember(key,uri))
+   .catch(()=>remember(key,url,false)).finally(()=>pending.delete(key));
   pending.set(key,task);
  }
  return pending.get(key);
@@ -56,16 +81,23 @@ export function useCachedCover(account,data,book){
  const enabled=personal(account,data,book),uid=account?.uid||"",url=book?.cover;
  const key=enabled?uid+"|"+url:null;
  const [current,setCurrent]=React.useState(null);
+ // Consult the resolved index during render, not after an effect or async
+ // disk probe. Returning to Home therefore starts with the same local image.
+ const warm=key?lookup(key):null;
  React.useEffect(()=>{
-  if(!key)return;
+  if(!key||warm)return;
   let alive=true;
   cached(uid,url).then(uri=>{if(alive)setCurrent({key,uri})});
   return ()=>{alive=false};
  },[key,uid,url]);
- const uri=!enabled?url:current?.key===key?current.uri:null;
+ const uri=!enabled?url:current?.key===key?current.uri:warm;
  const fail=()=>{
   if(uri&&uri!==url){
     try{const {File}=require("expo-file-system");const f=new File(uri);if(f.exists)f.delete()}catch{}
+    forgetFile(uri);
+    // Do not hammer the cover server on repeated tab switches after a corrupt
+    // or missing file. Try the platform's URL cache; a later mount can retry.
+    remember(key,url,false);
     setCurrent({key,uri:url});return true;
   }
   return false;

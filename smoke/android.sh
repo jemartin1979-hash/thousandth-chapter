@@ -44,6 +44,8 @@ adb install "$TMP/seed.apk"
 adb shell am start -n "$pkg/.MainActivity"
 get_result seed
 adb shell am force-stop "$pkg"
+# Remove only the test result marker, never the old origin storage, before installing.
+adb shell run-as "$pkg" rm -f files/legacy-result.json
 adb install -r "$TMP/recover.apk"
 adb shell am start -n "$pkg/.MainActivity"
 get_result recover

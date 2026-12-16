@@ -101,9 +101,30 @@ jobs:
           trap 'kill $!' EXIT
           for i in {1..20}; do curl -fsS http://localhost:8374/ >/dev/null && break || sleep 1; done
           chrome=$(command -v google-chrome || command -v chromium)
-          "$chrome" --headless --no-sandbox --disable-dev-shm-usage --disable-gpu --virtual-time-budget=30000 --dump-dom http://localhost:8374/ >/tmp/ttc-web-smoke.html 2>/tmp/ttc-web-smoke.log
-          grep -q 'Welcome to Your Library' /tmp/ttc-web-smoke.html
-          echo "Browser startup PASS (sign-in rendered)"
+          # Retain the actual sign-in gate; allow cold-browser startup and report failures.
+          for attempt in 1 2 3; do
+            "$chrome" --headless --no-sandbox --disable-dev-shm-usage --disable-gpu --enable-logging=stderr --timeout=60000 --virtual-time-budget=45000 --dump-dom http://localhost:8374/ >/tmp/ttc-web-smoke.html 2>/tmp/ttc-web-smoke.log || true
+            if grep -q 'Welcome to Your Library' /tmp/ttc-web-smoke.html && grep -q 'Sign In With Google' /tmp/ttc-web-smoke.html; then
+              echo "Browser startup PASS (sign-in and provider rendered)"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Actual browser did not render the expected sign-in controls."
+          grep -Ei 'CONSOLE|Uncaught|TypeError|ReferenceError|SyntaxError' /tmp/ttc-web-smoke.log | tail -25 || true
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          class Text(HTMLParser):
+              def __init__(self): super().__init__();self.hidden=0;self.text=[]
+              def handle_starttag(self,tag,attrs):
+                  if tag in ('script','style'):self.hidden+=1
+              def handle_endtag(self,tag):
+                  if tag in ('script','style'):self.hidden=max(0,self.hidden-1)
+              def handle_data(self,data):
+                  if not self.hidden and data.strip():self.text.append(data.strip())
+          p=Text();p.feed(open('/tmp/ttc-web-smoke.html').read());print('Rendered text:', ' | '.join(p.text)[:1200])
+          PY
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: ttc-react-089-web

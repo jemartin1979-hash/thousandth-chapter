@@ -2,6 +2,7 @@ import {ScanSearchField} from "./ui";
 import {AppearanceLayout} from "./AppearanceLayout";
 import {ScoreRing,IssueCount} from "./HealthIndicators";
 import {MembershipBadge,membershipStyle} from "./MembershipBadge";
+import {SignInMethodIcon} from "./SignInMethodIcon";
 import {Rocker} from "./Preferences";
 import {recoverArt,applyArt} from "./catalogArt";
 import {cleanISBN,validISBN,normISBN} from "../port/core";
@@ -400,6 +401,7 @@ function AccountPanel({account,plan,logout}){
  {["Email","Google","Apple"].map(method=>{
  const connected=linked.includes(method);
  return <View key={method} style={{...row,borderTopWidth:1,borderColor:t.line,paddingTop:4}}>
+ <View accessible={false} importantForAccessibility="no-hide-descendants" style={{width:24,alignItems:"center",justifyContent:"center"}}><SignInMethodIcon method={method} color={t.ink}/></View>
  <Label style={fill}>{method}</Label>
  {action(connected?"Disconnect":"Connect",connected?"#a32631":"#21763d",()=>Alert.alert("Sign-in methods",connected&&linked.length===1?"Keep at least one sign-in method available.":"Sign-in changes are currently unavailable. Your account has not changed."),method)}
  </View>

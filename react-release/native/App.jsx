@@ -29,7 +29,7 @@ import { Enlarged } from "./Photos";
 import { Recommended, SharedShelf } from "./Discovery";
 import { afterSave } from "./batch";
 import { matchesOwnerEmail,isBetaOwner } from "./owner";
-import {watchMaintenance} from "./maintenance";
+import {watchMaintenance} from "./maintenancePolicy";
 import {MaintenanceScreen} from "./Maintenance";
 import {betaCandidate} from "./releaseChannel";
 import {liveServices} from "./liveServices";

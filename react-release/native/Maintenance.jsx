@@ -3,7 +3,7 @@ import {Alert,View,ActivityIndicator} from "react-native";
 import {Body,Button,Card,Field,Label,row,fill,useApp} from "./ui";
 import {Rocker} from "./Preferences";
 import {isBetaOwner} from "./owner";
-import {readMaintenance,saveMaintenance,maintenanceMessage,DEFAULT_MAINTENANCE_MESSAGE} from "./maintenance";
+import {readMaintenance,saveMaintenance,maintenanceMessage,DEFAULT_MAINTENANCE_MESSAGE} from "./maintenancePolicy";
 export function MaintenanceControl(){
  const {account,t}=useApp();
  const [saved,store]=useState(null),[draft,set]=useState(null),[busy,wait]=useState(false),[error,fail]=useState(""),[epoch,retry]=useState(0);

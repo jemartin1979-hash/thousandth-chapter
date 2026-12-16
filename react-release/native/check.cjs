@@ -1073,6 +1073,41 @@ async function test() {
   ],()=>[],b=>b.format==="Audiobook"?"audio":"physical");
   assert.deepEqual([mixed.completed,mixed.pages,mixed.average,mixed.hours,mixed.averageHours,mixed.missing,mixed.missingDuration],[5,300,300,4,2,1,1]);
   console.log("PASS proportional milestones, mixed-format statistics and stable chart colors");
+  {
+    const {rankMagnitude,rankScaleMax,rankFillPercent,rankValueLabel,RankChart}=load("../port/RankChart.jsx");
+    const counts=[28,23,18,13,9,6,3,0],rows=counts.map((count,i)=>({name:"Author "+i,count,percent:Math.floor(100*count/635),color:"#986687"}));
+    const max=rankScaleMax(rows);
+    assert.equal(max,28);
+    assert.deepEqual(rows.map(g=>Math.round(rankFillPercent(g,max))),[100,82,64,46,32,21,11,0]);
+    assert.equal(rankValueLabel(rows[0]),"4% (28)");
+    assert.equal(rankValueLabel(rows[5]),"<1% (6)");
+    assert.equal(rankValueLabel(rows[7]),"0% (0)");
+    assert.equal(rankScaleMax([]),0);
+    assert.equal(rankFillPercent({count:0},0),0);
+    const tags=load("../port/metrics.js").report([
+      {book:{id:"a",tags:["A","B","C","D"]},finished:"2026-01-01"},
+      {book:{id:"b",tags:["A","B","C","D"]},finished:"2026-01-02"},
+      {book:{id:"c",tags:["E"]},finished:"2026-01-03"},
+    ],b=>b.tags,()=>"physical").ranked;
+    // Weighted genre percentages must use their original fractional weights,
+    // not raw occurrence count or rounded percent.
+    assert.equal(tags[0].name,"E");
+    assert.equal(rankScaleMax(tags),1);
+    assert.equal(rankMagnitude(tags[1]),.5);
+    assert.equal(rankFillPercent(tags[1],1),50);
+    assert.equal(rankValueLabel(tags[1]),"16% (2)");
+    const t={ink:"#21172f",line:"#e1dce4"};
+    let chartUI;
+    await act(async()=>{chartUI=renderer.create(React.createElement(RankChart,{ranked:rows,t}))});
+    const fills=chartUI.root.findAllByProps({testID:"genre-fill"});
+    assert.equal(fills[0].props.style.width,"100%");
+    assert.equal(fills[7].props.style.width,"0%");
+    assert.equal(fills[7].props.style.minWidth,0);
+    assert.equal(fills[6].props.style.minWidth,2);
+    await act(async()=>chartUI.unmount());
+    console.log("PASS large-library ranking relative bar widths, accurate shares, positive sub-percent labels, zeros and weighted genres");
+  }
+
   const originalUI = ui;
   {
     // The native picker previously rendered blank labels on Android.
@@ -1940,6 +1975,8 @@ async function test() {
     console.log("PASS Monthly Reading zero months have a 2-point baseline and retain zero counts");
     const top=chart();
     assert.equal(top.length,10);
+    assert(top.every(style=>style.width==="100%"));
+    assert(button("Bars Relative To Top Result"));
     assert(button("8% (1)"));
     await tap("Show More");
     assert.equal(chart().length,12);

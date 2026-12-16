@@ -1402,6 +1402,9 @@ async function test() {
     assert.deepEqual(catalogSuggestions([{title:"north wind"},{title:"Northern Tales"},{title:"Northern Tales"}],found.titles).map(b=>b.label),["Northern Tales"]);
     const beforeFetch=global.fetch,beforeState=stub.AppState.currentState;
     const fixture=repo.snapshot();
+    // The search fixture has no reading-session adapter. Keep the unrelated
+    // 8pm prompt disabled regardless of the test runner's local clock.
+    fixture.settings.trackReadingLog=false;
     fixture.settings.hideRecommendations=true;
     fixture.books=rows.map((b,i)=>({...b,id:String(i)}));
     const testRepo={snapshot:()=>structuredClone(fixture)};
@@ -1730,6 +1733,7 @@ async function test() {
     {
       const fixture=structuredClone(data);
       fixture.settings={...fixture.settings,trackReadingLog:true,showReadingStreak:true,hideRecommendations:true,
+        readingAnswers:{[model.today()]:"skip"}, // Home-layout tests are independent of the evening prompt.
         homeLayout:[],homeSummaryOrder:["streak","physical","reading"],homeTiles:["physical","read","tbr"],
         homeRows:[{source:"own",kind:"recent"}],...half};
       fixture.books=[

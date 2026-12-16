@@ -48,6 +48,7 @@ const mocks = {
     setItem: async (_, value) => { savedFlash = value; },
   },
   "react-native": stub,
+  "@react-native-community/datetimepicker": {__esModule:true,default:"MockDatePicker"},
   "react-native-svg": {
     __esModule: true,
     SvgXml: "Svg",
@@ -4049,6 +4050,35 @@ async function test() {
       .find((x) => x.props.accessibilityLabel === "Title")
       .props.onChangeText("New Entry"),
   );
+  await tap("Add Reading Session");
+  const oldDatePlatform=stub.Platform.OS;
+  try{
+    stub.Platform.OS="ios";
+    await tap("Started · Choose Date");
+    const picker=()=>ui.root.findByType("MockDatePicker");
+    assert.equal(picker().props.display,"inline");
+    await act(async()=>picker().props.onChange({type:"set"},new Date(2025,0,15,12)));
+    assert(button("Started · Choose Date"),"iOS must not commit intermediate month/year selection");
+    await act(async()=>picker().props.onChange({type:"set"},new Date(2025,1,16,12)));
+    assert.equal(picker().props.value.getMonth(),1);
+    await tap("Done");
+    assert(button("Started · 2025-02-16"));
+    assert.equal(ui.root.findAllByType("MockDatePicker").length,0);
+    await tap("Finished · Choose Date");
+    await act(async()=>picker().props.onChange({type:"set"},new Date(2025,2,17,12)));
+    await tap("Cancel");
+    assert(button("Finished · Choose Date"),"iOS Cancel must not commit the draft");
+    stub.Platform.OS="android";
+    await tap("Finished · Choose Date");
+    await act(async()=>picker().props.onChange({type:"dismissed"},new Date(2025,2,17,12)));
+    assert(button("Finished · Choose Date"));
+    await tap("Finished · Choose Date");
+    await act(async()=>picker().props.onChange({type:"set"},new Date(2025,2,17,12)));
+    assert(button("Finished · 2025-03-17"));
+    assert.equal(ui.root.findAllByType("MockDatePicker").length,0);
+    await tap("Cancel"); // discard the unsaved reading-date session
+  }finally{stub.Platform.OS=oldDatePlatform}
+  await tap("Finished");
   await pressLabel("Genre / Categories");
   await enter("Search or enter genres","fant");
   await pressLabel("Fantasy");
@@ -4060,6 +4090,8 @@ async function test() {
   assert.equal(ui.root.findAllByType("Pressable").find(x=>x.props.accessibilityLabel==="Genre / Categories").props.accessibilityValue.text,"Fantasy, Romantasy, Solarpunk, Cozy Mystery");
   await tap("Save & Finish");
   assert.equal(data.books.at(-1).title, "New Entry");
+  assert.equal(data.books.at(-1).status,"Finished");
+  assert.deepEqual(data.books.at(-1).readings,[],"Finished status without explicitly saved dates must not create a dated session");
   assert.deepEqual(data.books.at(-1).genres,["Fantasy","Romantasy","Solarpunk","Cozy Mystery"]);
   assert.equal(data.books.at(-1).genre,"Fantasy, Romantasy, Solarpunk, Cozy Mystery");
   assert(data.books.at(-1).genreManual);
@@ -4456,6 +4488,9 @@ assert.throws(() =>
 assert.throws(() =>
   sessionPatch(first, 0, { started: "", finished: "2025-02-03" }, "2025-02-02"),
 );
+assert.deepEqual(sessionPatch({...first,status:"Finished"},0,{started:"",finished:""},"2025-02-02"),{readings:[{...first.readings[0],started:"",finished:""}],status:"Finished"});
+assert.equal(sessionPatch({...first,status:"Finished"},0,{started:"2025-01-01",finished:""},"2025-02-02").status,"Finished");
+assert.throws(()=>sessionPatch(first,-1,{started:"",finished:""},"2025-02-02"));
 assert.equal(sessionPatch(first, 0, null).readings.length, 0);
 const localData = { books: [{ ...first }] };
 applyHistory(localData, first, updated);

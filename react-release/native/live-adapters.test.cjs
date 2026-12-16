@@ -12,6 +12,7 @@ function load(file){
  global.fetch=async(url,opts)=>{
   calls.push({url,opts});assert.equal(opts.headers.Authorization,"Bearer fixture-token");
   if(url.includes("/approvedUsers/"))return mode==="unlisted"?{ok:false,status:404}:{ok:true,json:async()=>({fields:{enabled:{booleanValue:mode==="accepted"}}})};
+  if(url.endsWith("/claimTesterApproval")){assert.equal(mode,"unlisted");assert.equal(opts.method,"POST");assert.deepEqual(JSON.parse(opts.body),{data:{}});return {ok:true,json:async()=>({result:{status:"unlisted"}})};}
   if(url.includes("/accessRequests/"))return {ok:false,status:404};
   if(url.endsWith("/getSubscriptionAccess"))return {ok:true,json:async()=>({result:plan})};
   throw Error("Unexpected request");
@@ -23,6 +24,7 @@ function load(file){
   await assert.rejects(access({...verified,emailVerified:false},true),/Verify your email/);
   mode="disabled";await assert.rejects(access(verified,true),/Access disabled/);
   mode="unlisted";await assert.rejects(access(verified,true),/Invitation required/);
+  assert.equal(calls.filter(c=>c.url.endsWith("/claimTesterApproval")).length,1);
   assert(!calls.some(c=>c.url.includes("/approvedUsers/other")));
  }finally{global.fetch=original}
  console.log("PASS beta mode admits approved non-owner only; private owner restriction, unverified, suspended and unlisted checks remain enforced");

@@ -74,6 +74,7 @@ jobs:
           node --check functions-push/index.js
           node --test functions-push/test-retired-book-field.cjs
           npm --prefix functions test
+          node scripts/test-maintenance.cjs
           node scripts/test-beta.cjs
           node scripts/test-beta-matches.cjs
           node --test scripts/test-feature-availability.cjs
@@ -270,7 +271,7 @@ jobs:
           BEFORE: ${{ steps.changes.outputs.base }}
         run: |
           npm install --prefix functions
-          for name in libraryConnections notifyAdminIssue sendInvitation notifyAccountApproval; do
+          for name in libraryConnections submitFeedback notifyAdminIssue sendInvitation notifyAccountApproval; do
             echo "Checking deployment for $name"
             if [[ -n "$BEFORE" && "${{ github.event_name }}" != workflow_dispatch ]]; then
               paths=(functions/index.js functions/package-lock.json)

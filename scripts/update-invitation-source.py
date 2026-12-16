@@ -19,7 +19,7 @@ import zipfile
 
 PROJECT = "thousandth-chapter-dev"
 LOCATION = f"projects/{PROJECT}/locations/us-central1"
-MAIL_ENDPOINTS = ("sendInvitation", "libraryConnections", "notifyAdminIssue", "notifyAccountApproval")
+MAIL_ENDPOINTS = ("sendInvitation", "libraryConnections", "notifyAdminIssue", "notifyAccountApproval", "submitFeedback")
 FUNCTION = f"{LOCATION}/functions/sendInvitation"
 ALLOWED_PROJECTS = {PROJECT, "409262482559"}
 API = "https://cloudfunctions.googleapis.com/v2/"

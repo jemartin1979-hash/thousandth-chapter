@@ -7,6 +7,7 @@ const db={doc:ref,collection:path=>({doc:id=>ref(path+'/'+id)}),runTransaction:a
 class HttpsError extends Error{constructor(code,msg){super(msg);this.code=code}}
 const context={exports:{},process:{env:{GCLOUD_PROJECT:'thousandth-chapter-dev'}},fetch:async(url,opts)=>{sent.push(JSON.parse(opts.body));return {ok:true,json:async()=>({id:'test-id'})}},AbortSignal,require:n=>({
  './community-catalog':require('./community-catalog'),
+ './maintenance':require('./maintenance'),
  './subscription-access':require('./subscription-access'),
  './expired-library':require('./expired-library'),
  './free-scan-usage':require('./free-scan-usage'),

@@ -1,5 +1,5 @@
 import { ImageManipulator, manipulateAsync, SaveFormat } from "expo-image-manipulator";
-import { File } from "expo-file-system";
+import { File, Paths } from "expo-file-system";
 import jpeg from "jpeg-js";
 import { Buffer } from "buffer";
 import { fromByteArray, toByteArray } from "base64-js";
@@ -8,6 +8,63 @@ if (!global.Buffer) global.Buffer = Buffer;
 
 export function removeTemp(uri) {
   if (uri?.startsWith("file:")) try { new File(uri).delete(); } catch {}
+}
+// iOS ImageManipulator resolves HTTPS URLs as filesystem paths and rejects
+// them before decoding. Give it a correctly typed, app-owned local file.
+const MAX_ONLINE_PHOTO = 22.5 * 1024 * 1024;
+function photoExtension(bytes) {
+  if (!bytes?.length || bytes.length > MAX_ONLINE_PHOTO) return null;
+  if (bytes[0]===255 && bytes[1]===216 && bytes[2]===255) return "jpg";
+  if (bytes[0]===137 && bytes[1]===80 && bytes[2]===78 && bytes[3]===71 &&
+      bytes[4]===13 && bytes[5]===10 && bytes[6]===26 && bytes[7]===10) return "png";
+  if (bytes[0]===82 && bytes[1]===73 && bytes[2]===70 && bytes[3]===70 &&
+      bytes[8]===87 && bytes[9]===69 && bytes[10]===66 && bytes[11]===80) return "webp";
+  return null;
+}
+const unavailable = () => new Error("This online cover could not be opened. Try again, or choose a photo.");
+function checkActive(signal) { if (signal?.aborted) throw unavailable(); }
+export async function prepareOnlinePhoto(url, {getCachedSource, signal} = {}) {
+  if (!/^https:\/\//i.test(url) || /[\r\n]/.test(url)) throw unavailable();
+  let bytes, ext, fromCache=false;
+  if(getCachedSource) try {
+    const uri=await getCachedSource(url);
+    if(uri?.startsWith("file:")){
+      const file=new File(uri);
+      if(file.exists && file.size>0 && file.size<=MAX_ONLINE_PHOTO){
+        const cached=await file.bytes();
+        const type=photoExtension(cached);
+        if(type){bytes=cached;ext=type;fromCache=true;}
+      }
+    }
+  } catch {} // An unavailable cache entry must not prevent a fresh download.
+  checkActive(signal);
+  if(!bytes){
+    const controller=new AbortController();
+    const abort=()=>controller.abort();
+    signal?.addEventListener("abort",abort);
+    const timer=setTimeout(abort,15000);
+    try{
+      checkActive(signal);
+      const response=await fetch(url,{signal:controller.signal,credentials:"omit"});
+      if(!response.ok || Number(response.headers.get("content-length"))>MAX_ONLINE_PHOTO)throw unavailable();
+      bytes=new Uint8Array(await response.arrayBuffer());
+      ext=photoExtension(bytes);
+      if(!ext||controller.signal.aborted)throw unavailable();
+    }catch{throw unavailable();}
+    finally{clearTimeout(timer);signal?.removeEventListener("abort",abort);}
+  }
+  checkActive(signal);
+  // The persistent cache uses a generic .img extension. Stage one correctly
+  // named copy for the editor without modifying or deleting that cache entry.
+  const file=new File(Paths.cache,"ttc-crop-"+Date.now()+"-"+Math.random().toString(36).slice(2)+"."+ext);
+  try {
+    file.create();
+    file.write(bytes);
+    return {uri:file.uri,fromCache};
+  }catch{
+    removeTemp(file.uri);
+    throw unavailable();
+  }
 }
 const options = {compress:0.97, base64:true};
 export async function load(uri, turn = 0) {

@@ -1922,13 +1922,20 @@ async function test() {
         assert.equal(covers().length,16);
         assert.deepEqual([...new Set(covers().map(n=>n.props.source.uri))].sort(),expected());
         assert(covers().every(n=>n.props.fadeDuration===0));
+        const {existingCoverForEdit}=load("persistentCovers.js");
+        assert.equal(await existingCoverForEdit(user,fixture,fixture.books[0]),local(fixture.books[0]));
+        assert.equal(await existingCoverForEdit(user,fixture,{...fixture.books[0],id:"unowned"}),null);
+        assert.equal(await existingCoverForEdit({...user,uid:"other-account"},fixture,fixture.books[0]),null);
+        // These explicit editor disk probes are separate from Home remounts.
+        assert.equal(hashes,10);
+        const afterEditorProbes=hashes;
         blockHashes=true;
         for(const other of ["Library","Goals","Manage","Library"]){
           await tap(other);await tap("Home");
           assert.equal(covers().length,16,other);
           assert.deepEqual([...new Set(covers().map(n=>n.props.source.uri))].sort(),expected(),other);
         }
-        assert.equal(hashes,8);assert.equal(downloads,4);
+        assert.equal(hashes,afterEditorProbes);assert.equal(downloads,4);
         // A deleted/corrupt cached file falls back to the URL without making
         // every remount re-fetch it through the download queue.
         const bad=covers().find(n=>n.props.accessibilityLabel==="Warm Cover 0");
@@ -1937,7 +1944,7 @@ async function test() {
         assert(!files.has(local(fixture.books[0])));
         await tap("Library");await tap("Home");
         assert(covers().filter(n=>n.props.accessibilityLabel==="Warm Cover 0").every(n=>n.props.source.uri===fixture.books[0].cover));
-        assert.equal(hashes,8);assert.equal(downloads,4);
+        assert.equal(hashes,afterEditorProbes);assert.equal(downloads,4);
         // A remote cache error can recover with one bounded reload; a stale
         // callback from the superseded native image must not hide the result.
         const remote=covers().find(n=>n.props.accessibilityLabel==="Warm Cover 0");
@@ -1947,7 +1954,7 @@ async function test() {
         assert.equal(retry.props.source.cache,"reload");
         await act(async()=>stale());
         assert(covers().some(n=>n.props.accessibilityLabel==="Warm Cover 0"&&n.props.source.cache==="reload"));
-        assert.equal(hashes,8);assert.equal(downloads,4);
+        assert.equal(hashes,afterEditorProbes);assert.equal(downloads,4);
         await pressLabel("Open Warm Cover 2");
         assert(button("Book Details") && button("Warm Cover 2"));
         assert.equal(ui.root.findAllByProps({testID:"ios-shelf-viewport"}).length,0);
@@ -2574,6 +2581,89 @@ async function test() {
   await act(async () => ui.unmount());
   stub.Alert.alert = alertBefore;
   console.log("PASS cover shutter auto/on, torch override and failed capture recovery");
+  {
+    // Reproduce the reported iOS crop error: ImageManipulator cannot read
+    // an HTTPS path. The actual editor must stage and reuse a local image.
+    const oldOS=stub.Platform.OS,oldFS=mocks["expo-file-system"],oldImage=mocks["expo-image-manipulator"],oldFetch=global.fetch;
+    const existing="file:///cache/persistent-cover.img", url="https://covers.openlibrary.org/b/id/8503012-L.jpg";
+    const jpg=new Uint8Array([255,216,255,224,10,20,30,255,217]);
+    const badJpg=new Uint8Array([255,216,255,224,0,0,0,255,217]);
+    const files=new Map(),inputs=[],alerts=[],requests=[];
+    const path=(...parts)=>parts.map(part=>part?.uri||part).join("/");
+    class File{
+      constructor(...parts){this.uri=path(...parts)}
+      get exists(){return files.has(this.uri)}
+      get size(){return files.get(this.uri)?.length||0}
+      async bytes(){if(!this.exists)throw Error("missing");return files.get(this.uri)}
+      create(){files.set(this.uri,new Uint8Array())}
+      write(bytes){files.set(this.uri,bytes)}
+      delete(){files.delete(this.uri)}
+    }
+    mocks["expo-file-system"]={File,Paths:{cache:"file:///cache"}};
+    mocks["expo-image-manipulator"]={
+      SaveFormat:{JPEG:"jpeg"},
+      ImageManipulator:{manipulate:uri=>{
+        inputs.push(uri);
+        return {rotate(){},resize(){},async renderAsync(){
+          // Same rule as iOS native ImageManipulator.
+          if(stub.Platform.OS==="ios"){
+            assert(uri.startsWith("file:///cache/ttc-crop-")||uri.startsWith("file:///device/"),"HTTP was incorrectly passed to iOS ImageManipulator");
+            if(uri.startsWith("file:///cache/")&&files.get(uri)?.[4]===0)throw Error("Corrupt file");
+          }
+          return {width:300,height:450,release(){},async saveAsync(){return {uri:"file:///normalized.jpg",width:300,height:450,base64:"fixture"}}};
+        },release(){}};
+      }},
+      manipulateAsync:async(uri,actions)=>{
+        if(actions[0]?.resize?.height===360)throw Error("No edges");
+        return {base64:"cropped",uri:"file:///saved.jpg"};
+      }
+    };
+    let mode="good",applyCount=0,closed=0,aborted=false;
+    global.fetch=async(uri,opts)=>{
+      requests.push(uri);assert.equal(opts.credentials,"omit");assert.equal(uri,url);
+      if(mode==="pending")return new Promise((resolve,reject)=>opts.signal.addEventListener("abort",()=>{aborted=true;reject(Error("aborted"))}));
+      if(mode==="error")return {ok:false,headers:{get:()=>null}};
+      if(mode==="oversize")return {ok:true,headers:{get:()=>String(30*1024*1024)},arrayBuffer:async()=>assert.fail("oversized photo should not be read")};
+      return {ok:true,headers:{get:()=>String(jpg.length)},arrayBuffer:async()=>jpg.buffer};
+    };
+    const CropEditor=load("../port/camera/CoverCamera.jsx").default;
+    const mountCrop=async(source,cache)=>act(async()=>{ui=renderer.create(React.createElement(CropEditor,{
+      source,getCachedSource:cache, onApply:()=>applyCount++,onClose:()=>closed++}));});
+    const closeCrop=async()=>act(async()=>ui.unmount());
+    const staged=()=>[...files.keys()].filter(uri=>uri.includes("ttc-crop-"));
+    try{
+      stub.Platform.OS="ios";stub.Alert.alert=(title,detail)=>alerts.push([title,detail]);
+      files.set(existing,jpg);
+      await mountCrop(url,async()=>existing);
+      assert(button("Use Crop"));assert.equal(requests.length,0);assert.equal(staged().length,1);
+      assert.equal(inputs.at(-1),staged()[0]);assert(inputs.at(-1).endsWith(".jpg"));
+      await tap("Rotate 90°");assert(button("Use Crop"));assert.equal(requests.length,0);assert.equal(staged().length,1);
+      await tap("Use Full Photo");assert(button("Use Photo"));assert.equal(applyCount,0);
+      await tap("Use Photo");assert.equal(applyCount,1);
+      await closeCrop();assert.equal(staged().length,0);assert(files.has(existing));
+      files.set(existing,badJpg);
+      await mountCrop(url,async()=>existing);
+      assert(button("Use Crop"));assert.equal(requests.length,1);assert.equal(staged().length,1);
+      await tap("Rotate 90°");assert.equal(requests.length,1);
+      await tap("Cancel");assert.equal(closed,1);await closeCrop();
+      assert.equal(staged().length,0);assert(files.has(existing));assert.equal(applyCount,1);
+      // Missing cache and invalid/oversize network replies, with real retry.
+      mode="error";await mountCrop(url,async()=>null);
+      assert(button("Retry Photo"));assert.match(alerts.at(-1)[1],/online cover could not be opened/);
+      mode="oversize";await tap("Retry Photo");assert(button("Retry Photo"));
+      mode="good";await tap("Retry Photo");assert(button("Use Crop"));assert.equal(requests.length,4);
+      await closeCrop();assert.equal(staged().length,0);
+      await mountCrop("file:///device/photo.jpg");assert(button("Use Crop"));assert.equal(requests.length,4);await closeCrop();
+      stub.Platform.OS="android";
+      await mountCrop(url);assert(button("Use Crop"));assert.equal(inputs.at(-1),url);assert.equal(requests.length,4);await closeCrop();
+      assert.equal(staged().length,0);assert(files.has(existing));
+      stub.Platform.OS="ios";mode="pending";
+      await mountCrop(url);
+      assert(button("Opening Photo…"));await closeCrop();assert(aborted);
+      assert.equal(staged().length,0);assert.equal(applyCount,1);
+      console.log("PASS iOS online cover crop local staging, cached bytes, no duplicate rotation download, corrupt-cache recovery, network/size validation, retry, draft-only apply and cancellation, Android and local photos unchanged");
+    }finally{stub.Platform.OS=oldOS;stub.Alert.alert=alertBefore;mocks["expo-file-system"]=oldFS;mocks["expo-image-manipulator"]=oldImage;global.fetch=oldFetch;}
+  }
   stub.AppState.currentState = "background";
   ui = originalUI;
   console.log("PASS scanner default flash off, zoom presets, dark-frame threshold, automatic recovery, manual retry and fallback");

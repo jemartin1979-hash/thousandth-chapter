@@ -7,6 +7,7 @@ import {
   AppState,
   Alert,
   Switch,
+  Platform,
 } from "react-native";
 import Svg, { Polygon, Circle, Path } from "react-native-svg";
 import {
@@ -20,7 +21,7 @@ import { useResizePlugin } from "vision-camera-resize-plugin";
 import { useRunOnJS } from "react-native-worklets-core";
 import {CameraIcon,ZoomPresets,useCameraZoom,cameraRow} from "./Controls";
 import { useRecovery } from "./recovery";
-import { load, crop, saveCopy, removeTemp } from "./photo";
+import { load, crop, saveCopy, removeTemp, prepareOnlinePhoto } from "./photo";
 import { tracker, inspect, unpack } from "./guide";
 import {
   fullPhotoFrame,
@@ -258,12 +259,18 @@ export default function CoverCamera({
   onApply,
   onClose,
   source,
+  getCachedSource,
   accent = "#6e538e",
 }) {
   const camera = useRef(),
     lock = useRef(false),
     mounted = useRef(true),
     original = useRef(source);
+  const prepared = useRef(null), opening = useRef(null);
+  const clearPrepared = () => {
+    if(prepared.current)removeTemp(prepared.current.uri);
+    prepared.current=null;
+  };
   const [image, set] = useState(),
     [q, change] = useState(guide),
     [busy, wait] = useState(false),
@@ -291,6 +298,8 @@ export default function CoverCamera({
     if (source) run(() => open(source));
     return () => {
       mounted.current = false;
+      opening.current?.abort();
+      clearPrepared();
       sub.remove();
     };
   }, []);
@@ -311,7 +320,34 @@ export default function CoverCamera({
     }
   }
   async function open(uri, turn = 0, outline) {
-    const next = await load(uri, turn);
+    let next;
+    if(Platform.OS==="ios"&&/^https:\/\//i.test(uri)){
+      const controller=new AbortController();
+      opening.current=controller;
+      try{
+        const stage=async cached=>{
+          const input=await prepareOnlinePhoto(uri,{getCachedSource:cached?getCachedSource:undefined,signal:controller.signal});
+          if(!mounted.current||controller.signal.aborted){removeTemp(input.uri);return null;}
+          clearPrepared();
+          prepared.current={...input,source:uri};
+          return input;
+        };
+        let input=prepared.current?.source===uri?prepared.current:await stage(true);
+        if(!input)return;
+        try{next=await load(input.uri,turn);}
+        catch(e){
+          if(!input.fromCache)throw e;
+          // A cached file with valid magic bytes can still be damaged. Try
+          // the original URL once; never modify the saved cover or cache.
+          input=await stage(false);
+          if(!input)return;
+          next=await load(input.uri,turn);
+        }
+      }catch{
+        clearPrepared();
+        throw Error("This online cover could not be opened. Try again, or choose a photo.");
+      }finally{if(opening.current===controller)opening.current=null;}
+    }else next=await load(uri,turn);
     if (!mounted.current) {if(next.uri!==uri) removeTemp(next.uri);return;}
     original.current = uri;
     freeze(null);

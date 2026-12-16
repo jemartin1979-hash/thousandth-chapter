@@ -49,6 +49,7 @@ import { library, updateBook, removeBook, today } from "./model";
 import { media, validISBN, cleanISBN, normISBN } from "../port/core";
 import { documentPhoto } from "./documentPhoto";
 import CoverCamera, { BookCoverEditor } from "../port/camera/CoverCamera";
+import {existingCoverForEdit} from "./persistentCovers";
 import ISBNScanner from "../port/camera/ISBNScanner";
 export function Select({ title, options, value, set, all = "All", compact=false }) {
   const { t } = useApp();
@@ -753,7 +754,7 @@ export function Details() {
 export function Editor() {
   const [publication, editPublication] = useState(false);
   const [session, setSession] = useState(null);
-  const { limited, data, route, save, back, busy, guard, t, nextScan } =
+  const { limited, data, account, route, save, back, busy, guard, t, nextScan } =
       useApp(),
     previous = data.books.find((b) => b.id === route.id);
   const init = () => ({
@@ -981,6 +982,9 @@ export function Editor() {
       <BookCoverEditor
         source={camera.source}
         signature={camera.signature}
+        getCachedSource={!camera.signature&&camera.source===b.cover
+          ? url=>url===b.cover?existingCoverForEdit(account,data,b):null
+          : undefined}
         accent={t.green}
         setDraft={set}
         onClose={() => show("")}

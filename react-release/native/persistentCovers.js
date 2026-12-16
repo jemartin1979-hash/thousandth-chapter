@@ -77,6 +77,24 @@ function cached(uid,url){
  }
  return pending.get(key);
 }
+// Read the existing private file for crop editing. Never trigger a download,
+// refresh a cloud document, or use another account's cache for this operation.
+export async function existingCoverForEdit(account,data,book){
+ if(!personal(account,data,book))return null;
+ const uid=account.uid,url=book.cover,key=uid+"|"+url;
+ try{
+  const {File,Directory,Paths}=require("expo-file-system");
+  const valid=file=>file.exists&&file.size>0&&file.size<=MAX_FILE;
+  const warm=lookup(key);
+  if(warm?.startsWith("file:")&&valid(new File(warm)))return warm;
+  const Crypto=require("expo-crypto");
+  const hash=await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,url);
+  const dir=new Directory(Paths.document,"ttc-cover-cache-v1",uid);
+  const file=new File(dir,hash+".img");
+  if(valid(file))return remember(key,file.uri);
+ }catch{}
+ return null;
+}
 export function useCachedCover(account,data,book){
  const enabled=personal(account,data,book),uid=account?.uid||"",url=book?.cover;
  const key=enabled?uid+"|"+url:null;

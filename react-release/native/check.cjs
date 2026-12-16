@@ -437,6 +437,23 @@ async function test() {
   }
   global.fetch=async()=>{throw Error("offline")};await assert.rejects(registrationMode());
   console.log("PASS exact missing registration document defaults to Invite; permission, unrelated 404 and network failures denied");
+  const {requestAccountEmail}=load("access.js");
+  let mailCalls=0,mailStatus="sent";
+  global.fetch=async(url,opts)=>{
+   mailCalls++;assert(url.endsWith("/sendAccountEmail"));assert.equal(opts.method,"POST");
+   const data=JSON.parse(opts.body).data;
+   if(data.action==="verify"){assert.deepEqual(data,{action:"verify"});assert.equal(opts.headers.Authorization,"Bearer fixture");}
+   else{assert.deepEqual(data,{action:"reset",email:"new@example.invalid"});assert(!opts.headers.Authorization);}
+   if(mailStatus==="rate")return {ok:false,status:429,json:async()=>({error:{status:"RESOURCE_EXHAUSTED"}})};
+   return {ok:true,json:async()=>({result:{status:mailStatus}})};
+  };
+  assert.equal(await requestAccountEmail("verify",u),"sent");mailStatus="rate";
+  await assert.rejects(requestAccountEmail("verify",u),{code:"ttc/email-rate-limited"});mailStatus="requested";
+  await assert.rejects(requestAccountEmail("verify",u));assert.equal(await requestAccountEmail("reset"," New@Example.invalid "),"requested");
+  await assert.rejects(requestAccountEmail("verify",null));await assert.rejects(requestAccountEmail("reset","bad"));
+  assert.equal(mailCalls,4);
+  console.log("PASS existing TTC mail service, authenticated verify without recipient override, rate limits, non-confirmed email and private password reset");
+
   console.log("PASS verified preapproved beta claim, actual grant recheck, rejected unknown/closed/suspended identities and registration availability");
   global.fetch = originalFetch;
   console.log(

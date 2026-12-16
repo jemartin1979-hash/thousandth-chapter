@@ -65,15 +65,13 @@ import {
   inMemoryPersistence,
   getReactNativePersistence,
   browserLocalPersistence,
-  sendPasswordResetEmail,
   createUserWithEmailAndPassword,
-  sendEmailVerification,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signOut,
 } from "firebase/auth";
 import config from "./firebase.json";
-import { access, entitled, signInAvailable, registrationMode, claimApproval } from "./access";
+import { access, entitled, signInAvailable, registrationMode, claimApproval, requestAccountEmail } from "./access";
 import { files, openPrivateLibrary } from "../port/private";
 import { watchReadingPrompt } from "./readingPrompt";
 import { readingCalendar } from "../port/core";
@@ -130,7 +128,7 @@ const screens = {
 };
 const titles = ["Home", "Library", "Add Book", "My Goals", "Manage"];
 const passwordRecoveryService={
-  async recover(email){try{await sendPasswordResetEmail(auth,email)}catch(e){if(e.code!=="auth/user-not-found")throw e}}
+  async recover(email){await requestAccountEmail("reset",email)}
 };
 // Creating a Firebase identity never grants access. The verified account
 // observer uses the deployed claimTesterApproval callable before opening a library.
@@ -141,7 +139,7 @@ const betaEnrollmentService={
   if(!betaCandidate||await registrationMode()==="closed"||!(await signInAvailable("emailPassword")))throw Error("Registration unavailable.");
   return (await createUserWithEmailAndPassword(auth,email,password)).user;
  },
- async verify(user){await sendEmailVerification(user)},
+ async verify(user){await requestAccountEmail("verify",user)},
  async refresh(user){await reload(user);if(user.emailVerified)await user.getIdToken(true);return user;},
  async approval(){return null},
  async claim(user){return claimApproval(user)},
@@ -665,8 +663,8 @@ function MainApp() {
   const resendLock=useRef(false);
   async function resendVerification(user){
    if(resendLock.current)return;resendLock.current=true;setVerificationNotice("");
-   try{await sendEmailVerification(user);setVerificationNotice("Verification email requested. Check your inbox and spam folder.");}
-   catch{setVerificationNotice("Unable to send verification email. Please try again.");}
+   try{await requestAccountEmail("verify",user);setVerificationNotice("Verification email requested. Check your inbox and spam folder.");}
+   catch(e){setVerificationNotice(e?.code==="ttc/email-rate-limited"?"Please wait before requesting another verification email.":"Unable to send verification email. Please try again later.");}
    finally{resendLock.current=false;}
   }
   useEffect(() => {

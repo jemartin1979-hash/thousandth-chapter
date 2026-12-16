@@ -25,7 +25,7 @@ export function ClaimAccount({service}){
  },[service]);
  async function run(work){
   if(lock.current)return;lock.current=true;setBusy(true);setNotice("");
-  try{await work()}catch(e){if(live.current)setNotice(e?.code==="auth/email-already-in-use"?"An account already exists. Choose Sign In To Claim to continue.":e?.code==="auth/invalid-credential"||e?.code==="auth/wrong-password"?"Check your email address and password.":"Unable to complete this request. Please try again.")}
+  try{await work()}catch(e){if(live.current)setNotice(e?.code==="ttc/email-rate-limited"?"Please wait before requesting another verification email.":e?.code==="auth/admin-restricted-operation"?"Account creation is temporarily unavailable. Contact TTC support.":e?.code==="auth/email-already-in-use"?"An account already exists. Choose Sign In To Claim to continue.":e?.code==="auth/invalid-credential"||e?.code==="auth/wrong-password"?"Check your email address and password.":"Unable to complete this request. Please try again.")}
   finally{lock.current=false;if(live.current)setBusy(false)}
  }
  const valid=usableEmail(email)&&(form==="create"?password.length>=8:password.length>0);
@@ -34,7 +34,7 @@ export function ClaimAccount({service}){
   if(!canCreate)return;
   const user=await service.create(email.trim().toLowerCase(),password);
   setPassword("");setConfirmation("");
-  try{await service.verify(user);setNotice("Verification email sent. Check your inbox and spam folder.")}catch{setNotice("Account created. Use Resend Verification Email to try again.")}
+  try{await service.verify(user);setNotice("Verification email sent. Check your inbox and spam folder.")}catch(e){setNotice(e?.code==="ttc/email-rate-limited"?"Account created. Please wait before requesting another verification email.":"Account created. Use Resend Verification Email to try again.")}
  }
  async function signIn(){
   if(!valid)return;

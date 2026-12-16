@@ -20,3 +20,7 @@ Development only; not compiled, signed or distributed. The Manage profile card m
 Web Build 089 deployed only after backend, regression and browser gates. Follow-up web Build 090: restore account creation on signed-out beta entry, public registration mode gate, existing Firebase email verification, server-side exact preapproved-email claim on missing verified grant and authoritative grant recheck. Replaced account sign-out native alert with cross-platform confirmation, retry and error feedback. No test-created live accounts, no changes to registration or actual tester approvals. Existing native store counters remain as actually published (Android 125006/iOS 88). Native artifacts not yet rebuilt.
 
 Web Build 091 adds standalone /claim route for beta onboarding. Uses existing Firebase sign-in, verification and server-side claim; no library loading/navigation, no approval bypass. Explicit claim after verified email, safe closed/unlisted/suspended feedback. Browser smoke verifies direct route and live Hosting verifies both root and claim marker. Native distribution counters preserved; no real tester accounts created in regression.
+
+
+### Web Build 092 — account email compatibility
+Restores the existing TTC branded verification and password recovery callable; verification is authenticated and recipient-bound, with existing server-side throttling. No test accounts created and no live emails sent by regression tests. Native releases unchanged; confirm real delivery separately after hosting deployment.

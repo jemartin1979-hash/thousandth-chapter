@@ -155,3 +155,27 @@ export async function claimApproval(user,token,requestAccess=false){
  if(!["accepted","verify","unlisted","pending","declined","closed","suspended"].includes(status))throw Error("Unable to check approval.");
  return status;
 }
+
+export async function requestAccountEmail(action,userOrEmail){
+ if(!["verify","reset"].includes(action))throw Error("Invalid email action.");
+ const headers={"Content-Type":"application/json"};
+ const data={action};
+ if(action==="verify"){
+  if(!userOrEmail?.uid||!userOrEmail.email||typeof userOrEmail.getIdToken!=="function")throw Error("Sign in first.");
+  headers.Authorization="Bearer "+await deadline(()=>userOrEmail.getIdToken());
+ }else{
+  const email=String(userOrEmail||"").trim().toLowerCase();
+  if(email.length>254||!/^\S+@\S+\.\S+$/.test(email))throw Error("Enter a valid email address.");
+  data.email=email;
+ }
+ const r=await accountRequest("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/sendAccountEmail",{method:"POST",headers,body:JSON.stringify({data})},40000);
+ if(!r.ok){
+  const code=(await deadline(()=>r.json()).catch(()=>null))?.error?.status;
+  if(code==="RESOURCE_EXHAUSTED"||r.status===429)throw Object.assign(Error("Please wait before requesting another email."),{code:"ttc/email-rate-limited"});
+  throw Error("Unable to send email. Please try again later.");
+ }
+ const status=(await r.json()).result?.status;
+ if(action==="verify"&&status!=="sent")throw Error("Unable to confirm verification email was sent.");
+ if(action==="reset"&&status!=="requested")throw Error("Unable to request password reset.");
+ return status;
+}

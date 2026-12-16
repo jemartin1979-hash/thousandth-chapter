@@ -113,7 +113,10 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()
     if(data.kind==='recent')query=query.orderBy('added','desc');
     if(data.kind==='reading')query=query.where('status','==','Reading');
     if(data.kind==='tbr'||data.kind==='wishlist')query=query.where(data.kind,'==',true);
-    const cap=data.kind==='finished'?1000:data.all===true?100:6;
+    // Recent is already sorted by the indexed added field. A Home preview can
+     // fetch the 20 displayed documents plus a single truncation sentinel.
+     // Other kinds must preserve the existing title/reading-history sort.
+     const cap=data.kind==='recent'&&data.preview===true&&data.all===true?20:data.kind==='finished'?1000:data.all===true?100:6;
     const snap=await tx.get(query.limit(cap+1)),pref=await tx.get(db.doc('users/'+r.ownerUid+'/preferences/library'));
     const picked=selectHomeSharedBooks(snap.docs.slice(0,cap).map(d=>d.data()),data.kind,data.all===true?(data.preview===true?20:100):6,r.collections.includes('readingStatus'));
     return {...picked,truncated:picked.truncated||snap.docs.length>cap,libraryName:String(pref.data()?.libraryName||r.libraryName||'Personal Library').slice(0,100)};
@@ -173,3 +176,4 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()
  };
 }
 module.exports={profileConnections,publicProfile,disconnectKey,homeSharedProjection,selectHomeSharedBooks};
+

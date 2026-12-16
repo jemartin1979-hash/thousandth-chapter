@@ -9,7 +9,7 @@ import {
   ScrollView,
   Alert,
 } from "react-native";
-import DatePicker from "@react-native-community/datetimepicker";
+import { DateSelection } from "../native/DateSelection";
 import { Popup } from "../native/Popup";
 import { Rating } from "../native/Rating";
 import * as core from "./core";
@@ -295,7 +295,7 @@ export default function ReadingLog({
           {!audio&&input("Current Page",p.value,value=>T({...p,value,edited:true}))}
         </View>
         {calendar && (
-          <DatePicker
+          <DateSelection
             value={date}
             maximumDate={new Date(session.today() + "T23:59:59")}
             mode="date"

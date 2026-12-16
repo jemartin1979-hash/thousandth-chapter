@@ -69,4 +69,33 @@ assert list(app.rglob("*.xcprivacy"))
 print("PASS signed iOS beta application identity, entitlements, version, privacy and embedded Hermes bundle")
 PY
 mkdir -p release-output
-printf 'TTC React 1.25.0 (80): original TestFlight profile and signed archive verified. No TestFlight upload.\n' > release-output/ios-verification.txt
+# Export the already verified archive as an App Store Connect distribution IPA.
+# This does not upload to App Store Connect and does not change tester availability.
+python3 - "$WORK/export-options.plist" <<'PYTHON'
+import os,plistlib,sys
+opts={"method":"app-store-connect","destination":"export","signingStyle":"manual",
+      "teamID":os.environ["APPLE_TEAM_ID"],"signingCertificate":"Apple Distribution",
+      "provisioningProfiles":{"com.thethousandthchapter.app":os.environ["PROFILE_NAME"]},
+      "manageAppVersionAndBuildNumber":False,"stripSwiftSymbols":True}
+with open(sys.argv[1],"wb") as out:plistlib.dump(opts,out)
+PYTHON
+xcodebuild -exportArchive -archivePath "$WORK/TTC.xcarchive" -exportOptionsPlist "$WORK/export-options.plist" -exportPath "$WORK/exported"
+find "$WORK/exported" -maxdepth 1 -type f -name '*.ipa' -print
+ipa="$(find "$WORK/exported" -maxdepth 1 -type f -name '*.ipa' -print -quit)"
+test -n "$ipa"
+cp "$ipa" release-output/TTC-React-1.25.0-80-candidate.ipa
+python3 - <<'PYTHON'
+from pathlib import Path
+import zipfile,plistlib
+p=Path('release-output/TTC-React-1.25.0-80-candidate.ipa')
+with zipfile.ZipFile(p) as z:
+    assert z.testzip() is None
+    names=[n for n in z.namelist() if n.startswith('Payload/') and n.count('/')==2 and n.endswith('.app/Info.plist')]
+    assert len(names)==1
+    info=plistlib.loads(z.read(names[0]))
+    assert info['CFBundleIdentifier']=='com.thethousandthchapter.app'
+    assert info['CFBundleShortVersionString']=='1.25.0' and info['CFBundleVersion']=='80'
+print('PASS exported App Store Connect IPA identity and version')
+PYTHON
+shasum -a 256 release-output/TTC-React-1.25.0-80-candidate.ipa
+printf 'TTC React 1.25.0 (80): original TestFlight profile, signed archive and exported distribution IPA verified. No TestFlight upload.\n' > release-output/ios-verification.txt

@@ -3,8 +3,8 @@
   "status": "candidate-not-for-distribution",
   "required": {
     "automatedRegression": true,
-    "officialAndroidSigningAndVersion": false,
-    "officialIOSProvisioningAndVersion": false,
+    "officialAndroidSigningAndVersion": true,
+    "officialIOSProvisioningAndVersion": true,
     "liveFirestoreRulesAndAccountIsolation": false,
     "legacyFreeAndPendingEditsMigration": false,
     "liveOfflineSyncAndConflictRecovery": false,

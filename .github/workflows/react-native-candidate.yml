@@ -185,9 +185,11 @@ jobs:
         run: bash ci/sign-ios-candidate.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: ttc-react-061-ios-signed-verification
-          path: react-release/release-output/ios-verification.txt
-          retention-days: 7
+          name: ttc-react-061-signed-ios-candidate
+          path: |
+            react-release/release-output/ios-verification.txt
+            react-release/release-output/*.ipa
+          retention-days: 30
       - name: Clean temporary registration
         if: always()
         run: rm -f "$RUNNER_TEMP/ttc-react-GoogleService-Info.plist" ios/TheThousandthChapter/GoogleService-Info.plist

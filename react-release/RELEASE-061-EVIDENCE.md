@@ -1,0 +1,10 @@
+# 1.25.0 Build 061 distribution checkpoint
+As of December 15, 2026 (Central time); candidate not distributed.
+
+- Android: GitHub Actions run 49714184798, job 153141769053 successfully compiled and signed the AAB with the existing beta's upload key and verified the official package, forward version code 125001, and signer fingerprint. Artifact 16962266086. Existing Play release 1.24.4 code 124041 is retained.
+- iOS: run 49714784711, job 153143742798 successfully archived and verified the signed app using the existing beta distribution profile, Hermes bundle, bundle ID, marketing version 1.25.0, build 80 and entitlements. Existing TestFlight 79 retained. Export-only IPA retention workflow is now prepared; no upload or release.
+- Regression: run 49714596341 and run 49714784711 passed the automated suite and web compilation.
+- Existing Firestore configuration read directly in the authenticated Firebase Console: bookChangesV1 enabled, nonempty epoch. Deployed user-document security rule requires approved own UID and active production membership.
+- Seven enabled approval records, six matching Lifetime beta entitlements, one without an entitlement. Do not change memberships automatically. This is a real migration issue with the premium-only candidate.
+- Monitoring query (read-only service account): 76,539 document reads across 22 returned hourly samples in a 24-hour window, with a five-minute ingestion allowance. This is a baseline, not post-release usage or an exact bill. Firebase Console current quota period displayed approximately 71,000 reads. Direct admin data requests from the hosting account were denied; owner console used for the config and aggregate approval/entitlement checks.
+- The native migration, physical-device upgrade, account parity, offline recovery, backup restore, notification delivery, live write/sync verification and rollback checks remain unverified. No data, rules, hosting, store tracks or memberships changed. Do not send tester update notifications yet.

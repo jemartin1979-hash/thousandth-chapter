@@ -129,7 +129,15 @@ export async function accountRequest(url, options, ms = 20000) {
 }
 
 export async function registrationMode(){
- const r=await accountRequest("https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents/appConfig/registration",{method:"GET"});
+ const document="projects/thousandth-chapter-dev/databases/(default)/documents/appConfig/registration";
+ const r=await accountRequest("https://firestore.googleapis.com/v1/"+document,{method:"GET"});
+ // The existing server defaults to Invite only when this registration document
+ // is absent. Accept the exact Firestore document-not-found result, never an
+ // authorization failure, bad URL, malformed response or network failure.
+ if(r.status===404){
+  const error=(await deadline(()=>r.json())).error;
+  if(error?.code===404&&error.status==="NOT_FOUND"&&error.message==='Document "'+document+'" not found.')return "invite";
+ }
  if(!r.ok)throw Error("Unable to check registration.");
  const mode=(await r.json()).fields?.mode?.stringValue;
  if(!["invite","closed","open"].includes(mode))throw Error("Unable to check registration.");

@@ -430,6 +430,13 @@ async function test() {
     global.fetch=async(url,opts)=>{assert(url.endsWith("/appConfig/registration"));assert.equal(opts.method,"GET");return {ok:true,json:async()=>({fields:{mode:{stringValue:mode}}})}};
     if(mode==="bad")await assert.rejects(registrationMode());else assert.equal(await registrationMode(),mode);
   }
+  const missingRegistration={code:404,status:"NOT_FOUND",message:'Document "projects/thousandth-chapter-dev/databases/(default)/documents/appConfig/registration" not found.'};
+  global.fetch=async()=>({ok:false,status:404,json:async()=>({error:missingRegistration})});assert.equal(await registrationMode(),"invite");
+  for(const [status,error] of [[403,{code:403,status:"PERMISSION_DENIED"}],[404,{code:404,status:"NOT_FOUND",message:"Database does not exist."}],[500,{code:500,status:"INTERNAL"}]]){
+   global.fetch=async()=>({ok:false,status,json:async()=>({error})});await assert.rejects(registrationMode());
+  }
+  global.fetch=async()=>{throw Error("offline")};await assert.rejects(registrationMode());
+  console.log("PASS exact missing registration document defaults to Invite; permission, unrelated 404 and network failures denied");
   console.log("PASS verified preapproved beta claim, actual grant recheck, rejected unknown/closed/suspended identities and registration availability");
   global.fetch = originalFetch;
   console.log(

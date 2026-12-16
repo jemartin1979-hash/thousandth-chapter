@@ -1,0 +1,37 @@
+name: TTC Build 088 development — regression only
+on:
+  push:
+    branches: [react-next-088]
+permissions:
+  contents: read
+concurrency:
+  group: ttc-react-next-088-checks
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: react-release
+env:
+  CI: '1'
+  NODE_ENV: test
+  EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: react-release/package-lock.json
+      - run: npm ci --legacy-peer-deps --include=dev
+      - name: Run complete mock and logic regression suite
+        env:
+          TZ: Pacific/Honolulu
+        run: npm test
+      - name: Compile web review bundle without publishing
+        env:
+          NODE_ENV: production
+          TTC_RELEASE_PLATFORM: web
+        run: npx expo export --platform web --max-workers 2 --output-dir web-candidate

@@ -161,6 +161,21 @@ jobs:
           print("Enabled module maps for the two Swift Google Sign-In dependencies")
           PYTHON
           (cd ios && pod install)
+          ruby - <<'RB'
+          require 'xcodeproj'
+          project=Xcodeproj::Project.open('ios/Pods/Pods.xcodeproj')
+          minimum=Gem::Version.new('15.1')
+          project.targets.each do |target|
+            target.build_configurations.each do |config|
+              previous=config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
+              if !previous || (previous.match?(/^[0-9.]+$/) && Gem::Version.new(previous)<minimum)
+                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']=minimum.to_s
+              end
+            end
+          end
+          project.save
+          puts 'Aligned older pod deployment targets with React Native iOS 15.1 baseline.'
+          RB
       - name: Build and sign archive — no TestFlight upload
         env:
           CERTIFICATE: ${{ secrets.TTC_IOS_DISTRIBUTION_P12_BASE64 }}

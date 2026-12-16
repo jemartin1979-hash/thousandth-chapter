@@ -32,6 +32,14 @@
           "cameraPermission": "Scan ISBN barcodes and photograph book covers."
         }
       ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose book covers, signature photos, and your profile photo.",
+          "cameraPermission": "Scan ISBN barcodes and photograph book covers.",
+          "microphonePermission": false
+        }
+      ],
       "@react-native-community/datetimepicker",
       [
         "react-native-vision-camera",

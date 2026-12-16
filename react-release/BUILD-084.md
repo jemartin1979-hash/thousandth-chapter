@@ -25,3 +25,11 @@
 - Original full-screen evergreen, gold and burgundy book-tree Christmas greeting with The Thousandth Chapter branding, a rounded Continue action, accessible dismiss/Android Back, safe-area layout, and scrolling on small devices. Presents once each December 25 in the device's local calendar, whether signed out or with a prepared library (not during loading or access errors).
 - Persist the year-specific claim locally before presenting. Local storage access occurs only on Christmas Day, no Firebase calls or shared user data. Reopen and remount cannot repeat the greeting while its storage is retained; a separate device/browser or cleared storage has its own marker. No background notification or network activity.
 - Full regression suite: 165 PASS lines, exit 0; new holiday tests cover local midnight/foreground, one-time claim, concurrent claims, next year, unavailable storage, dismissal and reopening. Physical-device rendering and actual release delivery remain pending.
+
+
+## Native photo selection, genre picker and Manage ordering
+
+- Use the operating-system image library on Android/iOS for cover, signature and profile photos; continue to open TTC's existing crop workflow. Web retains image-only browser upload. Document imports remain separate. Expo ImagePicker is pinned to the SDK 54-compatible 17.0.11, with photo-library permission wording and native link checks; no new microphone or broad storage permissions.
+- Restore compact searchable multi-selection for genres on new and existing books. Combine common genres and existing genres from the loaded personal library, support typed custom genres, deduplicate case-insensitively, preserve saved selections, and require Apply to change the draft. No new database queries.
+- Sort main Manage destinations alphabetically, including Admin Panel for authorized owners only. Preserve the current default destination and nested menu order.
+- 169 automated checks passed, including owner/non-owner Manage order, image-picker routing/cancellation/validation and new/existing book genre workflows. Native autolinking and iOS config inspection passed; native builds and physical-device verification remain pending. No tester deployment performed.

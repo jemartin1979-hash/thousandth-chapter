@@ -2,7 +2,7 @@ import { discardCache } from "./cacheFiles";
 import React, { useState, useRef, useEffect } from "react";
 import { Image, View, Alert } from "react-native";
 import { CameraView, Camera } from "expo-camera";
-import { getDocumentAsync } from "expo-document-picker";
+import { choosePhoto } from "./choosePhoto";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import { Button, Label, row, fill } from "./ui";
 export function avatarActions(w, h) {
@@ -81,14 +81,8 @@ export function Avatar({ profile, change, lock }) {
         uri = (await camera.current.takePictureAsync()).uri;
         if (live.current) close();
       } else {
-        const file = await getDocumentAsync({
-          type: "image/*",
-          copyToCacheDirectory: true,
-        });
-        if (file.canceled) return;
-        uri = file.assets[0].uri;
-        if (file.assets[0].size > 22.5 * 1024 * 1024)
-          throw Error("Choose a photo up to 22.5 MB.");
+        uri = await choosePhoto();
+        if (!uri) return;
       }
       if (!live.current) return;
       const photo = await avatarJPEG(uri);

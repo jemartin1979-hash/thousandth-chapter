@@ -1197,6 +1197,10 @@ async function test() {
     assert(selectorRow.parent===bounds.parent||selectorRow.parent.parent===bounds.parent,"selector and content share bounded parent");
     const choices=overlay.findAllByProps({testID:"manage-dropdown-option"});
     assert.equal(choices.filter(n=>n.props.accessibilityState.selected).length,1);
+    const expectedManageOrder=["About","Admin Panel","Appearance & Layout","Backup & Data","Collection Health","Feedback & Support","Icons & Badges","Insurance Center","Notifications & Updates","Profile","Sharing & Invitations"];
+    const menuTitles=nodes=>nodes.map(n=>n.findAllByType("Text")[0].children.join(""));
+    assert.deepEqual(menuTitles(choices),expectedManageOrder);
+
     assert(choices.every(n=>n.props.style.minHeight<=36&&n.props.style.paddingVertical<=5));
     assert.equal(overlay.findByProps({testID:"manage-dropdown-panel"}).props.style.maxHeight,"100%");
     assert.equal(overlay.findAllByType("Modal").length,0);
@@ -1220,6 +1224,13 @@ async function test() {
     await act(async()=>{backKey()});await act(async()=>{backKey()});assert(backKey());assert.equal(backKey(),false);
     await act(async()=>ui.unmount());stub.BackHandler.addEventListener=originalBack;ui=originalUI;
     console.log("PASS matching sign-out, connect and disconnect dimensions, menu dismissal and double back");
+    await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:{snapshot:()=>fixture},account:{...u,uid:"ordinary-member",email:"member@example.invalid"},plan:{plan:"lifetime"}}))});
+    await tap("Manage");assert(button("Application Updates"));
+    await pressLabel("Manage section menu");
+    assert.deepEqual(menuTitles(ui.root.findAllByProps({testID:"manage-dropdown-option"})),expectedManageOrder.filter(x=>x!=="Admin Panel"));
+    await act(async()=>ui.unmount());ui=originalUI;
+    console.log("PASS alphabetized main Manage menu for owner and regular accounts, admin visibility and unchanged default section");
+
   }
   {
     const originalUI=ui, originalFetch=global.fetch, state=repo.snapshot();
@@ -2352,6 +2363,36 @@ async function test() {
     console.log("PASS simulated cover preview, cancel, explicit selection, JPEG decoding, temporary cleanup and automatic recovery");
   }
 
+  {
+    const beforeOS=stub.Platform.OS,oldPicker=mocks["expo-image-picker"],oldDoc=mocks["expo-document-picker"];
+    const launches=[],files=[],uri="file:///cache/cover.jpg";
+    let answer={canceled:false,assets:[{uri,type:"image",fileSize:1024}]};
+    mocks["expo-image-picker"]={launchImageLibraryAsync:async opts=>{launches.push(opts);return answer}};
+    mocks["expo-document-picker"]={getDocumentAsync:async opts=>{files.push(opts);return {canceled:false,assets:[{uri:"blob:web",size:1024}]}}};
+    try{
+      const {choosePhoto}=load("choosePhoto.js");
+      const {selectImage}=load("Photos.jsx");
+      for(const platform of ["android","ios"]){
+        stub.Platform.OS=platform;
+        const selected=[];await selectImage(uri=>selected.push(uri));
+        assert.deepEqual(selected,[uri]);
+        assert.deepEqual(launches.at(-1).mediaTypes,["images"]);
+        assert.equal(launches.at(-1).allowsMultipleSelection,false);
+        assert.equal(launches.at(-1).allowsEditing,false);
+      }
+      assert.equal(files.length,0);
+      answer={canceled:true,assets:null};assert.equal(await choosePhoto(),null);
+      answer={canceled:false,assets:[{uri,fileSize:24*1024*1024}]};await assert.rejects(choosePhoto(),/22.5 MB/);
+      answer={canceled:false,assets:[{uri,type:"video",fileSize:1024}]};await assert.rejects(choosePhoto(),/Choose a photo/);
+      stub.Platform.OS="web";assert.equal(await choosePhoto(),"blob:web");assert.equal(files[0].type,"image/*");
+      console.log("PASS Android and iOS photo-library picker, image-only, crop handoff, cancellation, size guard and browser upload");
+    }finally{
+      stub.Platform.OS=beforeOS;
+      if(oldPicker)mocks["expo-image-picker"]=oldPicker;else delete mocks["expo-image-picker"];
+      if(oldDoc)mocks["expo-document-picker"]=oldDoc;else delete mocks["expo-document-picker"];
+    }
+  }
+
   const Scanner = load("../port/camera/ISBNScanner.jsx").default;
   stub.AppState.currentState = "active";
   const mountScanner = () => act(async () => {
@@ -3324,6 +3365,29 @@ async function test() {
   assert(button("Audiobook"));
   await pressLabel("Dismiss popup");
   assert(!ui.root.findAllByType("Pressable").some(x=>x.props.accessibilityLabel==="Format"&&x.props.accessibilityState?.expanded));
+  {
+    const {genreOptions,typedGenres,addGenres,genrePatch}=load("genreOptions.js");
+    const choices=genreOptions([{genres:["Solarpunk","fantasy"]},{genreManual:true,genre:"SOLARPUNK"},{genre:"Uncategorized"}],["Fantasy"]);
+    assert(choices.includes("Fantasy")&&choices.includes("Solarpunk")&&choices.includes("Mystery"));
+    assert.equal(choices.filter(x=>x.toLowerCase()==="solarpunk").length,1);
+    assert(!choices.includes("Uncategorized"));
+    assert.deepEqual(addGenres(["Fantasy"],typedGenres("fantasy; Solarpunk, Cozy Mystery"),choices),["Fantasy","Solarpunk","Cozy Mystery"]);
+    assert.throws(()=>addGenres([],["x".repeat(101)],choices),/30 genres/);
+    assert.deepEqual(genrePatch(["Fantasy","Romantasy"]),{genreManual:true,genre:"Fantasy, Romantasy",genres:["Fantasy","Romantasy"]});
+    const field=()=>ui.root.findAllByType("Pressable").find(x=>x.props.accessibilityLabel==="Genre / Categories");
+    assert.equal(field().props.accessibilityValue.text,"Fantasy");
+    await pressLabel("Genre / Categories");
+    assert(ui.root.findAllByType("Pressable").some(x=>x.props.accessibilityLabel==="Fantasy"&&x.props.accessibilityState.checked));
+    await enter("Search or enter genres","Myst");
+    await pressLabel("Mystery");
+    assert(!ui.root.findAllByType("Pressable").some(x=>x.props.accessibilityLabel==="Fantasy"&&x.props.accessibilityRole==="checkbox"));
+    await tap("Cancel");assert.equal(field().props.accessibilityValue.text,"Fantasy");
+    assert.equal(data.books.find(b=>b.id==="a").genre,"Fantasy");
+    await pressLabel("Genre / Categories");await tap("Clear All");await tap("Cancel");
+    assert.equal(field().props.accessibilityValue.text,"Fantasy");
+    console.log("PASS existing genre selection, search, library and standard vocabulary, case-insensitive deduplication, custom entries, limits and cancel");
+  }
+
 
   {
     const books=()=>ui.root.findAllByType("Pressable").filter(x=>x.props.accessibilityLabel?.startsWith("Set rating to "));
@@ -3606,8 +3670,21 @@ async function test() {
       .find((x) => x.props.accessibilityLabel === "Title")
       .props.onChangeText("New Entry"),
   );
+  await pressLabel("Genre / Categories");
+  await enter("Search or enter genres","fant");
+  await pressLabel("Fantasy");
+  await enter("Search or enter genres","romantasy");
+  await pressLabel("Romantasy");
+  await enter("Search or enter genres","Solarpunk; Cozy Mystery, fantasy");
+  await pressLabel("Add typed genres");
+  await tap("Apply");
+  assert.equal(ui.root.findAllByType("Pressable").find(x=>x.props.accessibilityLabel==="Genre / Categories").props.accessibilityValue.text,"Fantasy, Romantasy, Solarpunk, Cozy Mystery");
   await tap("Save & Finish");
   assert.equal(data.books.at(-1).title, "New Entry");
+  assert.deepEqual(data.books.at(-1).genres,["Fantasy","Romantasy","Solarpunk","Cozy Mystery"]);
+  assert.equal(data.books.at(-1).genre,"Fantasy, Romantasy, Solarpunk, Cozy Mystery");
+  assert(data.books.at(-1).genreManual);
+  console.log("PASS new-book multi-select genre popup, typed list, staged Apply and saved genre arrays");
   await tap("Add Series / Boxed Set");
   assert(button("Members"));
   async function enter(label, value) {

@@ -18,6 +18,7 @@ def require(condition, message):
 
 def check_info(info, client):
     require(info.get('NSCameraUsageDescription', '').strip(), 'Missing camera explanation')
+    require(info.get('NSPhotoLibraryUsageDescription', '').strip(), 'Missing photo library explanation')
     require('NSMicrophoneUsageDescription' not in info, 'Unexpected microphone permission')
     require(re.fullmatch(r'[a-z0-9-]+\.apps\.googleusercontent\.com', client), 'Set the private iOS Google client')
     callback = '.'.join(reversed(client.split('.')))
@@ -41,7 +42,7 @@ def project(ios, client):
 
 def check_pods(lock):
     for pod in ('VisionCamera', 'react-native-worklets-core', 'vision-camera-resize-plugin',
-                'TTCScanFeedback', 'RNGoogleSignin', 'ExpoModulesCore'):
+                'TTCScanFeedback', 'RNGoogleSignin', 'ExpoModulesCore', 'ExpoImagePicker'):
         require(re.search(r'^  - ' + re.escape(pod) + r'(?:/[^ ]+)? \(', lock, re.M),
                 'Missing CocoaPod ' + pod)
 

@@ -6,21 +6,13 @@ import {
   Pressable,
   useWindowDimensions,
 } from "react-native";
-import { getDocumentAsync } from "expo-document-picker";
+import { choosePhoto } from "./choosePhoto";
 import { Button, Label, Cover, useApp, fill, row } from "./ui";
 import { hasBookCover } from "./rules";
 export async function selectImage(set) {
   try {
-    const result = await getDocumentAsync({
-      type: "image/*",
-      multiple: false,
-      copyToCacheDirectory: true,
-    });
-    if (result.canceled) return;
-    const image = result.assets[0];
-    if (!image?.uri || image.size > 22.5 * 1024 * 1024)
-      throw Error("Choose a photo up to 22.5 MB.");
-    set(image.uri);
+    const uri = await choosePhoto();
+    if (uri) set(uri);
   } catch (e) {
     Alert.alert("Photo unavailable", e.message);
   }

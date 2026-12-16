@@ -317,7 +317,7 @@ export function Organization() {
 }
 export function Manage() {
   const {route,account,logout,plan,open,back,t,stackDepth,remember,scrollPositions,guard,busy} = useApp();
-  const sections = isBetaOwner(account) ? [...R.manage,["beta","Admin Panel"]] : R.manage;
+  const sections = [...R.manage,...(isBetaOwner(account)?[["beta","Admin Panel"]]:[])].sort((a,b)=>a[1].localeCompare(b[1],"en"));
   const section=sections.some(([k])=>k===route.section)?route.section:"account";
   const submenu=section==="health"?healthSections:section==="beta"?adminSections:null;
   const active=submenu?.includes(section==="health"?route.healthSection:route.adminSection)

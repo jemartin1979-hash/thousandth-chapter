@@ -1,3 +1,5 @@
+import {GenrePicker} from "./GenrePicker";
+import {genrePatch} from "./genreOptions";
 import { Rocker } from "./Preferences";
 import { Popup, PopupChoice } from "./Popup";
 import Svg,{Path} from "react-native-svg";
@@ -1230,24 +1232,8 @@ export function Editor() {
           {pair("edition","language")}
           {pair("series","volume")}
           {!limited && field("boxedSet")}
-          <Field compact
-            title="Genre / Categories"
-            value={
-              b.genreManual && b.genre != null
-                ? b.genre
-                : R.bookGenres(b).join(", ")
-            }
-            set={(v) =>
-              patch({
-                genreManual: true,
-                genre: v,
-                genres: v
-                  .split(",")
-                  .map((x) => x.trim())
-                  .filter(Boolean),
-              })
-            }
-          />
+          <GenrePicker value={R.bookGenres(b)} books={data.books}
+            change={genres=>patch(genrePatch(genres))}/>
           {b.borrowed && ["borrowedSource", "returnDueDate"].map(field)}
           {R.ownsCopy(b) && (
             <>

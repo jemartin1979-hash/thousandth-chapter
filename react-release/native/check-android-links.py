@@ -29,7 +29,7 @@ resolved = json.loads(subprocess.check_output([
     "resolve", "--platform", "android", "--json"
 ], cwd=root))["modules"]
 for name in ("expo-camera", "expo-document-picker", "expo-file-system", "expo-font",
-             "expo-crypto", "expo-image-manipulator", "expo-sharing"):
+             "expo-crypto", "expo-image-manipulator", "expo-image-picker", "expo-sharing"):
     package = next(item for item in resolved if item["packageName"] == name)
     shipped, = (root / "node_modules" / name / "local-maven-repo").rglob("*.aar")
     with zipfile.ZipFile(shipped) as aar:
@@ -37,7 +37,7 @@ for name in ("expo-camera", "expo-document-picker", "expo-file-system", "expo-fo
             wanted = [c for p in package["projects"] for c in p["modules"]]
             if not wanted or any(c.replace(".", "/") + ".class" not in classes.namelist() for c in wanted):
                 raise ValueError(name + " missing Android module")
-print("PASS seven prebuilt Expo libraries contain all declared Android module classes")
+print("PASS eight prebuilt Expo libraries contain all declared Android module classes")
 module = root / "modules/ttc-scan-feedback/android"
 if "--compiled-only" in sys.argv:
     classes, = (module / "build/intermediates").glob("compile_library_classes_jar/release/*/classes.jar")

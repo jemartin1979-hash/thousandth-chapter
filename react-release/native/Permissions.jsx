@@ -22,7 +22,7 @@ const options={
 };
 const modes=["Edit","Access","Contribute","Borrowing"];
 const deliveryStatus=r=>r.resend?"Resend drafted":r.local?"Unsent":({sent:"Email sent",skipped:"Email skipped",sending:"Sending email…",limited:"Delivery limited",rateLimited:"Delivery limited"}[r.emailStatus]||"Delivery unconfirmed");
-const miniIcons={"Borrowing & Lending":"books","Refresh":"refresh","+ Invite":"plus","Edit":"edit","Access":"shield","Contribute":"hand","Borrowing":"books","Accept":"check","Decline":"close","Open In Library":"books","Share My Library Back":"return","Remove Connection":"unlink","Resend Email":"mail","Remove Invitation":"trash","Undo Draft":"undo"};
+const miniIcons={"Borrowing & Lending":"books","Refresh":"refresh","Invite":"plus","Edit":"edit","Access":"shield","Contribute":"hand","Borrowing":"books","Accept":"check","Decline":"close","Open In Library":"books","Share My Library Back":"return","Remove Connection":"unlink","Resend Email":"mail","Remove Invitation":"trash","Undo Draft":"undo"};
 const redMini=new Set(["Decline","Remove Connection","Remove Invitation"]);
 function Mini({children,onPress,disabled,selected,label}){
   return <Button compact testID="sharing-action" tone={redMini.has(children)?"mutedDanger":children==="Accept"?"save":"soft"}
@@ -62,7 +62,7 @@ export function Connections(){
  {["outgoing","incoming"].map(direction=>{
   const incoming=direction==="incoming",group=visible.filter(r=>r.direction===direction);
   return <Card key={direction} compact gap={4}>
-   <View style={{...row,gap:5}}><Label bold style={{...fill,fontSize:14}}>{incoming?"Libraries Shared With Me":"Users With Access To My Library"}</Label>{!incoming&&<Mini onPress={()=>create()} label="Connect to My Library">+ Invite</Mini>}</View>
+   <View style={{...row,gap:5}}><Label bold style={{...fill,fontSize:14}}>{incoming?"Libraries Shared With Me":"Users With Access To My Library"}</Label>{!incoming&&<Mini onPress={()=>create()} label="Connect to My Library">Invite</Mini>}</View>
    {!group.length&&!message&&<Label style={{fontSize:13}}>No connections yet.</Label>}
    {group.map(r=>{
     const email=incoming?r.ownerEmail:r.recipientEmail,name=[r.profile?.firstName,r.profile?.lastName].filter(Boolean).join(" ")||email||r.libraryName||"Reader",pending=r.status==="pending",local=!!Object.keys(r.patch).length,active=["accepted","paused"].includes(r.status);

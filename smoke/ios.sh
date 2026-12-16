@@ -18,11 +18,16 @@ assert r,'No installed iOS simulator runtime'
 print(r[-1]['identifier'])
 PY
 )"
-type="$(python3 - "$TMP/types.json" <<'PY'
+xcrun simctl list devices available -j > "$TMP/devices.json"
+type="$(python3 - "$TMP/devices.json" "$TMP/types.json" "$runtime" <<'PY'
 import json,sys
-r=[x for x in json.load(open(sys.argv[1]))['devicetypes'] if 'iPhone' in x['name']]
+devices=json.load(open(sys.argv[1]))['devices'].get(sys.argv[3],[])
+existing=[x['deviceTypeIdentifier'] for x in devices if x.get('isAvailable') and 'iPhone' in x.get('deviceTypeIdentifier','')]
+if existing:
+ print(existing[0]);raise SystemExit
+r=[x for x in json.load(open(sys.argv[2]))['devicetypes'] if 'iPhone' in x['name']]
 assert r,'No iPhone simulator device type'
-print(r[-1]['identifier'])
+print(max(r,key=lambda x:x.get('minRuntimeVersion',0))['identifier'])
 PY
 )"
 device="$(xcrun simctl create TTCOfflineMigrationFixture "$type" "$runtime")"

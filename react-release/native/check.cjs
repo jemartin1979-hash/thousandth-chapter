@@ -397,7 +397,7 @@ async function test() {
         claimed=status==="accepted";return {ok:true,json:async()=>({result:{status}})};
       }
       if(url.includes("/accessRequests/"))return {ok:false,status:404};
-      if(url.endsWith("/getSubscriptionAccess"))return {ok:true,json:async()=>({result:{tier:"premium",mobileLibrary:"premium",canChangeBooks:true}})};
+      if(url.endsWith("/getSubscriptionAccess"))return {ok:true,json:async()=>({result:{tier:"premium",mobileLibrary:"premium",canChangeBooks:true,paidThroughMs:null}})};
       throw Error("Unexpected enrollment endpoint");
     };
     if(status==="accepted"){assert(entitled(await access(member,true)));assert.equal(seen.filter(x=>x.includes("/approvedUsers/")).length,2);}

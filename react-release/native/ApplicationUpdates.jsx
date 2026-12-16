@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from "react";
-import {View,Platform,Linking,ActivityIndicator} from "react-native";
+import {View,Platform,Linking,ActivityIndicator,Pressable} from "react-native";
 import {Card,Label,Button,row,fill,useApp} from "./ui";
 import {Popup} from "./Popup";
 import {betaCandidate} from "./releaseChannel";
@@ -10,7 +10,7 @@ const distribution={
  ios:"Open TestFlight to install the update from your existing tester invitation.",
  web:"Reload this page to load the latest web release."
 };
-export function ApplicationUpdates(){
+export function ApplicationUpdates({direct=false}){
  const {t}=useApp(),[visible,show]=useState(false),[result,setResult]=useState(null),[loading,wait]=useState(false);
  const pending=useRef(null),installed=releaseIdentity();
  const close=()=>{pending.current?.abort();pending.current=null;show(false);wait(false);};
@@ -25,8 +25,8 @@ export function ApplicationUpdates(){
   finally{if(pending.current===controller){pending.current=null;wait(false);}}
  }
  async function openStore(){try{await Linking.openURL("https://play.google.com/store/apps/details?id=com.thethousandthchapter.app")}catch{setResult(v=>({...v,storeError:true}))}}
- return <Card title="Application Updates" gap={3}>
-  <View style={row}><Label style={fill}>{releaseLabel(installed)}</Label><Button small onPress={check}>Check for Updates</Button></View>
+ return <>
+  {direct?<Pressable accessibilityRole="button" accessibilityLabel="Check for Updates" disabled={loading} onPress={check} style={{...row,minHeight:48,borderTopWidth:1,borderColor:t.line,paddingVertical:6}}><View style={fill}><Label bold style={{fontSize:15}}>Check for Updates</Label><Label style={{fontSize:12}}>{releaseLabel(installed)}</Label></View><Label color={t.accentInk}>↻</Label></Pressable>:<Card title="Application Updates" gap={3}><View style={row}><Label style={fill}>{releaseLabel(installed)}</Label><Button small onPress={check}>Check for Updates</Button></View></Card>}
   {visible&&<Popup title="Application Updates" close={close}>
    <Label>Installed version: {installed.version}</Label>
    <Label>Installed TTC build: {installed.build||"Unavailable"}</Label>
@@ -46,5 +46,5 @@ export function ApplicationUpdates(){
    </>}
    <View style={row}>{result?.status==="error"&&<Button onPress={check}>Retry</Button>}<Button onPress={close}>Close</Button></View>
   </Popup>}
- </Card>;
+ </>;
 }

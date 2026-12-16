@@ -1,5 +1,4 @@
 import {ScanSearchField} from "./ui";
-import {SectionSelector,SectionDropdown,sectionOptionStyle} from "./SectionNavigation";
 import {AppearanceLayout} from "./AppearanceLayout";
 import {ScoreRing,IssueCount} from "./HealthIndicators";
 import {MembershipBadge,membershipStyle} from "./MembershipBadge";
@@ -239,7 +238,7 @@ function Insurance() {
     {[["Original Retail",money(totals.retailValue.total)],["Market Value",money(totals.marketValue.total)],["Average Estimate",value.count?money(value.total/value.count):"—"]].map(([label,n])=><View key={label} style={{flex:1,alignItems:"center",gap:2}}><Label bold style={{fontSize:15,textAlign:"center"}}>{n}</Label><Label style={{fontSize:11,textAlign:"center"}}>{label}</Label></View>)}
    </View>
    <View style={{...row,gap:4}}><Label style={{...fill,fontSize:12}}>Signed Copies</Label><Label bold style={{fontSize:12}}>{money(valued.filter(b=>b.signed).reduce((n,b)=>n+Number(b.replacementValue),0))}</Label></View>
-   {route.section==="health"&&<View style={row}><Label style={{...fill,fontSize:12}}>Purchase Total</Label><Label bold style={{fontSize:12}}>{money(copies.reduce((n,b)=>n+(Number.isFinite(Number(b.price))?Number(b.price):0),0))}</Label></View>}
+   {<View style={row}><Label style={{...fill,fontSize:12}}>Purchase Total</Label><Label bold style={{fontSize:12}}>{money(copies.reduce((n,b)=>n+(Number.isFinite(Number(b.price))?Number(b.price):0),0))}</Label></View>}
    <Label style={{fontSize:11}}>Estimates include shipping when available, exclude missing values, and are not appraisals. Coverage depends on your policy.</Label>
   </Card>
   <Card gap={5}>
@@ -317,68 +316,56 @@ export function Organization() {
     </Body>
   );
 }
-export const DEFAULT_MANAGE_SECTION="appearance";
-export function Manage() {
-  const {route,account,logout,plan,open,back,t,stackDepth,remember,scrollPositions,guard,busy} = useApp();
-  const sections = [
-    ...R.manage.filter(([k])=>k!=="about").sort((a,b)=>a[1].localeCompare(b[1],"en")),
-    ...R.manage.filter(([k])=>k==="about"),
-    ...(isBetaOwner(account)?[["beta","Admin Panel"]]:[])
-  ];
-  const section=sections.some(([k])=>k===route.section)?route.section:DEFAULT_MANAGE_SECTION;
-  const submenu=section==="health"?healthSections:section==="beta"?adminSections:null;
-  const active=submenu?.includes(section==="health"?route.healthSection:route.adminSection)
-    ? (section==="health"?route.healthSection:route.adminSection) : submenu?.[0];
-  const [menu,setMenu]=useState("");
-  const close=()=>setMenu("");
-  useEffect(()=>setMenu(""),[section]);
-  useBackOverlay(!!menu,close);
-  const title=sections.find(([k])=>k===section)?.[1]||"Appearance & Layout";
-  const toggle=()=>setMenu(v=>v?"":submenu?"sub":"main");
-  const pickMain=k=>{
-    if(k===section){submenu?setMenu("sub"):close();return;}
-    close();open("Manage",{section:k,manageChild:true});
-  };
-  const pickChild=name=>{
-    close();
-    if(name===active||busy)return;
-    if(typeof guard.current==="function"){guard.current();return;}
-    open("Manage",{section,manageChild:true,...(section==="health"?{healthSection:name}:{adminSection:name})});
-  };
-  const optionStyle=selected=>sectionOptionStyle(t,selected);
-  const main=menu==="main";
-  return <View style={fill}>
-    <SectionSelector prefix="manage" parent={title} selected={active} label="Manage section menu" expanded={menu} toggle={toggle}
-      back={stackDepth>1&&!route.tabRoot&&!route.manageChild?()=>back():null}/>
-    {/* The same bounded panel serves the main menu and every nested section. */}
-    <View testID="manage-body-bounds" style={{...fill,position:"relative",overflow:"hidden"}}>
-    <View style={fill} importantForAccessibility={menu?"no-hide-descendants":"auto"} accessibilityElementsHidden={!!menu}>
-    {section==="health"?<HealthSections section={active} Audit={Health} Insurance={Insurance}/>:
-     section==="profile"?<Profile key="profile"><Card gap={4}><AccountPanel account={account} plan={plan} logout={logout}/>{Number.isSafeInteger(plan.paidThroughMs)&&<Label>Paid through {new Date(plan.paidThroughMs).toLocaleDateString()}</Label>}{!!plan.graceStore&&<Label>Review payment details in {plan.graceStore==="app-store"?"the App Store":"Google Play"}.</Label>}</Card></Profile>:
-     section==="appearance"?<AppearanceLayout key="appearance"/>:
-     section==="sharing"?<Connections/>:
-     section==="feedback"?<Feedback/>:
-     section==="account"?<Alerts><ApplicationUpdates/></Alerts>:
-     section==="beta"?<Admin key={active} section={active}/>:section==="about"?<About/>:section==="backup"?<Transfer/>:
-     <Body key={section}>{section==="insurance"?<Insurance/>:section==="guide"?<Guide/>:<Label>Section unavailable.</Label>}</Body>}
-    </View>
-    {!!menu&&<SectionDropdown prefix="manage" label="Manage section menu" close={close} level={menu}>
-          {main?sections.map(([k,label])=><Pressable key={k} testID="manage-dropdown-option" accessibilityRole="button" accessibilityState={{selected:k===section}} style={optionStyle(k===section)} onPress={()=>pickMain(k)}>
-            <Label bold={k===section} style={{...fill,fontSize:14}}>{label}</Label>
-            {(k==="health"||k==="beta")?<Label bold style={{fontSize:16}}>›</Label>:k===section?<Label bold style={{fontSize:13}}>✓</Label>:null}
-          </Pressable>):<>
-            <Pressable testID="manage-dropdown-parent" accessibilityRole="button" accessibilityLabel="All Manage Sections" onPress={()=>setMenu("main")}
-              style={{...optionStyle(false),borderBottomWidth:1,borderColor:t.line,marginBottom:2}}>
-              <Label bold color={t.ink} style={{fontSize:17}}>‹</Label><Label bold color={t.ink} style={{...fill,fontSize:14}}>All Manage Sections</Label>
-            </Pressable>
-            {submenu?.map(name=><Pressable key={name} testID="manage-submenu-option" accessibilityRole="button" accessibilityState={{selected:name===active}} style={optionStyle(name===active)} onPress={()=>pickChild(name)}>
-              <Label bold={name===active} style={{...fill,fontSize:14}}>{name}</Label>
-              {name===active&&<Label bold style={{fontSize:13}}>✓</Label>}
-            </Pressable>)}
-          </>}
-    </SectionDropdown>}
-    </View>
-  </View>;
+export const DEFAULT_MANAGE_SECTION="menu";
+const menuGroups=[
+ ["Account", [["profile","Profile & Membership","Profile, linked accounts and subscription"]]],
+ ["Personalization", [["appearance","Appearance & Layout","Themes, home layout and ranked charts"],["account","Notifications","Manage notification preferences"]]],
+ ["Library Management", [["catalog","Catalog Health","Field review, covers and duplicates"],["insights","Collection Insights","Collection statistics and breakdowns"],["organization","Library Organization","Series, bookshelves and collections"],["insurance","Insurance Center","Valuation and supporting records"],["sharing","Sharing & Invitations","Connected libraries and access"]]],
+ ["Data & Maintenance", [["backup","Backup & Data","Export, backup and restore"],["drafts","Offline Drafts","Review saved changes"]]],
+ ["Help & Information", [["feedback","Feedback & Support","Get help or send feedback"],["about","About","Our Story, version, icons and badges"]]]
+];
+function MenuRow({label,description,press,first=false}){
+ const {t}=useApp();
+ return <Pressable testID="manage-menu-row" accessibilityRole="button" accessibilityLabel={label} onPress={press} style={({pressed})=>({...row,minHeight:48,paddingVertical:6,borderTopWidth:first?0:1,borderColor:t.line,opacity:pressed?.65:1})}>
+  <View style={{...fill,gap:1}}><Label bold style={{fontSize:15}}>{label}</Label>{description&&<Label style={{fontSize:12}}>{description}</Label>}</View><Label bold color={t.accentInk} style={{fontSize:21}}>›</Label>
+ </Pressable>
+}
+export function Manage(){
+ const {route,account,logout,plan,open,back,t,data,stackDepth}=useApp();
+ const section=route.section||"menu",owner=isBetaOwner(account);
+ const go=(section,params={})=>open("Manage",{section,...params,manageChild:true});
+ const health=name=>go("health",{healthSection:name});
+ const active=healthSections.includes(route.healthSection)?route.healthSection:healthSections[0];
+ const adminActive=adminSections.includes(route.adminSection)?route.adminSection:null;
+ const title=section==="health"?active:section==="beta"?adminActive||"Admin Panel":section==="guide"?"Icons & Badges":menuGroups.flatMap(g=>g[1]).find(r=>r[0]===section)?.[1]||"Manage";
+ const tier=plan.betaTester||plan.store==="ttc-beta"||plan.plan==="lifetime"?"lifetime":plan.tier==="free"?"free":plan.plan||"premium";
+ if(section==="menu")return <Body>
+  <Card gap={3}><MenuRow first label={data.settings.userProfile?.firstName||account?.displayName||"My Profile"} description={planName(plan)} press={()=>go("profile")}/><MembershipBadge tier={tier} name={planName(plan).split(" · ")[0]}/></Card>
+  {menuGroups.map(([label,items])=><View key={label} style={{gap:3}}>
+   <Label bold color={t.accentInk} style={{fontSize:12,marginHorizontal:4,textTransform:"uppercase"}}>{label}</Label>
+   <Card gap={0}>{items.map(([key,name,description],i)=><MenuRow key={key} first={!i} label={name} description={description} press={()=>go(key)}/>)}
+    {label==="Data & Maintenance"&&<ApplicationUpdates direct/>}
+   </Card>
+  </View>)}
+  {owner&&<Card gap={0}><MenuRow first label="Admin Panel" press={()=>go("beta")}/></Card>}
+ </Body>;
+ if(section==="beta"&&!owner)return <Body><Label>Owner access required.</Label><Button onPress={()=>back()}>Back</Button></Body>;
+ const list=(entries)=><Body><Card gap={0}>{entries.map(([name,action],i)=><MenuRow key={name} first={!i} label={name} press={action}/>)}</Card></Body>;
+ return <View style={fill}>
+ <View style={{...row,paddingHorizontal:10,minHeight:43}}>
+  {stackDepth>1&&<Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={()=>back()} style={{padding:5}}><Label bold>‹ Back</Label></Pressable>}
+  <Label big style={fill}>{title}</Label>
+ </View>
+ {section==="catalog"?list([[healthSections[0],()=>health(healthSections[0])],["Duplicates",()=>health("Duplicates")]]):
+  section==="organization"?list([["Series & Boxed Sets",()=>health("Series")],["Bookshelves",()=>health("Bookshelves")],["Custom Collections",()=>open("Organization",{kind:"collections"})]]):
+  section==="insights"?<HealthSections section="Insights" Audit={Health} Insurance={Insurance}/>:
+  section==="drafts"?<HealthSections section="Offline Drafts" Audit={Health} Insurance={Insurance}/>:
+  section==="health"?<HealthSections section={active} Audit={Health} Insurance={Insurance}/>:
+  section==="beta"?(adminActive?<Admin key={adminActive} section={adminActive}/>:list(adminSections.map(name=>[name,()=>go("beta",{adminSection:name})]))):
+  section==="profile"?<Profile><Card gap={4}><AccountPanel account={account} plan={plan} logout={logout}/>{Number.isSafeInteger(plan.paidThroughMs)&&<Label>Paid through {new Date(plan.paidThroughMs).toLocaleDateString()}</Label>}{!!plan.graceStore&&<Label>Review payment details in {plan.graceStore==="app-store"?"the App Store":"Google Play"}.</Label>}</Card></Profile>:
+  section==="appearance"?<AppearanceLayout/>:section==="sharing"?<Connections/>:section==="feedback"?<Feedback/>:section==="account"?<Alerts/>:
+  section==="about"?<About/>:section==="backup"?<Transfer/>:<Body>{section==="insurance"?<Insurance/>:section==="guide"?<Guide/>:<Label>Section unavailable.</Label>}</Body>}
+ </View>
 }
 
 function AccountPanel({account,plan,logout}){

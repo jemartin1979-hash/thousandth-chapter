@@ -1,13 +1,14 @@
 import React, {useState} from "react";
 import {Image, Linking, Platform, View} from "react-native";
-import {Body, Button, Card, Label, fill, row, useApp} from "./ui";
+import {Body, Button, Card, Label, fill, row, useApp, useBackOverlay} from "./ui";
 import {releaseIdentity,releaseLabel} from "./releaseIdentity";
 import story from "./aboutStory.json";
 import icon from "./aboutIcon.json";
 
 export function About(){
-  const {t}=useApp();
+  const {t,open}=useApp();
   const [showStory,setShowStory]=useState(false);
+  useBackOverlay(showStory,()=>setShowStory(false));
   const version=releaseLabel(releaseIdentity());
   const paragraph={fontSize:14,lineHeight:20};
   return <Body actions={<View style={{...row,...fill}}>
@@ -23,6 +24,7 @@ export function About(){
         <Label style={{textAlign:"center"}}>Developed and published by</Label>
         <Label big style={{textAlign:"center"}}>Salt Fork Digital LLC</Label>
         <Button tone="soft" onPress={()=>setShowStory(true)}>Our Story</Button>
+        <Button tone="soft" onPress={()=>open("Manage",{section:"guide",manageChild:true})}>Icons &amp; Badges</Button>
         <Label style={{textAlign:"center",fontSize:12}}>© {new Date().getFullYear()} Salt Fork Digital LLC. All rights reserved.</Label>
       </>}
       {showStory && <Button tone="soft" onPress={()=>setShowStory(false)}>Back to About</Button>}

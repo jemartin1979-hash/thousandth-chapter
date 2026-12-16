@@ -1,6 +1,5 @@
 import {userError} from "../port/userError";
 import {StatusBadge} from "./Symbols";
-import {SectionSelector,SectionDropdown,sectionOptionStyle} from "./SectionNavigation";
 import {discoveryCopy,hasBookCover} from "./rules";
 import { loanPage, mergeLoanPage } from "./loanPages";
 import { SharedActions } from "./SharedActions";
@@ -192,8 +191,6 @@ export function Shared() {
 }
 export function Loans() {
   const { account, data, save, open, route, remember, inventorySearch, t, back, stackDepth,loanDelivery } = useApp();
-  const [menu,showMenu]=useState(false);
-  useBackOverlay(menu,()=>showMenu(false));
   const [day, setDay] = useState(() => today());
   useEffect(() => {
     let timer;
@@ -291,10 +288,10 @@ export function Loans() {
     );
   return (
     <View style={fill}>
-      <SectionSelector prefix="loans" parent="Borrowing & Lending" selected={direction==="lending"?"Lending":"Borrowing"} label="Loan section menu"
-        expanded={menu} toggle={()=>showMenu(v=>!v)} back={stackDepth>1&&back?()=>back():null}/>
-      <View testID="loans-body-bounds" style={{...fill,position:"relative",overflow:"hidden"}}>
-      <View style={fill} importantForAccessibility={menu?"no-hide-descendants":"auto"} accessibilityElementsHidden={menu}>
+      <View style={{...row,marginHorizontal:10,minHeight:44}}>{stackDepth>1&&back&&<Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={()=>back()}><Label bold>‹ Back</Label></Pressable>}<Label big style={fill}>Borrowing &amp; Lending</Label></View>
+      <View style={{...row,marginHorizontal:10,padding:3,gap:2,backgroundColor:t.line,borderRadius:10}}>
+       {["borrowing","lending"].map(v=><Pressable key={v} testID="loan-direction" accessibilityRole="button" accessibilityState={{selected:direction===v}} onPress={()=>{if(v!==direction){scope("all");remember({direction:v,loanId:null})}}} style={{flex:1,minHeight:40,alignItems:"center",justifyContent:"center",borderRadius:8,backgroundColor:direction===v?t.card:"transparent"}}><Label bold={direction===v}>{v==="lending"?"Lending":"Borrowing"}</Label></Pressable>)}
+      </View>
     <Body compact>
       <View testID="loans-toolbar" style={{...row,justifyContent:"space-between",gap:4}}>
         <View style={{...row,gap:3,flex:1,minWidth:0}}>
@@ -451,15 +448,6 @@ export function Loans() {
         </Button>
       )}
     </Body>
-      </View>
-      {menu&&<SectionDropdown prefix="loans" label="Loan section menu" close={()=>showMenu(false)} level="direction">
-        {["borrowing","lending"].map(v=><Pressable testID="loans-submenu-option" key={v} accessibilityRole="button" accessibilityState={{selected:direction===v}} style={sectionOptionStyle(t,direction===v)}
-          onPress={()=>{showMenu(false);if(v===direction)return;scope("all");remember({direction:v,loanId:null})}}>
-          <Label bold={direction===v} style={{...fill,fontSize:14}}>{v==="lending"?"Lending":"Borrowing"}</Label>
-          {direction===v&&<Label bold style={{fontSize:13}}>✓</Label>}
-        </Pressable>)}
-      </SectionDropdown>}
-      </View>
     </View>
   );
 }

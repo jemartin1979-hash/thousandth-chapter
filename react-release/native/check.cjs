@@ -1055,6 +1055,11 @@ async function test() {
       await x.props.onPress();
     });
   }
+  async function goManage(name) {
+    await tap("Manage");
+    const paths={"Profile":["Profile & Membership"],"Notifications & Updates":["Notifications"],"Collection Health":["Catalog Health","Field Review & Book Covers"],"Field Review & Book Covers":["Catalog Health","Field Review & Book Covers"],"Duplicates":["Catalog Health","Duplicates"],"Series":["Library Organization","Series & Boxed Sets"],"Bookshelves":["Library Organization","Bookshelves"],"Insights":["Collection Insights"],"Valuation":["Insurance Center"],"Icons & Badges":["About","Icons & Badges"],"Admin Panel":["Admin Panel","App Access"]};
+    for(const label of paths[name]||[name])await tap(label);
+  }
   assert(!button("Create Your Profile"));
   const {segmentFill}=load("GoalWidgets.jsx");
   assert.deepEqual([[11,10,15],[135,20,250],[750,500,1000],[11,5,10],[11,15,20]].map(args=>segmentFill(...args)),[20,50,50,100,0]);
@@ -1198,53 +1203,24 @@ async function test() {
       n.props.onContentSizeChange(390,height);
       if(initialZero)n.props.onScroll(scrollEvent(0));
     })};
-    await tap("Manage");assert(button("Appearance & Themes")&&button("Customize Home"));
-    await simulateLayout(2100);
-    await act(async()=>bodyScroll().props.onScroll(scrollEvent(650)));
-    await pressLabel("Manage section menu");
-    const bounds=ui.root.findByProps({testID:"manage-body-bounds"}),overlay=bounds.findByProps({testID:"manage-dropdown-overlay"});
-    assert.equal(overlay.props.style.top,0);
-    assert.equal(overlay.props.style.bottom,0);
-    assert.equal(bounds.props.style.overflow,"hidden");
-    const selectorRow=bounds.parent.findByProps({testID:"manage-selector-row"});
-    assert(selectorRow.parent===bounds.parent||selectorRow.parent.parent===bounds.parent,"selector and content share bounded parent");
-    const choices=overlay.findAllByProps({testID:"manage-dropdown-option"});
-    assert.equal(choices.filter(n=>n.props.accessibilityState.selected).length,1);
-    const expectedManageOrder=["Appearance & Layout","Backup & Data","Collection Health","Feedback & Support","Icons & Badges","Insurance Center","Notifications & Updates","Profile","Sharing & Invitations","About","Admin Panel"];
-    const menuTitles=nodes=>nodes.map(n=>n.findAllByType("Text")[0].children.join(""));
-    assert.deepEqual(menuTitles(choices),expectedManageOrder);
-
-    assert(choices.every(n=>n.props.style.minHeight<=36&&n.props.style.paddingVertical<=5));
-    assert.equal(overlay.findByProps({testID:"manage-dropdown-panel"}).props.style.maxHeight,"100%");
-    assert.equal(overlay.findAllByType("Modal").length,0);
-    assert(overlay.findByProps({testID:"manage-dropdown-scroll"}));
-    await pressLabel("Dismiss Manage section menu");
-    assert.equal(ui.root.findAllByProps({testID:"manage-dropdown-overlay"}).length,0);
-    await pressLabel("Manage section menu");await pressLabel("Manage section menu");
-    assert.equal(ui.root.findAllByProps({testID:"manage-dropdown-overlay"}).length,0);
-    await pressLabel("Manage section menu");await tap("Profile");
-    assert.equal(ui.root.findAllByProps({testID:"manage-dropdown-overlay"}).length,0);
-    await act(async()=>{backKey()});
-    assert(button("Customize Home"));
-    scrollCommands.length=0;
-    await simulateLayout(500,true);
-    await simulateLayout(2100);
+    await tap("Manage");
+    assert(button("PROFILE & MEMBERSHIP")||button("Profile & Membership"));
+    const menuTitles=()=>ui.root.findAllByProps({testID:"manage-menu-row"}).map(n=>n.props.accessibilityLabel);
+    const expectedManageOrder=["Profile & Membership","Appearance & Layout","Notifications","Catalog Health","Collection Insights","Library Organization","Insurance Center","Sharing & Invitations","Backup & Data","Offline Drafts","Feedback & Support","About","Admin Panel"];
+    assert.deepEqual(menuTitles().slice(1),expectedManageOrder);
+    assert(!button("Icons & Badges")&&!button("Collection Health"));
+    await tap("Check for Updates");assert(button("Application Updates"));await tap("Close");
+    await simulateLayout(2100);await act(async()=>bodyScroll().props.onScroll(scrollEvent(650)));
+    await tap("Profile & Membership");assert(button("My Profile")&&button("Cloud Account"));
+    await act(async()=>{backKey()});assert(button("Profile & Membership"));
+    scrollCommands.length=0;await simulateLayout(500,true);await simulateLayout(2100);
     assert(scrollCommands.some(c=>c.y===650&&c.animated===false),"restore previous scroll after content loads");
     await act(async()=>bodyScroll().props.onScroll(scrollEvent(650)));
-    const count=scrollCommands.length;
-    await pressLabel("Manage section menu");await act(async()=>{backKey()});
-    assert.equal(scrollCommands.length,count,"popup dismiss must not reset underlying scroll");
-    await pressLabel("Manage section menu");await tap("Profile");
-    await act(async()=>ui.root.findAllByType("TextInput").find(n=>n.props.accessibilityLabel==="First Name").props.onChangeText("Scroll Test"));
-    await tap("Save");
-    assert(button("Customize Home"));
-    scrollCommands.length=0;
-    await simulateLayout(2100,true);
+    await tap("Profile & Membership");await enter("First Name","Scroll Test");await tap("Save");
+    assert(button("Profile & Membership"));scrollCommands.length=0;await simulateLayout(2100,true);
     assert(scrollCommands.some(c=>c.y===650&&c.animated===false),"save returns to exact prior scroll");
-    await act(async()=>bodyScroll().props.onScroll(scrollEvent(650)));
-    await pressLabel("Manage section menu");await tap("Profile");
-    console.log("PASS retained page and offset after hardware Back, popup dismissal, successful Save and a delayed content layout");
-    console.log("PASS 058 compact Manage dropdown scoped below selector, bounded scroll, selected row, outside tap, toggle and navigation");
+    await tap("Profile & Membership");
+    console.log("PASS grouped Manage root, direct update check and return to prior scroll on back and save");
     assert(!button("Private Library Copy")&&!button("Appearance & Themes"));
     await pressLabel("Subscription details");assert(ui.root.findAllByType("Text").some(n=>n.children.join("").includes("Unlimited book storage and ISBN scans")));await pressLabel("Dismiss subscription details");
     assert(button("Book Recommendation Language")&&button("English"));
@@ -1253,19 +1229,16 @@ async function test() {
       const control=ui.root.findAllByType("Pressable").find(p=>p.props.accessibilityLabel===label);
       assert(control,label);assert.equal(control.props.style.width,92);assert.equal(control.props.style.height,26);assert.equal(control.props.style.borderRadius,13);
     }
-    await pressLabel("Manage section menu");await act(async()=>{backKey()});assert(ui.root.findAllByType("Pressable").some(p=>p.props.accessibilityLabel==="Manage section menu"));
-    await act(async()=>{backKey()});await act(async()=>{backKey()});assert(backKey());assert.equal(backKey(),false);
+    await act(async()=>{backKey()});assert(button("Profile & Membership"));
     await act(async()=>ui.unmount());stub.BackHandler.addEventListener=originalBack;ui=originalUI;
-    console.log("PASS matching sign-out, connect and disconnect dimensions, menu dismissal and double back");
     await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:{snapshot:()=>fixture},account:{...u,uid:"ordinary-member",email:"member@example.invalid"},plan:{plan:"lifetime"}}))});
-    await tap("Manage");assert(button("Appearance & Themes"));
-    await pressLabel("Manage section menu");
-    assert.deepEqual(menuTitles(ui.root.findAllByProps({testID:"manage-dropdown-option"})),expectedManageOrder.filter(x=>x!=="Admin Panel"));
-    await tap("Notifications & Updates");assert(button("Application Updates")&&button("Notifications"));
-    await tap("Manage");assert(button("Appearance & Themes"));
-    await tap("Home");await tap("Manage");assert(button("Appearance & Themes"));
+    await tap("Manage");assert(button("Profile & Membership")&&!button("Admin Panel"));
+    assert.deepEqual(menuTitles().slice(1),expectedManageOrder.filter(x=>x!=="Admin Panel"));
+    await tap("Notifications");assert(button("Notifications")&&!button("Application Updates"));
+    await tap("Manage");assert(button("Profile & Membership"));
+    await tap("Home");await tap("Manage");assert(button("Profile & Membership"));
     await act(async()=>ui.unmount());ui=originalUI;
-    console.log("PASS alphabetized Manage menu with About and owner-only Admin Panel pinned at bottom, Appearance & Layout default on entry and tab reselection");
+    console.log("PASS owner-only Admin Panel, grouped Management and root tab reselection");
 
   }
   {
@@ -1285,7 +1258,7 @@ async function test() {
     };
     try{
       await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:local,account:u,plan:{plan:"lifetime"}}))});
-      await tap("Manage");await pressLabel("Manage section menu");await tap("Admin Panel");
+      await goManage("Admin Panel");
       assert(button("Accounts")&&button("member@example.invalid")&&button("Approved · 42 Books"));
       assert(!button("Private review. Decisions are local drafts.")&&button("Draft Changes Only · No Changes Sent"));
       assert.equal(ui.root.findAllByProps({testID:"admin-segment"}).length,0);
@@ -1302,13 +1275,7 @@ async function test() {
       assert(ui.root.findAllByProps({testID:"admin-segment"}).find(n=>n.props.accessibilityLabel==="Lifetime · member@example.invalid").props.accessibilityState.selected);
       await pressLabel("Dismiss popup");
       await tap("Next Page");assert(button("next@example.invalid"));await tap("First Page");assert(button("member@example.invalid"));
-      await pressLabel("Manage section menu");
-      const overlay=ui.root.findByProps({testID:"manage-body-bounds"}).findByProps({testID:"manage-dropdown-overlay"});
-      assert.equal(overlay.props.style.top,0);assert.equal(overlay.props.style.bottom,0);assert.equal(overlay.findAllByType("Modal").length,0);
-      const options=overlay.findAllByProps({testID:"manage-submenu-option"});
-      assert.equal(options.length,6);assert(options.every(n=>n.props.style.minHeight<=36));
-      await pressLabel("Dismiss Manage section menu");assert.equal(ui.root.findAllByProps({testID:"manage-dropdown-overlay"}).length,0);
-      const switchAdmin=async name=>{await pressLabel("Manage section menu");await tap(name);assert.equal(ui.root.findAllByProps({testID:"manage-dropdown-overlay"}).length,0)};
+      const switchAdmin=async name=>{await tap("Manage");await tap("Admin Panel");assert.equal(ui.root.findAllByProps({testID:"manage-menu-row"}).length,6);await tap(name)};
       await switchAdmin("Tester Approvals");assert(button("tester@example.invalid")&&button("approved@example.invalid"));
       await pressLabel("Approve · tester@example.invalid");assert.equal(state.adminDraft["tester@example.invalid"],"Approve");
       await switchAdmin("Invitation History");assert(button("invited@example.invalid")&&button("Accepted · Android · Email: Sent"));assert.equal(ui.root.findAllByProps({testID:"admin-segment"}).length,0);
@@ -1317,19 +1284,8 @@ async function test() {
       await switchAdmin("TTC Catalog");assert(button("Catalog Fixture")&&button("9781234567890 · Conflicting Edition"));
       await pressLabel("Verify · Catalog Fixture");assert.equal(state.adminDraft["catalog-1"],"Verify");
       await pressLabel("Refresh Admin Data");assert(button("Catalog Fixture"));
-      await pressLabel("Manage section menu");
-      assert.equal(ui.root.findAllByProps({testID:"manage-hierarchical-selector"}).length,1);
-      await pressLabel("All Manage Sections");
-      assert(button("Collection Health")&&button("Admin Panel"));
-      await act(async()=>ui.root.findAllByProps({testID:"manage-dropdown-option"}).find(n=>n.findAllByType("Text").some(x=>x.children.join("")==="Admin Panel")).props.onPress());
-      assert.equal(ui.root.findAllByProps({testID:"manage-submenu-option"}).length,6);
-      await pressLabel("Dismiss Manage section menu");
-      assert(button("Catalog Fixture"));
-      await pressLabel("Manage section menu");await pressLabel("All Manage Sections");await tap("Collection Health");
-      assert(button("Collection Score"));assert.equal(ui.root.findAllByProps({testID:"manage-hierarchical-selector"}).length,1);
-      await pressLabel("Manage section menu");await pressLabel("All Manage Sections");await tap("Admin Panel");
-      assert(button("Accounts"));
-
+      await goManage("Collection Health");assert(button("Collection Score"));
+      await goManage("Admin Panel");assert(button("Accounts"));
       const {readAdmin}=load("Admin.jsx");const beforeUnauthorized=requests.length;
       await assert.rejects(readAdmin({uid:"other",email:u.email,emailVerified:true,getIdToken:async()=>{throw Error("unexpected token")}},"App Access"),/Owner access required/);
       assert.equal(requests.length,beforeUnauthorized);
@@ -1497,7 +1453,7 @@ async function test() {
     stub.Alert.alert=(title,body,opts)=>{if(opts)prompted=opts;};
     const {Reader:TestReader}=load("App.jsx");
     await act(async()=>{ui=renderer.create(React.createElement(TestReader,{repo:sample,account:u,plan:{plan:"lifetime"}}))});
-    await tap("Manage");await pressLabel("Manage section menu");await tap("Backup & Data");
+    await goManage("Backup & Data");
     assert(button("Import Sample Books")&&button("Delete Library"));
     const transferAction=label=>{let n=button(label);while(n&&!n.props.onPress)n=n.parent;assert(n,label);return n};
     const exportCell=ui.root.findByProps({testID:"transfer-export-csv-cell"}),restoreCell=ui.root.findByProps({testID:"transfer-restore-cell"});
@@ -1556,7 +1512,7 @@ async function test() {
     const sample={snapshot:()=>structuredClone(local),edit:async(rev,change)=>{assert.equal(rev,local.revision);const next=structuredClone(local);change(next);local={...next,revision:rev+1};return structuredClone(local)}};
     const submit=createFeedbackDelivery({getAccount:()=>({...u,emailVerified:true}),platform:"android-dev",callable:async(name,payload)=>{requests.push([name,payload]);if(fail)throw Error("offline");return {data:{status:"sent"}}}});
     await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:sample,account:u,plan:{plan:"lifetime"},feedbackDelivery:submit}))});
-    await tap("Manage");await pressLabel("Manage section menu");await tap("Feedback & Support");
+    await goManage("Feedback & Support");
     await pressLabel("Feedback Type");await tap("Feature Request");
     await act(async()=>ui.root.findAllByType("TextInput").find(n=>n.props.accessibilityLabel==="Your Message").props.onChangeText("Mock submission only."));
     pinned("Send Feedback");await tap("Send Feedback");
@@ -1583,7 +1539,7 @@ async function test() {
     await tap("Manage");
     assert(!button("Compare With Cloud Library")&&!button("Private Library Copy"));
     assert.equal(reads,0);
-    await pressLabel("Manage section menu");await tap("Backup & Data");
+    await goManage("Backup & Data");
     await tap("Restore Previous Library");
     assert.equal(recovered,0);
     await act(async()=>{await prompted.find(x=>x.text==="Restore Local Copy").onPress()});
@@ -2017,9 +1973,7 @@ async function test() {
     const testRepo={snapshot:()=>structuredClone(saved),edit:async(_,fn)=>{const next=structuredClone(saved);fn(next);saved=next;return structuredClone(saved)}};
     const mount=async()=>act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:testRepo,account:u,plan:{plan:"lifetime"}}))});
     await mount();
-    await tap("Manage");
-    await pressLabel("Manage section menu");
-    await tap("Appearance & Layout");
+    await goManage("Appearance & Layout");
   pinned("Save");
     await pressLabel("Theme");
     await tap("Custom");
@@ -2047,9 +2001,7 @@ async function test() {
     console.log("PASS opt-in Annual and Rolling home charts persist and render independently");
     await act(async()=>ui.unmount());
     await mount();
-    await tap("Manage");
-    await pressLabel("Manage section menu");
-    await tap("Appearance & Layout");
+    await goManage("Appearance & Layout");
     assert(button("#123456")&&button("Reset Colors To Classic"));
     await tap("Reset Colors To Classic");
     assert(!button("Goal Width")&&!button("50%")&&!button("100%"));
@@ -2385,18 +2337,15 @@ async function test() {
     await tap("History");assert(!button("Older title"));
     await tap("Active");assert(button("Older title"));await tap("All");
     assert.equal(loanPills().filter(n=>n.props.accessibilityState.selected).length,1);
-    assert.equal(ui.root.findByProps({testID:"loans-hierarchical-selector"}).props.accessibilityValue.text,"Lending");
-    await pressLabel("Loan section menu");
-    const loanChoices=ui.root.findByProps({testID:"loans-body-bounds"}).findAllByProps({testID:"loans-submenu-option"});
+    const loanChoices=ui.root.findAllByProps({testID:"loan-direction"});
     assert.equal(loanChoices.length,2);assert(loanChoices[1].props.accessibilityState.selected);
-    await pressLabel("Dismiss Loan section menu");
     await tap("Show All Loans");
     assert(button("First title")&&!button("Older title"));
     await tap("Show More");
     assert.deepEqual(reads.slice(1),["","next"].map(after=>({action:"loanList",direction:"lending",after})));
     assert(!button("Show More"));
-    await pressLabel("Loan section menu");await tap("Borrowing");
-    assert.equal(ui.root.findByProps({testID:"loans-hierarchical-selector"}).props.accessibilityValue.text,"Borrowing");
+    await tap("Borrowing");
+    assert(ui.root.findAllByProps({testID:"loan-direction"})[0].props.accessibilityState.selected);
     assert.equal(reads.at(-1).direction,"borrowing");
     await act(async()=>ui.unmount());
     ui=originalUI;
@@ -3090,11 +3039,8 @@ async function test() {
       }),
     );
   });
-  await tap("Manage");
-  await pressLabel("Manage section menu");
-  await tap("Collection Health");
-  await act(async()=>ui.root.findByProps({accessibilityLabel:"Manage section menu"}).props.onPress());
-  await act(async()=>ui.root.findAllByProps({testID:"manage-submenu-option"}).find(n=>n.findAllByType("Text").some(x=>x.children.join("")==="Duplicates")).props.onPress());
+  await goManage("Collection Health");
+  await goManage("Duplicates");
   assert(button("Needs Review · 1"));
   await tap("Volume 04");
   await tap("‹ Back");
@@ -3162,8 +3108,7 @@ async function test() {
   console.log(
     "PASS shelf capacity, Free move limit, physical eligibility, order, rename and safe removal",
   );
-  await act(async()=>ui.root.findByProps({accessibilityLabel:"Manage section menu"}).props.onPress());
-  await act(async()=>ui.root.findAllByProps({testID:"manage-submenu-option"}).find(n=>n.findAllByType("Text").some(x=>x.children.join("")==="Bookshelves")).props.onPress());
+  await goManage("Bookshelves");
   await tap("Virtual Bookshelf");
   await tap("Find and Move Books");
   await tap("Scan ISBN");
@@ -3289,8 +3234,7 @@ async function test() {
   console.log(
     "PASS native collection creation, membership across searches, rename, filtered Library and removal",
   );
-  await act(async()=>ui.root.findByProps({accessibilityLabel:"Manage section menu"}).props.onPress());
-  await act(async()=>ui.root.findAllByProps({testID:"manage-submenu-option"}).find(n=>n.findAllByType("Text").some(x=>x.children.join("")==="Field Review & Book Covers")).props.onPress());
+  await goManage("Field Review & Book Covers");
   first.metadataReview = fixture.metadataReview;
   await act(async () => ui.unmount());
   await act(async () => {
@@ -3302,35 +3246,13 @@ async function test() {
       }),
     );
   });
-  await tap("Manage");
-  await pressLabel("Manage section menu");
-  await tap("Collection Health");
-  const healthPick=async(name)=>{
-    const picker=()=>ui.root.findByProps({testID:"manage-hierarchical-selector"});
-    assert.equal(ui.root.findAllByProps({testID:"manage-hierarchical-selector"}).length,1);
-    assert.equal(ui.root.findAllByProps({accessibilityLabel:"Collection Health Section"}).length,0);
-    await act(async()=>picker().props.onPress());
-    const overlay=ui.root.findByProps({testID:"manage-body-bounds"}).findByProps({testID:"manage-dropdown-overlay"});
-    assert.equal(overlay.findAllByProps({testID:"manage-submenu-option"}).length,7);
-    assert.equal(overlay.findAllByProps({testID:"manage-submenu-option"}).filter(n=>n.props.accessibilityState.selected).length,1);
-    await act(async()=>ui.root.findAllByProps({testID:"manage-submenu-option"}).find(n=>n.findAllByType("Text").some(x=>x.children.join("")===name)).props.onPress());
-    assert.equal(picker().props.accessibilityValue.text,name);
-    assert.equal(ui.root.findAllByProps({testID:"manage-dropdown-overlay"}).length,0);
-  };
+  await goManage("Collection Health");
   for(const [name,content] of [["Insights","Reading By Year"],["Duplicates","Needs Review"],["Series","Add Series / Boxed Set"],["Bookshelves","Virtual Bookshelf"],["Valuation","Library Valuation"],["Offline Drafts","Sharing & Invitations"],["Field Review & Book Covers","Collection Score"]]){
-    await healthPick(name);
+    await goManage(name);
     if(name==="Duplicates")assert(ui.root.findAllByType("Text").some(n=>n.children.join("").includes("Needs Review")));
     else assert(button(content),name);
   }
-  await healthPick("Insights");
-  await pressLabel("Manage section menu");await pressLabel("All Manage Sections");
-  assert(button("Notifications & Updates")&&button("Insurance Center"));
-  await act(async()=>ui.root.findAllByProps({testID:"manage-dropdown-option"}).find(n=>n.findAllByType("Text").some(x=>x.children.join("")==="Collection Health")).props.onPress());
-  assert.equal(ui.root.findAllByProps({testID:"manage-submenu-option"}).length,7);
-  await pressLabel("Dismiss Manage section menu");
-  assert(button("Reading By Year"));
-  await healthPick("Field Review & Book Covers");
-  console.log("PASS all seven Collection Health destinations via the single hierarchical dropdown, switch to main list and return without losing subsection");
+  console.log("PASS all seven former health destinations through grouped Manage navigation");
   await pressLabel("Fields Included In Your Score");
   assert(button("Fields Included In Your Score"));
   await pressLabel("Dismiss popup");
@@ -3378,7 +3300,7 @@ async function test() {
     delete first.metadataReview.b4;
     await act(async()=>ui.unmount());
     await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:setupRepo,account:u,plan:{plan:"lifetime"}}))});
-    await tap("Manage");await pressLabel("Manage section menu");await tap("Collection Health");
+    await goManage("Collection Health");
     stub.AppState.addEventListener=(_,listener)=>{pauseMetadata=listener;return {remove(){}}};
     await tap("View Book Metadata");
     stub.AppState.addEventListener=listenBefore;
@@ -3505,7 +3427,7 @@ async function test() {
       }),
     );
   });
-  await tap("Manage");await pressLabel("Manage section menu");await tap("Notifications & Updates");
+  await goManage("Notifications & Updates");
   await act(async()=>ui.root.findAllByType("Pressable").find(x=>x.props.accessibilityLabel?.startsWith("Notification history")).props.onPress());
   await tap("Open Record");
   assert(challenge(new Date().getFullYear()));
@@ -3518,7 +3440,7 @@ async function test() {
     "PASS saved milestone inbox entry opens Goals and marks only that entry read",
   );
   const beforeHistory = calls.length;
-  await tap("Manage");await pressLabel("Manage section menu");await tap("Notifications & Updates");
+  await goManage("Notifications & Updates");
   await pressLabel("Test notification locally");await tap("Run Local Test");
   assert(button("This is your test notification."));
   await tap("Mark All As Read");
@@ -3533,11 +3455,8 @@ async function test() {
   console.log(
     "PASS local notification test, mark read, cancel and clear without a network request",
   );
-  await tap("Manage");
-  await pressLabel("Manage section menu");
-  await tap("Collection Health");
-  await act(async()=>ui.root.findByProps({accessibilityLabel:"Manage section menu"}).props.onPress());
-  await act(async()=>ui.root.findAllByProps({testID:"manage-submenu-option"}).find(n=>n.findAllByType("Text").some(x=>x.children.join("")==="Series")).props.onPress());
+  await goManage("Collection Health");
+  await goManage("Series");
   await tap("Add Series / Boxed Set");
   await tap("Boxed Set");
   await enter("Name", "Fixture Box");
@@ -3946,15 +3865,7 @@ async function test() {
   );
   await tap("Manage");
   for (const [section, title] of [...rules.manage, ["beta", "Admin Panel"]]) {
-    await pressLabel("Manage section menu");
-    if(ui.root.findAllByProps({testID:"manage-dropdown-parent"}).length) await pressLabel("All Manage Sections");
-    const candidates = ui.root
-      .findAllByType("Text")
-      .filter((n) => n.children.join("") === title);
-    let n = candidates.at(-1);
-    assert(n, title);
-    while (!n.props.onPress) n = n.parent;
-    await act(async () => n.props.onPress());
+    await goManage(title);
     if (section === "about") {
       const original = require("node:fs").readFileSync("original/app.js","utf8").split("function aboutPanel(){")[1].split("function feedbackPanel(){")[0];
       const exactStory = Array.from(original.matchAll(/<(h4|p|blockquote)(?: class="about-tagline")?>([^<]+)<\/(?:h4|p|blockquote)>/g), m => m[2]);
@@ -4026,7 +3937,7 @@ async function test() {
       assert(button("No matching icons or badges."));
       await searchGuide("");
       assert(button("Reading Progress") && !button("No matching icons or badges."));
-      console.log("PASS compact guide renders all 124 entries with left-aligned symbols, consistent section columns, multi-flame streaks, eight sharing states, progress samples, single accordion and trimmed search");
+      console.log("PASS compact guide renders all 123 entries with left-aligned symbols, consistent section columns, multi-flame streaks, eight sharing states, progress samples, single accordion and trimmed search");
     }
     if (section === "insurance") {
       await tap("Export ⌄");assert(button("Printable PDF")&&button("Spreadsheet (CSV)")&&button("Export Missing Estimates"));await pressLabel("Dismiss popup");
@@ -4056,7 +3967,7 @@ async function test() {
       await tap("Apply");
       assert.equal(data.alerts.email_invitation, true);
       assert.equal(data.alerts.email_accepted, undefined);
-      await tap("Manage");await pressLabel("Manage section menu");await tap("Notifications & Updates");
+      await goManage("Notifications & Updates");
       // Master disable is staged; individual settings survive apply and reenable.
       let confirm;
       const oldAlert=stub.Alert.alert;
@@ -4068,11 +3979,11 @@ async function test() {
         await tap("Apply");
         assert.equal(data.alerts.notificationsEnabled,false);
         assert.equal(data.alerts.email_invitation,true);
-        await tap("Manage");await pressLabel("Manage section menu");await tap("Notifications & Updates");
+        await goManage("Notifications & Updates");
         await pressLabel("Enable notifications");
         await tap("Enable"); await tap("Apply");
         assert.equal(data.alerts.notificationsEnabled,true);
-        await tap("Manage");await pressLabel("Manage section menu");await tap("Notifications & Updates");
+        await goManage("Notifications & Updates");
         assert(email().props.accessibilityState.checked);
         await pressLabel("Restore notification defaults");
         await tap("Restore");
@@ -4096,7 +4007,7 @@ async function test() {
         "wishlist",
       ]);
       await tap("Borrowing & Lending");
-      await pressLabel("Loan section menu");assert(button("Lending"));await pressLabel("Dismiss Loan section menu");
+      assert(button("Lending")&&button("Borrowing"));
       await tap("‹ Back");
     }
     if (section === "feedback") {

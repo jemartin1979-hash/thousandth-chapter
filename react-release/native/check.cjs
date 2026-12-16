@@ -2879,7 +2879,9 @@ async function test() {
       assert(button("Remove Photo"));assert(!pressable("Remove Photo").props.disabled);
       assert(!pressable("Continue").props.disabled);
       await tap("Continue");assert.equal(state.settings.userProfile.photo,"data:image/jpeg;base64,YWJj");
-      assert(button("Make It Yours"));await tap("Start My Library");
+      assert(button("Make It Yours"));await tap("Ocean");
+      assert(ui.root.findAllByType("Safe").some(v=>v.props.style?.backgroundColor===rules.themes.Ocean[0]),"An explicitly selected theme previews immediately");
+      await tap("Start My Library");assert.equal(state.settings.theme,"Ocean");
       assert.equal(state.settings.onboardingComplete,true);assert.equal(state.settings.userProfile.photo,"data:image/jpeg;base64,YWJj");
       await act(async()=>ui.unmount());
     } finally {mocks["expo-camera"]=oldCamera;mocks["expo-image-manipulator"]=oldImage;ui=beforeUI;}
@@ -2888,7 +2890,7 @@ async function test() {
   const first = {
     revision: 0,
     books: [],
-    settings: { onboardingComplete: false, goals: {} },
+    settings: { onboardingComplete: false, goals: {}, theme: "Midnight" },
   };
   const upgradeSample = {
     token: "demo:1",
@@ -2921,14 +2923,16 @@ async function test() {
     );
   });
   assert(button("Create Your Profile"));
+  assert(ui.root.findAllByType("Safe").some(v=>v.props.style?.backgroundColor===rules.themes.Lavender[0]),"Profile onboarding renders Lavender even on a Midnight device");
   assert(!button("Library"));
   await tap("Continue");
   assert.equal(first.settings.userProfile.firstName, "Test");
   assert(button("Make It Yours"));
+  assert(ui.root.findAllByType("Safe").some(v=>v.props.style?.backgroundColor===rules.themes.Lavender[0]),"Library onboarding initially renders Lavender");
   pinned("Start My Library", "Skip for Now", "Sign Out");
   await enter("Library Name", "My Books");
   await enter("Annual Reading Goal", "73");
-  await tap("Lavender");
+  // No theme interaction: Lavender is the default selection.
   await tap("Start My Library");
   assert.equal(first.settings.libraryName, "My Books");
   assert.equal(first.settings.theme, "Lavender");

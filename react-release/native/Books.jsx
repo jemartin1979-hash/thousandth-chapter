@@ -30,7 +30,7 @@ import { Evidence } from "./Collection";
 import React, { useMemo, useState } from "react";
 import { View, Alert, FlatList, Pressable, Image, Text, TextInput, useWindowDimensions } from "react-native";
 import { Picker } from "@react-native-picker/picker";
-import DatePicker from "@react-native-community/datetimepicker";
+import { DateSelection } from "./DateSelection";
 import {
   Label,
   Field,
@@ -852,44 +852,7 @@ export function Editor() {
           return Alert.alert("Check " + labels[k]);
         draft[k] = n;
       }
-    if (
-      draft.status !== previous?.status &&
-      !(
-        draft.readings?.length &&
-        !previous &&
-        (draft.readings.at(-1).finished ? "Finished" : "Reading") ===
-          draft.status
-      ) &&
-      ["Reading", "Finished"].includes(draft.status)
-    ) {
-      if (limited) {
-        const list = [...(draft.readings || [])];
-        const last = list.at(-1) || {};
-        const dates = {
-          ...last,
-          started: last.started || today(),
-          finished: draft.status === "Finished" ? today() : "",
-        };
-        if (list.length) list[list.length - 1] = dates;
-        else list.push(dates);
-        draft.readings = list;
-      } else {
-        const list = [...(draft.readings || [])],
-          last = list[list.length - 1];
-        if (!last || last.finished || last.abandoned)
-          list.push({
-            id: Date.now().toString(),
-            started: today(),
-            finished: "",
-          });
-        if (draft.status === "Finished")
-          list[list.length - 1] = {
-            ...list[list.length - 1],
-            finished: today(),
-          };
-        draft.readings = list;
-      }
-    }
+    // A status change is not a dated reading session; preserve existing history.
     const selectedSets =
       limited || route.memberLink
         ? {}
@@ -1271,15 +1234,16 @@ export function Editor() {
         </Card>
         {!route.insurance && valuationFields}
         {!!date && (
-          <DatePicker
+          <DateSelection
             value={
               /^\d{4}-\d\d-\d\d$/.test(b[date])
                 ? new Date(b[date] + "T12:00:00")
                 : new Date()
             }
-            onChange={(_, v) => {
+            key={date}
+            onChange={(event, v) => {
               pick("");
-              if (v) change(date, today(v));
+              if (v && event?.type !== "dismissed") change(date, today(v));
             }}
           />
         )}

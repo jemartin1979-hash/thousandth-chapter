@@ -1,0 +1,37 @@
+name: Stage React 062 Google Play draft (no distribution)
+on:
+  push:
+    branches: [react-store-stage-062]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ttc-android-play-internal
+  cancel-in-progress: false
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ttc-react-062-signed-android-candidate
+          run-id: 49717700561
+          github-token: ${{ github.token }}
+          path: candidate-bundle
+      - name: Verify same immutable signed AAB
+        run: |
+          set -eu
+          f=candidate-bundle/TTC-React-1.25.0-125002-candidate.aab
+          test -f "$f"
+          echo '3d8b459b196178cca1f498931a83c2786359a51dbe0f8ae8c24709a411e15dfe  candidate-bundle/TTC-React-1.25.0-125002-candidate.aab' | sha256sum -c -
+          jarsigner -verify "$f"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install 'google-auth[requests]>=2.40,<3'
+      - name: Stage draft and check prior completed beta remains active
+        env:
+          PLAY_SERVICE_ACCOUNT: ${{ secrets.TTC_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python stage-play-062.py candidate-bundle/TTC-React-1.25.0-125002-candidate.aab

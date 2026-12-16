@@ -17,7 +17,7 @@ function report(rows,genres,media){
      c.count++;c.weight+=1/tags.length;counts.set(name,c)
    }
  }
- const ranked=[...counts].sort((a,b)=>b[1].weight-a[1].weight||a[0].localeCompare(b[0])).map(([name,c],i)=>({name,count:c.count,percent:Math.floor(100*c.weight/rows.length),color:palette[i%palette.length]}))
+ const ranked=[...counts].sort((a,b)=>b[1].weight-a[1].weight||a[0].localeCompare(b[0])).map(([name,c],i)=>({name,count:c.count,rankValue:c.weight,percent:Math.floor(100*c.weight/rows.length),color:palette[i%palette.length]}))
  return {completed:rows.length,pages,average:known?Math.round(pages/known):'—',missing:missing.size,missingDuration:missingDuration.size,hours:Math.round(minutes/6)/10,averageHours:audioKnown?Math.round(minutes/audioKnown/6)/10:"—",months,ranked}
 }
 function goalMetrics(n,target,year=null,now=new Date()){

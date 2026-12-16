@@ -1,3 +1,0 @@
-import {cleanISBN,validISBN,normISBN} from '../port/core'
-function seriesMatches(m,rows=[]){const isbn=cleanISBN(m.isbn||'');return rows.filter(b=>validISBN(isbn)?normISBN(b.isbn||'')===normISBN(isbn):String(b.title||'').trim().toLowerCase()===String(m.title||'').trim().toLowerCase()&&(!m.author||String(b.author||'').trim().toLowerCase()===String(m.author).trim().toLowerCase()))}
-export {seriesMatches}

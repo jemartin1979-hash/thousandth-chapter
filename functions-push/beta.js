@@ -1,3 +1,4 @@
+const {readMaintenance,writeMaintenance}=require('./maintenance');
 'use strict';
 const {OWNER_UID,OWNERS_EMAIL,requireOwner,testerByEmail}=require('./beta-owner');
 const {randomUUID,createHash}=require('node:crypto');
@@ -26,6 +27,8 @@ function betaService({auth, db, fail, timestamp, documentId}) {
       return featureAvailabilityService({auth, db, fail, timestamp}).read();
     }
     await requireOwner(request, {auth, db, fail});
+    if(action==='getMaintenance'){if(Object.keys(data).length)fail('invalid-argument','No parameters accepted.');return readMaintenance(db);}
+    if(action==='setMaintenance')return writeMaintenance(db,data,fail,timestamp);
     if (action === 'removeRevoked') return removeRevoked({auth,db,fail},request,validatedEmail(data.email,fail));
     if (action === 'planCounts') return countPlans({db, documentId});
     if (action === 'setMemberPlan') return setMemberPlan({db, auth, fail, timestamp}, data);

@@ -19,4 +19,4 @@ exports.getReplacementQuote = onCall({
   region: 'us-central1',
   maxInstances: 3,
   timeoutSeconds: 30
-}, handler);
+}, require("./maintenance").guarded(getFirestore,HttpsError,handler));

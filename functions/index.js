@@ -10,6 +10,8 @@ const {requireOwner,testerByEmail} = require('./beta-owner');
 const {checkedPlatforms,instructions} = require('./beta-email');
 const apiKey = defineSecret('RESEND_API_KEY');
 const db = getFirestore();
+const {guardMaintenance,guarded:wrapMaintenance}=require('./maintenance');
+const guarded=handler=>wrapMaintenance(db,HttpsError,handler);
 const DAY = 86400000, COOLDOWN = 600000, MAX_USER = 10, MAX_GLOBAL = 80;
 const hash = s => createHash('sha256').update(s).digest('hex');
 const reject = (code, text, details) => { throw new HttpsError(code, text, details); };
@@ -287,6 +289,7 @@ exports.notifyAdminEmailLimit=onDocumentWritten({...eventOptions,document:'invit
 // No arbitrary recipient or sender; server-only records distinguish acceptance from delivery.
 const FEEDBACK_CATEGORIES={bug:'Bug report',feature:'Feature request',comment:'Comment',general:'General feedback'};
 exports.submitFeedback=onCall({region:'us-central1',secrets:[apiKey],maxInstances:2,timeoutSeconds:30},async request=>{
+  await guardMaintenance(request,db,HttpsError);
   if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev') reject('failed-precondition','Development project only.');
   const auth=request.auth,data=request.data||{};
   if(!auth||auth.token.email_verified!==true||typeof auth.token.email!=='string') reject('permission-denied','Sign in with a verified account.');
@@ -319,7 +322,8 @@ exports.submitFeedback=onCall({region:'us-central1',secrets:[apiKey],maxInstance
 
 // Private user-to-user library connections. The server projects read-only book
 // metadata; no cross-account access to raw Firestore library documents.
-exports.libraryConnections=onCall({region:'us-central1',secrets:[apiKey],maxInstances:3,timeoutSeconds:45},request=>{
+exports.libraryConnections=onCall({region:'us-central1',secrets:[apiKey],maxInstances:3,timeoutSeconds:45},async request=>{
+  await guardMaintenance(request,db,HttpsError);
  const {connectionHandler}=require('./connections');
  const {Filter,FieldPath}=require('firebase-admin/firestore');
  const recipientAccount=async email=>{try{const user=await getAuth().getUserByEmail(email);return !user.disabled&&user.emailVerified&&user.email?.toLowerCase()===email?user.uid:null}catch(e){if(e.code==='auth/user-not-found')return null;throw e}};
@@ -346,12 +350,12 @@ const communityCatalog=require('./community-catalog').service({
  db,HttpsError,project:()=>process.env.GCLOUD_PROJECT,
  ownerCheck:request=>requireOwner(request,{auth:getAuth(),db,fail:reject})
 });
-exports.ttcCatalogLookup=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:20},communityCatalog.lookup);
-exports.ttcCatalogPropose=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:20},communityCatalog.proposeOwnBook);
+exports.ttcCatalogLookup=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:20},guarded(communityCatalog.lookup));
+exports.ttcCatalogPropose=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:20},guarded(communityCatalog.proposeOwnBook));
 exports.ttcCatalogReview=onCall({region:'us-central1',maxInstances:1,timeoutSeconds:35},communityCatalog.review);
 
-exports.getSubscriptionAccess = onCall({ region: 'us-central1' }, scans.access);
-exports.claimFreeIsbnScan = onCall({ region: 'us-central1' }, scans.claim);
+exports.getSubscriptionAccess = onCall({ region: 'us-central1' }, guarded(scans.access));
+exports.claimFreeIsbnScan = onCall({ region: 'us-central1' }, guarded(scans.claim));
 
 exports.getExpiredLibraryPage = onCall({region:'us-central1', maxInstances:3, timeoutSeconds:60},
-  require('./expired-library').expiredLibrary({db, FieldPath, readAccess:readSubscriptionAccess, reject}));
+  guarded(require('./expired-library').expiredLibrary({db, FieldPath, readAccess:readSubscriptionAccess, reject})));

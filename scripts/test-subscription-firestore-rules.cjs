@@ -66,6 +66,25 @@ const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc } = requi
     }
     const anonymous = env.unauthenticatedContext().firestore();
     await assertFails(getDoc(doc(anonymous, 'users', 'monthly', 'books', 'new')));
+    const ownerUid=require('../functions-push/beta-owner').OWNER_UID;
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const db=ctx.firestore();
+      await setDoc(doc(db,'approvedUsers',ownerUid),{enabled:true});
+      await setDoc(doc(db,'subscriptionEntitlements',ownerUid),grants.lifetime);
+      await setDoc(doc(db,'appConfig','maintenance'),{enabled:true,message:'Maintenance test',revision:1});
+    });
+    const member=env.authenticatedContext('monthly',{email_verified:true,email:'monthly@example.test'}).firestore();
+    const owner=env.authenticatedContext(ownerUid,{email_verified:true,email:'owner@example.test'}).firestore();
+    await assertSucceeds(getDoc(doc(anonymous,'appConfig','maintenance')));
+    await assertFails(setDoc(doc(member,'appConfig','maintenance'),{enabled:false}));
+    await assertFails(setDoc(doc(owner,'appConfig','maintenance'),{enabled:false}));
+    await assertFails(getDocs(collection(member,'users','monthly','books')));
+    await assertFails(setDoc(doc(member,'users','monthly','books','during'),{title:'Blocked'}));
+    await assertSucceeds(setDoc(doc(owner,'users',ownerUid,'books','during'),{title:'Owner test'}));
+    await assertSucceeds(getDoc(doc(owner,'users',ownerUid,'books','during')));
+    await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'appConfig','maintenance'),{enabled:false,message:'Maintenance test',revision:2}));
+    await assertSucceeds(setDoc(doc(member,'users','monthly','books','after'),{title:'Restored'}));
+    console.log('PASS: maintenance blocks standard members; verified owner exempt; only Admin SDK may change policy');
     console.log('PASS: active paid cloud access only; expiration, sandbox, revoked, suspended, cross-account and entitlement writes denied');
   } finally {
     await env.cleanup();

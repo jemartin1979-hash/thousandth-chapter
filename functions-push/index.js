@@ -7,8 +7,10 @@ const {getFirestore}=require('firebase-admin/firestore');
 const {getMessaging}=require('firebase-admin/messaging');
 const {pushService}=require('./push');
 initializeApp();
+const maintenanceGuard=require('./maintenance').guarded;
+const guarded=handler=>maintenanceGuard(getFirestore,HttpsError,handler);
 const service=()=>pushService({db:getFirestore(),messaging:getMessaging(),HttpsError,project:()=>process.env.GCLOUD_PROJECT});
-exports.nativePush=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:30},request=>service().callable(request));
+exports.nativePush=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:30},guarded(request=>service().callable(request)));
 const sharedEvents=require('./shared-changes').sharedEvents({db:getFirestore,serverTimestamp:()=>FieldValue.serverTimestamp()});
 const betaSync=(kind,event)=>process.env.GCLOUD_PROJECT==='thousandth-chapter-dev'?sharedEvents[kind](event):undefined;
 exports.notifyLibraryConnectionPush=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:60,retry:true,document:'libraryConnectionsV1/{id}'},async event=>{await finishJobs([service().event(event),alertJobs().discovery.connectionEvent(event),betaSync('connection',event)])});
@@ -69,7 +71,7 @@ const {lendingService}=require('./lending');
 const {subscriptionAccessReader}=require('./subscription-access');
 const readSubscriptionAccess=subscriptionAccessReader(getFirestore());
 const lending=()=>lendingService({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT,documentId:()=>FieldPath.documentId(),readSubscriptionAccess});
-exports.libraryProfileConnections=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:45},request=>typeof request.data?.action==='string'&&request.data.action.startsWith('loan')?lending().callable(request):profileConnections({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT,readSubscriptionAccess})(request));
+exports.libraryProfileConnections=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:45},guarded(request=>typeof request.data?.action==='string'&&request.data.action.startsWith('loan')?lending().callable(request):profileConnections({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT,readSubscriptionAccess})(request)));
 
 const {betaService} = require('./beta');
 const {FieldPath,FieldValue} = require('firebase-admin/firestore');
@@ -80,11 +82,11 @@ exports.betaAdministration = onCall({region:'us-central1',maxInstances:2,timeout
 });
 
 const {claimTesterApproval} = require('./claim-tester');
-exports.claimTesterApproval = onCall({region:'us-central1',maxInstances:3,timeoutSeconds:30},request=>{
+exports.claimTesterApproval = onCall({region:'us-central1',maxInstances:3,timeoutSeconds:30},guarded(request=>{
   const fail=(code,message)=>{throw new HttpsError(code,message)};
   if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev') fail('failed-precondition','Development project only.');
   return claimTesterApproval(request,{auth:getAuth(),db:getFirestore(),fail,timestamp:()=>FieldValue.serverTimestamp()});
-});
+}));
 
 const {githubAlertTimer}=require('./github-alert-timer');
 exports.githubLibraryAlertTimer=onRequest({...workerOptions,invoker:'public'},githubAlertTimer(processDueAlerts,undefined,async event=>{

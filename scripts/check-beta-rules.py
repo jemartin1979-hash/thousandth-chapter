@@ -11,12 +11,14 @@ from urllib.request import Request, urlopen
 PROJECT = "thousandth-chapter-dev"
 LEGACY = "firestore.v1.10.1.rules"
 PREVIOUS = "firestore.v1.23.0.rules"
+PRE_MAINTENANCE = "firestore.pre-maintenance.rules"
 TARGET = "firestore.subscriptions.rules"
 CONFIG = "firebase.subscriptions.json"
 HASHES = {
     LEGACY: "b5c22843d218214dc31f5fabb4c84c52794ee8abc65a5e3080790f426b69c8ff",
     PREVIOUS: "24a350050b5b86b89c00e2ef33c14af07c0a1cb0c95396cb5826271e8716a03b",
-    TARGET: "63bf60e0a38c9d0d58898f5910d2fa339303422c194f2d105e131e873090c080",
+    PRE_MAINTENANCE: "63bf60e0a38c9d0d58898f5910d2fa339303422c194f2d105e131e873090c080",
+    TARGET: "5951d3f2fd2ef680a1d69d5db522f5d97d9fc3b7a1c5e8bb0b21fd848797919c",
 }
 
 

@@ -18,6 +18,7 @@ function stage(root) {
   const header = ['const { onCall, HttpsError } =', 'const { initializeApp } =',
     'const { getAuth } =', 'const { getFirestore, FieldValue, FieldPath } =',
     'initializeApp();', 'const {requireOwner,testerByEmail} =', 'const db = getFirestore();',
+    'const {guardMaintenance,guarded:wrapMaintenance}=', 'const guarded=handler=>',
     'const reject ='].map(start => {
       const hits = lines.filter(line => line.startsWith(start));
       assert.equal(hits.length, 1, 'Check callable dependency '+start);
@@ -31,7 +32,7 @@ function stage(root) {
   fs.writeFileSync(path.join(root,'firebase.json'),JSON.stringify({functions:config}));
   fs.writeFileSync(path.join(out,'index.js'),content);
   for (const file of ['package.json','package-lock.json','beta-owner.js','subscription-access.js',
-    'community-catalog.js','free-scan-usage.js','expired-library.js']) {
+    'community-catalog.js','free-scan-usage.js','expired-library.js','maintenance.js']) {
     fs.copyFileSync(path.join('functions', file), path.join(out, file));
   }
 }

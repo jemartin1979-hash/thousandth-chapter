@@ -5,4 +5,7 @@
 
 - Linked sign-in methods display theme-colored Email envelope and Apple icons, plus multicolored Google G; provider labels and existing actions retained. The full signed-in email and existing Cloud Account card grouping are unchanged.
 
+- Login: reuse account method marks on email and Google sign-in actions and the web Apple action; retain the iOS system Apple button with its built-in logo. No authentication or platform availability changes.
+- About: restore direct User Guide, How To Guides, FAQ, Contact & Support, Website Privacy Policy and Website Terms Of Use links. Website routes verified against the website repository; live accessibility was not independently verified. The website policy and terms explicitly cover only the public website; app-specific privacy and terms still require proper approved documentation. Existing Our Story and Icons & Badges stay in About.
+
 Development only; not compiled, signed or distributed. The membership badge relocation is a preview pending approval. Book Cover Search remains reserved for 089 and has not been implemented here.

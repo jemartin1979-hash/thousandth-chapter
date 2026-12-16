@@ -82,7 +82,7 @@ export function Providers({ auth, wait, busy, message, inFlight }) {
   return (
     <>
       {!!webClientId && (Platform.OS !== "ios" || !!iosClientId) && (
-        <Button disabled={busy} onPress={() => login("google")}>
+        <Button signInMethod="Google" disabled={busy} onPress={() => login("google")}>
           Sign In With Google
         </Button>
       )}

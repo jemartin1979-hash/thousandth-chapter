@@ -323,7 +323,7 @@ const menuGroups=[
  ["Personalization", [["appearance","Appearance & Layout","Themes, home layout and ranked charts"],["account","Notifications","Manage notification preferences"]]],
  ["Library Management", [["catalog","Catalog Health","Field review, covers and duplicates"],["insights","Collection Insights","Collection statistics and breakdowns"],["organization","Library Organization","Series, bookshelves and collections"],["insurance","Insurance Center","Valuation and supporting records"],["sharing","Sharing & Invitations","Connected libraries and access"]]],
  ["Data & Maintenance", [["backup","Backup & Data","Export, backup and restore"],["drafts","Offline Drafts","Review saved changes"]]],
- ["Help & Information", [["feedback","Feedback & Support","Get help or send feedback"],["about","About","Our Story, version, icons and badges"]]]
+ ["Help & Information", [["feedback","Feedback & Support","Get help or send feedback"],["about","About","Our Story, version, help and legal links"]]]
 ];
 function MenuRow({label,description,press,first=false}){
  const {t}=useApp();

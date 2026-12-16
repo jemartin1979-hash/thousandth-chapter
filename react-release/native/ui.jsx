@@ -3,6 +3,7 @@ import ISBNScanner from "../port/camera/ISBNScanner";
 import {actionColors,pillStyle,pillText} from "../port/actionStyle";
 import {usePageScroll,pageScrollKey} from "./pageScroll";
 import {SymbolIcon} from "./Symbols";
+import {SignInMethodIcon} from "./SignInMethodIcon";
 import {useCachedCover} from "./persistentCovers";
 import { palette, surfaceColors, DEFAULT_THEME } from "./palette";
 import { Badges } from "./Badges";
@@ -154,15 +155,16 @@ const actionGlyphs={
   calendar:"M4 5h16v16H4zM4 10h16M8 3v4M16 3v4",undo:"M4 10l5-5M4 10h11a5 5 0 0 1 0 10",
   return:"M4 8l5-5M4 8h12a4 4 0 0 1 0 8h-4",chevron:"M5 9l7 7 7-7"
 };
-export function Button({children,onPress,disabled,tone,small,compact,accessibilityLabel,icon,selected,testID,tight=false}) {
+export function Button({children,onPress,disabled,tone,small,compact,accessibilityLabel,icon,signInMethod,selected,testID,tight=false}) {
   const {t}=useApp();
   const {fg}=actionColors(t,tone,selected);
   return <Pressable testID={testID}
     accessibilityRole="button" accessibilityLabel={accessibilityLabel}
     accessibilityState={{disabled:!!disabled,...(selected!==undefined?{selected}:null)}}
     disabled={disabled} onPress={onPress}
-    hitSlop={6} style={({pressed})=>({...pillStyle(t,{tone,selected,disabled,pressed,icon}),...(tight?{paddingHorizontal:2,gap:1}:null)})}>
+    hitSlop={6} style={({pressed})=>({...pillStyle(t,{tone,selected,disabled,pressed,icon:icon||signInMethod}),...(tight?{paddingHorizontal:2,gap:1}:null)})}>
     {!!actionGlyphs[icon]&&<SvgXml width={13} height={13} xml={'<svg viewBox="0 0 24 24" fill="none" stroke="'+fg+'" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+actionGlyphs[icon]+'"/></svg>'}/>}
+    {!!signInMethod&&<View accessible={false} importantForAccessibility="no-hide-descendants" style={{width:20,alignItems:"center",justifyContent:"center"}}><SignInMethodIcon method={signInMethod} color={fg} size={17}/></View>}
     <Text numberOfLines={tight?1:undefined} adjustsFontSizeToFit={tight} minimumFontScale={tight?.9:undefined} style={pillText(t,tone)}>{children}</Text>
   </Pressable>;
 }

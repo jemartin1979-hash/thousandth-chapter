@@ -203,7 +203,7 @@ function Login() {
           autoCapitalize="none"
         />
         {!!error && <Label bold>{error}</Label>}
-        <Button disabled={!email.trim() || !password || busy} onPress={login}>
+        <Button signInMethod="Email" disabled={!email.trim() || !password || busy} onPress={login}>
           {busy ? "Signing In…" : "Sign In"}
         </Button>
         <Button

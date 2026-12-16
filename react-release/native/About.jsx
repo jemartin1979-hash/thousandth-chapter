@@ -1,9 +1,14 @@
 import React, {useState} from "react";
-import {Image, Linking, Platform, View} from "react-native";
+import {Alert, Image, Linking, View} from "react-native";
 import {Body, Button, Card, Label, fill, row, useApp, useBackOverlay} from "./ui";
 import {releaseIdentity,releaseLabel} from "./releaseIdentity";
 import story from "./aboutStory.json";
 import icon from "./aboutIcon.json";
+
+const website="https://thethousandthchapter.com";
+const helpLinks=[["User Guide","/user-guide"],["How To Guides","/how-to"],["Frequently Asked Questions","/faq"],["Contact & Support","/contact"]];
+const legalLinks=[["Website Privacy Policy","/privacy"],["Website Terms Of Use","/terms"]];
+const visit=path=>Linking.openURL(website+path).catch(()=>Alert.alert("Unable To Open Website","Check your connection and try again."));
 
 export function About(){
   const {t,open}=useApp();
@@ -13,7 +18,7 @@ export function About(){
   const paragraph={fontSize:14,lineHeight:20};
   return <Body actions={<View style={{...row,...fill}}>
     <Label style={{...fill,fontSize:12}}>{version}</Label>
-    <Button small tone="soft" onPress={()=>Linking.openURL("https://thethousandthchapter.com")}>Visit Our Website</Button>
+    <Button small tone="soft" onPress={()=>visit("")}>Visit Our Website</Button>
   </View>}>
     <Card gap={8}>
       <View style={{alignItems:"center",gap:5,paddingBottom:4}}>
@@ -36,5 +41,15 @@ export function About(){
         <Label key={i} style={kind==="tagline"?{...paragraph,fontFamily:"serif",fontStyle:"italic",fontWeight:"600",textAlign:"center"}:paragraph}>{text}</Label>
       )}
     </Card>
+    {!showStory&&<>
+      <Card gap={5}>
+        <Label bold>Help &amp; Documentation</Label>
+        {helpLinks.map(([label,path])=><Button key={path} tone="soft" onPress={()=>visit(path)}>{label}</Button>)}
+      </Card>
+      <Card gap={5}>
+        <Label bold>Legal &amp; Information</Label>
+        {legalLinks.map(([label,path])=><Button key={path} tone="soft" onPress={()=>visit(path)}>{label}</Button>)}
+      </Card>
+    </>}
   </Body>;
 }

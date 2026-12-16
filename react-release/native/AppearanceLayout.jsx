@@ -108,7 +108,9 @@ export function AppearanceLayout(){
   <Line title="Reading Streak" disabled={draft.trackReadingLog===false} on={draft.trackReadingLog!==false&&!!(draft.showReadingStreak??draft.homeTiles?.includes("streak"))} set={showReadingStreak=>patch({showReadingStreak})}/>
   <Line title="Physical Library Goal" on={draft.physicalGoalEnabled!==false} set={physicalGoalEnabled=>patch({physicalGoalEnabled})}/>
   <Line title="Annual Reading Challenge" on={draft.readingChallengeEnabled!==false} set={readingChallengeEnabled=>patch({readingChallengeEnabled})}/>
-  <Label bold style={{marginTop:5,fontSize:14}}>Home Page Charts</Label>
+  </Card>
+ <Card gap={4}>
+  <Label bold>Home Page Monthly Charts</Label>
   <Line title="Current Calendar Year" on={draft.homeAnnualChart===true} set={homeAnnualChart=>patch({homeAnnualChart})}/>
   <Line title="Rolling 12 Months" on={draft.homeRollingChart===true} set={homeRollingChart=>patch({homeRollingChart})}/>
  </Card>

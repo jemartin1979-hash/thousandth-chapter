@@ -387,7 +387,7 @@ function AccountPanel({account,plan,logout}){
  <Pressable accessibilityRole="button" accessibilityLabel="Subscription details" onPress={()=>showDetails(true)} ><MembershipBadge tier={tier} name={name}/></Pressable></View>
  <View style={{...row,justifyContent:"space-between"}}>
  <Label bold color={t.positive}>Signed in</Label>
- {action("Sign Out",t.green,()=>Alert.alert("Sign out?","Your changes will remain on this device.",[{text:"Cancel"},{text:"Sign Out",onPress:logout}]))}
+ {action("Sign Out","#a32631",()=>Alert.alert("Sign out?","Your changes will remain on this device.",[{text:"Cancel"},{text:"Sign Out",onPress:logout}]))}
  </View>
  {details&&<Popup title={badge+" · "+name} close={()=>showDetails(false)} dismissAnywhere>
    {features.map(f=><Label key={f} style={{fontSize:14}}>✓ {f}</Label>)}

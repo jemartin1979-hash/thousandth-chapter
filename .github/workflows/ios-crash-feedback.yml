@@ -1,0 +1,20 @@
+name: Inspect iOS 81 TestFlight crash feedback
+on:
+  push:
+    branches: [diagnose-ios-81-crash]
+permissions:
+  contents: read
+jobs:
+  crash-feedback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read-only Apple crash reports for existing TTC app
+        env:
+          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
+          RELEASE_VERSION: '1.25.0'
+          IOS_BUILD_NUMBER: '81'
+        run: python3 diagnose-ios-81-crash.py

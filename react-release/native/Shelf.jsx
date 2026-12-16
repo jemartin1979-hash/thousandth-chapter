@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { ScrollView, AccessibilityInfo, AppState, View } from "react-native";
 import { SHELF_PITCH, SHELF_RESUME_MS, mod, rejoinStep } from "./shelfClock";
 
+const holding = s => s.touching || s.dragging || s.momentum;
+
 export default function Shelf({ children, paused, clock }) {
   const count = React.Children.count(children);
   const width = count * SHELF_PITCH;
@@ -9,7 +11,7 @@ export default function Shelf({ children, paused, clock }) {
   const [motion, enable] = useState(false);
   const [active, activate] = useState(AppState.currentState === "active");
   const scroll = useRef(null), offset = useRef(0);
-  const state = useRef({deadline:0, held:false, moving:false});
+  const state = useRef({deadline:0, touching:false, dragging:false, momentum:false, moving:false});
   const glide = motion && viewport > 0 && width > viewport;
   useEffect(() => {
     let current = true;
@@ -22,24 +24,25 @@ export default function Shelf({ children, paused, clock }) {
       if (current) enable(!v);
     }).catch(() => {});
     const subscription = AppState.addEventListener("change", (s) => activate(s === "active"));
+    activate(AppState.currentState === "active");
     return () => { current = false; sub?.remove(); subscription?.remove(); };
   }, []);
   useEffect(() => {
     const s = state.current;
     if (paused || !glide || !active) {
       s.moving = false;
-      s.held = false;
+      s.touching = s.dragging = s.momentum = false;
       s.deadline = 0;
       return;
     }
     // Retain the book position on remount and wait for the common phase.
     offset.current = mod(offset.current, width);
     s.moving = false;
-    s.held = false;
+    s.touching = s.dragging = s.momentum = false;
     s.deadline = 0;
     return clock.add({
       tick(previous, phase, distance) {
-        if (s.held || Date.now() < s.deadline) return;
+        if (holding(s) || Date.now() < s.deadline) return;
         let advance = distance;
         if (!s.moving) {
           advance = rejoinStep(offset.current, previous, distance);
@@ -50,19 +53,27 @@ export default function Shelf({ children, paused, clock }) {
         scroll.current?.scrollTo({ x: offset.current, animated: false });
       },
       release() {
-        if (!s.held) s.deadline = 0;
+        if (!holding(s)) s.deadline = 0;
       },
     });
   }, [clock, paused, active, glide, width]);
-  const stop = () => {
-    state.current.held = true;
-    state.current.moving = false;
-    state.current.deadline = Infinity;
+  const stop = kind => {
+    const s = state.current;
+    s[kind] = true;
+    s.moving = false;
+    s.deadline = Infinity;
   };
-  const resume = () => {
-    state.current.held = false;
-    state.current.moving = false;
-    state.current.deadline = Date.now() + SHELF_RESUME_MS;
+  const resume = kind => {
+    const s = state.current;
+    // iOS Fabric dispatches onMomentumScrollEnd after every nonanimated
+    // scrollTo, even when there was no user momentum. Ignore those ends or
+    // each animation frame would pause the shelf for another 3.5 seconds.
+    if (!s[kind]) return;
+    s[kind] = false;
+    if (!holding(s)) {
+      s.moving = false;
+      s.deadline = Date.now() + SHELF_RESUME_MS;
+    }
   };
   return (
     <ScrollView
@@ -72,13 +83,23 @@ export default function Shelf({ children, paused, clock }) {
       showsVerticalScrollIndicator={false}
       ref={scroll}
       onLayout={(e) => measure(e.nativeEvent.layout.width)}
-      onTouchStart={stop}
-      onTouchEnd={resume}
-      onTouchCancel={resume}
-      onScrollBeginDrag={stop}
-      onScrollEndDrag={resume}
-      onMomentumScrollBegin={stop}
-      onMomentumScrollEnd={resume}
+      onTouchStart={() => {
+        state.current.momentum = false; // user interrupts deceleration
+        stop("touching");
+      }}
+      onTouchEnd={() => resume("touching")}
+      onTouchCancel={() => resume("touching")}
+      onScrollBeginDrag={() => {
+        // Native drag events now own this gesture; touch cancellation must
+        // not restart the shelf while the finger is still dragging it.
+        state.current.touching = state.current.momentum = false;
+        stop("dragging");
+      }}
+      onScrollEndDrag={() => resume("dragging")}
+      onMomentumScrollBegin={() => {
+        if (!state.current.moving) stop("momentum");
+      }}
+      onMomentumScrollEnd={() => resume("momentum")}
       scrollEventThrottle={16}
       onScroll={(e) => {
         if (!glide || !state.current.moving)

@@ -64,3 +64,79 @@ assert.equal(goalMetrics(20,100,2025,now).pace,"Behind Pace");
 assert.equal(goalMetrics(0,100,2027,now).pace,"");
 assert.equal(goalMetrics(0,0,2026,now).pace,"");
 console.log("PASS reading challenge pace states and completed precedence");
+
+// Reproduce Fabric iOS: every scrollTo(animated:false) finishes by emitting
+// onMomentumScrollEnd, even though the user did not drag or decelerate.
+(async()=>{
+  const React=require("react"),{create,act}=require("react-test-renderer");
+  global.IS_REACT_ACT_ENVIRONMENT=true;
+  const foreground=new Set(),reduceMotion=new Set();
+  let reduced=false;
+  const rn={
+    ScrollView:"ScrollView",View:"View",Platform:{OS:"ios"},
+    AccessibilityInfo:{isReduceMotionEnabled:async()=>reduced,addEventListener:(_,fn)=>{reduceMotion.add(fn);return {remove:()=>reduceMotion.delete(fn)}}},
+    AppState:{currentState:"active",addEventListener:(_,fn)=>{foreground.add(fn);return {remove:()=>foreground.delete(fn)}}}
+  };
+  const compiled=buildSync({entryPoints:["native/Shelf.jsx"],bundle:true,packages:"external",platform:"node",format:"cjs",write:false}).outputFiles[0].text;
+  const loaded={exports:{}};
+  new Function("require","module","exports",compiled)(n=>n==="react-native"?rn:require(n),loaded,loaded.exports);
+  const Shelf=loaded.exports.default;
+  const actualClock=createShelfClock(fn=>{frames.set(++next,fn);return next},id=>frames.delete(id));
+  const positions=[0,0],pending=[];
+  const now=Date.now;
+  let ui,index=0,emulateIOSEnds=true;
+  const props=i=>ui.root.findAllByType("ScrollView")[i].props;
+  const event=x=>({nativeEvent:{contentOffset:{x,y:0}}});
+  const run=(count)=>{
+    for(let i=0;i<count;i++){
+      frame();
+      for(const [n,x] of pending.splice(0)){
+        positions[n]=x;
+        props(n).onScroll(event(x));
+        if(emulateIOSEnds)props(n).onMomentumScrollEnd(event(x));
+      }
+    }
+  };
+  try{
+    Date.now=()=>time;
+    await act(async()=>{ui=create(React.createElement(React.Fragment,null,...[6,9].map((n,i)=>
+      React.createElement(Shelf,{key:i,clock:actualClock},...Array.from({length:n},(_,j)=>React.createElement("View",{key:j}))))),{
+        createNodeMock:el=>{if(el.type!=="ScrollView")return null;const i=index++;return {scrollTo:({x,animated})=>{assert.equal(animated,false);pending.push([i,x])}}}
+      })});
+    await act(async()=>{for(let i=0;i<2;i++)props(i).onLayout({nativeEvent:{layout:{width:360}}})});
+    run(160);
+    assert(positions[0]>55&&positions[1]>55,"iOS scroll-end callbacks must not pause automatic scrolling");
+    assert(aligned(...positions));
+    // During a user drag, neither touch cancellation nor a stray native end
+    // may restart the shelf. The other shelf keeps moving.
+    props(1).onTouchStart();props(1).onScrollBeginDrag();props(1).onTouchCancel();
+    props(1).onMomentumScrollEnd(event(positions[1]));
+    positions[1]=215;props(1).onScroll(event(215));
+    actualClock.releaseAll();run(260);
+    assert.equal(positions[1],215);
+    props(1).onScrollEndDrag();props(1).onMomentumScrollBegin();
+    positions[1]=239;props(1).onScroll(event(239));
+    actualClock.releaseAll();run(260);assert.equal(positions[1],239);
+    props(1).onMomentumScrollEnd(event(239));run(200);assert.equal(positions[1],239);
+    run(280);assert.notEqual(positions[1],239);assert(aligned(...positions));
+    // Outside tap triggers a restart on the same phase, not a jump.
+    props(1).onTouchStart();props(1).onTouchEnd();
+    const held=positions[1];actualClock.releaseAll();run(260);
+    assert.notEqual(positions[1],held);assert(aligned(...positions));
+    // Same gesture model on Android, where programmatic scroll end events
+    // need not be emitted.
+    emulateIOSEnds=false;run(100);assert(aligned(...positions));
+    await act(async()=>{rn.AppState.currentState="background";for(const fn of foreground)fn("background")});
+    assert.equal(frames.size,0);
+    await act(async()=>{rn.AppState.currentState="active";for(const fn of foreground)fn("active")});
+    run(260);assert(aligned(...positions));
+    await act(async()=>{reduced=true;for(const fn of reduceMotion)fn(true)});
+    assert.equal(frames.size,0,"Reduce Motion should still be respected");
+    await act(async()=>ui.unmount());ui=null;
+    assert.equal(frames.size,0);
+    console.log("PASS actual Shelf iOS programmatic momentum-end callbacks, touch/drag/deceleration isolation, timed and outside-tap aligned restarts, Android parity, background and accessibility");
+  }finally{
+    Date.now=now;
+    if(ui)await act(async()=>ui.unmount());
+  }
+})().catch(e=>{console.error(e);process.exitCode=1});

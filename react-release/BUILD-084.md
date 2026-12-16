@@ -14,3 +14,8 @@
 - Home Library Milestones and Annual Reading Challenge always have separate full-width rows. Removed the Goal Width selector and side-by-side logic; old 50% preferences no longer affect rendering, imported backups normalize old widths to 100%, and goal values, layout order, and drag/reorder remain intact.
 - Lavender is now the signed-out and new-library default, including the onboarding default/skip path and new Free libraries. Existing explicit themes (including Classic Library and Custom) remain unchanged. The named Reset Colors To Classic action remains available.
 - All 163 local regression checks passed (exit 0), including signed-out Lavender cards, fallback theme and explicit Classic preservation, new Free defaults, legacy goal width, backup restore, and drag reorder. Not deployed; native device checks pending.
+
+## iOS Home auto-scroll
+
+- Corrected the iOS Fabric ScrollView behavior: nonanimated programmatic scrollTo dispatches momentum-end, which previously reset the resume deadline on every animation frame. Only a genuine momentum-begin/end pair can finish user deceleration; touch, drag and deceleration are independently tracked.
+- The real Shelf component regression test simulates iOS scroll-end events on every frame and confirms both shelves continue to glide, align on resume after the timeout or an outside tap, honor Reduce Motion and stop in background. Android behavior is unchanged. Full local suite: 164 PASS lines (exit 0). Physical iOS test remains pending.

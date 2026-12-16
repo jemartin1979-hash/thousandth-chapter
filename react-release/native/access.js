@@ -1,0 +1,114 @@
+import { deadline } from "../port/deadline";
+import { isBetaOwner, matchesOwnerEmail } from "./owner";
+import { mobileMode } from "./plans";
+import {betaCandidate,checkIdentity} from "./releaseChannel";
+export function entitled(plan, now = Date.now()) {
+  return mobileMode(plan, now) === "premium";
+}
+// Empty request only. The v1.24.3 callable reads the server-verified record.
+// Never request scan claims, transfer receipts or purchase reconciliation.
+function stop(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  throw error;
+}
+export async function access(user, beta = betaCandidate, bookFeed = false) {
+  if(!beta&&!isBetaOwner(user)){
+    if(user?.emailVerified===false&&matchesOwnerEmail(user.email))stop("verify","Verify your email in the current app before signing in.");
+    stop("owner","Sign in with the TTC owner account.");
+  }
+  const identity=checkIdentity(user,{beta,ownerCheck:isBetaOwner});
+  if(identity==="verify")stop("verify","Verify your email before opening your library.");
+  if(identity)stop(identity, beta?"An approved beta account is required.":"Sign in with the TTC owner account.");
+  if (!/^[a-zA-Z0-9_-]+$/.test(user.uid)) throw Error("Invalid account.");
+  const token = await deadline(() => user.getIdToken());
+  const clearance = await accountRequest(
+    "https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents/approvedUsers/" +
+      user.uid,
+    { method: "GET", headers: { Authorization: "Bearer " + token } },
+  );
+  if (clearance.status === 404) {
+    const req = await accountRequest(
+      "https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents/accessRequests/" +
+        user.uid,
+      { method: "GET", headers: { Authorization: "Bearer " + token } },
+    );
+    const status = req.ok
+      ? (await req.json()).fields?.status?.stringValue
+      : null;
+    if (status === "pending" || status === "declined")
+      stop(status, "Account approval required.");
+    if (req.status === 404) stop("unlisted", "Invitation required.");
+    stop("unavailable", "Unable to confirm access.");
+  }
+  if (!clearance.ok) stop("unavailable", "Unable to verify approval.");
+  const enabled = (await clearance.json()).fields?.enabled?.booleanValue;
+  if (enabled === false) stop("suspended", "Access disabled.");
+  if (enabled !== true) stop("unavailable", "Unable to verify approval.");
+  const response = await accountRequest(
+    "https://us-central1-thousandth-chapter-dev.cloudfunctions.net/getSubscriptionAccess",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + token,
+      },
+      body: JSON.stringify({ data: beta&&bookFeed?{bookSync:1}:{} }),
+    },
+  );
+  if (!response.ok)
+    throw Error(
+      "Couldn't confirm your subscription. Please reconnect and retry.",
+    );
+  const { result } = await response.json();
+  if (mobileMode(result) === "locked")
+    stop("unavailable", "Reconnect to verify your mobile plan.");
+  return result;
+}
+
+// Public feature flags only. Do not cache sign-in decisions or entitlements.
+let pendingFeatureFlags, cachedFeatureFlags, featureFlagsAt=0;
+export async function signInAvailable(method) {
+  if(betaCandidate&&cachedFeatureFlags&&Date.now()>=featureFlagsAt&&Date.now()-featureFlagsAt<60000)return cachedFeatureFlags[method]===true;
+  const task = pendingFeatureFlags ??= requestFeatureFlags();
+  try {
+    const flags=await task;if(flags&&typeof flags==="object"){cachedFeatureFlags=flags;featureFlagsAt=Date.now()}
+    return flags?.[method] === true;
+  } finally {
+    if (pendingFeatureFlags === task) pendingFeatureFlags = undefined;
+  }
+}
+async function requestFeatureFlags() {
+  const r = await accountRequest(
+    "https://us-central1-thousandth-chapter-dev.cloudfunctions.net/betaAdministration",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ data: { action: "getFeatureAvailability" } }),
+    },
+  );
+  if (!r.ok) throw Error("Could not confirm sign-in settings.");
+  return (await r.json()).result?.flags;
+}
+
+export async function accountRequest(url, options, ms = 20000) {
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error("Account check timed out. Reconnect and retry."));
+      controller.abort();
+    }, ms);
+  });
+  try {
+    const response = await Promise.race([
+      fetch(url, { ...options, signal: controller.signal }),
+      timeout,
+    ]);
+    if (!response.ok) return response;
+    const value = await Promise.race([response.json(), timeout]);
+    return { ok: true, status: response.status, json: async () => value };
+  } finally {
+    clearTimeout(timer);
+  }
+}

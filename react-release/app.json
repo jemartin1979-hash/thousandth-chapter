@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "TTC Migration",
+    "slug": "ttc-migration",
+    "version": "1.25.0",
+    "ios": {
+      "bundleIdentifier": "com.saltforkdigital.ttc.migration",
+      "supportsTablet": true,
+      "buildNumber": "61"
+    },
+    "android": {
+      "versionCode": 61,
+      "package": "com.saltforkdigital.ttc.preview57",
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.RECORD_AUDIO"
+      ],
+      "softwareKeyboardLayoutMode": "resize"
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "cameraPermission": "Scan ISBN barcodes and photograph book covers."
+        }
+      ],
+      "@react-native-community/datetimepicker",
+      [
+        "react-native-vision-camera",
+        {
+          "enableCodeScanner": true,
+          "cameraPermissionText": "Scan ISBN barcodes and photograph book covers.",
+          "enableMicrophonePermission": false
+        }
+      ]
+    ],
+    "icon": "./native/icon.png"
+  }
+}

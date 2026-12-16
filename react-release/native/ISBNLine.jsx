@@ -1,0 +1,44 @@
+import React, {useState} from "react";
+import {View,Text,TextInput} from "react-native";
+import {cleanISBN} from "../port/core";
+import {checkedISBN} from "./model";
+import {useApp,row,fill,Label} from "./ui";
+
+export function ISBNField({title,...props}) {
+  return <View style={{gap:4}}><Label bold>{title}</Label>
+    <ISBNLine label={title} {...props}/>
+  </View>;
+}
+
+export function ISBNLine({value,set,label="ISBN",automatic=false,boxed=false,compact=false,...input}) {
+  const {t}=useApp();
+  const [focused,focus]=useState(false);
+  const raw=String(value??"");
+  const valid=checkedISBN(raw);
+  const status=valid ? "Valid ISBN-"+cleanISBN(raw).length
+    : raw.trim() && !automatic && !focused ? "Invalid ISBN" : "";
+  const color=valid?t.positive:t.negative;
+  const digits={...fill,color:t.ink,fontSize:compact?14:raw.length>14?14:16,fontVariant:["tabular-nums"]};
+  return (
+    <View testID="isbn-line" style={{...row,gap:4,...(set||boxed?{
+      borderWidth:1,borderColor:focused?t.green:t.border,borderRadius:8,
+      backgroundColor:t.card,paddingHorizontal:8,minHeight:compact?34:44
+    }:{})}}>
+      {set ? <TextInput {...input} accessibilityLabel={label} value={raw} onChangeText={set}
+        placeholderTextColor={t.ink+"99"} autoCapitalize={automatic?"sentences":"characters"} autoCorrect={false} multiline={false}
+        onFocus={()=>focus(true)} onBlur={()=>focus(false)}
+        style={{...digits,minHeight:compact?32:42,padding:0}}/>
+        : <Text numberOfLines={1} adjustsFontSizeToFit style={digits}>{raw}</Text>}
+      {!!status && (
+        <View testID="isbn-status" accessible accessibilityLabel={status} accessibilityLiveRegion="polite"
+          pointerEvents="none" style={{...row,gap:3,marginLeft:"auto",maxWidth:"42%"}}>
+          <Text numberOfLines={1} adjustsFontSizeToFit
+            style={{flexShrink:1,textAlign:"right",fontSize:12,fontWeight:"700",color}}>
+            {status}
+          </Text>
+          <Text testID="isbn-mark" style={{color,fontWeight:"800",fontSize:17}}>{valid?"✓":"✕"}</Text>
+        </View>
+      )}
+    </View>
+  );
+}

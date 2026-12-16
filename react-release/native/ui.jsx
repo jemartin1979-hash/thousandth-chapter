@@ -1,0 +1,456 @@
+import {SymbolIcon} from "./Symbols";
+import {useCachedCover} from "./persistentCovers";
+import { palette, surfaceColors } from "./palette";
+import { Badges } from "./Badges";
+export { Badges };
+import { editionType, launchEdition } from "./edition";
+import { editionAddress } from "./rules";
+import React, { useContext, createContext } from "react";
+import {
+  Text,
+  View,
+  Image,
+  Pressable,
+  TextInput,
+  ScrollView,
+  Switch,
+  useWindowDimensions,
+} from "react-native";
+import { SvgXml } from "react-native-svg";
+import {
+  themes,
+  ownsCopy,
+  validCatalogFrame,
+  hasBookCover,
+  coverCrop,
+} from "./rules";
+import { media, bookCompletionPercent } from "../port/core";
+export const Context = createContext(null),
+  useApp = () => useContext(Context);
+export function useBackOverlay(visible,close){
+ const {overlays}=useApp();
+ const callback=React.useRef(close);
+ callback.current=close;
+ React.useLayoutEffect(()=>{
+   if(!visible||!overlays)return;
+   const dismiss=()=>callback.current();
+   overlays.current.push(dismiss);
+   return ()=>{overlays.current=overlays.current.filter(fn=>fn!==dismiss)};
+ },[visible,overlays]);
+}
+export function colors(s = {}) {
+  const [green, gold, paper, ink, card, headerInk] =
+    (s.theme === "Custom" ? palette(s.customTheme) : themes[s.theme]) ||
+    themes.Classic;
+  const surfaces=surfaceColors([green,gold,paper,ink,card,headerInk]);
+  return {
+    ...surfaces,
+    green,
+    gold,
+    paper,
+    ink,
+    card,
+    headerInk,
+    border: ink + "40",
+    line: ink + "25",
+    negative: surfaces.dark ? "#ffabab" : "#a12236",
+    positive: surfaces.dark ? "#88eeb3" : "#1c6948",
+  };
+}
+export const row = { flexDirection: "row", alignItems: "center", gap: 7 },
+  wrap = { ...row, flexWrap: "wrap" },
+  fill = { flex: 1, minWidth: 0 };
+export function Label({ children, big, bold, color, style, numberOfLines, literary }) {
+  const { t } = useApp();
+  return (
+    <Text
+      numberOfLines={numberOfLines}
+      ellipsizeMode="tail"
+      style={[
+        {
+          color: color || t.ink,
+          fontSize: big ? 19 : 15,
+          fontWeight: bold || big ? "700" : "400",
+          fontFamily: literary ? "serif" : undefined,
+        },
+        style,
+      ]}
+    >
+      {children}
+    </Text>
+  );
+}
+export function Banner() {
+  const { t, data, font } = useApp(),
+    w = useWindowDimensions().width;
+  return (
+    <View
+      style={{
+        backgroundColor: t.green,
+        alignItems: "center",
+        paddingVertical: 5,
+        borderBottomColor: t.gold,
+        borderBottomWidth: 3,
+        paddingHorizontal: 54,
+      }}
+    >
+      {[0, 1].map((i) => (
+        <View
+          key={i}
+          style={{
+            position: "absolute",
+            bottom: 0,
+            [i ? "right" : "left"]: 0,
+            transform: [{ scaleX: i ? -1 : 1 }],
+          }}
+        >
+          <SvgXml xml={require("./shelf.json")} width={50} height={73} />
+        </View>
+      ))}
+      <Text
+        numberOfLines={1}
+        style={{ fontFamily: "serif", fontStyle: "italic", color: t.headerInk }}
+      >
+        {data?.settings.libraryName || "Personal Library"}
+      </Text>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        style={{
+          color: t.headerInk,
+          fontFamily: font ? "GreatVibes" : "serif",
+          fontSize: Math.min(36, w * 0.087),
+        }}
+      >
+        The Thousandth Chapter
+      </Text>
+      <Text
+        style={{ color: t.headerInk, fontFamily: "serif", fontStyle: "italic" }}
+      >
+        Collect · Read · Remember
+      </Text>
+    </View>
+  );
+}
+// Shared ordinary action style: short, rounded and theme-aware. Dedicated
+// camera, navigation and other gesture-critical targets keep their own sizes.
+const actionGlyphs={
+  books:"M4 4h5v16H4zM12 4h4v16h-4zM18 5l3 14",
+  refresh:"M20 7a8 8 0 1 0 1 9 M20 2v5h-5",
+  plus:"M12 5v14M5 12h14",edit:"M4 20h4L20 8l-4-4L4 16zM14 6l4 4",
+  shield:"M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM8 12l3 3 5-6",
+  hand:"M5 12v-2a2 2 0 0 1 4 0V5a2 2 0 0 1 4 0v5-2a2 2 0 0 1 4 0v3a2 2 0 0 1 4 0v3a7 7 0 0 1-7 7h-3l-6-6a2 2 0 0 1 0-3z",
+  mail:"M3 5h18v14H3zM3 6l9 7 9-7",
+  trash:"M4 7h16M9 3h6M7 7l1 14h8l1-14M10 10v8M14 10v8",
+  unlink:"M4 4l16 16M8 16l-1 1a4 4 0 0 1-6-6l4-4M16 8l1-1a4 4 0 0 1 6 6l-4 4",
+  check:"M5 12l4 4L19 6",close:"M6 6l12 12M18 6L6 18",
+  calendar:"M4 5h16v16H4zM4 10h16M8 3v4M16 3v4",undo:"M4 10l5-5M4 10h11a5 5 0 0 1 0 10",
+  return:"M4 8l5-5M4 8h12a4 4 0 0 1 0 8h-4",chevron:"M5 9l7 7 7-7"
+};
+export function Button({children,onPress,disabled,tone,small,compact,accessibilityLabel,icon,selected,testID}) {
+  const {t}=useApp();
+  const tight=compact||small,height=tight?26:30;
+  const fg=tone==="mutedDanger"?t.negative:tone==="plain"?t.ink:tone==="soft"?t.secondaryInk:tone==="save"||tone==="danger"?"#ffffff":t.actionInk;
+  const bg=tone==="save"?"#246b48":tone==="danger"?"#a62a39":tone==="mutedDanger"?t.negative+"15":tone==="plain"?"transparent":tone==="soft"?t.secondary:t.action;
+  return <Pressable testID={testID}
+    accessibilityRole="button" accessibilityLabel={accessibilityLabel}
+    accessibilityState={{disabled:!!disabled,...(selected!==undefined?{selected}:null)}}
+    disabled={disabled} onPress={onPress}
+    style={({pressed})=>({
+      minHeight:height,borderRadius:height/2,justifyContent:"center",alignItems:"center",
+      flexDirection:icon?"row":"column",gap:icon?3:0,paddingHorizontal:compact?6:tight?8:10,paddingVertical:2,
+      backgroundColor:bg,opacity:disabled?.45:pressed?.65:1
+    })}>
+    {!!actionGlyphs[icon]&&<SvgXml width={13} height={13} xml={'<svg viewBox="0 0 24 24" fill="none" stroke="'+fg+'" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+actionGlyphs[icon]+'"/></svg>'}/>}
+    <Text numberOfLines={compact?1:undefined} adjustsFontSizeToFit={!!compact} minimumFontScale={0.8}
+      style={{color:fg,fontSize:compact?11:tight?12:14,fontWeight:"600",textAlign:"center",flexShrink:1}}>{children}</Text>
+  </Pressable>;
+}
+export function Card({ title, children, gap=9, compact=false }) {
+  const { t } = useApp();
+  return (
+    <View
+      style={{
+        borderRadius: compact?10:14,
+        padding: compact?9:12,
+        gap,
+        backgroundColor: t.card,
+        borderColor: t.line,
+        borderWidth: 1,
+      }}
+    >
+      {title && <Label big>{title}</Label>}
+      {children}
+    </View>
+  );
+}
+export function ActionBar({ children }) {
+  const { t } = useApp();
+  return (
+    <View
+      testID="page-actions"
+      style={{
+        ...wrap,
+        flexShrink: 0,
+        justifyContent: "center",
+        padding: 8,
+        backgroundColor: t.card,
+        borderTopWidth: 1,
+        borderTopColor: t.line,
+      }}
+    >
+      {children}
+    </View>
+  );
+}
+export function Body({ children, actions, stickyHeaderIndices, compact=false }) {
+  const {route,scrollPositions}=useApp()||{};
+  const key=route?.navKey??route?.name;
+  const scroll=React.useRef(null), restore=React.useRef(scrollPositions?.current?.[key]||0);
+  const content = (
+    <ScrollView
+      ref={scroll} scrollEventThrottle={32}
+      onScroll={e=>{if(scrollPositions&&key!=null)scrollPositions.current[key]=Math.max(0,e.nativeEvent.contentOffset.y)}}
+      onContentSizeChange={()=>{if(restore.current){scroll.current?.scrollTo?.({y:restore.current,animated:false});restore.current=0}}}
+      stickyHeaderIndices={stickyHeaderIndices} style={actions ? fill : undefined}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ padding: compact?8:10, gap: compact?5:10, paddingBottom: actions ? 12 : compact?24:40 }}
+    >
+      {children}
+    </ScrollView>
+  );
+  if (!actions) return content;
+  return (
+    <View style={fill}>
+      {content}
+      <ActionBar>{actions}</ActionBar>
+    </View>
+  );
+}
+export function Field({ title, value, set, numeric, inputRef, compact=false, ...props }) {
+  const { t } = useApp();
+  return (
+    <View style={{ gap: compact?2:4 }}>
+      {title && <Label bold style={compact?{fontSize:13}:undefined}>{title}</Label>}
+      <TextInput
+        ref={inputRef}
+        accessibilityLabel={title}
+        value={String(value ?? "")}
+        onChangeText={set}
+        keyboardType={numeric ? "decimal-pad" : "default"}
+        style={{
+          color: t.ink,
+          borderWidth: 1,
+          borderColor: t.border,
+          borderRadius: 8,
+          backgroundColor: t.paper,
+          minHeight: compact?(props.multiline?66:34):44,
+          paddingHorizontal: compact?8:9,
+          paddingVertical: compact?4:9,
+          fontSize: compact?14:16,
+          ...(compact&&props.multiline?{textAlignVertical:"top"}:{}),
+        }}
+        placeholderTextColor={t.ink + "99"}
+        {...props}
+      />
+    </View>
+  );
+}
+export function Toggle({ title, on, set }) {
+  return (
+    <View style={row}>
+      <Switch accessibilityLabel={title} value={!!on} onValueChange={set} />
+      <Label style={fill}>{title}</Label>
+    </View>
+  );
+}
+export function Choices({ options, value, set, compact=false }) {
+  return (
+    <View style={wrap}>
+      {options.map((x) => (
+        <Button
+          key={x}
+          small compact={compact}
+          selected={x===value}
+          tone={x === value ? (compact?"selected":undefined) : (compact?"plain":"soft")}
+          onPress={() => set(x)}
+        >
+          {x || "All"}
+        </Button>
+      ))}
+    </View>
+  );
+}
+export function Cover({ book: b, width = 78, compactProgress = false }) {
+  const { t, data, account } = useApp(),
+    p = bookCompletionPercent(b),
+    hasProgress = b.status === "Reading" && p != null;
+  const [broken,failed]=React.useState(null);
+  const cachedCover=useCachedCover(account,data,b);
+  const f = b.catalogCoverFrame,
+    frame = validCatalogFrame(f),
+    crop = coverCrop(b);
+  const imageStyle = frame
+    ? {
+        position: "absolute",
+        width: (100 * f.width) / f.w + "%",
+        height: (100 * f.height) / f.h + "%",
+        top: (-100 * f.y) / f.h + "%",
+        left: (-100 * f.x) / f.w + "%",
+      }
+    : { width: "100%", height: "100%" };
+  return (
+    <View style={{ width, gap: 3 }}>
+      {hasProgress ? (
+        <View accessible accessibilityRole="progressbar"
+          accessibilityLabel={(media(b) === "audio" ? "Listening" : "Reading") + " · " + b.title}
+          accessibilityValue={{min:0,max:100,now:p}}
+          style={{...row, height:16, gap:4}}>
+          <SvgXml width={15} height={15} xml={'<svg viewBox="0 0 24 24" fill="none" stroke="'+t.ink+'" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="'+
+            (media(b)==="audio" ? "M3 16v-4a9 9 0 0118 0v4M3 13h4v8H5a2 2 0 01-2-2zM21 13h-4v8h2a2 2 0 002-2z" : "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14")+'"/></svg>'} />
+          <View style={{flex:1, height:6, borderRadius:4, backgroundColor:t.line}}>
+            <View style={{ width:p+"%", height:6, borderRadius:4, backgroundColor:t.accentFill }} />
+          </View>
+        </View>
+      ) : null}
+      <View
+        style={{
+          width,
+          height: width * 1.46 - (compactProgress && hasProgress ? 19 : 0),
+          borderRadius: 6,
+          overflow: "hidden",
+          backgroundColor: t.green,
+          justifyContent: "center",
+        }}
+      >
+        {hasBookCover(b)&&cachedCover.uri&&broken!==b.cover ? (
+          <View
+            style={{
+              width: "100%",
+              height: "100%",
+              overflow: "hidden",
+              transformOrigin: crop.x + "% " + crop.y + "%",
+              transform: [{ scale: crop.zoom }],
+            }}
+          >
+            <Image
+              accessibilityLabel={b.title}
+              source={{ uri: cachedCover.uri, cache:"force-cache" }}
+              onError={()=>{if(!cachedCover.fail())failed(b.cover)}}
+              resizeMode={
+                frame || data.settings.stretchCoverPhotos || (compactProgress && hasProgress)
+                  ? "stretch"
+                  : "contain"
+              }
+              style={imageStyle}
+            />
+          </View>
+        ) : (
+          <Text
+            numberOfLines={5}
+            style={{ color: t.headerInk, textAlign: "center", padding: 4 }}
+          >
+            {b.title}
+          </Text>
+        )}
+      </View>
+    </View>
+  );
+}
+export function BookRow({
+  book: b,
+  action,
+  small,
+  compact,
+  showLink,
+  rating,
+  completed,
+  archived,
+  titleMatch,
+  authorMatch,
+}) {
+  const { open, t, showThoughts, limited } = useApp();
+  return (
+    <Pressable
+      onPress={action || (() => open("Book Details", { id: b.id }))}
+      style={{
+        ...row,
+        borderBottomWidth: 1,
+        borderBottomColor: t.line,
+        paddingVertical: compact ? 5 : 9,
+      }}
+    >
+      <Cover book={b} width={small ? 43 : 73} />
+      <View style={{ ...fill, gap: compact?2:5 }}>
+        <View style={{ ...row, gap: 3 }}>
+          <View style={{ ...row, ...fill, gap: 1 }}>
+            <Label big literary style={{flexShrink:1,...(compact?{fontSize:15}:{} )}}>{b.title}</Label>
+            {titleMatch}
+          </View>
+          {!archived &&
+            !limited &&
+            showThoughts &&
+            !b.sourceId &&
+            !!b.id &&
+            !!String(b.notes ?? "").trim() && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={"View Thoughts And Feelings · " + b.title}
+                style={{
+                  minWidth: 36,
+                  minHeight: 36,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+                onPress={(e) => {
+                  e?.stopPropagation?.();
+                  showThoughts(b.id);
+                }}
+              >
+                <SymbolIcon name="Thoughts & Feelings" size={22} color={t.ink}/>
+              </Pressable>
+            )}
+        </View>
+        <View style={{ ...row, gap: 2 }}>
+          <Label style={{flexShrink:1}}>{b.author || "Unknown author"}</Label>
+          {authorMatch}
+          {showLink && !!editionType(b) && !!editionAddress(b.editionUrl) && (
+            <Pressable accessibilityRole="button"
+              accessibilityLabel={"Open " + editionType(b) + " · " + b.title}
+              style={{minWidth:36,minHeight:36,alignItems:"center",justifyContent:"center"}}
+              onPress={event => {
+                event?.stopPropagation?.();
+                return launchEdition(b);
+              }}>
+              <SymbolIcon name={media(b)==="audio"?"Open Audiobook":"Open eBook"} color={t.ink} size={21}/>
+            </Pressable>
+          )}
+          {!rating && !Number(b.rating) && !completed && <Label style={{marginLeft:"auto"}}>›</Label>}
+        </View>
+        {(!!rating || !!Number(b.rating) || !!completed) && (
+        <View style={{...wrap,gap:4}}>
+          {rating || (!!Number(b.rating) && <Label bold>{b.rating} / 5</Label>)}
+          {!!completed && (
+            <Label style={{ fontSize: 12, marginLeft: "auto" }}>
+              {new Date(completed + "T12:00:00").toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+                year: "numeric",
+              })}
+            </Label>
+          )}
+          <Label style={{marginLeft:completed ? 0 : "auto"}}>›</Label>
+        </View>
+        )}
+        {!small && <Badges book={b} />}
+      </View>
+    </Pressable>
+  );
+}
+
+
+export function Band({children,soft=false}){
+ const {t}=useApp();
+ return <View style={{backgroundColor:soft?t.secondary:t.action,borderRadius:6,paddingVertical:soft?4:6}}>
+ <Label bold color={soft?t.secondaryInk:t.actionInk} style={{fontSize:soft?15:17,textAlign:"center"}}>{children}</Label></View>
+}

@@ -29,7 +29,6 @@ export function About(){
         <Label style={{textAlign:"center"}}>Developed and published by</Label>
         <Label big style={{textAlign:"center"}}>Salt Fork Digital LLC</Label>
         <Button tone="soft" onPress={()=>setShowStory(true)}>Our Story</Button>
-        <Button tone="soft" onPress={()=>open("Manage",{section:"guide",manageChild:true})}>Icons &amp; Badges</Button>
         <Label style={{textAlign:"center",fontSize:12}}>© {new Date().getFullYear()} Salt Fork Digital LLC. All rights reserved.</Label>
       </>}
       {showStory && <Button tone="soft" onPress={()=>setShowStory(false)}>Back to About</Button>}
@@ -44,6 +43,7 @@ export function About(){
     {!showStory&&<>
       <Card gap={5}>
         <Label bold>Help &amp; Documentation</Label>
+        <Button tone="soft" onPress={()=>open("Manage",{section:"guide",manageChild:true})}>Icons &amp; Badges</Button>
         {helpLinks.map(([label,path])=><Button key={path} tone="soft" onPress={()=>visit(path)}>{label}</Button>)}
       </Card>
       <Card gap={5}>

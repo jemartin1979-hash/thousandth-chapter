@@ -1230,6 +1230,14 @@ async function test() {
       assert(control,label);assert.equal(control.props.style.width,92);assert.equal(control.props.style.height,26);assert.equal(control.props.style.borderRadius,13);
     }
     await act(async()=>{backKey()});assert(button("Profile & Membership"));
+    await simulateLayout(2100);await act(async()=>bodyScroll().props.onScroll(scrollEvent(650)));
+    scrollCommands.length=0;await tap("Manage");
+    assert(scrollCommands.some(c=>c.y===0&&c.animated===false),"active Manage tab must scroll its existing page to top");
+    await act(async()=>bodyScroll().props.onScroll(scrollEvent(0)));
+    await tap("Goals");await simulateLayout(2100);
+    await act(async()=>bodyScroll().props.onScroll(scrollEvent(440)));
+    scrollCommands.length=0;await tap("Goals");
+    assert(scrollCommands.some(c=>c.y===0&&c.animated===false),"active Goals tab must scroll its existing page to top");
     await act(async()=>ui.unmount());stub.BackHandler.addEventListener=originalBack;ui=originalUI;
     await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:{snapshot:()=>fixture},account:{...u,uid:"ordinary-member",email:"member@example.invalid"},plan:{plan:"lifetime"}}))});
     await tap("Manage");assert(button("Profile & Membership")&&!button("Admin Panel"));

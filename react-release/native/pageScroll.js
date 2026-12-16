@@ -1,5 +1,13 @@
 import React from "react";
 
+// Active scroll controls are scoped to a Reader instance and route key.
+const resets=new WeakMap();
+export function resetPageScroll(store,key){
+ if(!store?.current||key==null)return;
+ store.current[key]=0;
+ resets.get(store)?.get(key)?.();
+}
+
 export function pageScrollKey(route,suffix=""){
   const key=route?.navKey??route?.name;
   return key==null?null:String(key)+(suffix?":"+suffix:"");
@@ -51,6 +59,12 @@ export function usePageScroll(store,key,{list=false,initial=0,ready=true}={}){
   };
   const onScrollBeginDrag=()=>{pending.current=null;write(offset.current)};
   const reset=()=>{pending.current=null;origin.current=offset.current=0;write(0);move(0)};
+  React.useLayoutEffect(()=>{
+    if(!store||key==null)return;
+    let routes=resets.get(store);if(!routes){routes=new Map();resets.set(store,routes)}
+    routes.set(key,reset);
+    return ()=>{if(routes.get(key)===reset)routes.delete(key)};
+  },[store,key,list]);
   React.useEffect(()=>{if(ready)restore()},[ready]);
   return {ref,offset,origin,pending,reset,props:{ref:attach,scrollEventThrottle:32,
     onLayout,onContentSizeChange,onScroll,onScrollBeginDrag,contentOffset:{x:0,y:origin.current}}};

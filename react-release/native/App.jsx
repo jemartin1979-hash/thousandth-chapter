@@ -1,4 +1,5 @@
 import {attachAppearance,readDeviceTheme} from "../port/deviceAppearance";
+import {pageScrollKey,resetPageScroll} from "./pageScroll";
 import {fields as firestoreFields} from "../port/review";
 import {count} from "../port/usage";
 import {pageReads} from "../port/readCache";
@@ -313,12 +314,13 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
           ? profileColors
           : data.settings,
     );
-  function transition(next, force = false) {
+  function transition(next, force = false, onProceed) {
     if (thought) return showThoughts(null);
     if (saving.current) return;
     const proceed = () => {
       guard.current = null;
       setHomeEditor(null);
+      onProceed?.();
       nav(next);
     };
     if (!force && typeof guard.current === "function") return guard.current();
@@ -385,9 +387,11 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     for(let i=stack.length-1;i>=0;i--)if(stack[i].tabRoot&&stack[i].name===name){latest=i;break;}
     const active=[...stack].reverse().find(r=>titles.includes(r.name))?.name;
     if(active===name&&latest>=0){
-      // Reselecting a tab returns to its main page. Manage's main page is
-      // always Appearance & Layout, as requested.
-      if(latest!==stack.length-1)transition(stack.slice(0,latest+1));
+      // A repeated selected tab returns to its root and scrolls to zero.
+      // Do not remount the current root or discard filter/form state.
+      const resetRoot=()=>resetPageScroll(scrollPositions,pageScrollKey(stack[latest]));
+      if(latest!==stack.length-1)transition(stack.slice(0,latest+1),false,resetRoot);
+      else if(!thought&&!saving.current)resetRoot();
       return;
     }
     const previous=latest>=0?stack[latest]:null;

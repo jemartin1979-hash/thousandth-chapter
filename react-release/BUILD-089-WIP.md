@@ -8,4 +8,7 @@
 - Login: reuse account method marks on email and Google sign-in actions and the web Apple action; retain the iOS system Apple button with its built-in logo. No authentication or platform availability changes.
 - About: restore direct User Guide, How To Guides, FAQ, Contact & Support, Website Privacy Policy and Website Terms Of Use links. Website routes verified against the website repository; live accessibility was not independently verified. The website policy and terms explicitly cover only the public website; app-specific privacy and terms still require proper approved documentation. Existing Our Story and Icons & Badges stay in About.
 
+- Repeated taps on the selected bottom navigation tab return its root page to scroll position zero; switching tabs and ordinary back/save scroll restoration keep their previous behavior. Added Manage and Goals regression assertions.
+- About: moved Icons & Badges to Help & Documentation without changing its in-app reference guide.
+
 Development only; not compiled, signed or distributed. The membership badge relocation is a preview pending approval. Book Cover Search remains reserved for 089 and has not been implemented here.

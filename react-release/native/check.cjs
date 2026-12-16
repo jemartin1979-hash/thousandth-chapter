@@ -1208,6 +1208,13 @@ async function test() {
     const menuTitles=()=>ui.root.findAllByProps({testID:"manage-menu-row"}).map(n=>n.props.accessibilityLabel);
     const expectedManageOrder=["Profile & Membership","Appearance & Layout","Notifications","Catalog Health","Collection Insights","Library Organization","Insurance Center","Sharing & Invitations","Backup & Data","Offline Drafts","Feedback & Support","About","Admin Panel"];
     assert.deepEqual(menuTitles().slice(1),expectedManageOrder);
+    const profileMenuRow=ui.root.findAllByProps({testID:"manage-menu-row"})[0];
+    const manageBadge=profileMenuRow.findByProps({testID:"manage-membership-accessory"});
+    assert(manageBadge.findByProps({testID:"membership-badge"}).props.accessibilityLabel.startsWith("Diamond · "));
+    assert.equal(manageBadge.props.style.flexShrink,0);
+    assert.equal(manageBadge.props.style.marginRight,8);
+    assert.equal(ui.root.findAllByProps({testID:"membership-badge"}).length,1);
+    console.log("PASS Manage membership badge is inside profile row beside chevron");
     assert(!button("Icons & Badges")&&!button("Collection Health"));
     await tap("Check for Updates");assert(button("Application Updates"));await tap("Close");
     await simulateLayout(2100);await act(async()=>bodyScroll().props.onScroll(scrollEvent(650)));

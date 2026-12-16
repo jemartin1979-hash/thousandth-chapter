@@ -11,4 +11,4 @@
 - Repeated taps on the selected bottom navigation tab return its root page to scroll position zero; switching tabs and ordinary back/save scroll restoration keep their previous behavior. Added Manage and Goals regression assertions.
 - About: moved Icons & Badges to Help & Documentation without changing its in-app reference guide.
 
-Development only; not compiled, signed or distributed. The membership badge relocation is a preview pending approval. Book Cover Search remains reserved for 089 and has not been implemented here.
+Development only; not compiled, signed or distributed. The Manage profile card membership badge now sits in the profile row to the right of the account labels and just left of the chevron; the separate centered badge row is removed. Applies to every membership tier. Added a render regression assertion. Book Cover Search remains reserved for 089 and has not been implemented here.

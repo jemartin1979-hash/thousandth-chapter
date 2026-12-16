@@ -325,10 +325,10 @@ const menuGroups=[
  ["Data & Maintenance", [["backup","Backup & Data","Export, backup and restore"],["drafts","Offline Drafts","Review saved changes"]]],
  ["Help & Information", [["feedback","Feedback & Support","Get help or send feedback"],["about","About","Our Story, version, help and legal links"]]]
 ];
-function MenuRow({label,description,press,first=false}){
+function MenuRow({label,description,press,first=false,accessory}){
  const {t}=useApp();
  return <Pressable testID="manage-menu-row" accessibilityRole="button" accessibilityLabel={label} onPress={press} style={({pressed})=>({...row,minHeight:48,paddingVertical:6,borderTopWidth:first?0:1,borderColor:t.line,opacity:pressed?.65:1})}>
-  <View style={{...fill,gap:1}}><Label bold style={{fontSize:15}}>{label}</Label>{description&&<Label style={{fontSize:12}}>{description}</Label>}</View><Label bold color={t.accentInk} style={{fontSize:21}}>›</Label>
+  <View style={{...fill,gap:1}}><Label bold style={{fontSize:15}}>{label}</Label>{description&&<Label style={{fontSize:12}}>{description}</Label>}</View>{accessory&&<View testID="manage-membership-accessory" style={{flexShrink:0,marginRight:8}}>{accessory}</View>}<Label bold color={t.accentInk} style={{fontSize:21}}>›</Label>
  </Pressable>
 }
 export function Manage(){
@@ -341,7 +341,7 @@ export function Manage(){
  const title=section==="health"?active:section==="beta"?adminActive||"Admin Panel":section==="guide"?"Icons & Badges":menuGroups.flatMap(g=>g[1]).find(r=>r[0]===section)?.[1]||"Manage";
  const tier=plan.betaTester||plan.store==="ttc-beta"||plan.plan==="lifetime"?"lifetime":plan.tier==="free"?"free":plan.plan||"premium";
  if(section==="menu")return <Body>
-  <Card gap={3}><MenuRow first label={data.settings.userProfile?.firstName||account?.displayName||"My Profile"} description={planName(plan)} press={()=>go("profile")}/><MembershipBadge tier={tier} name={planName(plan).split(" · ")[0]}/></Card>
+  <Card gap={0}><MenuRow first label={data.settings.userProfile?.firstName||account?.displayName||"My Profile"} description={planName(plan)} press={()=>go("profile")} accessory={<MembershipBadge tier={tier} name={planName(plan).split(" · ")[0]}/>}/></Card>
   {menuGroups.map(([label,items])=><View key={label} style={{gap:3}}>
    <Label bold color={t.accentInk} style={{fontSize:12,marginHorizontal:4,textTransform:"uppercase"}}>{label}</Label>
    <Card gap={0}>{items.map(([key,name,description],i)=><MenuRow key={key} first={!i} label={name} description={description} press={()=>go(key)}/>)}

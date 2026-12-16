@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { View } from "react-native";
 import { Picker } from "@react-native-picker/picker";
-import DatePicker from "@react-native-community/datetimepicker";
+import { DateSelection } from "./DateSelection";
 import { Button, Body, Card, Field, Label, wrap, useApp } from "./ui";
 import {
   publicationMonths,
@@ -84,7 +84,7 @@ export function Publication({ value, cancel, apply }) {
               Choose From Calendar
             </Button>
             {calendar && (
-              <DatePicker
+              <DateSelection
                 mode="date"
                 value={result ? new Date(result + "T12:00:00") : new Date()}
                 onChange={(event, d) => {

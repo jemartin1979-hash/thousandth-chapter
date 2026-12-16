@@ -371,7 +371,14 @@ export function Manage(){
 
 function AccountPanel({account,plan,logout}){
  const {t}=useApp(), linked=connectedMethods(account);
- const [details,showDetails]=useState(false);
+ const [details,showDetails]=useState(false),[signout,setSignout]=useState(false),[signoutBusy,setSignoutBusy]=useState(false),[signoutError,setSignoutError]=useState("");
+ const signingOut=React.useRef(false);
+ async function confirmSignout(){
+  if(signingOut.current)return;
+  signingOut.current=true;setSignoutBusy(true);setSignoutError("");
+  try{await logout();setSignout(false);}catch{setSignoutError("Unable to sign out. Please try again.");}
+  finally{signingOut.current=false;setSignoutBusy(false);}
+ }
  const name=planName(plan).split(" · ")[0];
  const tier=plan.betaTester||plan.store==="ttc-beta"||plan.plan==="lifetime"?"lifetime":plan.tier==="free"?"free":plan.plan||"premium";
  const premium=tier!=="free", badge=membershipStyle(tier).badge;
@@ -388,8 +395,9 @@ function AccountPanel({account,plan,logout}){
  <Pressable accessibilityRole="button" accessibilityLabel="Subscription details" onPress={()=>showDetails(true)} ><MembershipBadge tier={tier} name={name}/></Pressable></View>
  <View style={{...row,justifyContent:"space-between"}}>
  <Label bold color={t.positive}>Signed in</Label>
- {action("Sign Out","#a32631",()=>Alert.alert("Sign out?","Your changes will remain on this device.",[{text:"Cancel"},{text:"Sign Out",onPress:logout}]))}
+ {action("Sign Out","#a32631",()=>{setSignoutError("");setSignout(true)})}
  </View>
+ {signout&&<Popup title="Sign Out?" close={()=>{if(!signoutBusy)setSignout(false)}} actions={<><Button accessibilityLabel="Cancel Sign Out" tone="soft" disabled={signoutBusy} onPress={()=>setSignout(false)}>Cancel</Button><Button accessibilityLabel="Confirm Sign Out" tone="danger" disabled={signoutBusy} onPress={confirmSignout}>{signoutBusy?"Signing Out…":"Sign Out"}</Button></>}><Label>Your changes will remain on this device.</Label>{!!signoutError&&<Label color={t.negative}>{signoutError}</Label>}</Popup>}
  {details&&<Popup title={badge+" · "+name} close={()=>showDetails(false)} dismissAnywhere>
    {features.map(f=><Label key={f} style={{fontSize:14}}>✓ {f}</Label>)}
    {plan.plan==="monthly"&&<Label>Monthly subscription access through the paid period.</Label>}

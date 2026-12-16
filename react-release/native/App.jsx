@@ -65,13 +65,14 @@ import {
   getReactNativePersistence,
   browserLocalPersistence,
   sendPasswordResetEmail,
+  createUserWithEmailAndPassword,
   sendEmailVerification,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signOut,
 } from "firebase/auth";
 import config from "./firebase.json";
-import { access, entitled, signInAvailable } from "./access";
+import { access, entitled, signInAvailable, registrationMode, claimApproval } from "./access";
 import { files, openPrivateLibrary } from "../port/private";
 import { watchReadingPrompt } from "./readingPrompt";
 import { readingCalendar } from "../port/core";
@@ -130,7 +131,23 @@ const titles = ["Home", "Library", "Add Book", "My Goals", "Manage"];
 const passwordRecoveryService={
   async recover(email){try{await sendPasswordResetEmail(auth,email)}catch(e){if(e.code!=="auth/user-not-found")throw e}}
 };
-function Login() {
+// Creating a Firebase identity never grants access. The verified account
+// observer uses the deployed claimTesterApproval callable before opening a library.
+const betaEnrollmentService={
+ ...passwordRecoveryService,
+ async registration(){return registrationMode()},
+ async create(email,password){
+  if(!betaCandidate||await registrationMode()==="closed"||!(await signInAvailable("emailPassword")))throw Error("Registration unavailable.");
+  return (await createUserWithEmailAndPassword(auth,email,password)).user;
+ },
+ async verify(user){await sendEmailVerification(user)},
+ async refresh(user){await reload(user);if(user.emailVerified)await user.getIdToken(true);return user;},
+ async approval(){return null},
+ async claim(user){return claimApproval(user)},
+ async joinOpen(user){return {enabled:(await claimApproval(user))==="accepted"}},
+ async signOut(){await signOut(auth)}
+};
+function Login({beta=betaCandidate,registrationService=betaEnrollmentService}={}) {
   const inFlight = useRef(false);
   const [help, page] = useState(""),
     [error, message] = useState("");
@@ -143,11 +160,11 @@ function Login() {
     [password, secret] = useState(""),
     [busy, wait] = useState(false);
   if (help) return <Enrollment initial={help} close={() => page("")}
-    service={betaCandidate&&help==="recover"?passwordRecoveryService:undefined} />;
+    service={beta?(help==="recover"?passwordRecoveryService:registrationService):undefined} accepted={()=>page("")} />;
   async function login() {
     if (inFlight.current || busy || !password || !email.trim()) return;
     message("");
-    if (!betaCandidate&&!matchesOwnerEmail(email))
+    if (!beta&&!matchesOwnerEmail(email))
       return message("Use your TTC owner email for private review.");
     inFlight.current = true;
     wait(true);
@@ -175,7 +192,7 @@ function Login() {
     <Body>
       <Card title="Welcome to Your Library">
         <Label>
-          {betaCandidate?"Sign in with your approved TTC beta account.":"Private review · Sign in with your existing library account. Changes stay on this device."}
+          {beta?"Sign in with your approved TTC beta account.":"Private review · Sign in with your existing library account. Changes stay on this device."}
         </Label>
         <Field
           title="Email"
@@ -224,7 +241,7 @@ function Login() {
           message={message}
           inFlight={inFlight}
         />
-        {!betaCandidate&&<Button
+        {<Button
           disabled={busy}
           tone="soft"
           onPress={() => {
@@ -629,10 +646,10 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     </Context.Provider>
   );
 }
-export function SignedOut() {
+export function SignedOut(props) {
   return (
     <Context.Provider value={{ t: colors() }}>
-      <Login />
+      <Login {...props}/>
     </Context.Provider>
   );
 }
@@ -643,7 +660,14 @@ export default function App() {
   const [deviceTheme,setDeviceTheme]=useState(null);
   useEffect(()=>{let active=true;readDeviceTheme(liveFiles).then(v=>{if(active)setDeviceTheme(v)}).catch(()=>{if(active)setDeviceTheme({theme:"Lavender"})});return()=>{active=false}},[]);
   const [state, set] = useState({ loading: true }),
-    [attempt, retry] = useState(0);
+    [attempt, retry] = useState(0),[verificationNotice,setVerificationNotice]=useState("");
+  const resendLock=useRef(false);
+  async function resendVerification(user){
+   if(resendLock.current)return;resendLock.current=true;setVerificationNotice("");
+   try{await sendEmailVerification(user);setVerificationNotice("Verification email requested. Check your inbox and spam folder.");}
+   catch{setVerificationNotice("Unable to send verification email. Please try again.");}
+   finally{resendLock.current=false;}
+  }
   useEffect(() => {
     let generation = 0,
       opened,
@@ -669,13 +693,14 @@ export default function App() {
         },()=>{maintenanceOff=null;});}catch{}
       };
       if (!account) {
+        setVerificationNotice("");
         set({});
         return;
       }
       set({ loading: true });
       try {
-        if (attempt > 0 && !account.emailVerified) {
-          await deadline(() => reload(account));
+        if (attempt > 0 && (!account.emailVerified||betaCandidate)) {
+          if(!account.emailVerified)await deadline(() => reload(account));
           if (epoch !== generation || auth.currentUser !== account) return;
           if (account.emailVerified)
             await deadline(() => account.getIdToken(true));
@@ -849,7 +874,8 @@ export default function App() {
                   status={state.status}
                   logout={logout}
                   check={() => retry((n) => n + 1)}
-                  resend={betaCandidate&&state.account?.emailVerified===false?async()=>{try{await sendEmailVerification(state.account);Alert.alert("Verification email requested")}catch(e){Alert.alert("Unable to send verification email",userError(e))}}:undefined}
+                  notice={verificationNotice}
+                  resend={betaCandidate&&state.account?.emailVerified===false?()=>resendVerification(state.account):undefined}
                 />
               </Body>
             ) : state.error ? (

@@ -384,6 +384,32 @@ async function test() {
     };
     await assert.rejects(access(u), { status });
   }
+  // A verified beta identity may claim exactly one server-approved email.
+  // No grant is trusted until the server's actual approvedUsers record exists.
+  const member={...u,uid:"new-beta-fixture",email:"new@example.invalid"};
+  for(const status of ["accepted","unlisted","closed","suspended","verify","pending","declined"]){
+    const seen=[];let claimed=false;
+    global.fetch=async(url,opts)=>{
+      seen.push(url);
+      if(url.includes("/approvedUsers/"))return claimed?{ok:true,json:async()=>({fields:{enabled:{booleanValue:true}}})}:{ok:false,status:404};
+      if(url.endsWith("/claimTesterApproval")){
+        assert.equal(opts.method,"POST");assert.equal(opts.headers.Authorization,"Bearer fixture");assert.deepEqual(JSON.parse(opts.body),{data:{}});
+        claimed=status==="accepted";return {ok:true,json:async()=>({result:{status}})};
+      }
+      if(url.includes("/accessRequests/"))return {ok:false,status:404};
+      if(url.endsWith("/getSubscriptionAccess"))return {ok:true,json:async()=>({result:{tier:"premium",mobileLibrary:"premium",canChangeBooks:true}})};
+      throw Error("Unexpected enrollment endpoint");
+    };
+    if(status==="accepted"){assert(entitled(await access(member,true)));assert.equal(seen.filter(x=>x.includes("/approvedUsers/")).length,2);}
+    else{await assert.rejects(access(member,true),{status});assert(!seen.some(x=>x.endsWith("/getSubscriptionAccess")));}
+    seen.length=0;await assert.rejects(access({...member,emailVerified:false},true),{status:"verify"});assert.equal(seen.length,0);
+  }
+  const {registrationMode}=load("access.js");
+  for(const mode of ["invite","closed","open","bad"]){
+    global.fetch=async(url,opts)=>{assert(url.endsWith("/appConfig/registration"));assert.equal(opts.method,"GET");return {ok:true,json:async()=>({fields:{mode:{stringValue:mode}}})}};
+    if(mode==="bad")await assert.rejects(registrationMode());else assert.equal(await registrationMode(),mode);
+  }
+  console.log("PASS verified preapproved beta claim, actual grant recheck, rejected unknown/closed/suspended identities and registration availability");
   global.fetch = originalFetch;
   console.log(
     "PASS missing approval, pending, denied and unavailable accounts cannot open a library",
@@ -505,6 +531,20 @@ async function test() {
   console.log(
     "PASS Google cancel, connection failure, stalled response abort and successful retry",
   );
+  await act(async()=>loginUI.unmount());
+  let newAccountCalls=0,verificationCalls=0,mode="invite";
+  const newAccountService={registration:async()=>mode,create:async(email,password)=>{assert.equal(email,"new@example.invalid");assert.equal(password,"test-only");newAccountCalls++;return {...u,email,emailVerified:false};},verify:async()=>{verificationCalls++}};
+  await act(async()=>{loginUI=renderer.create(React.createElement(Login,{beta:true,registrationService:newAccountService}));});
+  assert(loginText("Sign in with your approved TTC beta account."));
+  await pressLogin("Create Account");
+  const enterRegistration=async(title,value)=>act(async()=>loginUI.root.findAllByType("TextInput").find(x=>x.props.accessibilityLabel===title).props.onChangeText(value));
+  await enterRegistration("Email Address","new@example.invalid");await enterRegistration("New Password","test-only");await enterRegistration("Confirm Password","test-only");
+  await pressLogin("Create Account");assert.equal(newAccountCalls,1);assert.equal(verificationCalls,1);assert(loginText("Verify Your Email"));
+  await act(async()=>loginUI.unmount());
+  mode="closed";
+  await act(async()=>{loginUI=renderer.create(React.createElement(Login,{beta:true,registrationService:newAccountService}));});
+  await pressLogin("Create Account");assert(loginText("Registration is closed. Existing members can sign in."));assert.equal(loginUI.root.findAllByType("TextInput").length,0);
+  console.log("PASS actual beta login Create Account screen and verification request; closed registration cannot create an account");
   await act(async () => loginUI.unmount());
   console.log(
     "PASS simulated Google and password entry, wrong-account rejection and owner identity checks",
@@ -1192,10 +1232,10 @@ async function test() {
     const originalBack=stub.BackHandler.addEventListener;
     stub.BackHandler.addEventListener=(_,f)=>{backKey=f;return {remove(){}}};
     const fixture=repo.snapshot();fixture.settings.trackReadingLog=false;fixture.settings.hideRecommendations=true;
-    let localFixture=fixture;
+    let localFixture=fixture,signoutCalls=0;
     const scrollCommands=[];
     const restoreRepo={snapshot:()=>localFixture,edit:async(_,change)=>{const next=structuredClone(localFixture);change(next);next.revision=(next.revision||0)+1;localFixture=next;return next}};
-    await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:restoreRepo,account:{...u,providerData:[{providerId:"password"},{providerId:"google.com"}]},plan:{plan:"lifetime"}}),{createNodeMock:el=>el.type==="List"?{scrollToOffset:cmd=>scrollCommands.push({y:cmd.offset,animated:cmd.animated})}:el.props.testID==="page-scroll"?{scrollTo:cmd=>scrollCommands.push(cmd)}:null})});
+    await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:restoreRepo,account:{...u,providerData:[{providerId:"password"},{providerId:"google.com"}]},plan:{plan:"lifetime"},logout:async()=>{signoutCalls++;if(signoutCalls===1)throw Error("fixture failure")}}),{createNodeMock:el=>el.type==="List"?{scrollToOffset:cmd=>scrollCommands.push({y:cmd.offset,animated:cmd.animated})}:el.props.testID==="page-scroll"?{scrollTo:cmd=>scrollCommands.push(cmd)}:null})});
     const bodyScroll=()=>ui.root.findAllByType("ScrollView").find(n=>n.props.testID==="page-scroll")||ui.root.findAllByType("List").find(n=>typeof n.props.onScroll==="function");
     const scrollEvent=y=>({nativeEvent:{contentOffset:{x:0,y}}});
     const simulateLayout=async (height,initialZero=false)=>{const n=bodyScroll();assert(n);await act(async()=>{
@@ -1236,6 +1276,10 @@ async function test() {
       const control=ui.root.findAllByType("Pressable").find(p=>p.props.accessibilityLabel===label);
       assert(control,label);assert.equal(control.props.style.width,92);assert.equal(control.props.style.height,26);assert.equal(control.props.style.borderRadius,13);
     }
+    await pressLabel("Sign Out");assert.equal(signoutCalls,0);await pressLabel("Cancel Sign Out");assert.equal(signoutCalls,0);
+    await pressLabel("Sign Out");await pressLabel("Confirm Sign Out");assert.equal(signoutCalls,1);assert(button("Unable to sign out. Please try again."));
+    await pressLabel("Confirm Sign Out");assert.equal(signoutCalls,2);assert(!button("Unable to sign out. Please try again."));
+    console.log("PASS cross-platform sign-out confirmation, cancellation, rejected sign-out and retry");
     await act(async()=>{backKey()});assert(button("Profile & Membership"));
     await simulateLayout(2100);await act(async()=>bodyScroll().props.onScroll(scrollEvent(650)));
     scrollCommands.length=0;await tap("Manage");

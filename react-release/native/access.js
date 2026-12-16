@@ -24,11 +24,17 @@ export async function access(user, beta = betaCandidate, bookFeed = false) {
   if (!/^[a-zA-Z0-9_-]+$/.test(user.uid)) throw Error("Invalid account.");
   const token = await deadline(() => user.getIdToken());
   count("account.approvalRequests");
-  const clearance = await accountRequest(
-    "https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents/approvedUsers/" +
-      user.uid,
-    { method: "GET", headers: { Authorization: "Bearer " + token } },
-  );
+  const clearanceUrl="https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents/approvedUsers/"+user.uid;
+  const readClearance=()=>accountRequest(clearanceUrl,{method:"GET",headers:{Authorization:"Bearer "+token}});
+  let clearance=await readClearance();
+  if(clearance.status===404&&beta){
+    // The deployed server claims only an exact, verified preapproved email or a
+    // valid legacy invitation. Never write an approval grant from the client.
+    const status=await claimApproval(user,token);
+    if(status==="accepted")clearance=await readClearance();
+    else if(status!=="unlisted")stop(status,"Account approval required.");
+    if(status==="accepted"&&!clearance.ok)stop("unavailable","Unable to verify approval.");
+  }
   if (clearance.status === 404) {
     const req = await accountRequest(
       "https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents/accessRequests/" +
@@ -120,4 +126,24 @@ export async function accountRequest(url, options, ms = 20000) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function registrationMode(){
+ const r=await accountRequest("https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents/appConfig/registration",{method:"GET"});
+ if(!r.ok)throw Error("Unable to check registration.");
+ const mode=(await r.json()).fields?.mode?.stringValue;
+ if(!["invite","closed","open"].includes(mode))throw Error("Unable to check registration.");
+ return mode;
+}
+export async function claimApproval(user,token,requestAccess=false){
+ if(!user?.uid||user.emailVerified!==true||!user.email)return "verify";
+ const proof=token||await deadline(()=>user.getIdToken());
+ const r=await accountRequest("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/claimTesterApproval",{
+  method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+proof},
+  body:JSON.stringify({data:requestAccess?{requestAccess:true}:{}})
+ });
+ if(!r.ok)throw Error("Unable to check approval.");
+ const status=(await r.json()).result?.status;
+ if(!["accepted","verify","unlisted","pending","declined","closed","suspended"].includes(status))throw Error("Unable to check approval.");
+ return status;
 }

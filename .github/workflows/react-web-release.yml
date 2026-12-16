@@ -1,0 +1,88 @@
+name: Release React 062 to existing TTC web beta
+on:
+  push:
+    branches: [react-web-release-062]
+permissions:
+  contents: read
+concurrency:
+  group: ttc-firebase-hosting-live
+  cancel-in-progress: false
+jobs:
+  web-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compile same verified React beta source for web
+        working-directory: react-release
+        env:
+          NODE_ENV: production
+          EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
+          TTC_RELEASE_PLATFORM: web
+        run: |
+          npm ci --legacy-peer-deps --include=dev
+          npx expo export --platform web --max-workers 2 --output-dir web-dist
+          python3 -m pip install --quiet Pillow
+          python3 - <<'PY'
+          from PIL import Image
+          im=Image.open('native/icon.png').convert('RGBA')
+          for n in (192,512): im.resize((n,n),Image.Resampling.LANCZOS).save(f'web-dist/icon-{n}.png')
+          PY
+          node web-release.cjs
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          create_credentials_file: true
+          export_environment_variables: true
+      - name: Confirm exact existing beta site and retain current live release version
+        run: |
+          python3 -m pip install --quiet google-auth requests
+          python3 - <<'PY'
+          import google.auth,requests,json,pathlib
+          from google.auth.transport.requests import AuthorizedSession
+          creds,_=google.auth.default(scopes=['https://www.googleapis.com/auth/firebase.hosting','https://www.googleapis.com/auth/cloud-platform'])
+          s=AuthorizedSession(creds)
+          url='https://firebasehosting.googleapis.com/v1beta1/sites/thousandth-chapter-dev/channels/live'
+          r=s.get(url,timeout=30)
+          if not r.ok: raise RuntimeError('Current hosting channel could not be verified: HTTP '+str(r.status_code))
+          live=r.json()
+          prior=live.get('release',{}).get('version',{}).get('name')
+          assert prior and prior.startswith('sites/thousandth-chapter-dev/versions/'), 'Unexpected current release version'
+          site='https://thousandth-chapter-dev.web.app'
+          policy=requests.get(site+'/update-policy.json',timeout=30);policy.raise_for_status()
+          p=policy.json()
+          assert p.get('beta') is True and str(p.get('latest','')).startswith('1.24.'), 'Expected current legacy beta policy for this site; stopped.'
+          html=requests.get(site+'/',timeout=30);html.raise_for_status()
+          assert 'The Thousandth Chapter' in html.text and 'app.js' in html.text, 'Expected existing TTC legacy app hosting; stopped.'
+          pathlib.Path('web-rollback-version.json').write_text(json.dumps({'site':'thousandth-chapter-dev','previousVersion':prior,'previousPolicy':p},indent=2))
+          print('Verified existing TTC web beta and retained exact previous Hosting version for rollback.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-web-062-previous-hosting-version
+          path: web-rollback-version.json
+          if-no-files-found: error
+      - name: Deploy only the existing beta app hosting site
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          projectId: thousandth-chapter-dev
+          channelId: live
+          entryPoint: react-release
+      - name: Verify live web release marker and policy
+        run: |
+          python3 - <<'PY'
+          import requests,time
+          site='https://thousandth-chapter-dev.web.app'
+          for i in range(20):
+              html=requests.get(site+'/?release-check=062-'+str(i),headers={'Cache-Control':'no-cache'},timeout=25)
+              policy=requests.get(site+'/update-policy.json?release-check=062-'+str(i),timeout=25)
+              if html.ok and 'content="1.25.0-062"' in html.text and policy.ok and policy.json().get('latest')=='1.25.0':
+                  print('WEB RELEASE VERIFIED: 1.25.0 Build 062 live on existing Firebase app hosting.')
+                  break
+              time.sleep(5)
+          else: raise RuntimeError('Hosting deployment returned but the expected web release was not yet verified.')
+          PY

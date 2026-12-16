@@ -1,0 +1,1 @@
+{"platforms":["android","apple"],"android":{"modules":["ttc.feedback.TTCScanFeedbackModule"]},"apple":{"modules":["TTCScanFeedbackModule"]}}

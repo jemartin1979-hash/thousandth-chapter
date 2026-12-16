@@ -1,0 +1,319 @@
+import {verifiedEditions} from "./editionCache";
+import { validISBN, normISBN, cleanISBN } from "../port/core";
+import {
+  imageChoices, catalogImageChoices, mergeSearchBooks, searchRank, crossrefEdition, supplementalBookSearch,
+  ttcCatalogFields, catalogFieldPresent, catalogCoverFromProvider, cleanSearchText,
+  googleBook,
+  openLibraryBook,
+  searchTerms,
+  searchIdentifier,
+  fetchIdentifierEditions,
+  fetchJSON,
+} from "./catalog";
+import {searchEditionRows} from "./ranking";
+
+export function bookSeed(book, catalog = false) {
+  const seed = {};
+  for (const field of ttcCatalogFields)
+    if (catalogFieldPresent(book[field])) seed[field] = book[field];
+  if (catalog) {
+    if (seed.cover && !catalogCoverFromProvider(seed.cover)) delete seed.cover;
+    if (validISBN(cleanISBN(seed.isbn || "")))
+      seed.matchingLinks = [{source:"catalog",id:normISBN(seed.isbn)}];
+  }
+  return seed;
+}
+
+export function rankedMatches(books, text, mode, by, isbn) {
+  const query = cleanSearchText(text), author = cleanSearchText(by);
+  if (!query) return [];
+  const matches = [];
+  for (const book of books) {
+    if (!book.title) continue;
+    const title = cleanSearchText(book.title), writer = cleanSearchText(book.author);
+    const partial = mode === "author" ? writer.includes(query)
+      : mode === "title-author" ? title.includes(query) && writer.includes(author)
+      : title.includes(query) || writer === query;
+    const score = isbn ? (normISBN(book.isbn || "") === isbn ? 0 : 99)
+      : mode === "title-author" && title === query && writer === author ? 1
+      : title === query ? 2 : partial && query.length >= 3 ? 3 : 99;
+    if (score < 99) matches.push({book,score});
+  }
+  return matches.sort((a,b) => a.score-b.score || a.book.title.localeCompare(b.book.title))
+    .slice(0,8);
+}
+
+// A source may stall during authentication, transport or JSON decoding.
+export async function bounded(task, parent, ms) {
+  const controller = new AbortController();
+  let timer, cancel;
+  const timeout = new Promise((_, reject) => {
+    cancel = () => {
+      controller.abort();
+      reject(Error("Lookup interrupted."));
+    };
+    timer = setTimeout(cancel, ms);
+    parent?.addEventListener("abort", cancel);
+  });
+  try {
+    if (parent?.aborted) cancel();
+    return await Promise.race([timeout, Promise.resolve().then(() => {
+      if (controller.signal.aborted) throw Error("Cancelled");
+      return task(controller.signal);
+    })]);
+  } finally {
+    clearTimeout(timer);
+    parent?.removeEventListener("abort", cancel);
+  }
+}
+
+export async function findBooks(account,text,mode,author,offset=0) {
+  const page = await lookupPage(account,text,mode,author,{offset});
+  if (!page.rows.length && page.failed.length)
+    throw Error("One or more book databases could not be reached. Retry or enter the book manually.");
+  return page.rows;
+}
+
+export async function lookupPage(
+  account,
+  text,
+  mode = "auto",
+  author = "",
+  {offset=0, previous, evidence, recoverEdition=false, review=false, expand=false, visible=0, retry=false, signal, timeout=12000} = {},
+) {
+  const q = text.trim(),
+    numericISBN = ["isbn","auto","asin"].includes(mode) &&
+      /^[0-9Xx -]+$/.test(q) && validISBN(cleanISBN(q)),
+    key = numericISBN ? null : searchIdentifier(q, mode);
+  if (!q || (mode === "title-author" && !author.trim()))
+    throw Error("Enter the search details.");
+  if (key?.invalidLink || (mode === "asin" && !key && !numericISBN))
+    throw Error("Check the ASIN or book link.");
+
+  const isbn = numericISBN ? normISBN(q) : "";
+  if (mode === "isbn" && !isbn) throw Error("Check the ISBN before searching.");
+  const parts = searchTerms(q, mode, author.trim());
+  async function catalog(signal) {
+    const token = await account.getIdToken();
+    if (signal.aborted) throw Error("Cancelled");
+    const data = {
+      isbn,
+      title: isbn ? "" : parts.title || (!parts.author ? q : ""),
+      author: isbn ? "" : parts.author || "",
+    };
+    const r = await fetch(
+      "https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcCatalogLookup",
+      {
+        signal,
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ data }),
+      },
+    );
+    if (!r.ok) throw Error("Catalog unavailable");
+    const { result } = await r.json();
+    return (result.books || []).filter(b => b?.title).map(b => bookSeed(b,true));
+  }
+  if (review && !key && account?.getIdToken) {
+    if(signal?.aborted)throw Error("Search cancelled.");
+    const startUID=account.uid;
+    const cached=verifiedEditions.get(account,isbn);
+    if(cached)return {candidates:[cached]};
+    let matches = [];
+    try {
+      matches = (await bounded(catalog,signal,Math.min(timeout,7000)))
+        .filter(b => validISBN(cleanISBN(b.isbn || "")) && (!isbn || normISBN(b.isbn) === isbn))
+        .slice(0,8);
+    } catch {
+      if (signal?.aborted) throw Error("Search cancelled.");
+    }
+    if(signal?.aborted||startUID!==account.uid)throw Error("Search cancelled.");
+    if(matches.length){
+      if(isbn)verifiedEditions.put(account,isbn,matches[0]);
+      return {candidates:matches};
+    }
+  }
+  const words = mode === "title-author" ? parts.title + " " + parts.author : q;
+  const terms = {q, mode, isbn, ...parts};
+  async function open(child, start, alternate = false) {
+    if (isbn && !alternate) {
+      const code = "ISBN:" + isbn;
+      const found = await fetchJSON(
+        "https://openlibrary.org/api/books?jscmd=data&format=json&bibkeys=" + code, child);
+      const item = found[code];
+      if (!item) return [];
+      const ids = [...(item.identifiers?.isbn_13 || []), ...(item.identifiers?.isbn_10 || [])]
+        .filter(id => validISBN(cleanISBN(id)));
+      if (ids.length && !ids.some(id => normISBN(id) === isbn)) return [];
+      return [openLibraryBook(item, isbn)];
+    }
+    const query = isbn ? {isbn} : alternate
+      ? {[parts.title || parts.author ? "q" : "title"]:words}
+      : parts.title || parts.author ? parts : {q};
+    const fields = "key,title,author_name,first_publish_year,cover_i,number_of_pages_median,subject,language,publisher,editions,editions.key,editions.title,editions.isbn,editions.cover_i,editions.publish_date,editions.publisher,editions.language";
+    const params = Object.entries(query).filter(([,v]) => v)
+      .map(([k,v]) => k + "=" + encodeURIComponent(v)).join("&");
+    const found = await fetchJSON("https://openlibrary.org/search.json?" +
+      params + "&fields=" + fields + "&limit=20&offset=" + start, child);
+    const docs = found.docs || [];
+    return {rows:docs.flatMap(work => searchEditionRows(work)), count:docs.length,
+      total:found.numFound ?? found.num_found};
+  }
+  async function google(child, start, alternate = false) {
+    const phrase = text => '"' + text.replace(/["\\]/g, " ").trim() + '"';
+    const fields = [parts.title && "intitle:" + phrase(parts.title),
+      parts.author && "inauthor:" + phrase(parts.author)].filter(Boolean);
+    const term = alternate ? isbn || (fields.length ? words : "intitle:" + phrase(q))
+      : isbn ? "isbn:" + isbn : fields.join(" ") || words;
+    const found = await fetchJSON(
+      "https://www.googleapis.com/books/v1/volumes?q=" + encodeURIComponent(term) +
+      "&showPreorders=true&startIndex=" + start + "&maxResults=20", child);
+    const items = found.items || [];
+    return {rows:items.map(googleBook), count:items.length, total:found.totalItems};
+  }
+  const providers = key ? {
+    editions: (child, start) => fetchIdentifierEditions(key, start, url => fetchJSON(url, child))
+  } : { ...(account?.getIdToken && !offset && !expand ? {catalog} : {}), open, google };
+  const cursors = {...(previous?.cursors || Object.fromEntries(
+    Object.keys(providers).map(name => [name, offset])
+  ))};
+  Object.assign(providers, {
+    openAlt: (child,start) => open(child,start,true),
+    googleAlt: (child,start) => google(child,start,true),
+    feed: (child,start) => supplementalBookSearch(terms,start,url => fetchJSON(url,child)),
+    crossref: child => crossrefEdition(isbn,url => fetchJSON(url,child)),
+  });
+  const failed = retry ? [] : [...(previous?.failed || [])];
+  const rows = (previous?.rows || []).map(b => {
+    const copy = {...b};
+    catalogImageChoices.set(copy,imageChoices(b));
+    return copy;
+  });
+  async function batch(names) {
+    const responses = await Promise.allSettled(names.map(name =>
+      bounded(child => providers[name](child, cursors[name]), signal, timeout)
+    ));
+    if (signal?.aborted) throw Error("Search cancelled.");
+    responses.forEach((response, index) => {
+      const name = names[index];
+      if (response.status === "rejected") {
+        failed.push(name);
+        return;
+      }
+      const value = response.value;
+      const count = value.count ?? value.length;
+      const incoming = value.rows ?? value;
+      if(evidence){
+        const reviewSource=({catalog:"TTC Catalog",google:"Google Books",open:"Open Library",openAlt:"Open Library",googleAlt:"Google Books"})[name];
+        if(reviewSource)for(const row of incoming)evidence.push({...row,reviewSource});
+      }
+      mergeSearchBooks(rows, isbn ? incoming.filter(b => normISBN(b.isbn || "") === isbn) : incoming);
+      // An Open Library work may contain several editions. Advance by works.
+      cursors[name] += count;
+      if (isbn || name === "catalog" || !count ||
+          (Number.isFinite(value.total) ? cursors[name] >= value.total : count < 20))
+        delete cursors[name];
+    });
+  }
+  await batch(Object.keys(cursors).filter(name =>
+    retry ? previous?.failed.includes(name) : !previous?.failed.includes(name)
+  ));
+  if (recoverEdition && isbn && !rows.length && failed.includes("open")) {
+    cursors.openAlt = 0;
+    await batch(["openAlt"]);
+  }
+  if (expand && !key && !previous && !offset &&
+      !rows.some(b => isbn ? !!b.author : searchRank(b,terms) === 0)) {
+    const extra = ["feed"];
+    if (isbn || !failed.includes("open")) extra.push("openAlt");
+    if (!failed.includes("google")) extra.push("googleAlt");
+    if (isbn) extra.push("crossref");
+    for (const name of extra) cursors[name] = 0;
+    await batch(extra);
+  }
+  if (!isbn && !key) {
+
+    const rest = rows.splice(visible);
+    rest.sort((a,b) => searchRank(a,terms) - searchRank(b,terms));
+    rows.push(...rest);
+  }
+  // v1.24.3 alternate-title exception, original/app.js lines 2774–2786.
+  const paperback = "9798329347371";
+  if (expand && !previous && !key && !offset &&
+      (isbn === paperback || (!isbn && mode !== "author" && mode !== "asin" &&
+        /^dead med(?: freida mcfadden)?$/.test(cleanSearchText(q)))) &&
+      !rows.some(b => cleanSearchText(b.title) === "dead med")) {
+    const matches = isbn ? [] : (await lookupPage(null, paperback, "isbn", "", {signal,timeout})).rows;
+    if (!matches.length) matches.push({
+      title:"Dead Med",author:"Freida McFadden",isbn:paperback,format:"Physical",
+      referenceSource:"Jackson Public Library catalog",referenceURL:"https://jacksonlibrary.org/Record/151629"
+    });
+    mergeSearchBooks(matches,rows);
+    rows.splice(0,rows.length,...matches);
+  }
+  return {rows, cursors, failed,
+    more:Object.keys(cursors).some(name => !failed.includes(name))};
+}
+
+export async function matchCatalog(account, query, parent) {
+  const q = query.trim();
+  const isbn = validISBN(cleanISBN(q)) ? normISBN(q) : "";
+  if (!isbn && q.length < 3) throw Error("Enter at least three characters.");
+  const terms=searchTerms(q,"auto","");
+  return bounded(async signal=>{
+  const token = await account.getIdToken();
+  if(signal.aborted)throw Error("Cancelled");
+  const r = await fetch(
+    "https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcCatalogLookup",
+    {
+      signal,method: "POST",
+      headers: {
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        data: { isbn, title: isbn ? "" : terms.title||(!terms.author?q:""), author: isbn?"":terms.author||"" },
+      }),
+    },
+  );
+  if (!r.ok) throw Error("Catalog unavailable.");
+  const result = (await r.json()).result;
+  return (result.books || [])
+    .filter(
+      (x) =>
+        x.title &&
+        validISBN(cleanISBN(x.isbn || "")) &&
+        (!isbn || normISBN(x.isbn) === isbn),
+    )
+    .slice(0, 8)
+    .map((b) => ({ ...bookSeed(b,true), sourceId: "catalog" }));
+  },parent,7000);
+}
+
+// Fill gaps only from an exact ISBN. A confirmed TTC entry needs no extra lookup.
+export async function completeEdition(seed, signal) {
+  const isbn = cleanISBN(seed.isbn || "");
+  if (!validISBN(isbn) || seed.matchingLinks?.some(link => link.source === "catalog") ||
+      ttcCatalogFields.every(k => catalogFieldPresent(seed[k]))) return seed;
+  const result = {...seed};
+  try {
+    const page = await lookupPage(null, normISBN(isbn), "isbn", "", {
+      signal, timeout:3500, recoverEdition:true,
+    });
+    for (const match of page.rows) {
+      if (normISBN(match.isbn || "") !== normISBN(isbn)) continue;
+      for (const key of ttcCatalogFields) {
+        if (catalogFieldPresent(result[key]) || !catalogFieldPresent(match[key])) continue;
+        if (key === "cover" && !catalogCoverFromProvider(match[key])) continue;
+        result[key] = match[key];
+      }
+    }
+  } catch (error) {
+    if (signal.aborted) throw error;
+    // An offline provider must not prevent editing an already confirmed book.
+  }
+  return result;
+}

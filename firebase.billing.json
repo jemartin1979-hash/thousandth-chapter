@@ -1,5 +1,0 @@
-{
-  "functions": [
-    { "source": "functions-billing", "codebase": "billing", "runtime": "nodejs22" }
-  ]
-}

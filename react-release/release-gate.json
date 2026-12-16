@@ -1,0 +1,21 @@
+{
+  "build": "061",
+  "status": "candidate-not-for-distribution",
+  "required": {
+    "automatedRegression": true,
+    "officialAndroidSigningAndVersion": false,
+    "officialIOSProvisioningAndVersion": false,
+    "liveFirestoreRulesAndAccountIsolation": false,
+    "legacyFreeAndPendingEditsMigration": false,
+    "liveOfflineSyncAndConflictRecovery": false,
+    "realSharingContributorLoansAndFeedback": false,
+    "bulkRestoreAndRecoveryParity": false,
+    "pushAndEmailDeliveryRegistration": false,
+    "accountLinkingEnrollmentAndBillingParity": false,
+    "physicalAndroidAndIOSUpgradeSmokeTests": false,
+    "webSessionAndDeviceMigration": false,
+    "currentBetaRetentionAndRollbackRehearsal": false,
+    "liveIncrementalFeedAndReadVolumeComparison": false,
+    "persistentCoverCacheDeviceUpgrade": false
+  }
+}

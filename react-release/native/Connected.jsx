@@ -11,7 +11,7 @@ import { Label, Toggle, Button, Field, Card, useApp } from "./ui";
 export { Alerts, Feedback } from "./Preferences";
 export { Connections } from "./Permissions";
 import { Alert } from "react-native";
-import DatePicker from "@react-native-community/datetimepicker";
+import { DateSelection } from "./DateSelection";
 import { today } from "./model";
 import { questions } from "./connectionOptions";
 import { readConnection, connectionLease, invalidateConnections, loanPreview, recordLoan } from "./sharing";
@@ -362,7 +362,8 @@ export function Loans() {
                   )}
                 </View></View>
                 {picker === key && (
-                  <DatePicker
+                  <DateSelection
+                    key={key}
                     minimumDate={new Date()}
                     value={
                       date && date >= today()

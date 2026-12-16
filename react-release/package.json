@@ -1,10 +1,10 @@
 {
   "name": "ttc-universal",
   "private": true,
-  "version": "1.25.0-rc.61",
+  "version": "1.25.0-rc.62",
   "main": "native/index.js",
   "scripts": {
-    "test": "node port/test.mjs && node port/review.test.mjs && node port/camera/camera.test.cjs && node native/check.cjs && node native/batch054.test.cjs && node native/batch057.test.cjs && node port/liveLibrary.test.cjs && node native/live-adapters.test.cjs && node port/bookFeed.test.cjs && node port/cloudCache.test.cjs",
+    "test": "node port/test.mjs && node port/review.test.mjs && node port/camera/camera.test.cjs && node native/check.cjs && node native/batch054.test.cjs && node native/batch057.test.cjs && node port/liveLibrary.test.cjs && node native/live-adapters.test.cjs && node port/bookFeed.test.cjs && node port/cloudCache.test.cjs && node native/legacyRead.test.cjs && node native/limitedMigration.test.cjs",
     "bundle": "node port/bundle.cjs",
     "extract": "node native/extract.cjs",
     "android": "expo run:android",

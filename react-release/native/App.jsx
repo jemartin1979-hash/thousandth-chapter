@@ -7,7 +7,9 @@ import { Thoughts } from "./Thoughts";
 import { TitleLink } from "./TitleLink";
 import { deadline } from "../port/deadline";
 import { sharedSearch } from "./sharedSearch";
-import { openLimitedOwner } from "./limitedStore";
+import { openLimitedOwner,openLimitedBeta } from "./limitedStore";
+import {readLegacyDevice,preserveLegacyDevice} from "./legacyRecovery";
+import {LegacyRecoveryScreen,recoveryRows} from "./LegacyRecoveryScreen";
 import { mobileMode } from "./plans";
 import {
   Archive,
@@ -90,6 +92,7 @@ import { Inbox } from "./Inbox";
 const screens = {
   "Notification History": Inbox,
   "Review Free Library": ReviewFree,
+  "Recover Previous Library":LegacyRecoveryScreen,
   "Cover Photo": Enlarged,
   "Signature Photo": Enlarged,
   "Recommended for You": Recommended,
@@ -333,7 +336,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     }
     if (
       readOnly &&
-      !["Book Details", "Cover Photo", "Signature Photo"].includes(name)
+      !["Book Details", "Cover Photo", "Signature Photo","Recover Previous Library"].includes(name)
     )
       return;
     if (
@@ -348,6 +351,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
         "Organization",
         "New Book",
         "Edit Book",
+        "Recover Previous Library",
       ].includes(name)
     )
       return;
@@ -384,6 +388,10 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     return ()=>sub.remove();
   },[repo]);
   const pendingCloudSave=repo.pendingSave?.();
+  const localScanPending=pendingCloudSave?.kind==="local-scan";
+  const legacySource=repo.legacySource?.();
+  const legacyItems=legacySource?recoveryRows(legacySource,data.books):null;
+  const showLegacyRecovery=legacyItems&&(legacyItems.rows.length||legacyItems.conflicts.length||legacyItems.drafts);
   async function resolveCloud(choice){
     if(saving.current)return;
     saving.current=true;wait(true);
@@ -512,9 +520,13 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
         <StatusBar barStyle="light-content" />
         <Banner />
         {!!pendingCloudSave&&<View style={{...row,padding:6,backgroundColor:t.card}}>
-          <Label color={t.negative} style={fill}>An earlier save needs review before editing.</Label>
-          {pendingCloudSave.status==="retryable"&&<Button small disabled={busy} onPress={()=>resolveCloud("retry")}>Retry Save</Button>}
-          <Button small tone="mutedDanger" disabled={busy} onPress={()=>Alert.alert("Keep the current cloud library?","The pending changes will be retained on this device, not uploaded.",[{text:"Cancel",style:"cancel"},{text:"Keep Cloud Library",onPress:()=>resolveCloud("discard")}])}>Keep Cloud</Button>
+          <Label color={t.negative} style={fill}>{localScanPending?"A saved scan needs confirmation.":"An earlier save needs review before editing."}</Label>
+          {pendingCloudSave.status==="retryable"&&<Button small disabled={busy} onPress={()=>resolveCloud("retry")}>{localScanPending?"Retry Scan":"Retry Save"}</Button>}
+          <Button small tone="mutedDanger" disabled={busy} onPress={()=>Alert.alert(localScanPending?"Keep the current device library?":"Keep the current cloud library?",localScanPending?"The original scan draft is preserved on this device for recovery.":"The pending changes will be retained on this device, not uploaded.",[{text:"Cancel",style:"cancel"},{text:localScanPending?"Keep Local Library":"Keep Cloud Library",onPress:()=>resolveCloud("discard")}])}>{localScanPending?"Keep Local":"Keep Cloud"}</Button>
+        </View>}
+        {!!showLegacyRecovery&&route.name!=="Recover Previous Library"&&!stage&&<View style={{...row,padding:6,backgroundColor:t.card}}>
+          <Label color={t.negative} style={fill}>Previous device records need review.</Label>
+          <Button small tone="soft" disabled={busy} onPress={()=>open("Recover Previous Library")}>Review</Button>
         </View>}
         <KeyboardAvoidingView
           style={{ ...fill, backgroundColor: t.paper }}
@@ -634,9 +646,14 @@ export default function App() {
         const mode = mobileMode(plan);
         const controller = new AbortController();
         pendingImport = controller;
-        // Do not open an empty replacement for existing Free/expired local data.
-        if(betaCandidate&&mode!=="premium")throw Error("Your existing library is not ready to migrate. Continue using the previous beta until the local-data migration is verified.");
+        if(betaCandidate&&mode!=="premium"&&Platform.OS==="web")throw Error("Free and retained libraries remain available on your mobile device. Premium is required to open the web library.");
+        const migrationGuard=()=>{if(epoch!==generation||auth.currentUser!==account||controller.signal.aborted)throw Error("Account changed.");};
         let activePlan=plan,bookGrant=plan.bookSync||null;
+        let legacy=null;
+        if(betaCandidate){
+          const prior=await readLegacyDevice(account.uid,plan.archive,migrationGuard);
+          legacy=await preserveLegacyDevice(liveFiles,account.uid,prior,migrationGuard);
+        }
         const checkAccess=async(purpose)=>{
           const next=await access(account,true,purpose==="refresh");
           if(epoch!==generation||auth.currentUser!==account||!entitled(next))throw Error("Premium access ended. Reopen your library.");
@@ -645,8 +662,10 @@ export default function App() {
         const report=(progress,canCancel=true)=>{
           if(epoch===generation&&auth.currentUser===account&&pendingImport===controller)set({loading:true,progress,cancel:canCancel?()=>controller.abort():null});
         };
-        const services=betaCandidate?liveServices(auth,account):{};
-        const repo = betaCandidate
+        const services=betaCandidate&&mode==="premium"?liveServices(auth,account):{};
+        const repo = betaCandidate&&mode!=="premium"
+          ? await openLimitedBeta(auth,plan,()=>epoch===generation,liveFiles,legacy)
+          : betaCandidate
           ? await openLiveLibrary({auth,allowed:id=>epoch===generation&&id===account.uid&&entitled(activePlan),files:liveFiles,
             defaults:{ownershipGoal:1000,goals:{}},prepare:prepareYear,report,signal:controller.signal,checkAccess,getBookGrant:()=>bookGrant,checkBookChanges:services.loanDelivery.checkRemoved})
           : mode !== "premium"
@@ -674,6 +693,19 @@ export default function App() {
         if (epoch !== generation) {
           repo.close();
           return;
+        }
+        if(betaCandidate&&legacy){
+          repo.legacySource=()=>epoch===generation&&auth.currentUser===account?legacy:null;
+          if(mode==="premium"&&plan.canUseWeb===true){
+            const priorArchive=legacy.mode?.transfer?.archive||legacy.mode?.archive||null;
+            const record=priorArchive?legacy.priorArchive:legacy.free;
+            if(record?.books?.length&&(!priorArchive||priorArchive.plan==="monthly"&&record.localChanges?.length)){
+              repo.freeSource=async()=>{
+                if(epoch!==generation||auth.currentUser!==account||!entitled(activePlan))throw Error("Account changed.");
+                return {archive:priorArchive,record,token:"legacy:"+account.uid+":"+JSON.stringify(priorArchive)+":"+record.revision};
+              };
+            }
+          }
         }
         if (!betaCandidate&&mode === "premium" && plan.canUseWeb === true)
           repo.freeSource = async () => {

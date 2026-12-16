@@ -4,7 +4,7 @@ import {createSharingDelivery} from "./sharingDelivery";
 import {Platform} from "react-native";
 import * as Crypto from "expo-crypto";
 import {createLoanDelivery,createContributorDelivery} from "./loanDelivery";
-const callableNames=new Set(["submitFeedback","libraryConnections","libraryProfileConnections"]);
+const callableNames=new Set(["submitFeedback","libraryConnections","libraryProfileConnections","getExpiredLibraryPage","claimFreeIsbnScan"]);
 export function liveCallable(auth,uid){
  return async(name,data)=>{
   const user=auth.currentUser;

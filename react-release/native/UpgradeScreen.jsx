@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from "react";
 import { Body, Card, Label, Button, Toggle, useApp } from "./ui";
 import { review, applyReview } from "./upgrade";
+import {betaCandidate} from "./releaseChannel";
 export function FreeOffer() {
   const { repo, data, open } = useApp();
   const [status, set] = useState(""),
@@ -88,8 +89,7 @@ export function ReviewFree() {
     <Body>
       <Card title="Free Library On This Device">
         <Label>
-          Choose which books to copy to your private Premium library. Your
-          originals stay on this device. No changes will be sent to the cloud.
+          {betaCandidate?"Choose which previous device books to copy into your cloud library. The original device records remain available.":"Choose which books to copy to your private Premium library. Your originals stay on this device. No changes will be sent to the cloud."}
         </Label>
         {error ? (
           <Label>{error}</Label>
@@ -124,7 +124,7 @@ export function ReviewFree() {
                 title={
                   (next.title || "Untitled") +
                   "\n" +
-                  label.replace("cloud", "local Premium")
+                  (betaCandidate?label:label.replace("cloud", "local Premium"))
                 }
                 on={selected.has(next.id)}
                 set={(on) =>

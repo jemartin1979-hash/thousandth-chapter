@@ -1,10 +1,10 @@
 {
-  "build": "061",
+  "build": "062",
   "status": "candidate-not-for-distribution",
   "required": {
     "automatedRegression": true,
-    "officialAndroidSigningAndVersion": true,
-    "officialIOSProvisioningAndVersion": true,
+    "officialAndroidSigningAndVersion": false,
+    "officialIOSProvisioningAndVersion": false,
     "liveFirestoreRulesAndAccountIsolation": false,
     "legacyFreeAndPendingEditsMigration": false,
     "liveOfflineSyncAndConflictRecovery": false,

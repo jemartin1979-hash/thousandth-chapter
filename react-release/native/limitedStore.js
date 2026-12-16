@@ -1,3 +1,5 @@
+import {liveCallable} from "./liveServices";
+import * as Crypto from "expo-crypto";
 import { prepareYear } from "./model";
 import { limitedKey, rememberSource } from "./upgrade";
 import { isBetaOwner } from "./owner";
@@ -77,6 +79,8 @@ export async function openLimited({
   files,
   page,
   progress,
+  legacySeed=null,
+  scanService=null,
 }) {
   const uid = account?.uid,
     mode = mobileMode(plan),
@@ -117,9 +121,34 @@ export async function openLimited({
   function snapshot() {
     guard();
     const result = clone(state);
+    delete result.pendingScan;
     if (mode === "free") result.books = result.books.map(freeBookView);
     if (mode === "free") prepareYear(result);
     return result;
+  }
+  async function finishScan(){
+    guard();
+    const pending=state.pendingScan;
+    if(!scanService||!pending||!/^[a-f0-9]{32}$/.test(pending.receipt))throw Error("Invalid saved scan recovery.");
+    const result=await scanService.claim(pending.receipt);guard();
+    const used=freeScanCount(result?.savedIsbnScans);
+    if(!Number.isSafeInteger(result?.savedIsbnScans)||used!==result.savedIsbnScans||used<1)throw Error("Scan could not be confirmed. Your saved entry is retained.");
+    const next={...pending.next,used:Math.max(state.used,used),revision:state.revision+1};
+    delete next.pendingScan;
+    verifyBooks(next.books);checkFreeBooks(next.books);
+    await commit(next);return snapshot();
+  }
+  async function resolvePending(choice){
+    guard();if(busy||!state.pendingScan)throw Error("No saved scan pending.");
+    busy=true;try{
+      if(choice==="retry")return await finishScan();
+      if(choice!=="discard")throw Error("Choose a recovery action.");
+      // Explicit discard does not delete the device draft. Preserve the exact
+      // proposed book changes in an independent account-specific recovery record.
+      await files.write(key+"-saved-scan-"+state.pendingScan.receipt,JSON.stringify({uid,archive,pending:state.pendingScan}));
+      const next={...state,revision:state.revision+1};delete next.pendingScan;
+      await commit(next);return snapshot();
+    }finally{busy=false;if(closed)active.delete(key)}
   }
   try {
     guard();
@@ -142,6 +171,24 @@ export async function openLimited({
         if (freeScanCount(state.used) < used)
           await commit({ ...state, used, revision: state.revision + 1 });
       }
+    } else if(legacySeed) {
+      const original=clone(legacySeed);
+      verifyBooks(original.books);
+      if(!Number.isSafeInteger(original.revision)||original.revision<0||!original.settings)throw Error("Previous local library could not be verified.");
+      if(mode==="free")checkFreeBooks(original.books);
+      const seed={...original,used:mode==="free"?Math.max(used,freeScanCount(original.used)):0};
+      // A legacy save may have reached the server before the local commit. The
+      // same receipt is safe to retry; never invent another or drop the staged book.
+      if(mode==="free"&&original.staged){
+        if(!scanService||!(/^[a-f0-9]{32}$/.test(original.receipt||"")))throw Error("A previous scan needs recovery before opening this library.");
+        verifyBooks(original.staged.books);checkFreeBooks(original.staged.books);
+        const next={...seed,books:original.staged.books,settings:original.staged.settings};
+        delete next.staged;delete next.receipt;
+        if(archive)next.localChanges=recordLocalChanges(seed,next);
+        seed.pendingScan={receipt:original.receipt,next};
+      }
+      delete seed.staged;delete seed.receipt;
+      await commit(seed);
     } else {
       const books = archive
         ? await readRetained(archive, "view", page, guard, progress)
@@ -159,6 +206,7 @@ export async function openLimited({
         revision: 0,
       });
     }
+    if(state.pendingScan&&scanService){try{await finishScan()}catch{guard();/* persisted recovery will be shown to the user */}}
     guard();
   } catch (e) {
     close();
@@ -167,6 +215,7 @@ export async function openLimited({
   async function edit(revision, change, scanId) {
     guard();
     if (mode !== "free") throw Error("This library is read-only.");
+    if(state.pendingScan)throw Error("Review the earlier saved scan first.");
     if (busy || revision !== state.revision)
       throw Error("Library changed. Reopen and try again.");
     busy = true;
@@ -186,6 +235,12 @@ export async function openLimited({
       checkEdit(plan, state, next, !!scanId);
       if (archive) next.localChanges = recordLocalChanges(state, next);
       next.revision = state.revision + 1;
+      if(scanId&&scanService){
+        const receipt=scanService.receipt();
+        if(!/^[a-f0-9]{32}$/.test(receipt))throw Error("Unable to create a saved scan receipt.");
+        await commit({...state,pendingScan:{receipt,next}});
+        return await finishScan();
+      }
       await commit(next);
       return snapshot();
     } finally {
@@ -208,7 +263,7 @@ export async function openLimited({
       !archive,
     );
   }
-  return { snapshot, edit, close, exportCsv, guard, mode };
+  return { snapshot, edit, close, exportCsv, guard, mode, ...(scanService?{pendingSave:()=>state.pendingScan?{status:"retryable",kind:"local-scan"}:null,resolvePending}:{}) };
 }
 export function openLimitedOwner(auth, plan, valid, files) {
   const account = auth.currentUser;
@@ -245,4 +300,22 @@ export function openLimitedOwner(auth, plan, valid, files) {
       }
     },
   );
+}
+
+// Beta access was verified by access() before calling. No owner-only check,
+// no new cloud library, and no promotion or entitlement changes.
+export function openLimitedBeta(auth,plan,valid,files,legacy){
+ const account=auth.currentUser;
+ const current=()=>auth.currentUser===account&&account?.emailVerified===true&&valid();
+ if(!current())throw Error("Verified beta account required.");
+ const call=liveCallable(auth,account.uid);
+ const archive=plan.archive||null;
+ const legacySeed=archive?legacy.archive:legacy.free;
+ return openLimited({account,plan,valid:current,files,legacySeed,
+  page:async data=>(await call("getExpiredLibraryPage",data)).data,
+  scanService:{
+   receipt:()=>Crypto.randomUUID().replace(/-/g,"").toLowerCase(),
+   claim:async receipt=>(await call("claimFreeIsbnScan",{receipt})).data
+  }
+ });
 }

@@ -1,12 +1,12 @@
-name: TTC React Native 061 signed candidate (no distribution)
+name: TTC React Native 062 signed candidate (no distribution)
 on:
   push:
-    branches: [react-candidate-061]
+    branches: [react-candidate-062]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: ttc-react-candidate-061-${{ github.sha }}
+  group: ttc-react-candidate-062-${{ github.sha }}
   cancel-in-progress: true
 defaults:
   run:
@@ -17,10 +17,10 @@ env:
   EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
   TTC_ANDROID_APPLICATION_ID: com.thethousandthchapter.app
   TTC_PREVIOUS_ANDROID_VERSION_CODE: '124041'
-  TTC_ANDROID_VERSION_CODE: '125001'
+  TTC_ANDROID_VERSION_CODE: '125002'
   TTC_IOS_BUNDLE_ID: com.thethousandthchapter.app
   TTC_PREVIOUS_IOS_BUILD_NUMBER: '79'
-  TTC_IOS_BUILD_NUMBER: '80'
+  TTC_IOS_BUILD_NUMBER: '81'
 jobs:
   regression:
     runs-on: ubuntu-latest
@@ -79,7 +79,7 @@ jobs:
           from pathlib import Path
           p=Path("android/app/build.gradle")
           s=p.read_text()
-          assert "applicationId 'com.thethousandthchapter.app'" in s and "versionCode 125001" in s
+          assert "applicationId 'com.thethousandthchapter.app'" in s and "versionCode 125002" in s
           assert s.count("signingConfig signingConfigs.debug")==2
           p.write_text("".join(s.rsplit("signingConfig signingConfigs.debug",1)))
           print("Verified Android identifier and forward release version code; disabled debug signing for release.")
@@ -105,7 +105,7 @@ jobs:
           printf '%s' "$KEY_BASE64" | base64 -d > "$key"
           unset KEY_BASE64
           mkdir -p release-output
-          app="release-output/TTC-React-1.25.0-125001-candidate.aab"
+          app="release-output/TTC-React-1.25.0-125002-candidate.aab"
           jarsigner -keystore "$key" -storetype PKCS12 -storepass:env KEY_PASSWORD -signedjar "$app" android/app/build/outputs/bundle/release/app-release.aab ttc-upload
           jarsigner -verify "$app"
           keytool -J-Duser.language=en -printcert -jarfile "$app" | tee "$RUNNER_TEMP/ttc-react-upload-cert.txt"
@@ -115,9 +115,9 @@ jobs:
           echo 'Candidate signed with the same Play upload certificate as v1.24.4; no distribution performed.'
       - uses: actions/upload-artifact@v4
         with:
-          name: ttc-react-061-signed-android-candidate
+          name: ttc-react-062-signed-android-candidate
           path: react-release/release-output/*.aab
-          retention-days: 7
+          retention-days: 30
       - name: Clean temporary registration
         if: always()
         run: rm -f "$RUNNER_TEMP/ttc-react-google-services.json" android/app/google-services.json
@@ -185,7 +185,7 @@ jobs:
         run: bash ci/sign-ios-candidate.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: ttc-react-061-signed-ios-candidate
+          name: ttc-react-062-signed-ios-candidate
           path: |
             react-release/release-output/ios-verification.txt
             react-release/release-output/*.ipa

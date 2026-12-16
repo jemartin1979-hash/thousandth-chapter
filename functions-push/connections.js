@@ -9,16 +9,44 @@ function publicProfile(p){
  return {firstName,lastName,photo:validPhoto(p.photo)?p.photo:''};
 }
 const HOME_SCOPES={recent:'recent',finished:'readHistory',reading:'readingStatus',tbr:'tbr',wishlist:'wishlist'};
+// Same bounded image formats as the authorized full shared inventory.
+// Never resolve an arbitrary URL on the server or expose filesystem paths.
+function publicCover(value){
+ if(typeof value!=='string'||!value)return null;
+ if(value.length<=900000&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(value))return value;
+ if(value.length<=2048)try{
+  const url=new URL(value);
+  if(url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&url.href.length<=2048)return url.href;
+ }catch{}
+ return null;
+}
 function homeSharedProjection(book,kind,shareReading=kind==='reading'){
  const out={};for(const k of ['title','author','isbn','publisher','published','pages','genre','series','volume','language','edition','format','description','signed','firstEdition','arc']){const v=book[k];if(typeof v==='string')out[k]=v.slice(0,k==='description'?3000:1000);else if(typeof v==='boolean'||typeof v==='number'&&Number.isFinite(v))out[k]=v}
- if(typeof book.cover==='string'&&/^https:\/\/(?:books\.google\.[a-z.]+|covers\.openlibrary\.org)\//i.test(book.cover)&&book.cover.length<=2000)out.cover=book.cover;
+ const cover=publicCover(book.cover);
+ if(cover){
+  out.cover=cover;
+  for(const [key,min,max] of [['coverZoom',1,3],['coverX',0,100],['coverY',0,100]]){
+   const n=book[key];if(typeof n==='number'&&Number.isFinite(n)&&n>=min&&n<=max)out[key]=n;
+  }
+ }
  if(kind==='recent')out.added=typeof book.added==='string'?book.added.slice(0,32):'';
  if(kind==='finished')out.sharedLastRead=(Array.isArray(book.readings)?book.readings.map(x=>typeof x?.finished==='string'?x.finished.slice(0,10):'').filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)).sort().at(-1):'')||'';
  if(shareReading&&book.status==='Reading')out.sharedReading=true;
  if(kind==='tbr'||kind==='wishlist')out[kind]=book[kind]===true;
  return out;
 }
-function selectHomeSharedBooks(rows,kind,limit,shareReading=kind==='reading'){const data=rows.map(b=>homeSharedProjection(b,kind,shareReading)).filter(b=>kind==='recent'?b.added:kind==='finished'?b.sharedLastRead:kind==='reading'?b.sharedReading:b[kind]);data.sort((a,b)=>kind==='recent'?b.added.localeCompare(a.added):kind==='finished'?b.sharedLastRead.localeCompare(a.sharedLastRead):String(a.title||'').localeCompare(String(b.title||'')));return {books:data.slice(0,limit),truncated:data.length>limit}}
+function selectHomeSharedBooks(rows,kind,limit,shareReading=kind==='reading'){const data=rows.map(b=>homeSharedProjection(b,kind,shareReading)).filter(b=>kind==='recent'?b.added:kind==='finished'?b.sharedLastRead:kind==='reading'?b.sharedReading:b[kind]);data.sort((a,b)=>kind==='recent'?b.added.localeCompare(a.added):kind==='finished'?b.sharedLastRead.localeCompare(a.sharedLastRead):String(a.title||'').localeCompare(String(b.title||'')));const books=data.slice(0,limit);
+ // First preserve every selected title and every remote URL. Bound aggregate
+ // embedded photo bytes, prioritizing the sorted first 20 Home slider books.
+ // One row cannot create an unbounded response containing 100 full-size photos.
+ let imageBytes=0,coversTruncated=false;
+ for(const book of books){
+  if(!/^data:/i.test(book.cover||''))continue;
+  if(imageBytes+book.cover.length<=18*1024*1024){imageBytes+=book.cover.length;continue}
+  delete book.cover;delete book.coverZoom;delete book.coverX;delete book.coverY;coversTruncated=true;
+ }
+ return {books,truncated:data.length>limit,...(coversTruncated?{coversTruncated:true}:{})}
+}
 
 function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()=>Date.now()}){
  const fail=(code,message)=>{throw new HttpsError(code,message)};
@@ -87,7 +115,7 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()
     if(data.kind==='tbr'||data.kind==='wishlist')query=query.where(data.kind,'==',true);
     const cap=data.kind==='finished'?1000:data.all===true?100:6;
     const snap=await tx.get(query.limit(cap+1)),pref=await tx.get(db.doc('users/'+r.ownerUid+'/preferences/library'));
-    const picked=selectHomeSharedBooks(snap.docs.slice(0,cap).map(d=>d.data()),data.kind,data.all===true?100:6,r.collections.includes('readingStatus'));
+    const picked=selectHomeSharedBooks(snap.docs.slice(0,cap).map(d=>d.data()),data.kind,data.all===true?(data.preview===true?20:100):6,r.collections.includes('readingStatus'));
     return {...picked,truncated:picked.truncated||snap.docs.length>cap,libraryName:String(pref.data()?.libraryName||r.libraryName||'Personal Library').slice(0,100)};
    });
   }

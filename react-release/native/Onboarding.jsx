@@ -7,6 +7,7 @@ import {
 } from "./profileRules";
 import { catalogLanguage, preferredBookLanguage } from "./ranking";
 import { themes } from "./rules";
+import { DEFAULT_THEME } from "./palette";
 import { Avatar } from "./Avatar";
 import { Select } from "./Books";
 import { Body, Card, Label, Field, Button, Choices, useApp, row } from "./ui";
@@ -36,7 +37,7 @@ export function setupLibrary(s, input, skip, year = new Date().getFullYear()) {
   const libraryName = skip ? "My Personal Library" : input.libraryName.trim();
   const ownershipGoal = skip ? 1000 : Number(input.ownershipGoal),
     goal = skip ? 50 : Number(input.readingGoal),
-    theme = skip ? "Classic" : input.theme;
+    theme = skip ? DEFAULT_THEME : input.theme;
   if (!libraryName || libraryName.length > 100)
     throw Error("Choose a library name up to 100 characters.");
   if (
@@ -67,7 +68,7 @@ export function Setup({ stage, preview }) {
     libraryName: "My Personal Library",
     ownershipGoal: "1000",
     readingGoal: "50",
-    theme: "Classic",
+    theme: DEFAULT_THEME,
   });
   const disabled = busy || photoBusy;
   const finish = async (skip) => {

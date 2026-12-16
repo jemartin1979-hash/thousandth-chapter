@@ -1,4 +1,5 @@
 import {liveCallable} from "./liveServices";
+import { DEFAULT_THEME } from "./palette";
 import * as Crypto from "expo-crypto";
 import { prepareYear } from "./model";
 import { limitedKey, rememberSource } from "./upgrade";
@@ -197,7 +198,7 @@ export async function openLimited({
         books,
         settings: {
           libraryName: "My Personal Library",
-          theme: "Classic",
+          theme: DEFAULT_THEME,
           goals: {},
           recommendationLanguage: "en",
         },

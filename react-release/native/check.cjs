@@ -433,6 +433,7 @@ async function test() {
   await act(async () => {
     loginUI = renderer.create(React.createElement(Login));
   });
+  assert(loginUI.root.findAllByType("View").some(v=>v.props.style?.backgroundColor===rules.themes.Lavender[4]),"Signed-out screen uses Lavender cards");
   async function pressLogin(title) {
     let n = loginUI.root
       .findAllByType("Text")
@@ -1629,7 +1630,7 @@ async function test() {
     console.log("PASS scanner feedback, invalid repeat suppression, close during feedback, duplicate confirmation, skip, next, finish, full details and boxed set handoff");
   }
   {
-    const {goalWidth,homeCounts,pairGoals}=load("homeStats.js");
+    const {homeCounts}=load("homeStats.js");
     const {palette,contrast,channelHex}=load("palette.js");
     const {colors}=load("ui.jsx");
     const large=Array.from({length:1047},(_,i)=>({id:"s"+i,owned:i%3!==0,borrowed:i%7===0,format:["Hardcover","eBook","Audiobook","Paperback"][i%4],lendable:i%5===0,signed:i%7!==0,firstEdition:i%4===0,arc:i%6===0,tbr:i%10===0,bookClub:i%9===0,wishlist:i%3===0,status:["Reading","Finished","Not started"][i%3],rating:i%6}));
@@ -1645,20 +1646,26 @@ async function test() {
     assert.equal(homeCounts([{format:"Audiobook",owned:true,shelf:"Not physical"},{borrowed:true,owned:true,shelf:"Borrowed"}],{}).shelves,0);
     const half={physicalGoalWidth:50,readingGoalWidth:50};
     const rows=[{key:"summary:physical"},{key:"summary:reading"}];
-    assert.deepEqual(pairGoals(rows,half,false)[0].pair,rows);
-    assert.equal(pairGoals(rows,half,true),rows);
-    assert.equal(goalWidth({readingGoalWidth:50}),100);
-    assert.equal(pairGoals([rows[0],{key:"summary:streak"},rows[1]],half,false).length,3);
+    const {restoreOrder,layoutRows}=load("Layout.jsx");
+    assert.deepEqual(layoutRows(restoreOrder(rows.map(r=>r.key),half)).map(r=>r.key),rows.map(r=>r.key));
+    const restored=transfers.restore({version:1,books:[],settings:{...half,ownershipGoal:123,goals:{2026:42}}}).settings;
+    assert.equal(restored.physicalGoalWidth,100);
+    assert.equal(restored.readingGoalWidth,100);
+    assert.equal(restored.ownershipGoal,123);
+    assert.equal(restored.goals[2026],42);
     const goals={books:[],settings:{}};
     model.setGoal(goals,"physical","100000");
     model.setGoal(goals,2026,"10000");
     assert.throws(()=>model.setGoal(goals,2026,"10001"));
     assert.throws(()=>model.setGoal(goals,"physical","100001"));
-    console.log("PASS 1,047-book Home counts compared with Library, shelf eligibility, set totals, paired goals and goal limits");
+    console.log("PASS 1,047-book Home counts compared with Library, shelf eligibility, set totals, full-width legacy goals and goal limits");
     assert.equal(channelHex("#123456",1,300),"#12ff56");
     assert.equal(channelHex("#123456",0,-10),"#003456");
     assert.equal(contrast("#ffffff","#000000"),21);
-    assert.deepEqual(palette(["wrong"]),rules.themes.Classic);
+    assert.deepEqual(palette(["wrong"]),rules.themes.Lavender);
+    assert.deepEqual(colors(),colors({theme:"Lavender"}));
+    assert.deepEqual(colors({theme:"invalid"}),colors({theme:"Lavender"}));
+    assert.equal(colors({theme:"Classic"}).green,rules.themes.Classic[0]);
     for(const [name,original] of Object.entries(rules.themes)){
       const t=colors({theme:name});
       assert.equal(t.green,original[0]); assert.equal(t.headerInk,original[5]);
@@ -1689,7 +1696,9 @@ async function test() {
       assert(button("Log Reading")&&!button("Reading Streak"));
       assert(!button("Local Edits"));
       assert(!ui.root.findAllByType("View").some(v=>v.props.testID==="secondary-page-header"));
-      assert.equal(ui.root.findAllByType("View").filter(v=>v.props.testID==="paired-goals").length,1);
+      assert.equal(ui.root.findAllByType("View").filter(v=>v.props.testID==="paired-goals").length,0);
+      const goalRows=()=>ui.root.findAllByType("View").filter(v=>v.props.testID?.startsWith("layout-row-")).map(r=>r.findAllByType("View").filter(v=>v.props.testID?.startsWith("home-item-")).map(v=>v.props.testID)).filter(ids=>ids.some(id=>id==="home-item-summary:physical"||id==="home-item-summary:reading"));
+      assert.deepEqual(goalRows(),[["home-item-summary:physical"],["home-item-summary:reading"]]);
       const bars=ui.root.findAllByType("View").filter(x=>x.props.accessibilityRole==="progressbar");
       for(const [label,n] of [["Reading · Print",42],["Listening · Audio",61]]) {
         const bar=bars.find(b=>b.props.accessibilityLabel===label);
@@ -1706,9 +1715,9 @@ async function test() {
       const start=(key,x,y)=>ui.root.findByProps({testID:"home-item-"+key}).props.onTouchStart(event(x,y));
       const year=new Date().getFullYear();
       const swipe=async(dx,dy=0)=>act(async()=>{
-        start("summary:reading",240,185);
-        frame().onTouchMove(event(240+dx,185+dy));
-        frame().onTouchEnd(event(240+dx,185+dy));
+        start("summary:reading",240,245);
+        frame().onTouchMove(event(240+dx,245+dy));
+        frame().onTouchEnd(event(240+dx,245+dy));
       });
       assert(challenge(year));
       await swipe(60,90);await swipe(62);
@@ -1745,11 +1754,11 @@ async function test() {
       console.log("PASS Home inline goal saves, cancel, gesture isolation and hidden slider indicators");
       const waitHold=()=>new Promise(resolve=>setTimeout(resolve,530));
       const boxes=ui.root.findAllByType("View").filter(v=>v.props.testID?.startsWith("layout-row-"));
-      assert.equal(boxes.length,4);
+      assert.equal(boxes.length,5);
       boxes.forEach((box,i)=>box.props.onLayout({nativeEvent:{layout:{x:0,y:i*60,width:360,height:60}}}));
-      await act(async()=>{start("row:own:recent",22,312);frame().onTouchMove(event(110,310));await waitHold()});
+      await act(async()=>{start("row:own:recent",22,372);frame().onTouchMove(event(110,370));await waitHold()});
       assert(!button("Arrange"));
-      await act(async()=>{start("row:own:recent",22,312);await waitHold()});
+      await act(async()=>{start("row:own:recent",22,372);await waitHold()});
       assert(button("Done"));
       async function drop(x,y){
         await act(async()=>frame().onTouchMove(event(x,y)));
@@ -1758,13 +1767,12 @@ async function test() {
       await drop(80,110);
       await tap("Undo");
       await act(async()=>start("summary:physical",45,185));
-      await drop(312,185);
-      const goals=ui.root.findByProps({testID:"paired-goals"});
-      assert.equal(goals.findAllByType("View").filter(v=>v.props.testID?.startsWith("home-item-"))[0].props.testID,"home-item-summary:reading");
+      await drop(312,272);
+      assert.deepEqual(goalRows(),[["home-item-summary:reading"],["home-item-summary:physical"]]);
       await tap("Undo");
-      await act(async()=>start("tile:physical",40,245));
-      await drop(278,245);
-      await act(async()=>start("row:own:recent",22,312));
+      await act(async()=>start("tile:physical",40,305));
+      await drop(278,305);
+      await act(async()=>start("row:own:recent",22,372));
       await drop(80,110);
       await tap("Done");
       assert.equal(fixture.settings.homeLayout[0].key,"row:own:recent");
@@ -1853,7 +1861,7 @@ async function test() {
       assert(button("Recommended for You") && !button("Show Now"));
       console.log("PASS compact theme tile colors and early recommendations for 18 finished titles");
       await act(async()=>ui.unmount());ui=originalUI;
-      console.log("PASS Home swipe cancellation, hold and drag, paired goal swap, fixed cover placeholders, audio and print icons, paired goals, tile and slider drags, undo, save, restart and cancel");
+      console.log("PASS Home swipe cancellation, hold and drag, full-width goal reorder, fixed cover placeholders, audio and print icons, tile and slider drags, undo, save, restart and cancel");
     }
     let saved=structuredClone(data);
     saved.settings.hideRecommendations=true;
@@ -1874,7 +1882,7 @@ async function test() {
     await tap(count+" Selected");await tap("Restore Defaults");await tap("Apply");assert(!button("Display Order"));
     await enter("Hex Color","#123456");
     assert.equal(saved.settings.theme,"Lavender");
-    await tap("50%");
+    assert(!button("Goal Width")&&!button("50%")&&!button("100%"));
     for(const label of ["Current Calendar Year","Rolling 12 Months"]){
       const sw=ui.root.findAllByType("Pressable").find(x=>x.props.accessibilityLabel===label);
       assert(sw&&!sw.props.accessibilityState.checked);
@@ -1883,7 +1891,7 @@ async function test() {
     await tap("Save");
     assert.equal(saved.settings.theme,"Custom");
     assert.equal(saved.settings.customTheme[0],"#123456");
-    assert.equal(goalWidth(saved.settings),50);
+    assert(!Object.hasOwn(saved.settings,"physicalGoalWidth"));
     await tap("Home");
     assert(button("Library Milestones")&&challenge(new Date().getFullYear()));
     assert(saved.settings.homeAnnualChart&&saved.settings.homeRollingChart);
@@ -1897,10 +1905,10 @@ async function test() {
     await tap("Appearance & Layout");
     assert(button("#123456")&&button("Reset Colors To Classic"));
     await tap("Reset Colors To Classic");
-    await tap("100%");
+    assert(!button("Goal Width")&&!button("50%")&&!button("100%"));
     await tap("Save");
     assert.deepEqual(saved.settings.customTheme,rules.themes.Classic);
-    assert.equal(goalWidth(saved.settings),100);
+
     await tap("Goals");
     assert(button("Completed Books")&&button("Sample Title"));
     assert(!button("+ Add Milestone"));
@@ -4436,6 +4444,7 @@ assert.throws(() =>
 onboarding.setupLibrary(start, {}, true, 2026);
 assert.deepEqual(start.goals, { 2024: 3, 2026: 50 });
 assert.equal(start.ownershipGoal, 1000);
+assert.equal(start.theme,"Lavender");
 assert.throws(() => onboarding.setupLibrary(start, {}, true));
 assert.throws(() =>
   onboarding.cleanProfile({ firstName: " ", lastName: "Reader" }, "en"),

@@ -1,6 +1,6 @@
 import {SymbolIcon} from "./Symbols";
 import {useCachedCover} from "./persistentCovers";
-import { palette, surfaceColors } from "./palette";
+import { palette, surfaceColors, DEFAULT_THEME } from "./palette";
 import { Badges } from "./Badges";
 export { Badges };
 import { editionType, launchEdition } from "./edition";
@@ -41,7 +41,7 @@ export function useBackOverlay(visible,close){
 export function colors(s = {}) {
   const [green, gold, paper, ink, card, headerInk] =
     (s.theme === "Custom" ? palette(s.customTheme) : themes[s.theme]) ||
-    themes.Classic;
+    themes[DEFAULT_THEME];
   const surfaces=surfaceColors([green,gold,paper,ink,card,headerInk]);
   return {
     ...surfaces,

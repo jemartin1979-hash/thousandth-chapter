@@ -1,4 +1,3 @@
-import { pairGoals } from "./homeStats";
 import React, { useState } from "react";
 import { View, Animated, AccessibilityInfo, ScrollView } from "react-native";
 import { Label, useApp, Button, ActionBar, fill } from "./ui";
@@ -197,9 +196,7 @@ export function Layout({ children, before, blocked, onTouchHome }) {
     const hit = hitTile(boxes.current, x, y);
     if (!hit) return null;
     const box = boxes.current.get(hit.index);
-    const pair=visible[hit.index]?.pair;
-    const across=pair?.some(item=>item.key===g.key);
-    return {...hit, below:across ? x>=box.x+box.width/2 : y >= box.y+box.height/2};
+    return {...hit, below:y >= box.y+box.height/2};
   }
   function begin(key,event) {
     if (busy) return;
@@ -246,10 +243,8 @@ export function Layout({ children, before, blocked, onTouchHome }) {
     const hit=locate(g);
     if (!end) return highlight(hit);
     stop();
-    if (hit && visible[hit.index]) {
-      const entry=visible[hit.index];
-      const dest=entry.pair ? entry.pair[hit.below?1:0] : entry;
-      record(moveHome(order,g.key,rows.indexOf(dest),hit.column,hit.below));
+    if (hit && rows[hit.index]) {
+      record(moveHome(order,g.key,hit.index,hit.column,hit.below));
     }
   }
   function name(key) {
@@ -257,7 +252,6 @@ export function Layout({ children, before, blocked, onTouchHome }) {
       ({"summary:streak":"Reading Streak","summary:reading":nodes.get(key)?.props.year+" Reading Challenge",
         "summary:physical":"Library Milestone"})[key] || nodes.get(key)?.props.title || key;
   }
-  const visible=pairGoals(rows,data.settings,false);
   React.useEffect(()=>{if(busy) stop()},[busy]);
   return (
     <View style={fill}>
@@ -269,9 +263,9 @@ export function Layout({ children, before, blocked, onTouchHome }) {
           scrollEventThrottle={16} onScroll={e=>{offset.current=e.nativeEvent.contentOffset.y;if(scrollPositions)scrollPositions.current[scrollKey]=offset.current;}}
           onContentSizeChange={(_,h)=>{height.current=h;if(restore.current){scroll.current?.scrollTo?.({y:restore.current,animated:false});restore.current=0}}}>
           {before}
-          {visible.map((entry,i)=>{
+          {rows.map((entry,i)=>{
             const group=Array.isArray(entry);
-            const items=entry.pair || (group ? entry : [entry]);
+            const items=group ? entry : [entry];
             const target=hover?.index===i;
             const slot=group && selected?.startsWith("tile:");
             const raised=dragging && items.some(v=>v?.key===selected);
@@ -279,7 +273,7 @@ export function Layout({ children, before, blocked, onTouchHome }) {
               <View key={items.map(x=>x?.key||"-").join("|")} testID={"layout-row-"+i}
                 onLayout={e=>boxes.current.set(i,e.nativeEvent.layout)}
                 style={{zIndex:raised?10:0}}>
-                <View testID={entry.pair?"paired-goals":group?"home-tiles":undefined}
+                <View testID={group?"home-tiles":undefined}
                   style={{flexDirection:"row",gap:4}}>
                 {items.map((item,j)=>{
                   const key=item?.key;
@@ -297,7 +291,7 @@ export function Layout({ children, before, blocked, onTouchHome }) {
                         onAccessibilityTap={editing?()=>pick(key):undefined}
                         onTouchStart={e=>hold(key,e)} style={{flexGrow:1}}>
                         <View pointerEvents={editing?"none":"auto"} style={{flexGrow:1}}>
-                          {React.cloneElement(nodes.get(key),{compact:!!entry.pair,blocked})}
+                          {React.cloneElement(nodes.get(key),{blocked})}
                         </View>
                       </View>}
                       {editing && <View pointerEvents="none" style={{position:"absolute",inset:0,borderRadius:12,

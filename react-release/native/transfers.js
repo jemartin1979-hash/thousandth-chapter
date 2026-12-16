@@ -113,7 +113,7 @@ function restore(data){
  if(data?.version!==1||!Array.isArray(data.books)||!data.books.every(b=>b&&typeof b.id==='string'&&b.id.length>0&&b.id.length<=1500&&!b.id.includes('/')&&b.id!=='.'&&b.id!=='..'&&!/^__.*__$/.test(b.id)&&typeof b.title==='string'&&(!b.readings||Array.isArray(b.readings))&&(!b.rating||Number.isInteger(Number(b.rating)*4)&&b.rating>=0.25&&b.rating<=5)&&new TextEncoder().encode(JSON.stringify(b)).length<=900000)||new Set(data.books.map(b=>b.id)).size!==data.books.length)throw Error('Invalid backup or oversized book record.');
  const prefs=data.settings||{};if(typeof prefs!=='object'||Array.isArray(prefs))throw Error('Invalid library preferences.');
  const restored={...defaults(),libraryName:typeof prefs.libraryName==='string'?prefs.libraryName.slice(0,100):defaults().libraryName,ownershipGoal:Math.max(1,Number(prefs.ownershipGoal)||1000),goals:Object.fromEntries(Object.entries(prefs.goals||{}).filter(([k,v])=>/^\d{4}$/.test(k)&&Number.isFinite(Number(v))&&Number(v)>0).map(([k,v])=>[k,Number(v)]))};
- for(const key of ['physicalGoalWidth','readingGoalWidth'])if([50,100].includes(prefs[key]))restored[key]=prefs[key];
+ for(const key of ['physicalGoalWidth','readingGoalWidth'])if(Object.hasOwn(prefs,key))restored[key]=100;
  for(const key of ['showReadingStreak','trackReadingLog','homeAnnualChart','homeRollingChart','hideRecommendations','showHomeTiles','showHomeSliders'])if(typeof prefs[key]==='boolean')restored[key]=prefs[key];
  if(Array.isArray(prefs.homeTiles))restored.homeTiles=homeTileSelection(prefs,true);
  if(Array.isArray(prefs.homeRows))restored.homeRows=homeRowSelection(prefs,true);

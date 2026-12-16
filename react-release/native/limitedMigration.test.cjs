@@ -31,7 +31,7 @@ function load(name){
  assert.equal(repo.snapshot().used,3);assert.equal(repo.snapshot().books.length,4);assert.deepEqual(claimed,[receipt,nextReceipt,nextReceipt]);assert.equal(repo.pendingSave(),null);
  const count=filesStore.size;repo.close();repo=await open();assert.equal(repo.snapshot().books.length,4);assert.equal(filesStore.size,count);repo.close();
  const second=await open({account:{uid:"different_account",emailVerified:true},legacySeed:null});
- assert.equal(second.snapshot().books.length,0);second.close();
+ assert.equal(second.snapshot().books.length,0);assert.equal(second.snapshot().settings.theme,"Lavender");second.close();
  blocked=true;await assert.rejects(open(),/access ended/);
  console.log("PASS Free legacy migration preserves books and preferences, reconciles staged receipt, manual edits avoid cloud calls, idempotent failed scan retry, restart and account isolation");
 })().catch(e=>{console.error(e);process.exitCode=1});

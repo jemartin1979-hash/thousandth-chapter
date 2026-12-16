@@ -1,4 +1,5 @@
 import { themes } from "./rules";
+export const DEFAULT_THEME = "Lavender";
 export const names = [
   "Header & Navigation",
   "Accent",
@@ -12,7 +13,7 @@ export const validColor = (x) =>
 export const palette = (x) =>
   Array.isArray(x) && x.length === 6 && x.every(validColor)
     ? x
-    : themes.Classic;
+    : themes[DEFAULT_THEME];
 export function channelHex(value, i, amount) {
   if (!validColor(value) || ![0, 1, 2].includes(i) || !Number.isFinite(amount))
     throw Error("Invalid color.");

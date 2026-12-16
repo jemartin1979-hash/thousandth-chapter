@@ -51,17 +51,3 @@ export function homeCounts(books, settings) {
   }
   return totals;
 }
-export const goalWidth = (s) =>
-  s.physicalGoalWidth === 50 && s.readingGoalWidth === 50 ? 50 : 100;
-export function pairGoals(rows, settings, editing) {
-  if (editing || goalWidth(settings) !== 50) return rows;
-  const goal = (x) => ["summary:physical", "summary:reading"].includes(x?.key);
-  const result = [];
-  for (let i = 0; i < rows.length; i++) {
-    const first = rows[i];
-    if (goal(first) && goal(rows[i + 1]))
-      result.push({ pair: [first, rows[++i]] });
-    else result.push(first);
-  }
-  return result;
-}

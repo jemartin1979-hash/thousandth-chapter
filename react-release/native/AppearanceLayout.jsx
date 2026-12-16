@@ -4,8 +4,7 @@ import {useApp,Body,Card,Label,Button,row,fill,Cover} from "./ui";
 import {Rocker} from "./Preferences";
 import {Popup,PopupChoice} from "./Popup";
 import {CustomTheme} from "./CustomTheme";
-import {palette} from "./palette";
-import {goalWidth} from "./homeStats";
+import {palette,DEFAULT_THEME} from "./palette";
 import * as R from "./rules";
 import {readConnection,previewRows} from "./sharing";
 import {sharedRowScope} from "./ranking";
@@ -87,7 +86,7 @@ export function AppearanceLayout(){
  const apply=()=>{const isTiles=dialog==="tiles";patch(isTiles?{homeTiles:stage,homeLayout:reorderHomeLayout(draft.homeLayout,"tile:",stage)}:{homeRows:stage,homeLayout:reorderHomeLayout(draft.homeLayout,"row:",stage.map(keyOf))});close()};
  const save=()=>saveSettings(d=>{for(const k of Object.keys(draft))if(JSON.stringify(draft[k])!==JSON.stringify(s[k]))d.settings[k]=draft[k]});
  const mode=draft.bookSliderDisplay||"title",preview=data.books.filter(b=>b.title).slice(0,3);
- const title=draft.theme||"Classic";
+ const title=draft.theme||DEFAULT_THEME;
  return <>
  <Body actions={<Button tone="save" disabled={busy||!dirty||!!dialog} onPress={save}>Save</Button>}>
  <Card gap={5}>
@@ -102,7 +101,6 @@ export function AppearanceLayout(){
   <Line title="Reading Streak" disabled={draft.trackReadingLog===false} on={draft.trackReadingLog!==false&&!!(draft.showReadingStreak??draft.homeTiles?.includes("streak"))} set={showReadingStreak=>patch({showReadingStreak})}/>
   <Line title="Physical Library Goal" on={draft.physicalGoalEnabled!==false} set={physicalGoalEnabled=>patch({physicalGoalEnabled})}/>
   <Line title="Annual Reading Challenge" on={draft.readingChallengeEnabled!==false} set={readingChallengeEnabled=>patch({readingChallengeEnabled})}/>
-  <View style={row}><Label style={{...fill,fontSize:14}}>Goal Width</Label><View style={{width:140}}><Segment options={[[50,"50%"],[100,"100%"]]} value={goalWidth(draft)} set={w=>patch({physicalGoalWidth:w,readingGoalWidth:w})}/></View></View>
   <Label bold style={{marginTop:5,fontSize:14}}>Home Page Charts</Label>
   <Line title="Current Calendar Year" on={draft.homeAnnualChart===true} set={homeAnnualChart=>patch({homeAnnualChart})}/>
   <Line title="Rolling 12 Months" on={draft.homeRollingChart===true} set={homeRollingChart=>patch({homeRollingChart})}/>

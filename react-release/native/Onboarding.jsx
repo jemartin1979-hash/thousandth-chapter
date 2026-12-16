@@ -68,7 +68,7 @@ export function Setup({ stage, preview }) {
     libraryName: "My Personal Library",
     ownershipGoal: "1000",
     readingGoal: "50",
-    theme: DEFAULT_THEME,
+    theme: data.settings.theme||DEFAULT_THEME,
   });
   const disabled = busy || photoBusy;
   const finish = async (skip) => {

@@ -538,6 +538,7 @@ export function Goals() {
               yearGestures={yearGestures} stepYear={delta=>{if(y+delta>=years.at(-1)&&y+delta<=years[0])yearChange(y+delta)}}
               year={y}
               t={t}
+              scale={s.rankScale}
               rows={a.rows}
               mark={a.state === "locked" ? " 🔒" : ""}
               genres={R.genreLabels}
@@ -570,11 +571,11 @@ export function Goals() {
 }
 export function Genres() {
   const { data, route, t } = useApp();
-  const ranked=report(annual(data,route.year).rows,R.genreLabels,media).ranked;
+  const stats=report(annual(data,route.year).rows,R.genreLabels,media),ranked=stats.ranked;
   return (
     <Body>
       <Panel t={t} title={route.year+" Genres Read"}>
-        <GenreChart t={t} ranked={ranked}/>
+        <GenreChart t={t} ranked={ranked} scale={data.settings.rankScale} total={stats.completed}/>
         <Label style={{fontSize:12}}>Counts include every completed reading in each genre. Multi-genre books split their percentage across genres.</Label>
       </Panel>
     </Body>

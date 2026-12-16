@@ -114,8 +114,8 @@ export function Meter({
     </View>
   );
 }
-export function GenreChart({t,ranked}) {
- return <RankChart t={t} ranked={ranked} empty="No completed books this year."/>;
+export function GenreChart({t,ranked,scale="top",total}) {
+ return <RankChart t={t} ranked={ranked} scale={scale} {...(scale==="total"?{scaleMax:total}:null)} empty="No completed books this year."/>;
 }
 export function MonthlyChart({t,months,start=0}){
  const max=Math.max(1,...months);
@@ -129,7 +129,7 @@ export function MonthlyChart({t,months,start=0}){
  </View>;
 }
 export const sectionHeading=t=>({fontSize:17,fontWeight:"700",color:t.ink});
-export function Reports({t,year,mark="",rows,genres,media,yearGestures,stepYear,joined=true}){
+export function Reports({t,year,mark="",rows,genres,media,yearGestures,stepYear,joined=true,scale="top"}){
  const m=React.useMemo(()=>report(rows,genres,media),[rows,genres,media]);
  const missing=m.missing+m.missingDuration;
  const warning=m.missing&&m.missingDuration?missing+" Books Missing Page Count / Duration":m.missing?m.missing+" Book"+(m.missing===1?"":"s")+" Missing Page Count":m.missingDuration?m.missingDuration+" Audiobook"+(m.missingDuration===1?"":"s")+" Missing Duration":"";
@@ -145,7 +145,7 @@ export function Reports({t,year,mark="",rows,genres,media,yearGestures,stepYear,
  </View>)}
  </View>
  {!!warning&&<Text style={{textAlign:"center",fontStyle:"italic",color:t.negative,fontSize:12}}>{warning}</Text>}
- <View style={section}><RankedSection key={year} t={t} title="Top 10 Genres Read" expandedTitle="All Genres Read" ranked={m.ranked} empty="No completed books this year."/></View>
+ <View style={section}><RankedSection key={year} t={t} title="Top 10 Genres Read" expandedTitle="All Genres Read" ranked={m.ranked} scale={scale} total={m.completed} empty="No completed books this year."/></View>
  <View style={section}><Text style={sectionHeading(t)}>Monthly Reading</Text><MonthlyChart t={t} months={m.months}/></View>
  <View style={section}><Text style={sectionHeading(t)}>Completed Books</Text></View>
  </View>;

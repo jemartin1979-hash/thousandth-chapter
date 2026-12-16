@@ -30,12 +30,12 @@ export function rankColor(name){
  return hues[hash%hues.length];
 }
 function Ranked({title,items}){
- const {t}=useApp();
+ const {t,data}=useApp();
  const rows=frequency(items).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
  const total=rows.reduce((sum,r)=>sum+r[1],0);
  const ranked=rows.map(([name,n])=>({name,count:n,percent:Math.floor(100*n/total),color:rankColor(name)}));
  return <View style={{padding:9,borderRadius:12,borderWidth:1,borderColor:t.line,backgroundColor:t.card}}>
- <RankedSection t={t} title={title} ranked={ranked}/>
+ <RankedSection t={t} title={title} ranked={ranked} scale={data.settings.rankScale} total={total}/>
  </View>;
 }
 function Insights(){

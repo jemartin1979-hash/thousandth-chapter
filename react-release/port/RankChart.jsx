@@ -45,18 +45,18 @@ function RankLine({t,g,max}){
  </View></Pressable></Modal>}
  </View>;
 }
-export function RankChart({t,ranked,empty="No recorded information yet.",scaleMax=rankScaleMax(ranked)}){
+export function RankChart({t,ranked,empty="No recorded information yet.",scaleMax=rankScaleMax(ranked),scale="top"}){
  return ranked.length?<View>
- <Text style={{fontSize:10,color:t.ink,opacity:.8,marginBottom:2}}>Bars Relative To Top Result</Text>
+ <Text style={{fontSize:10,color:t.ink,opacity:.8,marginBottom:2}}>{scale==="total"?"Bars Relative To Total Collection":"Bars Relative To Top Result"}</Text>
  {ranked.map(g=><RankLine key={g.name} t={t} g={g} max={scaleMax}/>)}</View>:<Text style={{fontSize:12,color:t.ink}}>{empty}</Text>;
 }
-export function RankedSection({t,title,ranked,expandedTitle,empty}){
+export function RankedSection({t,title,ranked,expandedTitle,empty,scale="top",total}){
  const [all,set]=React.useState(false);
  return <View style={{gap:5}}>
  <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:6}}>
  <Text style={{flex:1,minWidth:0,fontSize:17,fontWeight:"700",color:t.ink}}>{all&&expandedTitle?expandedTitle:title}</Text>
  {ranked.length>10&&<LightPill t={t} onPress={()=>set(!all)}>{all?"Show Less":"Show More"}</LightPill>}
  </View>
- <RankChart t={t} ranked={all?ranked:ranked.slice(0,10)} scaleMax={rankScaleMax(ranked)} empty={empty}/>
+ <RankChart t={t} ranked={all?ranked:ranked.slice(0,10)} scale={scale} scaleMax={scale==="total"&&Number.isFinite(total)?total:rankScaleMax(ranked)} empty={empty}/>
  </View>;
 }

@@ -1,3 +1,5 @@
+import {attachAppearance,readDeviceTheme} from "../port/deviceAppearance";
+import {fields as firestoreFields} from "../port/review";
 import {count} from "../port/usage";
 import {pageReads} from "../port/readCache";
 import {userError} from "../port/userError";
@@ -491,7 +493,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     saving.current = true;
     wait(true);
     try {
-      const next = await repo.edit(data.revision, d=>{const result=change(d);if(!limited&&!operation)markReached(d,data);return result}, scanId, operation);
+      const next = await repo.edit(data.revision, d=>{const result=change(d);if(!limited&&!operation&&(JSON.stringify(d.books)!==JSON.stringify(data.books)||JSON.stringify(d.settings.milestones)!==JSON.stringify(data.settings.milestones)||d.settings.ownershipGoal!==data.settings.ownershipGoal))markReached(d,data);return result}, scanId, operation);
       if (!live.current) return false;
       refresh(next);
       return true;
@@ -634,6 +636,8 @@ export default function App() {
   const [font] = useFonts({
     GreatVibes: require("@expo-google-fonts/great-vibes/400Regular/GreatVibes_400Regular.ttf"),
   });
+  const [deviceTheme,setDeviceTheme]=useState(null);
+  useEffect(()=>{let active=true;readDeviceTheme(liveFiles).then(v=>{if(active)setDeviceTheme(v)}).catch(()=>{if(active)setDeviceTheme({theme:"Lavender"})});return()=>{active=false}},[]);
   const [state, set] = useState({ loading: true }),
     [attempt, retry] = useState(0);
   useEffect(() => {
@@ -704,7 +708,16 @@ export default function App() {
           if(epoch===generation&&auth.currentUser===account&&pendingImport===controller)set({loading:true,progress,cancel:canCancel?()=>controller.abort():null});
         };
         const services=betaCandidate&&mode==="premium"?liveServices(auth,account):{};
-        const repo = betaCandidate&&mode!=="premium"
+        // Only locally present, pre-update preferences qualify for migration.
+        // Never copy another device's cloud theme over a fresh install.
+        let priorAppearance=legacy?.free?.settings||legacy?.archive?.settings||legacy?.priorArchive?.settings;
+        if(betaCandidate&&mode==="premium"){
+          try{const raw=await liveFiles.read("ttc-live-v1-"+account.uid+"-snapshot");const old=raw&&JSON.parse(raw);
+            const doc=old?.uid===account.uid&&old.documents?.find(d=>d.name.endsWith("/preferences/library"));if(doc)priorAppearance=firestoreFields(doc.fields);}
+          catch{/* missing local cache is a fresh default */}
+        }
+
+        let repo = betaCandidate&&mode!=="premium"
           ? await openLimitedBeta(auth,plan,()=>epoch===generation,liveFiles,legacy)
           : betaCandidate
           ? await openLiveLibrary({auth,allowed:id=>epoch===generation&&id===account.uid&&entitled(activePlan),files:liveFiles,
@@ -731,6 +744,11 @@ export default function App() {
                 },
                 controller.signal,
               );
+        if(epoch!==generation){repo.close();return}
+        if(betaCandidate){
+          try{repo=await attachAppearance(repo,{files:liveFiles,uid:account.uid,prior:priorAppearance,changed:v=>{if(epoch===generation&&auth.currentUser===account)setDeviceTheme(v)}})}
+          catch(e){repo.close();throw e}
+        }
         if (epoch !== generation) {
           repo.close();
           return;
@@ -791,7 +809,8 @@ export default function App() {
     };
   }, [attempt]);
   const logout = () => signOut(auth);
-  const t = colors();
+  const t = colors(deviceTheme||{});
+  if(!deviceTheme)return <SafeAreaProvider><SafeAreaView style={{...fill,backgroundColor:t.paper}}/></SafeAreaProvider>;
   return (
     <SafeAreaProvider>
       {state.repo ? (

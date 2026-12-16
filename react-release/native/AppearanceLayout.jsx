@@ -94,8 +94,12 @@ export function AppearanceLayout(){
  <Body actions={<Button tone="save" disabled={busy||!dirty||!!dialog} onPress={save}>Save</Button>}>
  <Card gap={5}>
   <Label bold>Appearance & Themes</Label>
+  <Label style={{fontSize:12}}>Appearance and layout are saved on this device only.</Label>
   <Picker title="Theme" value={title==="Classic"?"Classic Library":title} press={()=>show("theme")}/>
   {title==="Custom"&&<CustomTheme colors={draft.customTheme} change={customTheme=>patch({customTheme})}/>}
+  <Label bold style={{fontSize:14}}>Ranked Bar Charts</Label>
+  <Segment options={[["top","Top Result"],["total","Total Collection"]]} value={draft.rankScale||"top"} set={rankScale=>patch({rankScale})}/>
+  <Label style={{fontSize:12}}>Scale: {draft.rankScale==="total"?"Entire report or collection":"Largest result"}. Percentages and counts remain the same.</Label>
   <Line title="Stretch Covers To Fill Placeholders" on={draft.stretchCoverPhotos} set={stretchCoverPhotos=>patch({stretchCoverPhotos})}/>
  </Card>
  <Card gap={4}>

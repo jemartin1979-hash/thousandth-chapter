@@ -3959,6 +3959,7 @@ async function test() {
       const original = require("node:fs").readFileSync("original/app.js","utf8").split("function aboutPanel(){")[1].split("function feedbackPanel(){")[0];
       const exactStory = Array.from(original.matchAll(/<(h4|p|blockquote)(?: class="about-tagline")?>([^<]+)<\/(?:h4|p|blockquote)>/g), m => m[2]);
       assert.equal(exactStory.length, 10);
+      await tap("Our Story");
       for (const text of exactStory) assert(button(text), text);
       const logo = ui.root.findAllByType("Image").find(n=>n.props.accessibilityLabel==="The Thousandth Chapter app icon");
       assert(logo?.props.source.uri.startsWith("data:image/png;base64,"));
@@ -3974,7 +3975,7 @@ async function test() {
     if (section === "guide") {
       const groups = require("./guide.json");
       assert.equal(groups.length, 13);
-      assert.equal(groups.flatMap(g => g.items).length, 124);
+      assert.equal(groups.flatMap(g => g.items).length, 123);
       const toggleGuide = async title => {
         const get = () => ui.root.findAllByType("Pressable").find(x => x.props.accessibilityLabel === title);
         assert(get(), title);

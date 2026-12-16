@@ -11,10 +11,12 @@ final class Page: NSObject, WKURLSchemeHandler {
  }
  func webView(_ webView:WKWebView,stop task:WKURLSchemeTask){}
 }
-@main final class AppDelegate:UIResponder,UIApplicationDelegate,WKScriptMessageHandler,WKNavigationDelegate{
+@main final class AppDelegate:UIResponder,UIApplicationDelegate{}
+@objc(TTCFixtureScene) final class TTCFixtureScene:UIResponder,UIWindowSceneDelegate,WKScriptMessageHandler,WKNavigationDelegate{
  var window:UIWindow?
  var web:WKWebView?
- func application(_ application:UIApplication,didFinishLaunchingWithOptions launchOptions:[UIApplication.LaunchOptionsKey:Any]?=nil)->Bool{
+ func scene(_ scene:UIScene,willConnectTo session:UISceneSession,options connectionOptions:UIScene.ConnectionOptions){
+  guard let scene=scene as? UIWindowScene else{return}
   let seed=Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String=="79"
   let documents=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
   try? FileManager.default.removeItem(at:documents.appendingPathComponent("legacy-result.json"))
@@ -26,11 +28,10 @@ final class Page: NSObject, WKURLSchemeHandler {
   config.userContentController.add(self,name:"ttcLegacyResult")
   let view=WKWebView(frame:.zero,configuration:config)
   self.web=view;view.navigationDelegate=self
-  let win=UIWindow(frame:UIScreen.main.bounds)
+  let win=UIWindow(windowScene:scene)
   let root=UIViewController();win.rootViewController=root;window=win;win.makeKeyAndVisible()
   if seed {view.frame=root.view.bounds;root.view.addSubview(view)}
   view.load(URLRequest(url:URL(string:"capacitor://localhost/")!))
-  return true
  }
  func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage){
   guard message.frameInfo.isMainFrame,let value=message.body as? String else{return}

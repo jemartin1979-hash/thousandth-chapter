@@ -1,7 +1,7 @@
 {
   "name": "ttc-universal",
   "private": true,
-  "version": "1.25.3-rc.87",
+  "version": "1.25.3-rc.88",
   "main": "native/index.js",
   "scripts": {
     "test": "node port/deviceAppearance.test.cjs && node port/updateCheck.test.cjs && node port/asin.test.cjs && node port/webRelease.test.cjs && node port/actionStyle.test.cjs && node port/readCache.test.cjs && node --experimental-vm-modules port/sharedReadCache.test.cjs && node port/test.mjs && node port/review.test.mjs && node port/camera/camera.test.cjs && node native/check.cjs && node native/batch054.test.cjs && node native/batch057.test.cjs && node port/liveLibrary.test.cjs && node native/live-adapters.test.cjs && node port/bookFeed.test.cjs && node port/cloudCache.test.cjs && node native/legacyRead.test.cjs && node native/limitedMigration.test.cjs && node native/christmasGreeting.test.cjs",

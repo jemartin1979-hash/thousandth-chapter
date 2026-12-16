@@ -59,7 +59,7 @@ import plistlib,sys
 app=Path(sys.argv[1])
 info=plistlib.loads((app/"Info.plist").read_bytes())
 assert info["CFBundleIdentifier"]=="com.thethousandthchapter.app"
-assert info["CFBundleVersion"]=="87"
+assert info["CFBundleVersion"]=="88"
 assert info["CFBundleShortVersionString"]=="1.25.3"
 assert info["ITSAppUsesNonExemptEncryption"] is False
 assert info["UIApplicationSceneManifest"]["UISceneConfigurations"]["UIWindowSceneSessionRoleApplication"][0]["UISceneDelegateClassName"]=="TTCSceneDelegate"
@@ -88,20 +88,20 @@ xcodebuild -exportArchive -archivePath "$WORK/TTC.xcarchive" -exportOptionsPlist
 find "$WORK/exported" -maxdepth 1 -type f -name '*.ipa' -print
 ipa="$(find "$WORK/exported" -maxdepth 1 -type f -name '*.ipa' -print -quit)"
 test -n "$ipa"
-cp "$ipa" release-output/TTC-React-1.25.3-87-candidate.ipa
+cp "$ipa" release-output/TTC-React-1.25.3-88-candidate.ipa
 python3 - <<'PYTHON'
 from pathlib import Path
 import zipfile,plistlib
-p=Path('release-output/TTC-React-1.25.3-87-candidate.ipa')
+p=Path('release-output/TTC-React-1.25.3-88-candidate.ipa')
 with zipfile.ZipFile(p) as z:
     assert z.testzip() is None
     names=[n for n in z.namelist() if n.startswith('Payload/') and n.count('/')==2 and n.endswith('.app/Info.plist')]
     assert len(names)==1
     info=plistlib.loads(z.read(names[0]))
     assert info['CFBundleIdentifier']=='com.thethousandthchapter.app'
-    assert info['CFBundleShortVersionString']=='1.25.3' and info['CFBundleVersion']=='87'
+    assert info['CFBundleShortVersionString']=='1.25.3' and info['CFBundleVersion']=='88'
     assert info['UIApplicationSceneManifest']['UISceneConfigurations']['UIWindowSceneSessionRoleApplication'][0]['UISceneDelegateClassName']=='TTCSceneDelegate'
 print('PASS exported App Store Connect IPA identity and version')
 PYTHON
-shasum -a 256 release-output/TTC-React-1.25.3-87-candidate.ipa
-printf 'TTC React 1.25.3 (87): original TestFlight profile, signed archive and exported distribution IPA verified. No TestFlight upload.\n' > release-output/ios-verification.txt
+shasum -a 256 release-output/TTC-React-1.25.3-88-candidate.ipa
+printf 'TTC React 1.25.3 (88): original TestFlight profile, signed archive and exported distribution IPA verified. No TestFlight upload.\n' > release-output/ios-verification.txt

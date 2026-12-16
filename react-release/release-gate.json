@@ -16,6 +16,8 @@
     "webSessionAndDeviceMigration": false,
     "currentBetaRetentionAndRollbackRehearsal": false,
     "liveIncrementalFeedAndReadVolumeComparison": false,
-    "persistentCoverCacheDeviceUpgrade": false
+    "persistentCoverCacheDeviceUpgrade": false,
+    "ownerAuthorizationLive": false,
+    "iosPrivacyWarningResolved": false
   }
 }

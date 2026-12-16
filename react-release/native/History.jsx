@@ -1,7 +1,7 @@
 import {userError} from "../port/userError";
 import React, { useState } from "react";
 import { View, Alert } from "react-native";
-import DatePicker from "@react-native-community/datetimepicker";
+import { DateSelection } from "./DateSelection";
 import { today } from "./model";
 import { Button, Card, Label, wrap, useApp } from "./ui";
 
@@ -15,7 +15,7 @@ export function sessionPatch(book, index, dates, now = today()) {
     return { readings };
   }
   const { started, finished } = dates;
-  if (!started && !finished) throw Error("Enter a start or finish date.");
+  if (index < 0 && !started && !finished) throw Error("Enter a start or finish date.");
   for (const d of [started, finished])
     if (
       d &&
@@ -41,7 +41,7 @@ export function sessionPatch(book, index, dates, now = today()) {
   } else readings[index] = { ...readings[index], started, finished };
   return {
     readings,
-    status: finished ? "Finished" : "Reading",
+    status: finished || book.status === "Finished" ? "Finished" : started ? "Reading" : book.status,
     ...(finished ? { tbr: false } : {}),
   };
 }
@@ -142,7 +142,8 @@ export function History({ book, existing, onApply, draft, setDraft }) {
             </View>
           ))}
           {!!picker && (
-            <DatePicker
+            <DateSelection
+              key={picker}
               maximumDate={new Date()}
               value={
                 draft[picker]

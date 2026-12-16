@@ -1,4 +1,4 @@
-name: TTC Build 090 — urgent verified web registration and sign-out
+name: TTC Build 091 — standalone approved account claim
 on:
   push:
     branches: [react-next-089]
@@ -17,10 +17,10 @@ env:
   EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
   TTC_ANDROID_APPLICATION_ID: com.thethousandthchapter.app
   TTC_PREVIOUS_ANDROID_VERSION_CODE: '125006'
-  TTC_ANDROID_VERSION_CODE: '125008'
+  TTC_ANDROID_VERSION_CODE: '125009'
   TTC_IOS_BUNDLE_ID: com.thethousandthchapter.app
   TTC_PREVIOUS_IOS_BUILD_NUMBER: '88'
-  TTC_IOS_BUILD_NUMBER: '90'
+  TTC_IOS_BUILD_NUMBER: '91'
 jobs:
   backend-gate:
     runs-on: ubuntu-latest
@@ -97,19 +97,31 @@ jobs:
       - name: Browser startup smoke test before deploying Hosting
         working-directory: react-release
         run: |
-          python3 -m http.server 8374 --directory web-dist >/tmp/ttc-web-smoke-server.log 2>&1 &
+          cat > /tmp/ttc-smoke-server.py <<'PY'
+          from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
+          class Handler(SimpleHTTPRequestHandler):
+              def __init__(self,*args,**kwargs):super().__init__(*args,directory='web-dist',**kwargs)
+              def do_GET(self):
+                  if self.path.split('?')[0] in ('/claim','/claim/'): self.path='/index.html'
+                  super().do_GET()
+          ThreadingHTTPServer(('127.0.0.1',8374),Handler).serve_forever()
+          PY
+          python3 /tmp/ttc-smoke-server.py >/tmp/ttc-web-smoke-server.log 2>&1 &
           trap 'kill $!' EXIT
           for i in {1..20}; do curl -fsS http://localhost:8374/ >/dev/null && break || sleep 1; done
           chrome=$(command -v google-chrome || command -v chromium)
           # Retain the actual sign-in gate; allow cold-browser startup and report failures.
+          passed=0
           for attempt in 1 2 3; do
             "$chrome" --headless --no-sandbox --disable-dev-shm-usage --disable-gpu --enable-logging=stderr --timeout=60000 --virtual-time-budget=45000 --dump-dom http://localhost:8374/ >/tmp/ttc-web-smoke.html 2>/tmp/ttc-web-smoke.log || true
             if grep -q 'Welcome to Your Library' /tmp/ttc-web-smoke.html && grep -q 'Sign In With Google' /tmp/ttc-web-smoke.html && grep -q 'Create Account' /tmp/ttc-web-smoke.html; then
               echo "Browser startup PASS (sign-in and provider rendered)"
-              exit 0
+              passed=1
+              break
             fi
             sleep 5
           done
+          if [ "$passed" = 0 ]; then
           echo "Actual browser did not render the expected sign-in controls."
           grep -Ei 'CONSOLE|Uncaught|TypeError|ReferenceError|SyntaxError' /tmp/ttc-web-smoke.log | tail -25 || true
           python3 - <<'PY'
@@ -125,9 +137,21 @@ jobs:
           p=Text();p.feed(open('/tmp/ttc-web-smoke.html').read());print('Rendered text:', ' | '.join(p.text)[:1200])
           PY
           exit 1
+          fi
+          for attempt in 1 2 3; do
+            "$chrome" --headless --no-sandbox --disable-dev-shm-usage --disable-gpu --enable-logging=stderr --timeout=60000 --virtual-time-budget=45000 --dump-dom http://localhost:8374/claim >/tmp/ttc-claim-smoke.html 2>/tmp/ttc-claim-smoke.log || true
+            if grep -q 'Claim Your Approved Account' /tmp/ttc-claim-smoke.html && grep -q 'Approved Email Address' /tmp/ttc-claim-smoke.html && ! grep -q 'Welcome to Your Library' /tmp/ttc-claim-smoke.html; then
+              echo "Browser claim route PASS (standalone approved-email form rendered)"
+              exit 0
+            fi
+            sleep 5
+          done
+          grep -Ei 'CONSOLE|Uncaught|TypeError|ReferenceError|SyntaxError' /tmp/ttc-claim-smoke.log | tail -25 || true
+          echo "Standalone claim page did not render the approved-email form"
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
-          name: ttc-react-090-web
+          name: ttc-react-091-web
           path: react-release/web-dist/
           if-no-files-found: error
           retention-days: 30
@@ -145,7 +169,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: ttc-react-090-web
+          name: ttc-react-091-web
           path: react-release/web-dist
       - uses: google-github-actions/auth@v2
         with:
@@ -169,13 +193,13 @@ jobs:
           site='https://thousandth-chapter-dev.web.app'
           policy=requests.get(site+'/update-policy.json',timeout=30);policy.raise_for_status()
           p=policy.json()
-          assert p.get('beta') is True and p.get('latest')=='1.25.3' and p.get('releaseBuild')=='089' and p.get('nativeBuilds')=={'android':125006,'ios':88}, 'Expected current React beta policy for this site; stopped.'
+          assert p.get('beta') is True and p.get('latest')=='1.25.3' and p.get('releaseBuild')=='090' and p.get('nativeBuilds')=={'android':125006,'ios':88}, 'Expected current React beta policy for this site; stopped.'
           html=requests.get(site+'/',timeout=30);html.raise_for_status()
-          assert 'content="1.25.3-089"' in html.text, 'Expected existing TTC React hosting; stopped.'
+          assert 'content="1.25.3-090"' in html.text, 'Expected existing TTC React hosting; stopped.'
           pathlib.Path('web-rollback-version.json').write_text(json.dumps({'site':'thousandth-chapter-dev','previousVersion':prior,'previousPolicy':p},indent=2))
           candidate=pathlib.Path('react-release/web-dist/update-policy.json')
           new=json.loads(candidate.read_text())
-          assert new.get('latest')=='1.25.3' and new.get('releaseBuild')=='090', 'Wrong web candidate'
+          assert new.get('latest')=='1.25.3' and new.get('releaseBuild')=='091', 'Wrong web candidate'
           # Native releases are not being published here. Preserve exact verified store counters.
           new['nativeBuilds']=p['nativeBuilds']
           assert new['minimumSupported']==p['minimumSupported'], 'Unexpected minimum supported version'
@@ -184,7 +208,7 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ttc-web-090-before-update
+          name: ttc-web-091-before-update
           path: web-rollback-version.json
           if-no-files-found: error
       - name: Deploy only the existing beta app hosting site
@@ -200,10 +224,11 @@ jobs:
           import requests,time
           site='https://thousandth-chapter-dev.web.app'
           for i in range(20):
-              html=requests.get(site+'/?release-check=090-'+str(i),headers={'Cache-Control':'no-cache'},timeout=25)
-              policy=requests.get(site+'/update-policy.json?release-check=090-'+str(i),timeout=25)
-              if html.ok and 'content="1.25.3-090"' in html.text and policy.ok and policy.json().get('latest')=='1.25.3' and policy.json().get('releaseBuild')=='090' and policy.json().get('nativeBuilds')=={'android':125006,'ios':88}:
-                  print('WEB RELEASE VERIFIED: 1.25.3 Build 090 live on existing Firebase app hosting.')
+              html=requests.get(site+'/?release-check=091-'+str(i),headers={'Cache-Control':'no-cache'},timeout=25)
+              claim=requests.get(site+'/claim?release-check=091-'+str(i),headers={'Cache-Control':'no-cache'},timeout=25)
+              policy=requests.get(site+'/update-policy.json?release-check=091-'+str(i),timeout=25)
+              if html.ok and claim.ok and 'content="1.25.3-091"' in claim.text and 'content="1.25.3-091"' in html.text and policy.ok and policy.json().get('latest')=='1.25.3' and policy.json().get('releaseBuild')=='091' and policy.json().get('nativeBuilds')=={'android':125006,'ios':88}:
+                  print('WEB RELEASE VERIFIED: 1.25.3 Build 091 live on existing Firebase app hosting.')
                   break
               time.sleep(5)
           else: raise RuntimeError('Hosting deployment returned but the expected web release was not yet verified.')

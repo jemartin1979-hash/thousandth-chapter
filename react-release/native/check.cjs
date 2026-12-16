@@ -184,6 +184,27 @@ const plan = transfers.externalImportPlan(
 assert.equal(plan.stats.added, 1);
 async function test() {
   {
+    const {ClaimFixture,claimRoute}=load("claimFixture.jsx");
+    assert(claimRoute("/claim"));assert(claimRoute("/claim/"));assert(!claimRoute("/"));assert(!claimRoute("/claim/other"));
+    let listener,account=null,mode="invite",claimStatus="accepted",log=[];
+    const service={observe:f=>{listener=f;f(account);return()=>{}},registration:async()=>mode,
+      create:async(email,password)=>{assert.equal(email,"approved@example.invalid");assert.equal(password,"test-only");log.push("create");account={uid:"claim-fixture",email,emailVerified:false};listener(account);return account},
+      verify:async()=>log.push("verify"),refresh:async user=>account,claim:async user=>{assert(user.emailVerified);log.push("claim");return claimStatus},
+      signIn:async()=>{},signOut:async()=>{account=null;listener(null)}};
+    let claimUI;const mount=async()=>act(async()=>{claimUI=renderer.create(React.createElement(ClaimFixture,{service}));});
+    const text=label=>claimUI.root.findAllByType("Text").some(n=>n.children.join("")===label);
+    const field=async(title,value)=>act(async()=>claimUI.root.findAllByType("TextInput").find(x=>x.props.accessibilityLabel===title).props.onChangeText(value));
+    const tap=async label=>{let node=claimUI.root.findAllByType("Text").find(n=>n.children.join("")===label);assert(node,label);while(!node.props.onPress)node=node.parent;assert(!node.props.disabled,label);await act(async()=>{await node.props.onPress()})};
+    await mount();assert(text("Claim Your Approved Account"));assert(!text("Manage")&&!text("Home"));
+    await field("Approved Email Address","approved@example.invalid");await field("New Password","test-only");await field("Confirm Password","test-only");
+    await tap("Create Account");assert.deepEqual(log,["create","verify"]);assert(text("I’ve Verified My Email"));
+    await tap("I’ve Verified My Email");assert.deepEqual(log,["create","verify"]);assert(text("Verify Your Email"));
+    account={...account,emailVerified:true};await tap("I’ve Verified My Email");assert(text("Account Claimed"));assert.deepEqual(log,["create","verify","claim"]);
+    await act(async()=>claimUI.unmount());account={uid:"unlisted",email:"unlisted@example.invalid",emailVerified:true};claimStatus="unlisted";await mount();await tap("Claim Approved Account");assert(text("Approval Not Found"));assert(!text("Account Claimed"));await act(async()=>claimUI.unmount());
+    account=null;mode="closed";await mount();assert(text("Registration is closed. You cannot create a new TTC account right now."));assert.equal(claimUI.root.findAllByType("TextInput").length,0);await act(async()=>claimUI.unmount());
+    console.log("PASS standalone claim route: exact approved email, create, verification, verified claim, denied unlisted and closed registration without library navigation");
+  }
+  {
     const {createSharingDelivery}=load("sharingDelivery.js"),calls=[];
     let account={uid:"reader",emailVerified:true,email:"self@example.invalid"};
     const deliver=createSharingDelivery({getAccount:()=>account,callable:async(name,payload)=>{calls.push({name,payload});return {data:{status:"accepted"}}}});

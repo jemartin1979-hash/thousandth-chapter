@@ -27,6 +27,7 @@ import {
   LimitedActions,
 } from "./Limited";
 import { Enrollment, StatusCard } from "./Enrollment";
+import { ClaimAccount, claimRoute } from "./ClaimAccount";
 import { Setup, setupStage } from "./Onboarding";
 import { Enlarged } from "./Photos";
 import { Recommended, SharedShelf } from "./Discovery";
@@ -653,7 +654,7 @@ export function SignedOut(props) {
     </Context.Provider>
   );
 }
-export default function App() {
+function MainApp() {
   const [font] = useFonts({
     GreatVibes: require("@expo-google-fonts/great-vibes/400Regular/GreatVibes_400Regular.ttf"),
   });
@@ -927,4 +928,23 @@ export default function App() {
       <ChristmasGreeting ready={!state.loading&&!state.error&&!state.status} signedIn={!!state.repo} font={font}/>
     </SafeAreaProvider>
   );
+}
+
+const claimService={
+ ...betaEnrollmentService,
+ observe:callback=>onAuthStateChanged(auth,callback),
+ async signIn(email,password){
+  if(!betaCandidate||!(await signInAvailable("emailPassword")))throw Error("Sign-in unavailable.");
+  await signInWithEmailAndPassword(auth,email,password);
+ }
+};
+function ClaimPage(){
+ const [font]=useFonts({GreatVibes:require("@expo-google-fonts/great-vibes/400Regular/GreatVibes_400Regular.ttf")});
+ const [deviceTheme,setDeviceTheme]=useState(null);
+ useEffect(()=>{let active=true;readDeviceTheme(liveFiles).then(v=>{if(active)setDeviceTheme(v)}).catch(()=>{if(active)setDeviceTheme({theme:"Lavender"})});return()=>{active=false}},[]);
+ const t=colors(deviceTheme||{});
+ return <SafeAreaProvider><Context.Provider value={{t,font}}><SafeAreaView style={{...fill,backgroundColor:t.paper}}><Banner/>{deviceTheme&&<ClaimAccount service={claimService}/>}</SafeAreaView></Context.Provider></SafeAreaProvider>;
+}
+export default function App(){
+ return betaCandidate&&Platform.OS==="web"&&claimRoute(globalThis.location?.pathname)?<ClaimPage/>:<MainApp/>;
 }

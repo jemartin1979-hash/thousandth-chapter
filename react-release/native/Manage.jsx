@@ -83,7 +83,7 @@ function Profile({children}) {
         </Button>
       }
     >
-      {children}<Card gap={5}><Label bold>My Profile</Label>
+      <Card gap={5}><Label bold>My Profile</Label>
         <Avatar
           profile={profile}
           lock={lock}
@@ -112,6 +112,7 @@ function Profile({children}) {
         />
         <View style={{...row,paddingVertical:5,borderTopWidth:1,borderColor:t.line}}><Label style={{...fill,fontSize:14}}>Book Recommendation Language</Label><Label bold style={{fontSize:13}}>English</Label></View>
       </Card>
+      {children}
     </Body>
   );
 }

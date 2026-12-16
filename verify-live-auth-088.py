@@ -42,6 +42,10 @@ if code==200:
     check(data.get("fields",{}).get("enabled",{}).get("booleanValue") is not True,"Maintenance is enabled; release held.")
 print("PASS maintenance is not enabled.")
 
+if sys.argv[1:] == ["--beta-deferred-authenticated-check"]:
+    print("DEFERRED by owner: authenticated owner and standard-tester end-to-end checks; not a PASS.")
+    sys.exit(0)
+
 owner=os.environ.pop("OWNER_SESSION","")
 tester=os.environ.pop("TESTER_SESSION","")
 check(owner and tester, "Live authenticated verification requires two current, existing approved user sessions; no upload attempted.")

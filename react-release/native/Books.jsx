@@ -27,7 +27,7 @@ import { History } from "./History";
 import { Rating } from "./Rating";
 import { Evidence } from "./Collection";
 import React, { useMemo, useState } from "react";
-import { View, Alert, FlatList, Pressable, Image, Text, TextInput } from "react-native";
+import { View, Alert, FlatList, Pressable, Image, Text, TextInput, useWindowDimensions } from "react-native";
 import { Picker } from "@react-native-picker/picker";
 import DatePicker from "@react-native-community/datetimepicker";
 import {
@@ -102,25 +102,38 @@ const shortcutLines = {
   "Collection Health": "Collection\nHealth",
 };
 
-function LibraryShortcut({ label, onPress }) {
+function LibraryShortcut({ label, onPress, fontSize, twoColumns }) {
   const { t } = useApp();
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label}
       onPress={onPress}
       style={({pressed})=>({
-        flex:1, minWidth:0, height:48, justifyContent:"center", paddingHorizontal:2,
+        flex:twoColumns?0:1, flexBasis:twoColumns?"48.5%":undefined, minWidth:0, minHeight:48, justifyContent:"center", paddingHorizontal:2,paddingVertical:4,
         borderRadius:9, backgroundColor:t.line, opacity:pressed?0.65:1,
       })}>
-      <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75}
-        style={{color:t.ink,fontWeight:"700",fontSize:12,lineHeight:15,
-          textAlign:"center",includeFontPadding:false}}>
-        {shortcutLines[label] || label}
-      </Text>
+      {(shortcutLines[label] || label).split("\n").map((line,i)=>
+        <Text key={i} accessible={false} numberOfLines={1}
+          style={{color:t.ink,fontWeight:"700",fontSize,
+            textAlign:"center",includeFontPadding:false}}>
+          {line}
+        </Text>
+      )}
     </Pressable>
   );
 }
 
+export function libraryShortcutLayout(width, fontScale=1) {
+  // Keep real text sizes; never ask native text layout to squeeze two lines
+  // into a fixed-height text block. Larger accessibility text gets more room.
+  const scale=Math.max(1,fontScale||1);
+  const twoColumns=(width-35)/scale<280;
+  const fontSize=twoColumns||width>=400?13:width>=355?12:11.5;
+  return {twoColumns,fontSize};
+}
+
 export function Library() {
+  const {width,fontScale}=useWindowDimensions();
+  const shortcutLayout=libraryShortcutLayout(width,fontScale);
   const {
       limited,
       data,
@@ -426,9 +439,9 @@ export function Library() {
         stickyHeaderIndices={[1]}
         ListHeaderComponent={
           !typing && !f.origin ? (
-            <View testID="library-shortcuts" style={{ ...row, gap: 5, paddingVertical: 5 }}>
+            <View testID="library-shortcuts" style={{ ...row, gap: 5, paddingVertical: 5,flexWrap:shortcutLayout.twoColumns?"wrap":"nowrap",alignItems:"stretch" }}>
               {tools.map(([label, act]) => (
-                <LibraryShortcut key={label} label={label} onPress={() => {
+                <LibraryShortcut key={label} label={label} {...shortcutLayout} onPress={() => {
                   remember({ offset: offset.current, page: p.page });
                   act();
                 }} />

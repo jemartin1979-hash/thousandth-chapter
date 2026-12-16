@@ -44,7 +44,7 @@ async function fetchConnection(account, request, signal) {
     action === "loanGet"
       ? { action, id: request.id }
       : action === "homeRow"
-        ? { action, id: request.id, kind: request.kind, all: true }
+        ? { action, id: request.id, kind: request.kind, all: true, ...(request.preview===true?{preview:true}:{}) }
         : action === "list"
           ? { action }
           : action === "view"

@@ -1429,15 +1429,24 @@ async function test() {
     for(const item of shortcuts){
       const style=item.props.style({pressed:false});
       assert.equal(style.flex,1);
-      assert.equal(style.height,48);
-      const label=item.findByType("Text");
-      assert.equal(label.props.numberOfLines,2);
-      assert(label.props.adjustsFontSizeToFit);
-      const lines=label.children.join("").split("\n");
-      assert.equal(lines.length,2);
-      assert.equal(lines.join(" "),item.props.accessibilityLabel);
+      assert.equal(style.minHeight,48);
+      assert.equal(style.height,undefined);
+      const labels=item.findAllByType("Text");
+      assert.equal(labels.length,2);
+      for(const label of labels){
+        assert.equal(label.props.numberOfLines,1);
+        assert(!label.props.adjustsFontSizeToFit);
+        assert.equal(label.props.style.fontSize,12);
+        assert.equal(label.props.style.textAlign,"center");
+      }
+      assert.equal(labels.map(label=>label.children.join("").trim()).join(" "),item.props.accessibilityLabel);
     }
-    console.log("PASS Library four equal 48-point buttons with centered two-line labels and font fitting");
+    const {libraryShortcutLayout}=load("Books.jsx");
+    assert.deepEqual(libraryShortcutLayout(320,1),{twoColumns:false,fontSize:11.5});
+    assert.deepEqual(libraryShortcutLayout(390,1),{twoColumns:false,fontSize:12});
+    assert.deepEqual(libraryShortcutLayout(430,1),{twoColumns:false,fontSize:13});
+    assert.deepEqual(libraryShortcutLayout(390,1.5),{twoColumns:true,fontSize:13});
+    console.log("PASS Library four equal compact buttons with two readable lines, no native shrinking and accessibility reflow");
     assert(button("Borrowing & Lending")&&button("Wishlist Matches")&&button("Collection Health"));
     await tap("Collection Health");
     assert(button("Field Review & Book Covers") && button("Collection Score"));
@@ -1845,9 +1854,12 @@ async function test() {
         stub.AppState.currentState="active";
         global.fetch=async(url,opts)=>{
           if(!url.includes("libraryProfileConnections")) return okJSON({result:{}});
-          const {action}=JSON.parse(opts.body).data;
+          const payload=JSON.parse(opts.body).data;
+          const {action}=payload;
           calls.push(action);
           if(action==="list") return okJSON({result:{connections:[{id,direction:"incoming",status:"accepted",collections:["recent"],libraryName:"Friend"}]}});
+          assert.equal(payload.preview,true);
+          assert.equal(payload.all,true);
           return new Promise(done=>{release=()=>done(okJSON({result:{books:[{id:"x",added:"2026-01-01",title:"Visit"}]}}))});
         };
         try {

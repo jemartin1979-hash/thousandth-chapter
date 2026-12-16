@@ -354,6 +354,7 @@ export function useSharedRows(data, account) {
             action: "homeRow",
             id: source,
             kind,
+            preview:true,
           },
           signal,
         ).catch(() => null);

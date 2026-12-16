@@ -59,10 +59,16 @@ export async function access(user, beta = betaCandidate, bookFeed = false) {
       body: JSON.stringify({ data: beta&&bookFeed?{bookSync:1}:{} }),
     },
   );
-  if (!response.ok)
+  if (!response.ok){
+    let detail;try{detail=(await response.json()).error?.details}catch{}
+    if(detail?.maintenance===true){
+      const message=typeof detail.message==="string"&&detail.message.trim()?detail.message.slice(0,500):"Access is temporarily blocked for database maintenance. Please try again later.";
+      const error=Error(message);error.status="maintenance";error.maintenanceMessage=message;throw error;
+    }
     throw Error(
       "Couldn't confirm your subscription. Please reconnect and retry.",
     );
+  }
   const { result } = await response.json();
   if (mobileMode(result) === "locked")
     stop("unavailable", "Reconnect to verify your mobile plan.");

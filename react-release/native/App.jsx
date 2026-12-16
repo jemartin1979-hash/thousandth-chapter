@@ -28,7 +28,9 @@ import { Setup, setupStage } from "./Onboarding";
 import { Enlarged } from "./Photos";
 import { Recommended, SharedShelf } from "./Discovery";
 import { afterSave } from "./batch";
-import { matchesOwnerEmail } from "./owner";
+import { matchesOwnerEmail,isBetaOwner } from "./owner";
+import {watchMaintenance} from "./maintenance";
+import {MaintenanceScreen} from "./Maintenance";
 import {betaCandidate} from "./releaseChannel";
 import {liveServices} from "./liveServices";
 import {liveFiles} from "./liveStorage";
@@ -638,10 +640,11 @@ export default function App() {
     let generation = 0,
       opened,
       pendingImport,
-      timer;
+      timer, maintenanceOff, appStateOff;
     const clear = () => {
       generation++;
       clearInterval(timer);
+      maintenanceOff?.();maintenanceOff=null;appStateOff?.remove();appStateOff=null;
       pendingImport?.abort();
       pendingImport = null;
       opened?.close();
@@ -650,6 +653,13 @@ export default function App() {
     const off = onAuthStateChanged(auth, async (account) => {
       clear();
       const epoch = generation;
+      const startMaintenanceWatch=()=>{
+        if(epoch!==generation||!betaCandidate||!account||isBetaOwner(account)||maintenanceOff||!auth.app)return;
+        try{maintenanceOff=watchMaintenance(auth,status=>{
+          if(epoch!==generation||auth.currentUser!==account||!status.enabled)return;
+          clear();pageReads.invalidate(account);set({account,status:"maintenance",maintenanceMessage:status.message});
+        },()=>{maintenanceOff=null;});}catch{}
+      };
       if (!account) {
         set({});
         return;
@@ -664,6 +674,13 @@ export default function App() {
           if (epoch !== generation || auth.currentUser !== account) return;
         }
         const plan = await access(account,betaCandidate,betaCandidate);
+        if(epoch===generation&&betaCandidate&&!isBetaOwner(account)){
+          if(AppState.currentState==="active"||Platform.OS==="web")startMaintenanceWatch();
+          appStateOff=AppState.addEventListener("change",state=>{
+            if(state==="active")startMaintenanceWatch();
+            else{maintenanceOff?.();maintenanceOff=null;}
+          });
+        }
         if (epoch !== generation) return;
         const mode = mobileMode(plan);
         const controller = new AbortController();
@@ -677,6 +694,8 @@ export default function App() {
           legacy=await preserveLegacyDevice(liveFiles,account.uid,prior,migrationGuard);
         }
         const checkAccess=async(purpose)=>{
+          migrationGuard();
+          if(purpose!=="refresh"&&entitled(activePlan)&&Date.now()>=lastAccessCheck&&Date.now()-lastAccessCheck<90000){count("account.saveLeaseHits");return;}
           const next=await access(account,true,purpose==="refresh");
           if(epoch!==generation||auth.currentUser!==account||!entitled(next))throw Error("Premium access ended. Reopen your library.");
           activePlan=next;lastAccessCheck=Date.now();if(purpose==="refresh")bookGrant=next.bookSync||null;
@@ -760,6 +779,7 @@ export default function App() {
           set({
             error: userError(e),
             status: e.status,
+            maintenanceMessage:e.maintenanceMessage,
             recovery: e.recovery,
             account,
           });
@@ -797,6 +817,8 @@ export default function App() {
                   <Button tone="soft" onPress={state.cancel}>Cancel Import</Button>
                 )}
               </View>
+            ) : state.status==="maintenance" ? (
+              <MaintenanceScreen message={state.maintenanceMessage} check={()=>retry(n=>n+1)} logout={logout}/>
             ) : state.status ? (
               <Body>
                 <StatusCard

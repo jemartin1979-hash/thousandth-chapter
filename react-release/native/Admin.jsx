@@ -1,3 +1,5 @@
+import {MaintenanceControl} from "./Maintenance";
+import {betaCandidate} from "./releaseChannel";
 import {pageReads} from "../port/readCache";
 import {usePageScroll,pageScrollKey} from "./pageScroll";
 import {userError} from "../port/userError";
@@ -16,7 +18,7 @@ const sections = {
   "Feature Availability": "getFeatureAvailability",
   "TTC Catalog": "catalog",
 };
-export const adminSections=Object.keys(sections);
+export const adminSections=[...Object.keys(sections),...(betaCandidate?["Database Maintenance"]:[])];
 export async function readAdmin(account, section, after = "", fresh=false) {
   if (!isBetaOwner(account) || !Object.hasOwn(sections, section))
     throw Error("Owner access required.");
@@ -79,6 +81,9 @@ function DraftMark({value}){
 }
 const flagNames={emailPassword:"Email / Password",google:"Google",apple:"Apple",pushNotifications:"Push Notifications"};
 export function Admin({section="App Access"}) {
+ return section==="Database Maintenance"?<MaintenanceControl/>:<AdminSection section={section}/>;
+}
+function AdminSection({section}) {
   const { account, data, save, t, busy, route, remember, scrollPositions } = useApp();
   const [after, cursor] = useState(route.adminAfter||""),
     [result, show] = useState(null),

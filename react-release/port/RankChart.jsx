@@ -1,9 +1,10 @@
 import React from "react";
+import {pillStyle,pillText} from "./actionStyle";
 import { View, Text, Pressable, Modal, useWindowDimensions } from "react-native";
 export function LightPill({t,children,onPress,label,selected,disabled}){
  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={selected==null?undefined:{selected}} onPress={onPress} disabled={disabled}
- style={{minHeight:32,justifyContent:"center",paddingHorizontal:10,borderRadius:18,backgroundColor:t.action??t.green+"20",opacity:disabled?.5:1}}>
- <Text numberOfLines={1} style={{fontSize:12,fontWeight:"700",color:t.actionInk??t.ink}}>{children}</Text></Pressable>;
+ hitSlop={6} style={({pressed})=>pillStyle(t,{selected,disabled,pressed})}>
+ <Text style={pillText(t)}>{children}</Text></Pressable>;
 }
 // Compare each horizontal ranking with its strongest entry, using the
 // unrounded measure that determined the ranking. The percentage label

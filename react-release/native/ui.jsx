@@ -1,3 +1,4 @@
+import {actionColors,pillStyle,pillText} from "../port/actionStyle";
 import {usePageScroll,pageScrollKey} from "./pageScroll";
 import {SymbolIcon} from "./Symbols";
 import {useCachedCover} from "./persistentCovers";
@@ -151,21 +152,14 @@ const actionGlyphs={
 };
 export function Button({children,onPress,disabled,tone,small,compact,accessibilityLabel,icon,selected,testID}) {
   const {t}=useApp();
-  const tight=compact||small,height=tight?26:30;
-  const fg=tone==="mutedDanger"?t.negative:tone==="plain"?t.ink:tone==="soft"?t.secondaryInk:tone==="save"||tone==="danger"?"#ffffff":t.actionInk;
-  const bg=tone==="save"?"#246b48":tone==="danger"?"#a62a39":tone==="mutedDanger"?t.negative+"15":tone==="plain"?"transparent":tone==="soft"?t.secondary:t.action;
+  const {fg}=actionColors(t,tone,selected);
   return <Pressable testID={testID}
     accessibilityRole="button" accessibilityLabel={accessibilityLabel}
     accessibilityState={{disabled:!!disabled,...(selected!==undefined?{selected}:null)}}
     disabled={disabled} onPress={onPress}
-    style={({pressed})=>({
-      minHeight:height,borderRadius:height/2,justifyContent:"center",alignItems:"center",
-      flexDirection:icon?"row":"column",gap:icon?3:0,paddingHorizontal:compact?6:tight?8:10,paddingVertical:2,
-      backgroundColor:bg,opacity:disabled?.45:pressed?.65:1
-    })}>
+    hitSlop={6} style={({pressed})=>pillStyle(t,{tone,selected,disabled,pressed,icon})}>
     {!!actionGlyphs[icon]&&<SvgXml width={13} height={13} xml={'<svg viewBox="0 0 24 24" fill="none" stroke="'+fg+'" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+actionGlyphs[icon]+'"/></svg>'}/>}
-    <Text numberOfLines={compact?1:undefined} adjustsFontSizeToFit={!!compact} minimumFontScale={0.8}
-      style={{color:fg,fontSize:compact?11:tight?12:14,fontWeight:"600",textAlign:"center",flexShrink:1}}>{children}</Text>
+    <Text style={pillText(t,tone)}>{children}</Text>
   </Pressable>;
 }
 export function Card({ title, children, gap=9, compact=false }) {

@@ -1,3 +1,4 @@
+import {pillStyle,pillText} from "../port/actionStyle";
 import {usePageScroll,pageScrollKey} from "./pageScroll";
 import {userError} from "../port/userError";
 import {ISBNField} from "./ISBNLine";
@@ -322,10 +323,10 @@ export function Add() {
    {busy&&<View style={{flexDirection:"row",alignItems:"center",gap:7}}><ActivityIndicator size="small" color={t.accentInk}/><Label style={{flex:1,fontSize:12}}>Searching for book…</Label><Pressable accessibilityRole="button" onPress={cancel} style={{padding:7}}><Label bold style={{fontSize:12}}>Cancel Search</Label></Pressable></View>}
    <View style={{flexDirection:"row",gap:6}}>
     <Pressable accessibilityRole="button" accessibilityLabel="Enter Book Manually" disabled={busy} onPress={()=>edit(mode==="isbn"?{isbn:text}:mode==="asin"?{asin:text}:mode==="author"?{author:text}:{title:text},route.scanned===true&&mode==="isbn")}
-      style={{flex:1,minHeight:30,borderRadius:15,backgroundColor:t.secondary,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:4}}>
-      <Glyph name="manual" color={t.ink} size={17}/><Text numberOfLines={1} adjustsFontSizeToFit style={{fontSize:12,color:t.ink,fontWeight:"600"}}>Manual Entry</Text></Pressable>
-    {!limited&&<Pressable accessibilityRole="button" accessibilityLabel="Add Series / Boxed Set" onPress={()=>open("Series / Boxed Set")} style={{flex:1,minHeight:30,borderRadius:15,backgroundColor:t.secondary,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:4}}>
-      <Glyph name="series" color={t.ink} size={17}/><Text numberOfLines={1} adjustsFontSizeToFit style={{fontSize:12,color:t.ink,fontWeight:"600"}}>Series / Boxed Set</Text></Pressable>}
+      hitSlop={6} style={({pressed})=>({...pillStyle(t,{icon:true,pressed,disabled:busy}),flex:1,minWidth:0})}>
+      <Glyph name="manual" color={t.actionInk} size={15}/><Text style={pillText(t)}>Manual Entry</Text></Pressable>
+    {!limited&&<Pressable accessibilityRole="button" accessibilityLabel="Add Series / Boxed Set" onPress={()=>open("Series / Boxed Set")} hitSlop={6} style={({pressed})=>({...pillStyle(t,{icon:true,pressed}),flex:1,minWidth:0})}>
+      <Glyph name="series" color={t.actionInk} size={15}/><Text style={pillText(t)}>Series / Boxed Set</Text></Pressable>}
    </View>
   </View>;
   return <View style={{flex:1,padding:7,gap:6}}>

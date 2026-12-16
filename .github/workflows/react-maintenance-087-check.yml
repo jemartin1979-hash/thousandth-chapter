@@ -1,0 +1,49 @@
+name: TTC 087 maintenance and cache candidate — regression only
+on:
+  push:
+    branches: [react-maintenance-087]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ttc-react-maintenance-087
+  cancel-in-progress: false
+defaults:
+  run:
+    working-directory: react-release
+env:
+  CI: '1'
+  NODE_ENV: production
+  EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
+  TTC_ANDROID_APPLICATION_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_ANDROID_VERSION_CODE: '125003'
+  TTC_ANDROID_VERSION_CODE: '125004'
+  TTC_IOS_BUNDLE_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_IOS_BUILD_NUMBER: '84'
+  TTC_IOS_BUILD_NUMBER: '85'
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --legacy-peer-deps --include=dev
+      - name: Verify source and runtime regression suite in isolated review test mode
+        env:
+          EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+          NODE_ENV: test
+          TTC_ANDROID_APPLICATION_ID: ''
+          TTC_ANDROID_VERSION_CODE: ''
+          TTC_PREVIOUS_ANDROID_VERSION_CODE: ''
+          TTC_IOS_BUNDLE_ID: ''
+          TTC_IOS_BUILD_NUMBER: ''
+          TTC_PREVIOUS_IOS_BUILD_NUMBER: ''
+          EXPO_PUBLIC_TTC_GOOGLE_IOS_ID: ''
+          TZ: Pacific/Honolulu
+        run: npm test
+      - name: Verify web compilation — no Hosting deployment
+        env:
+          TTC_RELEASE_PLATFORM: web
+        run: npx expo export --platform web --max-workers 2 --output-dir web-candidate

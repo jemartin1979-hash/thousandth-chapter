@@ -19,3 +19,9 @@
 
 - Corrected the iOS Fabric ScrollView behavior: nonanimated programmatic scrollTo dispatches momentum-end, which previously reset the resume deadline on every animation frame. Only a genuine momentum-begin/end pair can finish user deceleration; touch, drag and deceleration are independently tracked.
 - The real Shelf component regression test simulates iOS scroll-end events on every frame and confirms both shelves continue to glide, align on resume after the timeout or an outside tap, honor Reduce Motion and stop in background. Android behavior is unchanged. Full local suite: 164 PASS lines (exit 0). Physical iOS test remains pending.
+
+## Christmas Day greeting
+
+- Original full-screen evergreen, gold and burgundy book-tree Christmas greeting with The Thousandth Chapter branding, a rounded Continue action, accessible dismiss/Android Back, safe-area layout, and scrolling on small devices. Presents once each December 25 in the device's local calendar, whether signed out or with a prepared library (not during loading or access errors).
+- Persist the year-specific claim locally before presenting. Local storage access occurs only on Christmas Day, no Firebase calls or shared user data. Reopen and remount cannot repeat the greeting while its storage is retained; a separate device/browser or cleared storage has its own marker. No background notification or network activity.
+- Full regression suite: 165 PASS lines, exit 0; new holiday tests cover local midnight/foreground, one-time claim, concurrent claims, next year, unavailable storage, dismissal and reopening. Physical-device rendering and actual release delivery remain pending.

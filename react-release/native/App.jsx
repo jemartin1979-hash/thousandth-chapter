@@ -1,3 +1,4 @@
+import ChristmasGreeting from "./ChristmasGreeting";
 import {markReached} from "./milestones";
 import {SymbolIcon} from "./Symbols";
 import {verifiedEditions} from "./editionCache";
@@ -831,6 +832,7 @@ export default function App() {
           </SafeAreaView>
         </Context.Provider>
       )}
+      <ChristmasGreeting ready={!state.loading&&!state.error&&!state.status} signedIn={!!state.repo} font={font}/>
     </SafeAreaProvider>
   );
 }

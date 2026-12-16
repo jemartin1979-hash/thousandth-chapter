@@ -59,15 +59,20 @@ import plistlib,sys
 app=Path(sys.argv[1])
 info=plistlib.loads((app/"Info.plist").read_bytes())
 assert info["CFBundleIdentifier"]=="com.thethousandthchapter.app"
-assert info["CFBundleVersion"]=="81"
+assert info["CFBundleVersion"]=="83"
 assert info["CFBundleShortVersionString"]=="1.25.0"
 assert info["ITSAppUsesNonExemptEncryption"] is False
+assert info["UIApplicationSceneManifest"]["UISceneConfigurations"]["UIWindowSceneSessionRoleApplication"][0]["UISceneDelegateClassName"]=="TTCSceneDelegate"
+assert info["UIApplicationSceneManifest"]["UIApplicationSupportsMultipleScenes"] is False
 e=plistlib.load(open(sys.argv[2],"rb"))
 assert e["aps-environment"]=="production" and "Default" in e["com.apple.developer.applesignin"]
 assert (app/"main.jsbundle").read_bytes()[:8]==bytes.fromhex("c61fbc03c103191f")
 assert list(app.rglob("*.xcprivacy"))
 print("PASS signed iOS beta application identity, entitlements, version, privacy and embedded Hermes bundle")
 PY
+otool -ov "$app/TheThousandthChapter" | grep -F TTCSceneDelegate > "$WORK/scene-symbols.txt"
+test -s "$WORK/scene-symbols.txt"
+echo "PASS signed native TTCSceneDelegate Objective-C runtime metadata"
 mkdir -p release-output
 # Export the already verified archive as an App Store Connect distribution IPA.
 # This does not upload to App Store Connect and does not change tester availability.
@@ -83,19 +88,20 @@ xcodebuild -exportArchive -archivePath "$WORK/TTC.xcarchive" -exportOptionsPlist
 find "$WORK/exported" -maxdepth 1 -type f -name '*.ipa' -print
 ipa="$(find "$WORK/exported" -maxdepth 1 -type f -name '*.ipa' -print -quit)"
 test -n "$ipa"
-cp "$ipa" release-output/TTC-React-1.25.0-81-candidate.ipa
+cp "$ipa" release-output/TTC-React-1.25.0-83-candidate.ipa
 python3 - <<'PYTHON'
 from pathlib import Path
 import zipfile,plistlib
-p=Path('release-output/TTC-React-1.25.0-81-candidate.ipa')
+p=Path('release-output/TTC-React-1.25.0-83-candidate.ipa')
 with zipfile.ZipFile(p) as z:
     assert z.testzip() is None
     names=[n for n in z.namelist() if n.startswith('Payload/') and n.count('/')==2 and n.endswith('.app/Info.plist')]
     assert len(names)==1
     info=plistlib.loads(z.read(names[0]))
     assert info['CFBundleIdentifier']=='com.thethousandthchapter.app'
-    assert info['CFBundleShortVersionString']=='1.25.0' and info['CFBundleVersion']=='81'
+    assert info['CFBundleShortVersionString']=='1.25.0' and info['CFBundleVersion']=='83'
+    assert info['UIApplicationSceneManifest']['UISceneConfigurations']['UIWindowSceneSessionRoleApplication'][0]['UISceneDelegateClassName']=='TTCSceneDelegate'
 print('PASS exported App Store Connect IPA identity and version')
 PYTHON
-shasum -a 256 release-output/TTC-React-1.25.0-81-candidate.ipa
-printf 'TTC React 1.25.0 (81): original TestFlight profile, signed archive and exported distribution IPA verified. No TestFlight upload.\n' > release-output/ios-verification.txt
+shasum -a 256 release-output/TTC-React-1.25.0-83-candidate.ipa
+printf 'TTC React 1.25.0 (83): original TestFlight profile, signed archive and exported distribution IPA verified. No TestFlight upload.\n' > release-output/ios-verification.txt

@@ -161,7 +161,7 @@ export function Button({children,onPress,disabled,tone,small,compact,accessibili
     accessibilityRole="button" accessibilityLabel={accessibilityLabel}
     accessibilityState={{disabled:!!disabled,...(selected!==undefined?{selected}:null)}}
     disabled={disabled} onPress={onPress}
-    hitSlop={6} style={({pressed})=>({...pillStyle(t,{tone,selected,disabled,pressed,icon}),...(tight?{paddingHorizontal:4,gap:2}:null)})}>
+    hitSlop={6} style={({pressed})=>({...pillStyle(t,{tone,selected,disabled,pressed,icon}),...(tight?{paddingHorizontal:2,gap:1}:null)})}>
     {!!actionGlyphs[icon]&&<SvgXml width={13} height={13} xml={'<svg viewBox="0 0 24 24" fill="none" stroke="'+fg+'" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+actionGlyphs[icon]+'"/></svg>'}/>}
     <Text numberOfLines={tight?1:undefined} adjustsFontSizeToFit={tight} minimumFontScale={tight?.9:undefined} style={pillText(t,tone)}>{children}</Text>
   </Pressable>;

@@ -83,7 +83,7 @@ export function Connections(){
       {incoming&&r.status==="accepted"&&<>{!r.canOpen&&<Label style={{fontSize:12}}>Access not yet granted.</Label>}{email&&!rows.some(c=>c.direction==="outgoing"&&["pending","accepted","paused"].includes(c.status)&&c.recipientEmail?.toLowerCase()===email.toLowerCase())&&<Mini onPress={()=>create(email)}>Share My Library Back</Mini>}<Mini onPress={()=>confirm("Remove this connection?",()=>change(r,"leave"))}>Remove Connection</Mini></>}
       {!incoming&&pending&&!r.local&&<Mini disabled={r.resend} onPress={()=>change(r,"resend")}>Resend Email</Mini>}
       {!incoming&&!active&&<Mini onPress={()=>confirm("Remove this invitation?",()=>change(r,"remove"))}>Remove Invitation</Mini>}
-      {!incoming&&active&&modes.map(m=><View key={m} style={{flexGrow:1,flexShrink:0}}><Mini tight disabled={r.status==="paused"&&m!=="Access"} onPress={()=>begin(r,m)}>{m}</Mini></View>)}
+      {!incoming&&active&&modes.map(m=><View key={m} style={{flexGrow:1,flexShrink:1,minWidth:0}}><Mini tight disabled={r.status==="paused"&&m!=="Access"} onPress={()=>begin(r,m)}>{m}</Mini></View>)}
      </View>}
      {local&&<View style={{alignItems:"flex-end"}}><Mini onPress={()=>save(d=>delete d.connectionDrafts[r.key])}>Undo Draft</Mini></View>}
     </View>

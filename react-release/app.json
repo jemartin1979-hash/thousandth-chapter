@@ -6,7 +6,10 @@
     "ios": {
       "bundleIdentifier": "com.saltforkdigital.ttc.migration",
       "supportsTablet": true,
-      "buildNumber": "87"
+      "buildNumber": "87",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "The Thousandth Chapter does not need your location to scan ISBNs or photograph book covers. You can decline location access."
+      }
     },
     "android": {
       "versionCode": 87,
@@ -48,7 +51,8 @@
           "cameraPermissionText": "Scan ISBN barcodes and photograph book covers.",
           "enableMicrophonePermission": false
         }
-      ]
+      ],
+      "./native/noCameraLocation.cjs"
     ],
     "icon": "./native/icon.png"
   }

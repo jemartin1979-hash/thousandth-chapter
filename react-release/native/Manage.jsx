@@ -196,7 +196,7 @@ function Health() {
   {selected&&<Modal visible transparent onRequestClose={close}><View style={{flex:1,backgroundColor:"#23193566",padding:10,justifyContent:"center"}}><ScrollView style={{maxHeight:"75%",flexGrow:0}}><Card gap={4} title={selected.l+" · "+selected.missing.length+" Books"}><Button small tone="soft" onPress={close}>Close List</Button>{pager}{!rows.length&&<Label>No matching records need attention.</Label>}{rows.map(b=><BookRow small compact key={b.id} book={b} action={()=>{close();open("Edit Book",{id:b.id})}}/>)}{rows.length>10&&pager}</Card></ScrollView></View></Modal>}
   <Card gap={3}>
    <View style={row}><Label bold style={{...fill,fontSize:18}}>Field Review</Label><Button small tone="soft" onPress={()=>issue("review")}>Review Books ({consolidated.length})</Button></View>
-   <View style={{...row,paddingVertical:2}}><Label bold style={fill}>Field</Label><Label bold style={{width:66,fontSize:11,textAlign:"center"}}>Applicable</Label><Label bold style={{width:53,fontSize:11,textAlign:"center"}}>Missing</Label></View>
+   <View style={{...row,paddingVertical:2}}><Label bold style={fill}>Field</Label><Label bold style={{width:66,fontSize:11,textAlign:"center"}}>Applicable</Label><Label bold style={{width:68,fontSize:11,textAlign:"center"}}>Missing</Label></View>
    {groups.map(g=>{
     const visible=g.fields.filter(f=>(f.total||f.undetermined)&&(!healthHide||f.missing.length));
     if(!visible.length)return null;

@@ -1905,7 +1905,7 @@ async function test() {
       for(const key of ["physical","read","tbr"]){
         const tile=ui.root.findByProps({testID:"home-item-tile:"+key});
         const svg=artwork.find(([name])=>name===rules.homeTileLabels[key])[2].svg;
-        assert.equal(tile.findByType("Svg").props.xml,svg.replaceAll("currentColor",rules.themes.Lavender[0]));
+        assert.equal(tile.findByType("Svg").props.xml,svg.replaceAll("currentColor",load("ui.jsx").colors({theme:"Lavender"}).accentInk));
       }
       const tabIcons=ui.root.findAllByType("Pressable").filter(n=>n.props.accessibilityRole==="tab");
       assert.equal(tabIcons.length,5);
@@ -1917,7 +1917,7 @@ async function test() {
         assert(day.props.style.minHeight>=44);
         assert(day.findAllByType("View").some(n=>n.props.style?.width===18&&n.props.style?.height===18));
       }
-      assert(tile.findByType("Svg").props.xml.includes(rules.themes.Lavender[0]));
+      assert(tile.findByType("Svg").props.xml.includes(load("ui.jsx").colors({theme:"Lavender"}).accentInk));
       assert(tile.findAllByType("Text").every(x=>[x.props.style].flat().some(style=>style?.color===rules.themes.Lavender[3])));
       assert(button("Show Now"));
       await tap("Show Now");

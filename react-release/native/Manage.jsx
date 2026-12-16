@@ -1,3 +1,4 @@
+import {ScanSearchField} from "./ui";
 import {SectionSelector,SectionDropdown,sectionOptionStyle} from "./SectionNavigation";
 import {AppearanceLayout} from "./AppearanceLayout";
 import {ScoreRing,IssueCount} from "./HealthIndicators";
@@ -243,7 +244,7 @@ function Insurance() {
   </Card>
   <Card gap={5}>
    <View style={row}><Label bold style={fill}>Review Inventory</Label>{!!missingQuotes.length&&<Button small tone="soft" onPress={()=>show("quotes")}>Review Estimates</Button>}</View>
-   <Field title="Search by Title, Author or ISBN" value={query} set={v=>remember({insuranceQuery:v,insurancePage:1})} placeholder="Title, author or ISBN" style={{color:t.ink,borderWidth:1,borderColor:t.border,borderRadius:8,minHeight:36,paddingHorizontal:9,fontSize:14}}/>
+   <ScanSearchField title="Search by Title, Author or ISBN" value={query} set={v=>remember({insuranceQuery:v,insurancePage:1})} placeholder="Title, author or ISBN" style={{color:t.ink,borderWidth:1,borderColor:t.border,borderRadius:8,minHeight:36,paddingHorizontal:9,fontSize:14}}/>
    <Pressable accessibilityRole="button" accessibilityLabel="Inventory filter" onPress={()=>show("filter")} style={{...row,paddingHorizontal:8,minHeight:36,borderRadius:7,backgroundColor:t.line}}><Label bold style={{...fill,fontSize:13}}>{options.find(x=>x.id===scope)?.name}</Label><Label bold>⌄</Label></Pressable>
    <View style={{...row,justifyContent:"space-between"}}><Label style={{...fill,fontSize:12}}>{matches.length} Books · Page {page} Of {pages}</Label><Button small tone="soft" accessibilityLabel="Previous" disabled={page<=1} onPress={()=>remember({insurancePage:page-1})}>‹</Button><Button small tone="soft" accessibilityLabel="Next" disabled={page>=pages} onPress={()=>remember({insurancePage:page+1})}>›</Button></View>
    {!matches.length&&<Label>No books match this view.</Label>}

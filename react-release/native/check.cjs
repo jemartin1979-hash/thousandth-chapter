@@ -2969,7 +2969,7 @@ async function test() {
   const asinLine=()=>ui.root.findByProps({testID:"asin-line"});
   const originalASIN=asinLine().findByType("TextInput").props.value;
   await enter("ASIN","B012345678");
-  assert(button("Valid ASIN format"));
+  assert.equal(asinLine().findByProps({testID:"asin-status"}).props.accessibilityLabel,"Valid ASIN format");
   assert.equal(asinLine().findByProps({testID:"asin-mark"}).children.join(""),"✓");
   await act(async()=>asinLine().findByType("TextInput").props.onFocus());
   await enter("ASIN","B01");

@@ -4,6 +4,7 @@ import {SectionSelector,SectionDropdown,sectionOptionStyle} from "./SectionNavig
 import {discoveryCopy,hasBookCover} from "./rules";
 import { loanPage, mergeLoanPage } from "./loanPages";
 import { SharedActions } from "./SharedActions";
+import {ScanSearchField} from "./ui";
 import React, { useEffect, useState } from "react";
 import { View, Pressable } from "react-native";
 import { Label, Toggle, Button, Field, Card, useApp } from "./ui";
@@ -134,7 +135,7 @@ export function Shared() {
             </Button>
           </>
         )}
-        <Field title="Search Shared Books" value={q} set={search} />
+        <ScanSearchField title="Search Shared Books" value={q} set={search} />
         {!!error && (
           <>
             <Label>{error}</Label>

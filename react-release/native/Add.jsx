@@ -1,3 +1,4 @@
+import {ScanSearchField} from "./ui";
 import {pillStyle,pillText} from "../port/actionStyle";
 import {usePageScroll,pageScrollKey} from "./pageScroll";
 import {userError} from "../port/userError";
@@ -572,7 +573,7 @@ export function SetEditor() {
           >
             Add Member
           </Button>
-          <Field title="Find A Book" value={q} set={type} />
+          <ScanSearchField title="Find A Book" value={q} set={type} />
           {!!q.trim() && (
             <>
               <Button onPress={() => add({ title: q.trim() })}>

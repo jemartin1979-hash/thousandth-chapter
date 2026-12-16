@@ -1,7 +1,7 @@
 import {userError} from "../port/userError";
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { View, AppState } from "react-native";
-import { Label, Field, Card, Button, BookRow, Body, useApp } from "./ui";
+import { Label, ScanSearchField, Card, Button, BookRow, Body, useApp } from "./ui";
 import {
   matchingReference,
   sameMatchingReference,
@@ -125,8 +125,9 @@ export function Match() {
         })}
       </Card>
       <Card title="Book Matching">
-        <Field
+        <ScanSearchField
           title="Search Title, Author Or ISBN"
+          onScan={isbn=>{search(isbn);more(40);update([]);lookup(isbn)}}
           value={q}
           editable={!checking}
           returnKeyType="search"

@@ -377,13 +377,9 @@ function GroupEdit({ group }) {
             placeholder={limited ? "Title or author" : "Title, author or ISBN"}
             value={query}
             set={search}
+            scanAction={!limited?()=>scan(true):undefined}
           />
         </View>
-        {!limited && (
-          <Button small onPress={() => scan(true)}>
-            Scan ISBN
-          </Button>
-        )}
       </View>
       <FlatList {...pageScroll.props}
         data={rows}

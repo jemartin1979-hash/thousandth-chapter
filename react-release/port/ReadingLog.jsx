@@ -1,3 +1,4 @@
+import {Glyph} from "./camera/Controls";
 import ISBNScanner from "./camera/ISBNScanner";
 import React, { useState, useRef } from "react";
 import {
@@ -255,18 +256,16 @@ export default function ReadingLog({
   else if (f.step === "search") {
     body = (
       <>
-        <View style={{...row,flexWrap:"nowrap"}}>
+        <View style={{...row,flexWrap:"nowrap",...field,paddingHorizontal:0,paddingVertical:0}}>
           <TextInput
             accessibilityLabel="Search my books"
             placeholder="Title, author or ISBN"
             placeholderTextColor={theme.ink+"99"}
-            style={{ ...field, flex: 1 }}
+            style={{ ...field, borderWidth:0, flex: 1, minWidth:0 }}
             value={f.query}
             onChangeText={f.setQuery}
           />
-          {button("Scan ISBN", () =>
-            session.scan ? session.scan(f.setQuery) : scan(true),
-          )}
+          <Pressable accessibilityRole="button" accessibilityLabel="Scan ISBN" onPress={()=>session.scan?session.scan(f.setQuery):scan(true)} style={{width:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Glyph name="scan" color={theme.accentInk||theme.ink}/></Pressable>
         </View>
         {f.matches.map((x) => (
           <Pressable key={x.id} accessibilityRole="button" accessibilityLabel={[x.title,x.author].filter(Boolean).join(" · ")} disabled={busy} onPress={()=>invoke(()=>f.pick(x))}

@@ -90,16 +90,12 @@ export function ShelfFinder({ list }) {
             placeholder={limited ? "Title or author" : "Title, author or ISBN"}
             value={find}
             set={(find) => remember({ find })}
+            scanAction={!limited?()=>scanner(true):undefined}
           />
         </View>
         {!!find && (
           <Button small tone="soft" onPress={() => remember({ find: "" })}>
             Clear
-          </Button>
-        )}
-        {!limited && (
-          <Button small onPress={() => scanner(true)}>
-            Scan ISBN
           </Button>
         )}
       </View>

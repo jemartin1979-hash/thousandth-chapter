@@ -1,3 +1,5 @@
+import {Glyph} from "../port/camera/Controls";
+import ISBNScanner from "../port/camera/ISBNScanner";
 import {actionColors,pillStyle,pillText} from "../port/actionStyle";
 import {usePageScroll,pageScrollKey} from "./pageScroll";
 import {SymbolIcon} from "./Symbols";
@@ -18,6 +20,8 @@ import {
   Switch,
   useWindowDimensions,
   Platform,
+  Modal,
+  Keyboard,
 } from "react-native";
 import { SvgXml } from "react-native-svg";
 import {
@@ -220,11 +224,12 @@ export function Body({ children, actions, stickyHeaderIndices, compact=false }) 
     </View>
   );
 }
-export function Field({ title, value, set, numeric, inputRef, compact=false, ...props }) {
+export function Field({ title, value, set, numeric, inputRef, compact=false, scanAction, ...props }) {
   const { t } = useApp();
   return (
     <View style={{ gap: compact?2:4 }}>
       {title && <Label bold style={compact?{fontSize:13}:undefined}>{title}</Label>}
+      <View style={{position:"relative"}}>
       <TextInput
         ref={inputRef}
         accessibilityLabel={title}
@@ -245,9 +250,22 @@ export function Field({ title, value, set, numeric, inputRef, compact=false, ...
         }}
         placeholderTextColor={t.ink + "99"}
         {...props}
+        {...(scanAction?{style:[{color:t.ink,borderWidth:1,borderColor:t.border,borderRadius:8,backgroundColor:t.paper,minHeight:44,paddingHorizontal:9,paddingVertical:9,fontSize:16},props.style,{paddingRight:48,minHeight:44}]}:{})}
       />
+      {scanAction&&<Pressable accessibilityRole="button" accessibilityLabel="Scan ISBN" onPress={()=>{Keyboard?.dismiss?.();scanAction()}} style={{position:"absolute",right:0,top:0,bottom:0,width:44,alignItems:"center",justifyContent:"center"}}><Glyph name="scan" color={t.accentInk||t.ink}/></Pressable>}
+      </View>
     </View>
   );
+}
+export function ScanSearchField({onScan, ...props}) {
+  const {limited,t}=useApp();
+  const [scanning,scan]=React.useState(false);
+  const close=()=>scan(false);
+  useBackOverlay(scanning,close);
+  return <>
+    <Field {...props} scanAction={!limited&&props.editable!==false?()=>scan(true):undefined}/>
+    {scanning&&<Modal visible onRequestClose={close} animationType="none"><ISBNScanner accent={t.green} onClose={close} onScan={isbn=>{close();(onScan||props.set)(isbn)}}/></Modal>}
+  </>;
 }
 export function Toggle({ title, on, set }) {
   return (

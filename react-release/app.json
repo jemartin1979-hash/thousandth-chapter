@@ -2,14 +2,14 @@
   "expo": {
     "name": "TTC Migration",
     "slug": "ttc-migration",
-    "version": "1.25.2",
+    "version": "1.25.3",
     "ios": {
       "bundleIdentifier": "com.saltforkdigital.ttc.migration",
       "supportsTablet": true,
-      "buildNumber": "85"
+      "buildNumber": "87"
     },
     "android": {
-      "versionCode": 85,
+      "versionCode": 87,
       "package": "com.saltforkdigital.ttc.preview57",
       "allowBackup": false,
       "blockedPermissions": [

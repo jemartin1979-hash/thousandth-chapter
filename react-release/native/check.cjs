@@ -2828,7 +2828,8 @@ async function test() {
   {
     // Capture can hang indefinitely (particularly on web). Exercise real
     // onboarding buttons and their disabled props, not just handler calls.
-    const oldCamera=mocks["expo-camera"], beforeUI=ui;
+    const oldCamera=mocks["expo-camera"], oldImage=mocks["expo-image-manipulator"], beforeUI=ui;
+    mocks["expo-image-manipulator"]={SaveFormat:{PNG:"png",JPEG:"jpeg"},manipulateAsync:async(uri,actions)=>actions.length?{uri:"file:///cache/encoded-avatar.jpg",base64:"YWJj"}:{uri:"file:///cache/decoded-avatar.png",width:240,height:240}};
     let resolveCapture;
     mocks["expo-camera"]={
       Camera:{requestCameraPermissionsAsync:async()=>({granted:true})},
@@ -2868,8 +2869,21 @@ async function test() {
       assert(!pressable("Start My Library").props.disabled);
       await tap("Start My Library");assert.equal(state.settings.onboardingComplete,true);assert(button("Library"));
       await act(async()=>ui.unmount());
-    } finally {mocks["expo-camera"]=oldCamera;ui=beforeUI;}
-    console.log("PASS new verified reader profile without photo, pending camera capture never blocks Continue or Sign Out, cancellation and late capture isolation, full library setup");
+      // Repeat with an actual completed camera operation; the validated
+      // JPEG must be saved with the profile, not discarded on Continue.
+      Object.assign(state,{revision:0,books:[],settings:{onboardingComplete:false,goals:{},theme:"Lavender"}});
+      await act(async()=>{ui=renderer.create(React.createElement(NewReader,{repo:newRepo,account:{uid:"photo-profile-fixture",email:"photo@example.invalid",emailVerified:true},plan:{plan:"lifetime"},logout:()=>{}}))});
+      await enter("First Name","Photo");await enter("Last Name","Reader");
+      await beginCapture();
+      await act(async()=>{resolveCapture({uri:"file:///cache/selected-avatar.jpg"})});
+      assert(button("Remove Photo"));assert(!pressable("Remove Photo").props.disabled);
+      assert(!pressable("Continue").props.disabled);
+      await tap("Continue");assert.equal(state.settings.userProfile.photo,"data:image/jpeg;base64,YWJj");
+      assert(button("Make It Yours"));await tap("Start My Library");
+      assert.equal(state.settings.onboardingComplete,true);assert.equal(state.settings.userProfile.photo,"data:image/jpeg;base64,YWJj");
+      await act(async()=>ui.unmount());
+    } finally {mocks["expo-camera"]=oldCamera;mocks["expo-image-manipulator"]=oldImage;ui=beforeUI;}
+    console.log("PASS new verified reader profile without photo, pending camera capture never blocks Continue or Sign Out, cancellation and late capture isolation, full library setup with and without a saved photo");
   }
   const first = {
     revision: 0,

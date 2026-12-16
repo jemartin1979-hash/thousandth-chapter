@@ -15,6 +15,7 @@ import {
   ScrollView,
   Switch,
   useWindowDimensions,
+  Platform,
 } from "react-native";
 import { SvgXml } from "react-native-svg";
 import {
@@ -285,9 +286,26 @@ export function Cover({ book: b, width = 78, compactProgress = false }) {
   const { t, data, account } = useApp(),
     p = bookCompletionPercent(b),
     hasProgress = b.status === "Reading" && p != null;
-  const [broken,failed]=React.useState(null);
   const cachedCover=useCachedCover(account,data,b);
-  const hasCover=hasBookCover(b),showImage=hasCover&&cachedCover.uri&&broken!==b.cover;
+  const hasCover=hasBookCover(b);
+  // Record a failure against the particular URI/attempt, never against a
+  // book forever. A late native callback from the replaced image must not
+  // hide a fresh local or remote cover.
+  const sourceKey=JSON.stringify([b.cover,cachedCover.uri]);
+  const [attempt,setAttempt]=React.useState(null);
+  const retry=attempt?.key===sourceKey?attempt.count:0;
+  const token=sourceKey+":"+retry;
+  const latest=React.useRef(token);
+  latest.current=token;
+  const broken=retry>=2;
+  const showImage=hasCover&&cachedCover.uri&&!broken;
+  const imageFailed=()=>{
+    if(latest.current!==token)return;
+    if(cachedCover.fail())return;
+    // On iOS, retry a failed HTTP-cache load once without trusting the
+    // stale image-cache entry. A successful disk hit never downloads again.
+    setAttempt({key:sourceKey,count:Platform.OS==="ios"&&retry===0&&/^https:\/\//i.test(cachedCover.uri)?1:2});
+  };
   const f = b.catalogCoverFrame,
     frame = validCatalogFrame(f),
     crop = coverCrop(b);
@@ -320,7 +338,7 @@ export function Cover({ book: b, width = 78, compactProgress = false }) {
           height: width * 1.46 - (compactProgress && hasProgress ? 19 : 0),
           borderRadius: 6,
           overflow: "hidden",
-          backgroundColor: hasCover&&broken!==b.cover?t.card:t.green,
+          backgroundColor: hasCover&&!broken?t.card:t.green,
           justifyContent: "center",
         }}
       >
@@ -335,10 +353,11 @@ export function Cover({ book: b, width = 78, compactProgress = false }) {
             }}
           >
             <Image
+              key={token}
               accessibilityLabel={b.title}
-              source={{ uri: cachedCover.uri, cache:"force-cache" }}
+              source={{ uri: cachedCover.uri, cache: retry===1?"reload":"force-cache" }}
               fadeDuration={0}
-              onError={()=>{if(!cachedCover.fail())failed(b.cover)}}
+              onError={imageFailed}
               resizeMode={
                 frame || data.settings.stretchCoverPhotos || (compactProgress && hasProgress)
                   ? "stretch"
@@ -347,7 +366,7 @@ export function Cover({ book: b, width = 78, compactProgress = false }) {
               style={imageStyle}
             />
           </View>
-        ) : (!hasCover||broken===b.cover) ? (
+        ) : (!hasCover||broken) ? (
           <Text
             numberOfLines={5}
             style={{ color: t.headerInk, textAlign: "center", padding: 4 }}

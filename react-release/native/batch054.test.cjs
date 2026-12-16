@@ -65,15 +65,15 @@ assert.equal(goalMetrics(0,100,2027,now).pace,"");
 assert.equal(goalMetrics(0,0,2026,now).pace,"");
 console.log("PASS reading challenge pace states and completed precedence");
 
-// Reproduce Fabric iOS: every scrollTo(animated:false) finishes by emitting
-// onMomentumScrollEnd, even though the user did not drag or decelerate.
-(async()=>{
+// Exercise the retained native-scroll implementation with asynchronous
+// scroll-end events, in addition to the actual iOS transform path below.
+async function nativeScroll(){
   const React=require("react"),{create,act}=require("react-test-renderer");
   global.IS_REACT_ACT_ENVIRONMENT=true;
   const foreground=new Set(),reduceMotion=new Set();
   let reduced=false;
   const rn={
-    ScrollView:"ScrollView",View:"View",Platform:{OS:"ios"},
+    ScrollView:"ScrollView",View:"View",Platform:{OS:"android"},
     AccessibilityInfo:{isReduceMotionEnabled:async()=>reduced,addEventListener:(_,fn)=>{reduceMotion.add(fn);return {remove:()=>reduceMotion.delete(fn)}}},
     AppState:{currentState:"active",addEventListener:(_,fn)=>{foreground.add(fn);return {remove:()=>foreground.delete(fn)}}}
   };
@@ -105,7 +105,7 @@ console.log("PASS reading challenge pace states and completed precedence");
       })});
     await act(async()=>{for(let i=0;i<2;i++)props(i).onLayout({nativeEvent:{layout:{width:360}}})});
     run(160);
-    assert(positions[0]>55&&positions[1]>55,"iOS scroll-end callbacks must not pause automatic scrolling");
+    assert(positions[0]>55&&positions[1]>55,"Programmatic scroll-end callbacks must not pause automatic scrolling");
     assert(aligned(...positions));
     // During a user drag, neither touch cancellation nor a stray native end
     // may restart the shelf. The other shelf keeps moving.
@@ -134,9 +134,89 @@ console.log("PASS reading challenge pace states and completed precedence");
     assert.equal(frames.size,0,"Reduce Motion should still be respected");
     await act(async()=>ui.unmount());ui=null;
     assert.equal(frames.size,0);
-    console.log("PASS actual Shelf iOS programmatic momentum-end callbacks, touch/drag/deceleration isolation, timed and outside-tap aligned restarts, Android parity, background and accessibility");
+    console.log("PASS retained Android native Shelf scroll callbacks, touch/drag/deceleration isolation, aligned restarts, background and accessibility");
   }finally{
     Date.now=now;
     if(ui)await act(async()=>ui.unmount());
   }
-})().catch(e=>{console.error(e);process.exitCode=1});
+}
+
+async function iosStrip(){
+  const React=require("react"),{create,act}=require("react-test-renderer");
+  global.IS_REACT_ACT_ENVIRONMENT=true;
+  const foreground=new Set(),listeners=new Map();
+  let reduced=false,reader=false,opened=null;
+  const rn={
+    ScrollView:"ScrollView",View:"View",Platform:{OS:"ios"},
+    Animated:{View:"AnimatedView",Value:class{constructor(value){this.value=value}setValue(value){this.value=value}}},
+    PanResponder:{create:config=>({panHandlers:config})},
+    AccessibilityInfo:{
+      isReduceMotionEnabled:async()=>reduced,isScreenReaderEnabled:async()=>reader,
+      addEventListener:(event,fn)=>{if(!listeners.has(event))listeners.set(event,new Set());listeners.get(event).add(fn);return {remove:()=>listeners.get(event).delete(fn)}}
+    },
+    AppState:{currentState:"active",addEventListener:(_,fn)=>{foreground.add(fn);return {remove:()=>foreground.delete(fn)}}}
+  };
+  const compiled=buildSync({entryPoints:["native/Shelf.jsx"],bundle:true,packages:"external",platform:"node",format:"cjs",write:false}).outputFiles[0].text;
+  const loaded={exports:{}};
+  new Function("require","module","exports",compiled)(n=>n==="react-native"?rn:require(n),loaded,loaded.exports);
+  const Shelf=loaded.exports.default;
+  const actualClock=createShelfClock(fn=>{frames.set(++next,fn);return next},id=>frames.delete(id));
+  const now=Date.now;
+  let ui;
+  const shelves=()=>ui.root.findAllByType("View").filter(x=>x.props.testID==="ios-shelf-viewport");
+  const props=i=>shelves()[i].props;
+  const positions=()=>ui.root.findAllByType("AnimatedView").map(x=>-x.props.style.transform[0].translateX.value);
+  const run=n=>{for(let i=0;i<n;i++)frame()};
+  const gesture=(dx,dy)=>({dx,dy,numberActiveTouches:1});
+  try{
+    Date.now=()=>time;
+    await act(async()=>{ui=create(React.createElement(React.Fragment,null,...[6,9].map((n,i)=>
+      React.createElement(Shelf,{key:i,clock:actualClock},...Array.from({length:n},(_,j)=>
+        React.createElement("Pressable",{key:j,onPress:()=>{opened=[i,j]},testID:"book-"+i+"-"+j},
+          React.createElement("Image",{source:{uri:"file:///cover-"+i+"-"+j+".img"}})))))))});
+    await act(async()=>{for(let i=0;i<2;i++)props(i).onLayout({nativeEvent:{layout:{width:360}}})});
+    assert.equal(ui.root.findAllByType("ScrollView").length,0,"automatic shelf must not use an animating native ScrollView");
+    const images=ui.root.findAllByType("Image");
+    assert.equal(images.length,30);
+    run(160);
+    assert(positions().every(x=>x>55));
+    assert(aligned(...positions()));
+    // Touch down during actual frame updates; no responder claim at start.
+    assert.equal(props(0).onStartShouldSetPanResponder(),false);
+    assert.equal(props(0).onStartShouldSetPanResponderCapture(),false);
+    props(0).onTouchStartCapture();
+    const stopped=positions()[0];
+    run(260);assert.equal(positions()[0],stopped);
+    ui.root.findAllByProps({testID:"book-0-2"})[0].props.onPress();
+    assert.deepEqual(opened,[0,2]);
+    props(0).onTouchEnd();run(200);assert.equal(positions()[0],stopped);
+    run(280);assert(aligned(...positions()));assert.notEqual(positions()[0],stopped);
+    assert.equal(props(1).onMoveShouldSetPanResponderCapture(null,gesture(4,40)),false,"vertical scrolling must stay available");
+    assert.equal(props(1).onMoveShouldSetPanResponderCapture(null,gesture(30,4)),true);
+    // Horizontal swipe owns the gesture even on touch cancellation.
+    props(1).onTouchStartCapture();
+    props(1).onPanResponderGrant(null,gesture(-10,0));
+    props(1).onPanResponderMove(null,gesture(-65,0));
+    props(1).onTouchCancel();
+    const dragged=positions()[1];
+    actualClock.releaseAll();run(260);assert.equal(positions()[1],dragged);
+    props(1).onPanResponderRelease();
+    actualClock.releaseAll();run(260);assert.notEqual(positions()[1],dragged);assert(aligned(...positions()));
+    // Same mounted image instances/URIs through movement and wraparound.
+    run(1800);
+    assert.deepEqual(ui.root.findAllByType("Image"),images);
+    assert(aligned(...positions()));
+    await act(async()=>{rn.AppState.currentState="background";foreground.forEach(fn=>fn("background"))});
+    assert.equal(frames.size,0);
+    await act(async()=>{rn.AppState.currentState="active";foreground.forEach(fn=>fn("active"))});
+    run(260);assert(aligned(...positions()));
+    await act(async()=>{reduced=true;listeners.get("reduceMotionChanged").forEach(fn=>fn(true))});
+    assert.equal(frames.size,0);assert.equal(ui.root.findAllByType("ScrollView").length,2);
+    assert.equal(ui.root.findAllByType("Image").length,15);
+    await act(async()=>{reduced=false;reader=true;listeners.get("reduceMotionChanged").forEach(fn=>fn(false));listeners.get("screenReaderChanged").forEach(fn=>fn(true))});
+    assert.equal(frames.size,0);assert.equal(ui.root.findAllByType("ScrollView").length,2);
+    await act(async()=>ui.unmount());ui=null;assert.equal(frames.size,0);
+    console.log("PASS actual iOS shelf: moving cover stays mounted, touch does not claim start, book press, horizontal/vertical gesture separation, timed/outside-tap aligned restart, wraparound, background, Reduce Motion and VoiceOver");
+  }finally{Date.now=now;if(ui)await act(async()=>ui.unmount())}
+}
+nativeScroll().then(iosStrip).catch(e=>{console.error(e);process.exitCode=1});

@@ -358,6 +358,9 @@ export function Home() {
               <Shelf clock={clock} paused={!!route.arranging}>
                 {list.map((b, i) => (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={"Open "+b.title}
+                    testID={"home-slider-book-"+(b.id||i)}
                     onPress={() =>
                       other
                         ? open("Shared Shelf", { source, kind })

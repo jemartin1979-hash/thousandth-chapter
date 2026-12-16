@@ -1,10 +1,16 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ScrollView, AccessibilityInfo, AppState, View } from "react-native";
+import { ScrollView, AccessibilityInfo, AppState, View, Platform } from "react-native";
 import { SHELF_PITCH, SHELF_RESUME_MS, mod, rejoinStep } from "./shelfClock";
+
+import ShelfIOS from "./ShelfIOS";
 
 const holding = s => s.touching || s.dragging || s.momentum;
 
-export default function Shelf({ children, paused, clock }) {
+export default function Shelf(props) {
+  return Platform.OS === "ios" ? <ShelfIOS {...props}/> : <ShelfNative {...props}/>;
+}
+
+function ShelfNative({ children, paused, clock }) {
   const count = React.Children.count(children);
   const width = count * SHELF_PITCH;
   const [viewport, measure] = useState(0);

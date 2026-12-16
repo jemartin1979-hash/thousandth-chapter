@@ -10,6 +10,7 @@ const stub = {
     ValueXY:class { setValue(v){this.v=v} getTranslateTransform(){return [{translateX:this.v?.x||0},{translateY:this.v?.y||0}]} }
   },
   Platform: { OS: "android" },
+  PanResponder: {create:config=>({panHandlers:config})},
   Alert: {
     alert: (text, msg) => {
       throw Error(text + " " + msg);
@@ -1911,8 +1912,9 @@ async function test() {
       const local=b=>"file:///test-documents/ttc-cover-cache-v1/"+user.uid+"/"+hash(b.cover)+".img";
       for(const b of fixture.books.slice(0,4))files.set(local(b),1000);
       const store={snapshot:()=>structuredClone(fixture)};
-      const original=ui;
+      const original=ui, oldPlatform=stub.Platform.OS;
       try{
+        stub.Platform.OS="ios";
         await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:store,account:user,plan:{plan:"lifetime"}}))});
         const covers=()=>ui.root.findAllByType("Image").filter(n=>n.props.accessibilityLabel?.startsWith("Warm Cover "));
         const expected=()=>fixture.books.map(local).sort();
@@ -1936,7 +1938,20 @@ async function test() {
         await tap("Library");await tap("Home");
         assert(covers().filter(n=>n.props.accessibilityLabel==="Warm Cover 0").every(n=>n.props.source.uri===fixture.books[0].cover));
         assert.equal(hashes,8);assert.equal(downloads,4);
-      }finally{await act(async()=>ui.unmount());ui=original;mocks["expo-file-system"]=oldMocks.fs;mocks["expo-crypto"]=oldMocks.crypto}
+        // A remote cache error can recover with one bounded reload; a stale
+        // callback from the superseded native image must not hide the result.
+        const remote=covers().find(n=>n.props.accessibilityLabel==="Warm Cover 0");
+        const stale=remote.props.onError;
+        await act(async()=>stale());
+        const retry=covers().find(n=>n.props.accessibilityLabel==="Warm Cover 0");
+        assert.equal(retry.props.source.cache,"reload");
+        await act(async()=>stale());
+        assert(covers().some(n=>n.props.accessibilityLabel==="Warm Cover 0"&&n.props.source.cache==="reload"));
+        assert.equal(hashes,8);assert.equal(downloads,4);
+        await pressLabel("Open Warm Cover 2");
+        assert(button("Book Details") && button("Warm Cover 2"));
+        assert.equal(ui.root.findAllByProps({testID:"ios-shelf-viewport"}).length,0);
+      }finally{await act(async()=>ui.unmount());ui=original;stub.Platform.OS=oldPlatform;mocks["expo-file-system"]=oldMocks.fs;mocks["expo-crypto"]=oldMocks.crypto}
       console.log("PASS warm Home slider covers across Library, Goals and Manage navigation, overlapping sliders deduplicate files, zero repeat disk lookups/downloads, no image fade and corrupt-file fallback");
     }
     let saved=structuredClone(data);

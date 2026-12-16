@@ -1,3 +1,4 @@
+import {userError} from "../port/userError";
 import { discardCache } from "./cacheFiles";
 import React, { useState, useRef, useEffect } from "react";
 import { Image, View, Alert } from "react-native";
@@ -88,7 +89,7 @@ export function Avatar({ profile, change, lock }) {
       const photo = await avatarJPEG(uri);
       if (live.current) change(photo);
     } catch (e) {
-      if (live.current) Alert.alert("Profile Photo", e.message);
+      if (live.current) Alert.alert("Profile Photo", userError(e,"The photo could not be loaded. Please try again.","TTC-PHOTO-001"));
     } finally {
       discardCache(uri);
       running.current = false;

@@ -1,3 +1,4 @@
+import {userError} from "../userError";
 import React, { useState, useRef, useEffect } from "react";
 import {
   View,
@@ -312,7 +313,7 @@ export default function CoverCamera({
     } catch (e) {
       if (mounted.current) {
         toggle(false);
-        Alert.alert("Photo unavailable", e.message);
+        Alert.alert("Photo unavailable", userError(e,"The photo could not be loaded. Please try again.","TTC-PHOTO-001"));
       }
     } finally {
       lock.current = false;

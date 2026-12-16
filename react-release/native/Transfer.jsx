@@ -1,3 +1,4 @@
+import {userError} from "../port/userError";
 import {discardCache} from "./cacheFiles";
 import {readBackup,backupText} from "./backup";
 import React,{useState,useRef,useEffect} from "react";
@@ -72,7 +73,7 @@ export function Transfer(){
   async function run(f){
     if(running.current||busy)return;
     running.current=true;set(true);status("");
-    try{await f()}catch(e){if(alive.current)Alert.alert("Backup & Data",e.message)}
+    try{await f()}catch(e){if(alive.current)Alert.alert("Backup & Data",userError(e))}
     finally{running.current=false;if(alive.current)set(false);}
   }
   const after=()=>{preview(null);showMenu("");};

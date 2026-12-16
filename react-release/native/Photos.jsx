@@ -1,3 +1,4 @@
+import {userError} from "../port/userError";
 import React from "react";
 import {
   View,
@@ -14,7 +15,7 @@ export async function selectImage(set) {
     const uri = await choosePhoto();
     if (uri) set(uri);
   } catch (e) {
-    Alert.alert("Photo unavailable", e.message);
+    Alert.alert("Photo unavailable", userError(e,"The photo could not be loaded. Please try again.","TTC-PHOTO-001"));
   }
 }
 export function Enlarged() {

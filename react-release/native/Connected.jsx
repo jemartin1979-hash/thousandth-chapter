@@ -1,3 +1,4 @@
+import {userError} from "../port/userError";
 import {StatusBadge} from "./Symbols";
 import {SectionSelector,SectionDropdown,sectionOptionStyle} from "./SectionNavigation";
 import {discoveryCopy,hasBookCover} from "./rules";
@@ -73,7 +74,7 @@ export function Shared() {
       if (version.current === v) {
         set([]);
         cursor(null);
-        fail(e.message);
+        fail(userError(e));
       }
     } finally {
       if (version.current === v) wait(false);
@@ -253,7 +254,7 @@ export function Loans() {
       setPage({ ...result, loans, seen, requested, target: route.loanId });
       info("");
     } catch (e) {
-      if (!ctrl.signal.aborted) info(e.message);
+      if (!ctrl.signal.aborted) info(userError(e));
     } finally {
       if (pending.current === ctrl) pending.current = null;
     }
@@ -397,7 +398,7 @@ export function Loans() {
                           onPress: async () => {
                             if(loanDelivery){
                               try{await loanDelivery.update(original,direction,action,date);resetDate(key);refresh(v=>v+1)}
-                              catch(e){Alert.alert("Unable To Update Loan",e.message)}
+                              catch(e){Alert.alert("Unable To Update Loan",userError(e))}
                               return;
                             }
                             if (

@@ -1,3 +1,4 @@
+import {userError} from "../port/userError";
 import React, { useState } from "react";
 import { View, Alert } from "react-native";
 import DatePicker from "@react-native-community/datetimepicker";
@@ -66,7 +67,7 @@ export function History({ book, existing, onApply, draft, setDraft }) {
       onApply(patch);
       setDraft(null);
     } catch (e) {
-      Alert.alert("Reading History", e.message);
+      Alert.alert("Reading History", userError(e));
     }
   }
   return (

@@ -1,3 +1,4 @@
+import {userError} from "../port/userError";
 import React,{useMemo,useState} from "react";
 import {View,Pressable} from "react-native";
 import {Field,Label,Button,useApp,row,fill} from "./ui";
@@ -18,7 +19,7 @@ export function GenrePicker({value=[],books=[],change,title="Genre / Categories"
   function begin(){setStaged(uniqueGenres(value));search("");setLimit(48);report("");setOpen(true)}
   function choose(values){
     try{setStaged(addGenres(staged,values,options));report("");return true}
-    catch(e){report(e.message);return false}
+    catch(e){report(userError(e));return false}
   }
   function toggle(g){
     if(selected.has(genreKey(g))) {

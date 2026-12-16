@@ -1,3 +1,4 @@
+import {userError} from "../port/userError";
 import {ISBNField} from "./ISBNLine";
 import React, { useState } from "react";
 import { View } from "react-native";
@@ -40,7 +41,7 @@ export function Member({
       accept({ ...m, bookId: book.id }, book);
     } catch (e) {
       ask("");
-      fail(e.message);
+      fail(userError(e));
     }
   }
   if (scanning)

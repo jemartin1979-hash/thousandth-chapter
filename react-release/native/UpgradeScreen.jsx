@@ -1,3 +1,4 @@
+import {userError} from "../port/userError";
 import React, { useEffect, useState, useRef } from "react";
 import { Body, Card, Label, Button, Toggle, useApp } from "./ui";
 import { review, applyReview } from "./upgrade";
@@ -62,7 +63,7 @@ export function ReviewFree() {
         set(p);
       })
       .catch((e) => {
-        if (!cancelled) fail(e.message);
+        if (!cancelled) fail(userError(e));
       });
     return () => {
       live.current = false;
@@ -80,7 +81,7 @@ export function ReviewFree() {
       );
       if (ok && live.current) back(true);
     } catch (e) {
-      if (live.current) fail(e.message);
+      if (live.current) fail(userError(e));
     } finally {
       if (live.current) wait(false);
     }

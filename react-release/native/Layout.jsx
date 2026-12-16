@@ -1,3 +1,4 @@
+import {usePageScroll,pageScrollKey} from "./pageScroll";
 import React, { useState } from "react";
 import { View, Animated, AccessibilityInfo, ScrollView } from "react-native";
 import { Label, useApp, Button, ActionBar, fill } from "./ui";
@@ -105,11 +106,9 @@ export function Layout({ children, before, blocked, onTouchHome }) {
   const [dragging, drag] = useState(false);
   const gesture = React.useRef(null);
   const boxes = React.useRef(new Map());
-  const scroll = React.useRef(null);
+  const pageScroll=usePageScroll(scrollPositions,pageScrollKey(route));
+  const {ref:scroll,offset}=pageScroll;
   const frame = React.useRef(null);
-  const scrollKey=route.navKey??route.name;
-  const restore=React.useRef(scrollPositions?.current?.[scrollKey]||0);
-  const offset = React.useRef(restore.current);
   const height = React.useRef(0);
   const editing = !!route.arranging;
   React.useEffect(()=>{
@@ -257,11 +256,11 @@ export function Layout({ children, before, blocked, onTouchHome }) {
     <View style={fill}>
       <View testID="layout-frame" ref={frame} collapsable={false} style={fill}
         onTouchStartCapture={onTouchHome} onTouchMove={e=>track(e)} onTouchEnd={e=>track(e,true)} onTouchCancel={stop}>
-        <ScrollView ref={scroll} scrollEnabled={!dragging} removeClippedSubviews={false}
-          keyboardShouldPersistTaps="handled" onScrollBeginDrag={cancelHold}
+        <ScrollView testID="home-page-scroll" {...pageScroll.props} scrollEnabled={!dragging} removeClippedSubviews={false}
+          keyboardShouldPersistTaps="handled" onScrollBeginDrag={()=>{pageScroll.props.onScrollBeginDrag();cancelHold()}}
           contentContainerStyle={{padding:5,gap:4,paddingBottom:40}}
-          scrollEventThrottle={16} onScroll={e=>{offset.current=e.nativeEvent.contentOffset.y;if(scrollPositions)scrollPositions.current[scrollKey]=offset.current;}}
-          onContentSizeChange={(_,h)=>{height.current=h;if(restore.current){scroll.current?.scrollTo?.({y:restore.current,animated:false});restore.current=0}}}>
+          scrollEventThrottle={16}
+          onContentSizeChange={(w,h)=>{height.current=h;pageScroll.props.onContentSizeChange(w,h)}}>
           {before}
           {rows.map((entry,i)=>{
             const group=Array.isArray(entry);

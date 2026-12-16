@@ -1,3 +1,4 @@
+import {userError} from "../port/userError";
 import React, { useState, useEffect, useRef } from "react";
 import { AppState, View } from "react-native";
 import { useApp, Body, Card, Field, Label, Button, row } from "./ui";
@@ -94,7 +95,7 @@ export function Contributor() {
         if (latest.current?.dirty) hidden.current = latest.current.draft;
         setBook(null);
         edit({});
-        show(e.message);
+        show(userError(e));
       }
     } finally {
       if (request.current === controller) {
@@ -143,7 +144,7 @@ export function Contributor() {
       if (!dirty) return show("No changes to save.");
       return run(true);
     } catch (e) {
-      show(e.message);
+      show(userError(e));
     }
   }
   return (

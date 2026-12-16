@@ -1,3 +1,4 @@
+import {userError} from "../port/userError";
 import React, { useState, useRef, useEffect } from "react";
 import { Alert, AppState, View } from "react-native";
 import { useApp, Label, Button, Choices, wrap } from "./ui";
@@ -47,7 +48,7 @@ export function Compare() {
         show({ ...summary, revision: data.revision });
     } catch (e) {
       if (active.current === controller)
-        Alert.alert("Comparison Incomplete", e.message);
+        Alert.alert("Comparison Incomplete", userError(e));
     } finally {
       if (active.current === controller) stop();
     }

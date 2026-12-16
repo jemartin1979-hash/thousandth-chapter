@@ -1,3 +1,4 @@
+import {userError} from "../port/userError";
 import {ContributionButton} from "./Contributor";
 import React, { useState, useEffect, useRef } from "react";
 import { View, Alert, AppState } from "react-native";
@@ -51,7 +52,7 @@ export function SharedActions({ book, context, expire }) {
         }else await save((d) => applyShared(d, context, current, action, target?.id));
       }
     } catch (e) {
-      if (!ctl.signal.aborted) {if(loanDelivery)Alert.alert("Unable to confirm request",e.message);else expire();}
+      if (!ctl.signal.aborted) {if(loanDelivery)Alert.alert("Unable to confirm request",userError(e));else expire();}
     } finally {
       lock.current = null;
       if (live.current) wait(false);

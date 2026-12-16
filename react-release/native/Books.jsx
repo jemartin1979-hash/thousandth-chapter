@@ -1,3 +1,4 @@
+import {usePageScroll,pageScrollKey} from "./pageScroll";
 import {GenrePicker} from "./GenrePicker";
 import {genrePatch} from "./genreOptions";
 import { Rocker } from "./Preferences";
@@ -154,11 +155,11 @@ export function Library() {
     } else if (item.inScope) update({ search: item.label });
     else update({ search: item.label, source: item.source }, true);
   }
-  const scrollKey=route.navKey??route.name;
-  const initialOffset=scrollPositions?.current?.[scrollKey]??route.offset??0;
-  const offset = React.useRef(initialOffset);
-  const list = React.useRef(null);
-  const restore = React.useRef(initialOffset);
+  const connected = !limited && !!f.source;
+  const inventory = useInventory(inventorySearch, data, connected);
+  const pageScroll=usePageScroll(scrollPositions,pageScrollKey(route),{
+    list:true,initial:route.offset??0,ready:!connected||!!inventory.rows.length});
+  const {offset}=pageScroll;
   React.useEffect(() => {
     if (!filters && !scan) return;
     closeSuggestions();
@@ -172,9 +173,7 @@ export function Library() {
     };
   }, [filters, scan, guard]);
   function resetPosition() {
-    offset.current = restore.current = 0;
-    if(scrollPositions)scrollPositions.current[scrollKey]=0;
-    list.current?.scrollToOffset?.({ offset: 0, animated: false });
+    pageScroll.reset();
   }
   const update = (patch, replace = false) => {
     const next = patch ? { ...(replace ? {} : f), ...patch } : {};
@@ -183,8 +182,6 @@ export function Library() {
     resetPosition();
     remember({ filters: next, page: 1, offset: 0 });
   };
-  const connected = !limited && !!f.source;
-  const inventory = useInventory(inventorySearch, data, connected);
   const combined = useMemo(
     () => (connected ? [...books, ...inventory.rows] : books),
     [connected, books, inventory.rows],
@@ -424,23 +421,9 @@ export function Library() {
         <View style={{...row,justifyContent:"space-between"}}><Button small tone="soft" onPress={()=>update(null)}>Clear Filters</Button><Button tone="save" onPress={()=>expand(false)}>{p.total===1?"Show 1 Book":"Show "+p.total+" Books"}</Button></View>
       </Popup>}
       <FlatList
-        ref={list}
-        initialNumToRender={restore.current ? 26 : 11}
+        {...pageScroll.props}
+        initialNumToRender={pageScroll.origin.current ? 26 : 11}
         stickyHeaderIndices={[1]}
-        onScroll={(e) => {
-          offset.current = Math.max(0, e.nativeEvent.contentOffset.y);
-          if(scrollPositions)scrollPositions.current[scrollKey]=offset.current;
-        }}
-        scrollEventThrottle={32}
-        onContentSizeChange={() => {
-          if (restore.current && list.current && (!connected||inventory.rows.length)) {
-            list.current.scrollToOffset({
-              offset: restore.current,
-              animated: false,
-            });
-            restore.current = 0;
-          }
-        }}
         ListHeaderComponent={
           !typing && !f.origin ? (
             <View testID="library-shortcuts" style={{ ...row, gap: 5, paddingVertical: 5 }}>

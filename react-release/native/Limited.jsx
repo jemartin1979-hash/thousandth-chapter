@@ -1,3 +1,4 @@
+import {userError} from "../port/userError";
 import {MembershipBadge} from "./MembershipBadge";
 import {useYearSwipe} from "./useYearSwipe";
 import {GoalDialog} from "./GoalWidgets";
@@ -94,7 +95,7 @@ export function LimitedActions() {
         UTI: "public.comma-separated-values-text",
       });
     } catch (e) {
-      if (live.current) Alert.alert("Export Failed", e.message);
+      if (live.current) Alert.alert("Export Failed", userError(e));
     } finally {
       if (file?.exists) file.delete();
       if (live.current) {

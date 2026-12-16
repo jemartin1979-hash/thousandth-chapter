@@ -8,7 +8,7 @@ function canonical(x){return Array.isArray(x)?x.map(canonical):x&&typeof x==="ob
 const equal=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 const bytes=x=>Buffer.byteLength(JSON.stringify(x),"utf8");
 const safeId=x=>typeof x==="string"&&x.length>0&&x.length<=1500&&!x.includes("/")&&![".",".."].includes(x)&&!/^__.*__$/.test(x);
-const mask=k=>"`"+k.replace(/\\/g,"\\\\").replace(/`/g,"\\`")+"`";
+const mask=k=>/^[_a-zA-Z][_a-zA-Z0-9]*$/.test(k)?k:"`"+k.replace(/\\/g,"\\\\").replace(/`/g,"\\`")+"`";
 function encode(value,prior,raw){
  if(raw!==undefined&&equal(value,prior))return raw;
  if(value===null)return {nullValue:null};
@@ -95,7 +95,8 @@ function planWrites(uid,before,after,docs,makeRevision=()=>Date.now()+"-"+Math.r
 }
 // Verify that this exact atomic write took effect using typed Firestore fields,
 // without assuming that a timeout meant it failed. Refuse to replay on conflict.
-function unmask(path){return path.slice(1,-1).replace(/\\(.)/g,"$1")}
+// Keep compatibility with pending journals from builds that quoted every field.
+function unmask(path){return path.startsWith("`")?path.slice(1,-1).replace(/\\(.)/g,"$1"):path}
 function receiptState(writes,docs){
  const done=writes.every(w=>{
   const doc=docs.get(w.delete||w.update.name);
@@ -128,26 +129,114 @@ function applyReceipt(docs,writes,results){
   docs.set(name,{name,fields:f,updateTime:results[i].updateTime});
  }
 }
+const conflictMessage="This library changed on another device. Your edit is still open. Reopen the library to review the latest changes before trying again.";
+async function commitError(response){
+ let code="";
+ try{
+  const status=(await response.json())?.error?.status;
+  if(["INVALID_ARGUMENT","FAILED_PRECONDITION","ABORTED","ALREADY_EXISTS","NOT_FOUND","PERMISSION_DENIED","UNAUTHENTICATED","RESOURCE_EXHAUSTED","UNAVAILABLE","DEADLINE_EXCEEDED","INTERNAL","UNKNOWN","OUT_OF_RANGE","UNIMPLEMENTED","DATA_LOSS","CANCELLED"].includes(status))code=status;
+ }catch{}
+ // Firestore can return FAILED_PRECONDITION as HTTP 400, not just 409/412.
+ // Never expose the server message, which can include private field values.
+ const conflict=["FAILED_PRECONDITION","ABORTED","ALREADY_EXISTS","NOT_FOUND"].includes(code)||
+   (!code&&[409,412].includes(response.status));
+ const ambiguous=!code&&response.status===400;
+ const message=conflict?conflictMessage:
+  code==="INVALID_ARGUMENT"?"The cloud rejected these changes. They have not been saved. Reference: TTC-SAVE-001.": 
+  "Cloud save could not be completed. Your changes have not been confirmed. Reference: TTC-SAVE-003.";
+ const error=Error(message);
+ error.rejected=[400,401,403,404,409,412,413].includes(response.status);
+ error.conflict=error.rejected&&conflict;
+ error.ambiguous=ambiguous;
+ error.code=code;
+ return error;
+}
 async function commitFirestore(user,writes,guard){
  guard();const token=await deadline(()=>user.getIdToken());guard();
  return deadline(async signal=>{
   guard();
   const response=await fetch("https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents:commit",{
-   method:"POST",signal,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({writes})
+   method:"POST",signal,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json; charset=utf-8"},body:JSON.stringify({writes})
   });
-  if(!response.ok){
-   const error=Error([409,412].includes(response.status)?"This library changed on another device. Refresh before editing again.":"Cloud save could not be completed ("+response.status+").");
-   error.rejected=[400,401,403,404,409,412,413].includes(response.status);
-   throw error;
-  }
+  if(!response.ok)throw await commitError(response);
   const result=await response.json();
   if(!Array.isArray(result.writeResults)||result.writeResults.length!==writes.length)throw Error("Cloud save could not be confirmed.");
   return result.writeResults;
  },30000);
 }
+// Exact affected-document reads only after a definite/possible revision
+// conflict. No extra reads on a normal save or on an invalid payload.
+async function readAffectedDocuments(user,writes,guard){
+ const names=[...new Set(writes.map(w=>w.delete||w.update.name))],found=new Map();
+ guard();const token=await deadline(()=>user.getIdToken());guard();
+ for(let i=0;i<names.length;i+=30){
+  const documents=names.slice(i,i+30),expected=new Set(documents);
+  const rows=await deadline(async signal=>{
+   guard();
+   const r=await fetch("https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents:batchGet",{
+    method:"POST",signal,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json; charset=utf-8"},body:JSON.stringify({documents})});
+   if(!r.ok)throw Error("Unable to check the affected cloud records.");
+   return r.json();
+  },30000);
+  guard();
+  if(!Array.isArray(rows))throw Error("Incomplete cloud revision check.");
+  for(const row of rows){
+   const d=row.found,name=d?.name||row.missing;
+   if(!expected.delete(name)||d&&(typeof d.updateTime!=="string"||!d.fields)||(!d&&!row.missing))throw Error("Invalid cloud revision check.");
+   if(d)found.set(name,d);
+  }
+  if(expected.size)throw Error("Incomplete cloud revision check.");
+ }
+ return found;
+}
+// Only rebase existing masked book/preference updates, never creation,
+// deletion or linked archive writes. Compare typed fields as sent to Firestore.
+function canRebase(writes,uid){
+ const root=rootFor(uid)+"/";
+ return writes.length>0&&writes.every(w=>w.update?.name?.startsWith(root)&&w.updateMask?.fieldPaths?.length&&
+  typeof w.currentDocument?.updateTime==="string"&&
+  (/^books\/[^/]+$/.test(w.update.name.slice(root.length))||
+   ["preferences/library","preferences/notifications"].includes(w.update.name.slice(root.length))));
+}
+function rebaseMaskedWrites(writes,baseline,latest){
+ let stale=false;const rebased=[];
+ for(const w of writes){
+  const name=w.update.name,before=baseline.get(name),remote=latest.get(name);
+  if(!before||!remote||!remote.updateTime)return null;
+  if(before.updateTime!==remote.updateTime)stale=true;
+  const paths=[];
+  for(const path of w.updateMask.fieldPaths){
+   const key=unmask(path),wanted=w.update.fields[key],current=remote.fields[key];
+   // Another device may already have applied the exact requested value.
+   if(equal(current,wanted))continue;
+   if(!equal(current,before.fields[key]))return null;
+   paths.push(mask(key));
+  }
+  if(paths.length)rebased.push({...w,update:{...w.update,fields:Object.fromEntries(paths.map(unmask).filter(k=>Object.hasOwn(w.update.fields,k)).map(k=>[k,w.update.fields[k]]))},
+   updateMask:{fieldPaths:paths},currentDocument:{updateTime:remote.updateTime}});
+ }
+ return stale?rebased:null;
+}
+function mergeAffected(data,uid,affected,docs,defaults){
+ const next=clone(data),root=rootFor(uid)+"/";
+ for(const w of affected){
+  const name=w.update.name,path=name.slice(root.length),doc=docs.get(name);
+  if(!doc)throw Error("Unable to confirm the saved cloud record.");
+  const values=fields(doc.fields);
+  if(path==="preferences/library")next.settings={...defaults,...values};
+  else if(path==="preferences/notifications")next.alerts=values;
+  else {
+   const id=path.slice("books/".length),i=next.books.findIndex(b=>b.id===id);
+   if(i<0)throw Error("Unable to confirm the saved book.");
+   delete values.priority;delete values.condition;
+   next.books[i]={...values,id};
+  }
+ }
+ return next;
+}
 const localFields=data=>Object.fromEntries(Object.entries(data||{}).filter(([k])=>!["books","settings","years","alerts","revision","privateImport"].includes(k)));
 const locks=new Set();
-async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},prepare=()=>{},signal,read=readCloudSnapshot,commit=commitFirestore,checkAccess=async()=>{},checkBookChanges=async()=>{},getBookGrant=()=>null,makeRevision}){
+async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},prepare=()=>{},signal,read=readCloudSnapshot,commit=commitFirestore,checkAccess=async()=>{},checkBookChanges=async()=>{},readAffected=readAffectedDocuments,getBookGrant=()=>null,makeRevision}){
  const user=auth.currentUser,uid=user?.uid;
  rootFor(uid);
  if(user.isAnonymous||user.emailVerified!==true||!allowed(uid))throw Error("Verified Premium sign-in required.");
@@ -199,16 +288,41 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
   try{
    const before=clone({...state,...local,settings:{...defaults,...state.settings}}),next=clone(before);
    prepare(next);if(change(next)?.then)throw Error("Library edits must be synchronous.");
-   const final=clone(next),writes=planWrites(uid,before,final,docs,makeRevision),newLocal=localFields(final);
+   let final=clone(next);let writes=planWrites(uid,before,final,docs,makeRevision);const newLocal=localFields(final);
    if(!writes.length){await persist(newLocal,null);guard();local=newLocal;state=final;revision++;return snapshot()}
    await checkAccess();guard();await checkBookChanges(before,final);guard();
-   const receipt={writes,local:newLocal,at:Date.now()};
+   let receipt={writes,local:newLocal,at:Date.now()};
    await persist(local,receipt);pending=receipt;guard();
-   let result;
-   try{result=await commit(user,writes,guard);guard();applyReceipt(docs,writes,result)}
+   const unknown=()=>Error("Cloud save could not be confirmed. Your pending changes are retained. Reopen the library to review them.");
+   const reject=async e=>{await persist(local,null);pending=null;throw e};
+   try{const result=await commit(user,writes,guard);guard();applyReceipt(docs,writes,result)}
    catch(e){
-    if(e.rejected){await persist(local,null);pending=null;throw e}
-    throw Error("Cloud save could not be confirmed. Your pending changes are retained. Reopen the library to review them.");
+    if(!e.rejected)throw unknown();
+    // A stale updateTime is not a lost acknowledgement. Re-read only the
+    // affected documents, then retry once if our changed fields are untouched.
+    if(!(e.conflict||e.ambiguous)||!canRebase(writes,uid))await reject(e);
+    const affected=writes;
+    let latest,rebased,working,merged;
+    try{
+     latest=await readAffected(user,affected,guard);guard();
+     rebased=rebaseMaskedWrites(affected,docs,latest);
+     if(!rebased)throw Error(e.conflict?conflictMessage:e.message);
+     working=new Map(docs);
+     for(const [name,doc] of latest)working.set(name,doc);
+     const preview=new Map(working);
+     applyReceipt(preview,rebased,rebased.map(()=>({updateTime:"preview"})));
+     merged=mergeAffected(final,uid,affected,preview,defaults);
+     const remoteBefore=mergeAffected(before,uid,affected,working,defaults);
+     await checkBookChanges(remoteBefore,merged);guard();
+    }catch(reason){await reject(reason)}
+    if(rebased.length){
+     receipt={...receipt,writes:rebased};
+     await persist(local,receipt);pending=receipt;guard();
+     try{const result=await commit(user,rebased,guard);guard();applyReceipt(working,rebased,result)}
+     catch(reason){if(reason.rejected)await reject(reason);throw unknown()}
+    }
+    docs=working;
+    final=merged;
    }
    // Persist receipt-updated raw documents and the still-conservative feed checkpoint
    // before clearing the uncertain-save journal. A marker may arrive later.
@@ -248,4 +362,4 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
  }
  return {snapshot,edit,readingSession,refreshCloud,resolvePending,pendingSave,close};
 }
-module.exports={openLiveLibrary,planWrites,receiptState,applyReceipt,rootFor,commitFirestore};
+module.exports={openLiveLibrary,planWrites,receiptState,applyReceipt,rootFor,commitFirestore,readAffectedDocuments,rebaseMaskedWrites};

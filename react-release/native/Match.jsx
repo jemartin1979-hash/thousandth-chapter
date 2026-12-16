@@ -1,3 +1,4 @@
+import {userError} from "../port/userError";
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { View, AppState } from "react-native";
 import { Label, Field, Card, Button, BookRow, Body, useApp } from "./ui";
@@ -40,7 +41,7 @@ export function Match() {
       update(result);
       status(result.length ? "" : "No TTC Catalog Match Found");
     } catch (e) {
-      if (!ctl.signal.aborted) status(e.message);
+      if (!ctl.signal.aborted) status(userError(e));
     } finally {
       if (pending.current === ctl) pending.current = null;
     }
@@ -85,7 +86,7 @@ export function Match() {
     } catch (e) {
       if (!ctl.signal.aborted) {
         if (target?.proof) shared.expire();
-        status(e.message);
+        status(userError(e));
       }
     } finally {
       linking.current = null;

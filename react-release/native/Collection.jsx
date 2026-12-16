@@ -1,3 +1,4 @@
+import {userError} from "../port/userError";
 import {RankedSection} from "../port/RankChart";
 import { chooseSets } from "./setLinks";
 import { Offer } from "./Valuation";
@@ -353,7 +354,7 @@ export function Metadata() {
             " unresolved",
         );
     } catch (e) {
-      if (mounted.current) show(e.message);
+      if (mounted.current) show(userError(e));
     } finally {
       active.current = null;
       if (guard.current === stop) guard.current = null;
@@ -564,7 +565,7 @@ export async function exportPDF(books, name, active) {
       UTI: "com.adobe.pdf",
     });
   } catch (e) {
-    if (active()) Alert.alert("PDF Export Failed", e.message);
+    if (active()) Alert.alert("PDF Export Failed", userError(e));
   } finally {
     if (file?.exists) file.delete();
   }
@@ -576,7 +577,7 @@ export async function exportInsurance(books) {
     file.write(C.insuranceCsv(books));
     await shareAsync(file.uri, { mimeType: "text/csv" });
   } catch (e) {
-    Alert.alert("Export Failed", e.message);
+    Alert.alert("Export Failed", userError(e));
   } finally {
     if (file.exists) file.delete();
   }
@@ -600,7 +601,7 @@ export function Evidence({ book, change, item, edit, photo }) {
       change("insuranceDocuments", next);
       edit(null);
     } catch (e) {
-      Alert.alert("Supporting Record", e.message);
+      Alert.alert("Supporting Record", userError(e));
     }
   }
   async function attach() {
@@ -633,7 +634,7 @@ export function Evidence({ book, change, item, edit, photo }) {
         throw Error("Choose a valid PDF up to 240 KB.");
       edit((old) => (old && old.id === item.id ? { ...old, attachment } : old));
     } catch (e) {
-      if (active.current) Alert.alert("Attachment Failed", e.message);
+      if (active.current) Alert.alert("Attachment Failed", userError(e));
     } finally {
       if (active.current) wait(false);
     }
@@ -820,7 +821,7 @@ export function SupportingRecords({ book }) {
                   try {
                     await shareRecord(d.attachment);
                   } catch (e) {
-                    Alert.alert("Cannot open record", e.message);
+                    Alert.alert("Cannot open record", userError(e));
                   } finally {
                     markSharing(false);
                   }

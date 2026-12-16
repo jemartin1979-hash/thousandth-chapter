@@ -1,3 +1,4 @@
+import {userError} from "../port/userError";
 import ChristmasGreeting from "./ChristmasGreeting";
 import {markReached} from "./milestones";
 import {SymbolIcon} from "./Symbols";
@@ -241,7 +242,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
   const root = readOnly ? "Library" : "Home";
   const [data, refresh] = useState(() => repo.snapshot()),
     [homeEditor,setHomeEditor] = useState(null),
-    [stack, nav] = useState([{ name: root }]),
+    [stack, nav] = useState([{ name: root, tabRoot:true, navKey:0 }]),
     [busy, wait] = useState(false);
   const guard = useRef(null),
     seen = useRef(""),
@@ -322,8 +323,9 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     proceed();
   }
   function back(force = false, n = 1) {
+    if(force!==true&&overlays.current.length){overlays.current.at(-1)();return;}
     transition(
-      stack.length > n ? stack.slice(0, -n) : [{ name: root }],
+      stack.length > n ? stack.slice(0, -n) : [{ name: root, tabRoot:true, navKey:0 }],
       force === true,
     );
   }
@@ -359,17 +361,33 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
 
     transition((current) => [
       ...current,
-      { name, navKey: ++navSerial.current, fromDetails: route.name === "Book Details", ...params },
+      { name, fromDetails: route.name === "Book Details", ...params, navKey: ++navSerial.current },
     ]);
   }
   function replaceScan(name,params){
     if(limited||saving.current||route.name!=="Review Scanned Book")return;
-    transition(s=>[...s.slice(0,-1),{...params,name}],true);
+    transition(s=>[...s.slice(0,-1),{...params,name,navKey:++navSerial.current}],true);
   }
   function nextScan(scan = true,added=true) {
     if(saving.current)return;
     guard.current = null;
-    nav((s) => afterSave(s, scan,added));
+    nav((s) => {const next=afterSave(s,scan,added);return [...next.slice(0,-1),{...next.at(-1),navKey:++navSerial.current}]});
+  }
+  function selectTab(name){
+    let latest=-1;
+    for(let i=stack.length-1;i>=0;i--)if(stack[i].tabRoot&&stack[i].name===name){latest=i;break;}
+    const active=[...stack].reverse().find(r=>titles.includes(r.name))?.name;
+    if(active===name&&latest>=0){
+      // Reselecting a tab returns to its main page. Manage's main page is
+      // always Appearance & Layout, as requested.
+      if(latest!==stack.length-1)transition(stack.slice(0,latest+1));
+      return;
+    }
+    const previous=latest>=0?stack[latest]:null;
+    const navKey=++navSerial.current;
+    if(previous&&name!=="Manage")scrollPositions.current[navKey]=scrollPositions.current[previous.navKey??previous.name]||0;
+    transition([...stack,{...(name!=="Manage"?previous:null),name,tabRoot:true,navKey,
+      ...(name==="Manage"?{section:DEFAULT_MANAGE_SECTION}:null)}]);
   }
   function remember(patch) {
     nav((s) => [...s.slice(0, -1), { ...s[s.length - 1], ...patch }]);
@@ -397,7 +415,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     if(saving.current)return;
     saving.current=true;wait(true);
     try{const next=await repo.resolvePending(choice);if(live.current)refresh(next)}
-    catch(e){if(live.current)Alert.alert("Pending Cloud Save",e.message)}
+    catch(e){if(live.current)Alert.alert("Pending Cloud Save",userError(e,"The cloud save could not be confirmed. Please try again.","TTC-SAVE-003"))}
     finally{saving.current=false;if(live.current)wait(false)}
   }
 
@@ -473,7 +491,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
       refresh(next);
       return true;
     } catch (e) {
-      if (live.current) {if(repo.pendingSave?.())refresh(repo.snapshot());Alert.alert("Unable To Save", e.message)}
+      if (live.current) {if(repo.pendingSave?.())refresh(repo.snapshot());Alert.alert("Unable To Save", userError(e,"Your changes could not be saved. Please try again.","TTC-SAVE-003"))}
       return false;
     } finally {
       saving.current = false;
@@ -539,7 +557,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
             <Setup stage={stage} preview={preview} />
           ) : (
             <>
-              {!(stack.length === 1 && titles.includes(route.name)) && !(route.name==="Manage"&&!limited) && route.name!=="Daily Reading Log" && route.name!=="Borrowing & Lending" && <View testID="secondary-page-header" style={{ ...row, paddingHorizontal: 10, minHeight: 43 }}>
+              {!route.tabRoot && !(route.name==="Manage"&&!limited) && route.name!=="Daily Reading Log" && route.name!=="Borrowing & Lending" && <View testID="secondary-page-header" style={{ ...row, paddingHorizontal: 10, minHeight: 43 }}>
                 {stack.length > 1 && (
                   <Button small tone="soft" onPress={() => back()}>
                     ‹ Back
@@ -560,7 +578,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
                   </Label>
                 )}
               </View>}
-              <Page key={route.name + stack.length} />
+              <Page key={route.navKey??route.name} />
             </>
           )}
           {thought && (
@@ -585,14 +603,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
                     backgroundColor:
                       activeTab === titles[i] ? "#ffffff22" : "transparent",
                   }}
-                  onPress={() => {
-                    if(limited||titles[i]!=="Manage")return transition([{name:titles[i]}]);
-                    if(route.name!=="Manage")return open("Manage");
-                    if(route.section&&route.section!==DEFAULT_MANAGE_SECTION){
-                      const first=stack.findIndex(x=>x.name==="Manage");
-                      return transition([...stack.slice(0,first),{name:"Manage",section:DEFAULT_MANAGE_SECTION,navKey:++navSerial.current}]);
-                    }
-                  }}
+                  onPress={() => selectTab(titles[i])}
                 >
                   <SymbolIcon name={label} color={t.headerInk} size={22}/>
                   <Label color={t.headerInk} style={{ fontSize: 13 }}>
@@ -744,7 +755,7 @@ export default function App() {
       } catch (e) {
         if (epoch === generation)
           set({
-            error: e.message,
+            error: userError(e),
             status: e.status,
             recovery: e.recovery,
             account,
@@ -790,7 +801,7 @@ export default function App() {
                   status={state.status}
                   logout={logout}
                   check={() => retry((n) => n + 1)}
-                  resend={betaCandidate&&state.account?.emailVerified===false?async()=>{try{await sendEmailVerification(state.account);Alert.alert("Verification email requested")}catch(e){Alert.alert("Unable to send verification email",e.message)}}:undefined}
+                  resend={betaCandidate&&state.account?.emailVerified===false?async()=>{try{await sendEmailVerification(state.account);Alert.alert("Verification email requested")}catch(e){Alert.alert("Unable to send verification email",userError(e))}}:undefined}
                 />
               </Body>
             ) : state.error ? (
@@ -817,7 +828,7 @@ export default function App() {
                                 } catch (error) {
                                   Alert.alert(
                                     "Unable To Restore",
-                                    error.message,
+                                    userError(error),
                                   );
                                 }
                               },

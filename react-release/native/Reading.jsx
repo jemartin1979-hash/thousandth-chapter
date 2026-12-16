@@ -1,3 +1,4 @@
+import {usePageScroll,pageScrollKey} from "./pageScroll";
 import {useYearSwipe} from "./useYearSwipe";
 import {GoalDialog,YearTitle,Milestones} from "./GoalWidgets";
 import {changeTarget,rollingMonths,targets} from "./milestones";
@@ -473,8 +474,9 @@ function StreakHistory({ days }) {
 }
 export function Goals() {
   const [editor, setEditor] = useState(null);
-  const { data, t, open, route, remember, readingDays, guard } = useApp(),
+  const { data, t, open, route, remember, readingDays, guard, scrollPositions } = useApp(),
     { settings: s, books } = data;
+  const pageScroll=usePageScroll(scrollPositions,pageScrollKey(route),{list:true});
   const dirty = editor && editor.value !== editor.initial;
   guard.current = dirty ? "dirty" : null;
   function yearChange(v) {
@@ -502,13 +504,14 @@ export function Goals() {
   return (
     <View style={fill}>
       <FlatList
+        {...pageScroll.props}
         style={fill}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: 8, paddingBottom: 25 }}
         initialNumToRender={8}
         windowSize={7}
 
-        onScrollBeginDrag={cancelSwipe}
+        onScrollBeginDrag={()=>{pageScroll.props.onScrollBeginDrag();cancelSwipe()}}
         data={completed}
         keyExtractor={(entry, i) =>
           JSON.stringify([entry.book.id, entry.finished, i])

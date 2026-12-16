@@ -1,3 +1,5 @@
+import {usePageScroll,pageScrollKey} from "./pageScroll";
+import {userError} from "../port/userError";
 import {ISBNField} from "./ISBNLine";
 import { commitChecklist } from "./checklist";
 import { Member } from "./Member";
@@ -38,7 +40,7 @@ const modes = ["auto", "isbn", "title", "title-author", "author", "asin"].map(
   }),
 );
 export function Add() {
-  const { limited, route, open, data, account, t, remember, guard } = useApp();
+  const { limited, route, open, data, account, t, remember, guard, scrollPositions } = useApp();
   const [mode, choose] = useState(route.mode || "auto"),
     [text, type] = useState(route.text || ""),
     [author, name] = useState(route.author || ""),
@@ -49,6 +51,7 @@ export function Add() {
     [message, show] = useState(""),
     [scan, scanner] = useState(route.scan===true || (route.scan!==false&&!route.page&&!route.startLookup&&!route.scanned&&!route.text&&(!limited||data.used<5))),
     [focused,focus]=useState(false);
+  const pageScroll=usePageScroll(scrollPositions,pageScrollKey(route),{ready:!busy});
   const seq = useRef(0), pending = useRef(null);
   const cameraWanted=useRef(scan);
   const canScan=mode==="auto"||mode==="isbn";
@@ -60,6 +63,7 @@ export function Add() {
     wait(false);
   }
   function revise(patch) {
+    pageScroll.reset();
     scanner(false);
     cancel();
     show("");
@@ -69,6 +73,7 @@ export function Add() {
     remember({ ...patch, page:null, index:0, scanned:false, scan:false });
   }
   function move(next) {
+    pageScroll.reset();
     setIndex(next);
     remember({index:next});
   }
@@ -248,7 +253,7 @@ export function Add() {
       if (rapid && next.rows.length === 1 && next.rows[0].isbn && normISBN(next.rows[0].isbn)===normISBN(q) && (fresh || !rows.length))
         edit(next.rows[0], true, true);
     } catch (e) {
-      if (id === seq.current) show(e.message);
+      if (id === seq.current) show(userError(e));
     } finally {
       if (id === seq.current) {
         pending.current = null;
@@ -328,7 +333,7 @@ export function Add() {
     {visibleCamera?<View style={{flex:1,minHeight:0,gap:4}}>
     {limited&&<Label style={{fontSize:11}}>{data.used} of 5 free scans used</Label>}
     <ISBNScanner accent={t.green} onClose={stop} onScan={q=>{guard.current=null;scanner(false);name("");choose("isbn");type(q);return search(q,"isbn","scan")}}/>
-  </View>:<ScrollView style={{flex:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:7,paddingBottom:20}}>
+  </View>:<ScrollView {...pageScroll.props} style={{flex:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:7,paddingBottom:20}}>
       {limited&&<Label>{data.used} of 5 free scans used</Label>}
       {!!message && <Label>{message}</Label>}
       {!busy && !!page?.failed.length && (

@@ -341,14 +341,13 @@ export function Manage() {
     close();
     if(name===active||busy)return;
     if(typeof guard.current==="function"){guard.current();return;}
-    if(scrollPositions?.current)scrollPositions.current[route.navKey??route.name]=0;
-    remember(section==="health"?{healthSection:name}:{adminSection:name});
+    open("Manage",{section,manageChild:true,...(section==="health"?{healthSection:name}:{adminSection:name})});
   };
   const optionStyle=selected=>sectionOptionStyle(t,selected);
   const main=menu==="main";
   return <View style={fill}>
     <SectionSelector prefix="manage" parent={title} selected={active} label="Manage section menu" expanded={menu} toggle={toggle}
-      back={stackDepth>1&&!route.manageChild?()=>back():null}/>
+      back={stackDepth>1&&!route.tabRoot&&!route.manageChild?()=>back():null}/>
     {/* The same bounded panel serves the main menu and every nested section. */}
     <View testID="manage-body-bounds" style={{...fill,position:"relative",overflow:"hidden"}}>
     <View style={fill} importantForAccessibility={menu?"no-hide-descendants":"auto"} accessibilityElementsHidden={!!menu}>

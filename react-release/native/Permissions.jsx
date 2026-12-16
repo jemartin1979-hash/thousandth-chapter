@@ -1,3 +1,4 @@
+import {userError} from "../port/userError";
 import {StatusBadge} from "./Symbols";
 import {homeRowLabels} from "./rules";
 import {sharedRowScope} from "./ranking";
@@ -31,14 +32,14 @@ export function Connections(){
  const {data,account,open,save,guard,busy,t,sharingDelivery}=useApp();
  const [remote,set]=useState([]),[message,info]=useState("Loading connections…"),[refresh,reload]=useState(0),[editor,edit]=useState(null),[identity,identify]=useState(null),[working,wait]=useState(false),[showRemoved,removed]=useState(false);
  useEffect(()=>{let live=true;info("Loading connections…");
- readConnection(account,{action:"list"}).then(result=>{if(!Array.isArray(result?.connections))throw Error("Unable to read connections.");if(live){set(result.connections);info("")}}).catch(e=>{if(live){set([]);info(e.message)}});return()=>{live=false}},[account,refresh]);
+ readConnection(account,{action:"list"}).then(result=>{if(!Array.isArray(result?.connections))throw Error("Unable to read connections.");if(live){set(result.connections);info("")}}).catch(e=>{if(live){set([]);info(userError(e))}});return()=>{live=false}},[account,refresh]);
  const rows=previewRows(remote,data),visible=rows.filter(r=>!r.hidden||showRemoved);
  const dirty=!!editor&&JSON.stringify(editor.initial)!==JSON.stringify(editor.value);
  guard.current=dirty?"dirty":null;
  const create=(email="")=>{const initial={email,collections:["owned"]};edit({mode:"Invite",value:initial,initial,fixed:!!email})};
- async function submitLive(request){wait(true);try{await sharingDelivery(request);edit(null);reload(v=>v+1);return true}catch(e){Alert.alert("Sharing & Invitations",e.message);return false}finally{wait(false)}}
+ async function submitLive(request){wait(true);try{await sharingDelivery(request);edit(null);reload(v=>v+1);return true}catch(e){Alert.alert("Sharing & Invitations",userError(e));return false}finally{wait(false)}}
  async function change(item,mode,value){
-  if(sharingDelivery&&!item.local){try{changePermission(item,mode,value)}catch(e){return Alert.alert("Sharing & Invitations",e.message)}const map={Edit:["editCollections",{collections:lists(value)}],Access:value==="revoke"?["revoke",{}]:["setAccess",{status:value}],Contribute:["editRole",{role:value}],Borrowing:["editBorrowing",{allowed:value}],remove:["revoke",{}],cancel:["revoke",{}]};
+  if(sharingDelivery&&!item.local){try{changePermission(item,mode,value)}catch(e){return Alert.alert("Sharing & Invitations",userError(e))}const map={Edit:["editCollections",{collections:lists(value)}],Access:value==="revoke"?["revoke",{}]:["setAccess",{status:value}],Contribute:["editRole",{role:value}],Borrowing:["editBorrowing",{allowed:value}],remove:["revoke",{}],cancel:["revoke",{}]};
    const [action,args]=map[mode]||[mode,{}];await submitLive({action,id:item.id,...args});
   }else if(await save(d=>previewChange(d,item,mode,value)))edit(null);
  }
@@ -49,7 +50,7 @@ export function Connections(){
  const update=value=>edit({...editor,value});
  async function apply(){
   if(invitation){
-   if(sharingDelivery){try{invite({},value.email,value.collections,account.email,rows)}catch(e){return Alert.alert("Invitation",e.message)}await submitLive({action:"invite",email:value.email.trim().toLowerCase(),collections:lists(value.collections)})}
+   if(sharingDelivery){try{invite({},value.email,value.collections,account.email,rows)}catch(e){return Alert.alert("Invitation",userError(e))}await submitLive({action:"invite",email:value.email.trim().toLowerCase(),collections:lists(value.collections)})}
    else if(await save(d=>invite(d,value.email,value.collections,account.email,rows)))edit(null);
   }else if(value==="revoke")confirm("Permanently remove access?",()=>change(item,mode,value));
   else await change(item,mode,value);

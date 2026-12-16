@@ -1,3 +1,5 @@
+import {usePageScroll,pageScrollKey} from "./pageScroll";
+import {userError} from "../port/userError";
 import React, { useEffect, useState } from "react";
 import { View, Pressable, ScrollView, ActivityIndicator } from "react-native";
 import { isBetaOwner } from "./owner";
@@ -73,12 +75,13 @@ function DraftMark({value}){
 }
 const flagNames={emailPassword:"Email / Password",google:"Google",apple:"Apple",pushNotifications:"Push Notifications"};
 export function Admin({section="App Access"}) {
-  const { account, data, save, t, busy } = useApp();
-  const [after, cursor] = useState(""),
+  const { account, data, save, t, busy, route, remember, scrollPositions } = useApp();
+  const [after, cursor] = useState(route.adminAfter||""),
     [result, show] = useState(null),
     [error, fail] = useState(""),
     [iteration, retry] = useState(0),
     [membership, chooseMembership] = useState(null);
+  const pageScroll=usePageScroll(scrollPositions,pageScrollKey(route),{ready:!!result});
   useEffect(() => {
     let live = true;
     show(null);
@@ -89,7 +92,7 @@ export function Admin({section="App Access"}) {
         if (live) show(result);
       })
       .catch((e) => {
-        if (live) fail(e.message);
+        if (live) fail(userError(e));
       });
     return () => {live = false;};
   }, [section, after, iteration, account]);
@@ -101,7 +104,7 @@ export function Admin({section="App Access"}) {
       d.adminDraft = { ...d.adminDraft, [key]: value };
     });
   }
-  function page(next){show(null);fail("");cursor(next);}
+  function page(next){pageScroll.reset();show(null);fail("");cursor(next);remember({adminAfter:next});}
   const refresh=()=>{show(null);fail("");retry(n=>n+1);};
   const rows = section==="App Access"?result?.members:section==="Tester Approvals"?result?.requests:section==="Invitation History"?result?.entries:[];
   const items=Array.isArray(rows)?rows:[];
@@ -116,7 +119,7 @@ export function Admin({section="App Access"}) {
     </View>
     <View testID="admin-body-bounds" style={{...fill,position:"relative",overflow:"hidden"}}>
       <View style={fill}>
-        <ScrollView key={section+":"+after} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingHorizontal:9,paddingTop:2,paddingBottom:10,gap:6}} style={fill}>
+        <ScrollView {...pageScroll.props} key={section+":"+after} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingHorizontal:9,paddingTop:2,paddingBottom:10,gap:6}} style={fill}>
           {!result&&<CompactGroup><Label style={{fontSize:13}}>{error||"Loading…"}</Label>{!!error&&<Button small tone="soft" onPress={refresh}>Retry</Button>}</CompactGroup>}
           {!!result&&<>
             {(isMembers||isTesters||section==="Invitation History")&&<CompactGroup title={isMembers?"Accounts":isTesters?"Pending Approvals":"Invitations"} count={items.length}>

@@ -1,3 +1,4 @@
+import {usePageScroll,pageScrollKey} from "./pageScroll";
 import {ShelfBody,ShelfItem} from "./ShelfDrag";
 import { ShelfArrange } from "./ShelfArrange";
 import ISBNScanner from "../port/camera/ISBNScanner";
@@ -247,7 +248,8 @@ export function Groups() {
   );
 }
 function GroupEdit({ group }) {
-  const { data, route, save, limited, busy, back, guard } = useApp();
+  const { data, route, save, limited, busy, back, guard, scrollPositions } = useApp();
+  const pageScroll=usePageScroll(scrollPositions,pageScrollKey(route),{list:true});
   const { kind, id, task } = route,
     collection = kind === "collections";
   const [name, type] = useState(group?.name || ""),
@@ -383,7 +385,7 @@ function GroupEdit({ group }) {
           </Button>
         )}
       </View>
-      <FlatList
+      <FlatList {...pageScroll.props}
         data={rows}
         keyExtractor={(b) => b.id}
         keyboardShouldPersistTaps="handled"

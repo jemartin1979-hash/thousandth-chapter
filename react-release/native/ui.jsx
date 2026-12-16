@@ -1,3 +1,4 @@
+import {usePageScroll,pageScrollKey} from "./pageScroll";
 import {SymbolIcon} from "./Symbols";
 import {useCachedCover} from "./persistentCovers";
 import { palette, surfaceColors, DEFAULT_THEME } from "./palette";
@@ -206,13 +207,9 @@ export function ActionBar({ children }) {
 }
 export function Body({ children, actions, stickyHeaderIndices, compact=false }) {
   const {route,scrollPositions}=useApp()||{};
-  const key=route?.navKey??route?.name;
-  const scroll=React.useRef(null), restore=React.useRef(scrollPositions?.current?.[key]||0);
+  const scroll=usePageScroll(scrollPositions,pageScrollKey(route));
   const content = (
-    <ScrollView
-      ref={scroll} scrollEventThrottle={32}
-      onScroll={e=>{if(scrollPositions&&key!=null)scrollPositions.current[key]=Math.max(0,e.nativeEvent.contentOffset.y)}}
-      onContentSizeChange={()=>{if(restore.current){scroll.current?.scrollTo?.({y:restore.current,animated:false});restore.current=0}}}
+    <ScrollView testID="page-scroll" {...scroll.props}
       stickyHeaderIndices={stickyHeaderIndices} style={actions ? fill : undefined}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: compact?8:10, gap: compact?5:10, paddingBottom: actions ? 12 : compact?24:40 }}

@@ -1,3 +1,4 @@
+import {usePageScroll,pageScrollKey} from "./pageScroll";
 import React, { useState, useMemo } from "react";
 import { View, FlatList, ScrollView } from "react-native";
 import {
@@ -17,8 +18,9 @@ import { moveBooks, physical, shelfSearch } from "./organize";
 import { shelfSuggestedLocation, shelfLayoutState } from "./shelfRules";
 import ISBNScanner from "../port/camera/ISBNScanner";
 export function ShelfFinder({ list }) {
-  const { data, route, remember, open, save, limited, busy, t, guard } =
+  const { data, route, remember, open, save, limited, busy, t, guard, scrollPositions } =
     useApp();
+  const pageScroll=usePageScroll(scrollPositions,pageScrollKey(route),{list:true});
   const [scan, scanner] = useState(false);
   const { find = "", chosen = [], destination = "", before = "" } = route;
   const books = useMemo(() => data.books.filter(physical), [data.books]);
@@ -145,7 +147,7 @@ export function ShelfFinder({ list }) {
           </View>
         </View>
       )}
-      <FlatList
+      <FlatList {...pageScroll.props}
         key={find}
         data={matches}
         keyboardShouldPersistTaps="handled"

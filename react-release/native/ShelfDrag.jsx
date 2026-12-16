@@ -1,3 +1,4 @@
+import {usePageScroll,pageScrollKey} from "./pageScroll";
 import React,{useRef,useState,useEffect} from "react";
 import {View,ScrollView,Animated,Pressable} from "react-native";
 import {useApp,Label,fill} from "./ui";
@@ -5,8 +6,9 @@ import {groups} from "./organize";
 
 export function ShelfBody({children}){
  const state=useRef({scroll:0,boxes:new Map(),height:0,total:0}).current;
- const ref=useRef(null);
- const {open,save,t,busy,guard}=useApp();
+ const {open,save,t,busy,guard,route,scrollPositions}=useApp();
+ const pageScroll=usePageScroll(scrollPositions,pageScrollKey(route));
+ const {ref}=pageScroll;
  const [drag,set]=useState(null);
  const shift=useRef(new Animated.Value(0)).current;
  const wave=useRef(new Animated.Value(0)).current;
@@ -72,9 +74,9 @@ export function ShelfBody({children}){
    });
  }
  const register=(name,box)=>{if(box)state.boxes.set(name,box);else state.boxes.delete(name)};
- return <ScrollView ref={ref} style={fill} scrollEnabled={!drag} keyboardShouldPersistTaps="handled"
- onScroll={e=>{state.scroll=e.nativeEvent.contentOffset.y}} scrollEventThrottle={16}
- onContentSizeChange={(_,h)=>state.total=h} onTouchMove={move} onTouchEnd={end} onTouchCancel={stop}
+ return <ScrollView {...pageScroll.props} style={fill} scrollEnabled={!drag} keyboardShouldPersistTaps="handled"
+ onScroll={e=>{state.scroll=e.nativeEvent.contentOffset.y;pageScroll.props.onScroll(e)}} scrollEventThrottle={16}
+ onContentSizeChange={(w,h)=>{state.total=h;pageScroll.props.onContentSizeChange(w,h)}} onTouchMove={move} onTouchEnd={end} onTouchCancel={stop}
  onStartShouldSetResponderCapture={()=>false} onMoveShouldSetResponderCapture={()=>!!state.touch?.active}
  onResponderMove={move} onResponderRelease={end} onResponderTerminate={stop} onResponderTerminationRequest={()=>!state.touch?.active}
  contentContainerStyle={{padding:7,gap:5,paddingBottom:42}}>

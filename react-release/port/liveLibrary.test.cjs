@@ -1,8 +1,8 @@
 const assert=require("node:assert/strict");
-const {openLiveLibrary,planWrites,rootFor,receiptState,applyReceipt}=require("./liveLibrary");
+const {openLiveLibrary,planWrites,rootFor,receiptState,applyReceipt,commitFirestore,readAffectedDocuments}=require("./liveLibrary");
 const {fields}=require("./review");
 const clone=structuredClone;
-const user={uid:"tester-1",email:"tester@example.invalid",emailVerified:true};
+const user={uid:"tester-1",email:"tester@example.invalid",emailVerified:true,getIdToken:async()=>"test-token"};
 const auth={currentUser:user},root=rootFor(user.uid),bookPath=root+"/books/book-a",prefs=root+"/preferences/library",notifications=root+"/preferences/notifications";
 let version=1;
 const time=()=>new Date(1760000000000+1000*(version++)).toISOString();
@@ -44,7 +44,7 @@ async function open(){return openLiveLibrary({auth,allowed:uid=>uid===user.uid,f
  after.settings.goals["2026"]=12;
  after.alerts.email_requiredUpdate=false;
  const planned=planWrites(user.uid,before,after,docs);
- assert.equal(planned.length,3);assert.deepEqual(planned[0].updateMask.fieldPaths,["`title`"]);
+ assert.equal(planned.length,3);assert.deepEqual(planned[0].updateMask.fieldPaths,["title"]);
  assert(!Object.hasOwn(planned[0].update.fields,"legacyStamp"));assert.equal(planned[0].currentDocument.updateTime,docs.get(bookPath).updateTime);
  assert.equal(receiptState(planned,docs),"retryable");
  const invalid=clone(before);invalid.books[0].id="../escape";assert.throws(()=>planWrites(user.uid,before,invalid,docs),/Invalid/);
@@ -101,6 +101,58 @@ async function open(){return openLiveLibrary({auth,allowed:uid=>uid===user.uid,f
  auth.currentUser={...user,uid:"other"};await assert.rejects(repo.edit(repo.snapshot?.revision||1,d=>d.books=[]),/access ended/);repo.close();auth.currentUser=user;
  const other={...user,uid:"other"};auth.currentUser=other;await assert.rejects(open(),/required/);auth.currentUser=user;
  console.log("PASS verified user scope and account switch rejected");
+ // Real REST adapter exercised with canonical HTTP 400 error envelopes,
+ // Firestore revision preconditions, and exact batchGet document requests.
+ const priorFetch=global.fetch;
+ let commitsREST=0,readsREST=0,failREST="",expectedNames=[];
+ global.fetch=async(url,opts)=>{
+  assert.equal(opts.headers.Authorization,"Bearer test-token");
+  const {writes,documents}=JSON.parse(opts.body);
+  const ok=body=>({ok:true,status:200,json:async()=>body});
+  const error=(status,code)=>({ok:false,status,json:async()=>({error:{status:code,message:"private server response must not appear"}})});
+  if(url.endsWith("documents:batchGet")){
+   readsREST++;assert.deepEqual(documents,expectedNames);
+   return ok(documents.map(name=>docs.has(name)?{found:docs.get(name)}:{missing:name}));
+  }
+  assert(url.endsWith("documents:commit"));commitsREST++;
+  if(failREST==="invalid")return error(400,"INVALID_ARGUMENT");
+  for(const w of writes){
+   const name=w.delete||w.update.name,doc=docs.get(name),p=w.currentDocument;
+   if(!(p.exists===false?!doc:doc?.updateTime===p.updateTime))return error(400,"FAILED_PRECONDITION");
+  }
+  const results=writes.map(()=>({updateTime:time()}));applyReceipt(docs,writes,results);return ok({writeResults:results});
+ };
+ try{
+  repo=await openLiveLibrary({auth,allowed:id=>id===user.uid,files,read,commit:commitFirestore,readAffected:readAffectedDocuments});
+  const beforeReads=reads;
+  // Another client updates an unrelated field in preferences. One exact
+  // revision refresh and one masked retry, preserving that remote change.
+  docs.get(prefs).fields.theme={stringValue:"Classic"};docs.get(prefs).updateTime=time();
+  expectedNames=[prefs];
+  await repo.edit(repo.snapshot().revision,d=>{d.settings.homeAnnualChart=true});
+  assert.equal(data().settings.theme,"Classic");assert.equal(repo.snapshot().settings.theme,"Classic");
+  assert.equal(data().settings.homeAnnualChart,true);assert.equal(reads,beforeReads);
+  assert.equal(readsREST,1);assert.equal(commitsREST,2);assert.equal(repo.pendingSave(),null);
+  // Old same-field edits must never be overwritten.
+  docs.get(prefs).fields.homeAnnualChart={booleanValue:false};docs.get(prefs).updateTime=time();
+  await assert.rejects(repo.edit(repo.snapshot().revision,d=>{d.settings.homeAnnualChart="different"}),/changed on another device/);
+  assert.equal(data().settings.homeAnnualChart,false);assert.equal(readsREST,2);assert.equal(commitsREST,3);
+  assert.equal(repo.pendingSave(),null);
+  // A true invalid request will not provoke a re-read or retry.
+  failREST="invalid";
+  await assert.rejects(repo.edit(repo.snapshot().revision,d=>{d.settings.homeRollingChart=true}),e=>e.message.includes("TTC-SAVE-001")&&!e.message.includes("private server"));
+  assert.equal(readsREST,2);assert.equal(commitsREST,4);
+  failREST="";repo.close();
+  // Reopen and confirm the ordinary save path still uses one commit, zero
+  // extra reads; old pending journals with quoted masks still reconcile.
+  repo=await openLiveLibrary({auth,allowed:id=>id===user.uid,files,read,commit:commitFirestore,readAffected:readAffectedDocuments});
+  await repo.edit(repo.snapshot().revision,d=>{d.settings.homeRollingChart=true});
+  assert.equal(readsREST,2);assert.equal(commitsREST,5);
+  const legacy={update:{name:prefs,fields:{homeRollingChart:{booleanValue:true}}},updateMask:{fieldPaths:["`homeRollingChart`"]},currentDocument:{updateTime:time()}};
+  assert.equal(receiptState([legacy],docs),"applied");repo.close();
+  console.log("PASS REST HTTP 400 FAILED_PRECONDITION targeted safe rebase, same-field conflict protection, canonical INVALID_ARGUMENT, no success-path extra reads and old quoted-mask compatibility");
+ }finally{global.fetch=priorFetch;repo?.close()}
+
  // Configuration must not build production app with private package or stale version.
  const cfg=require("../app.json").expo,config=require("../app.config");
  const prev={...process.env};
@@ -113,3 +165,21 @@ async function open(){return openLiveLibrary({auth,allowed:uid=>uid===user.uid,f
  assert.equal(config({config:cfg}).android.package,"com.saltforkdigital.ttc.preview57");
  console.log("PASS release configuration requires existing package IDs and forward-only version counters");
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+{
+ const {userError}=require("./userError");
+ const unsafe=[
+   "Calling the 'renderAsync' function has failed → Caused by: File 'https://covers.openlibrary.org/b/id/8503012-L.jpg' is not readable",
+   "FirebaseError: projects/example/databases/(default)/documents/users/privateId",
+   "Authorization: Bearer secretToken",
+   "user@example.invalid",
+   "unexpected opaque private account value",
+   "Invalid argument: /var/mobile/Containers/Data/Application/private/photo.jpg",
+ ];
+ for(const message of unsafe){
+  assert.equal(userError(Error(message),"The photo could not be loaded. Please try again.","TTC-PHOTO-001"),"The photo could not be loaded. Please try again. Reference: TTC-PHOTO-001.");
+ }
+ assert.equal(userError(Error("Choose a format.")),"Choose a format.");
+ assert.equal(userError(null),"Something went wrong. Please try again. Reference: TTC-ERR-001.");
+ console.log("PASS user-facing errors allow only reviewed messages; unknown provider/native errors, URLs, private paths, identifiers and tokens replaced with safe references");
+}

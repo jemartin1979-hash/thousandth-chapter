@@ -1,0 +1,21 @@
+import React,{useEffect,useState} from "react";
+import {View,Text,Pressable,Image} from "react-native";
+import {load,crop,saveCopy} from "./photo";
+import {fullPhotoFrame} from "./geometry";
+import {withCover} from "./draft";
+const button=(label,click,accent,disabled=false)=><Pressable accessibilityRole="button" onPress={click} disabled={disabled} style={{backgroundColor:accent,borderRadius:18,paddingHorizontal:14,paddingVertical:9,opacity:disabled?.5:1}}><Text style={{color:"white",fontWeight:"600"}}>{label}</Text></Pressable>;
+export default function CoverCamera({onApply,onClose,source,accent="#6e538e"}){
+ const [image,setImage]=useState(null),[bounds,setBounds]=useState([0,0,1,1]),[busy,wait]=useState(false),[error,message]=useState("");
+ async function open(uri){wait(true);message("");try{const photo=await load(uri);setImage(photo);let p=photo.points||fullPhotoFrame();setBounds([Math.min(...p.map(x=>x.x)),Math.min(...p.map(x=>x.y)),Math.max(...p.map(x=>x.x)),Math.max(...p.map(x=>x.y))]);}catch{message("Unable to open this photo.")}finally{wait(false)}}
+ useEffect(()=>{if(source)open(source)},[source]);
+ async function select(e){const f=e.target.files?.[0];if(!f)return;const reader=new FileReader();reader.onload=()=>open(reader.result);reader.readAsDataURL(f)}
+ async function save(){wait(true);message("");try{const [l,t,r,b]=bounds;const preview=await crop(image,[{x:l,y:t},{x:r,y:t},{x:r,y:b},{x:l,y:b}],false);await onApply(await saveCopy(preview))}catch{message("Unable to save this photo. Try another image.")}finally{wait(false)}}
+ return <View style={{flex:1,padding:12,gap:8,backgroundColor:"#19171c"}}>
+  {image?<View style={{flex:1,minHeight:180,alignItems:"center",justifyContent:"center"}}><div style={{position:"relative",maxWidth:"100%",maxHeight:"65vh",aspectRatio:image.width/image.height,width:"min(100%, 440px)"}}><img src={image.uri} alt="Cover preview" style={{width:"100%",height:"100%",objectFit:"contain"}}/><div style={{position:"absolute",border:"2px solid #ffd478",left:bounds[0]*100+"%",top:bounds[1]*100+"%",width:(bounds[2]-bounds[0])*100+"%",height:(bounds[3]-bounds[1])*100+"%",pointerEvents:"none"}}/></div></View>:<Text style={{color:"white"}}>Choose a photo or use your device camera.</Text>}
+  <input type="file" accept="image/*" onChange={select} style={{color:"white",maxWidth:"100%"}}/>
+  {image&&<div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6,color:"white",fontSize:12}}>{["Left","Top","Right","Bottom"].map((label,i)=><label key={label}>{label}<input type="range" aria-label={label} min={i<2?0:bounds[i-2]+.05} max={i<2?bounds[i+2]-.05:1} step=".01" value={bounds[i]} onChange={e=>setBounds(old=>old.map((v,j)=>i===j?Number(e.target.value):v))} style={{width:"100%"}}/></label>)}</div>}
+  {!!error&&<Text style={{color:"#ffabab"}}>{error}</Text>}
+  <View style={{flexDirection:"row",justifyContent:"center",gap:8}}>{button("Cancel",onClose,accent)}{image&&button(busy?"Working…":"Apply",save,accent,busy)}</View>
+ </View>
+}
+export function BookCoverEditor({setDraft,onClose,signature=false,...props}){return <CoverCamera {...props} onClose={onClose} onApply={data=>{setDraft(current=>signature?{...current,signaturePhoto:data}:withCover(current,data));onClose()}}/>}

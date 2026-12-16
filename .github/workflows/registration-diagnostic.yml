@@ -1,0 +1,38 @@
+name: Read-only TTC registration settings diagnostic
+on:
+  push:
+    branches: [backend-release]
+    paths: [.github/workflows/registration-diagnostic.yml]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Read only project signup settings, never account records
+        run: |
+          python3 - <<'PY'
+          import json,subprocess,urllib.request,urllib.error
+          token=subprocess.check_output(['gcloud','auth','print-access-token'],text=True).strip()
+          url='https://identitytoolkit.googleapis.com/admin/v2/projects/thousandth-chapter-dev/config'
+          try:
+              with urllib.request.urlopen(urllib.request.Request(url,headers={'Authorization':'Bearer '+token}),timeout=20) as r:
+                  config=json.load(r)
+          except urllib.error.HTTPError as e:
+              print('Identity Platform config read status:',e.code)
+              raise SystemExit(1)
+          sign=config.get('signIn',{})
+          permissions=config.get('client',{}).get('permissions',{})
+          print(json.dumps({'emailEnabled':sign.get('email',{}).get('enabled'),'passwordRequired':sign.get('email',{}).get('passwordRequired'),'disabledUserSignup':permissions.get('disabledUserSignup',False),'blockingEvents':sorted(config.get('blockingFunctions',{}).get('triggers',{}).keys()),'recaptchaEmailPasswordEnforcement':config.get('recaptchaConfig',{}).get('emailPasswordEnforcementState'),'passwordPolicyEnforcement':config.get('passwordPolicyConfig',{}).get('enforcementState')},sort_keys=True))
+          PY

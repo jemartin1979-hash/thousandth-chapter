@@ -1,0 +1,48 @@
+name: Record confirmed React 062 release availability
+on:
+  push:
+    branches: [react-release-ready-062]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record existing internal beta release only after confirmed promotion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/49720115036/jobs" --jq '.jobs[]|select(.name=="play")|.conclusion')"
+          test "$result" = success
+          tag=play-ready-v1.25.0
+          sha=335bb70528261cce485985fb3eee15baec7cb929
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/refs" -X POST -f ref="refs/tags/$tag" -f sha="$sha" >/dev/null; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$sha"
+          fi
+          echo "Android availability marker recorded."
+  ios:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Wait for exact TestFlight availability confirmation, then record readiness marker
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 65); do
+            result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/49720115036/jobs" --jq '.jobs[]|select(.name=="apple-confirm")|.conclusion // "pending"')"
+            if [ "$result" = success ]; then break; fi
+            if [[ "$result" = failure || "$result" = cancelled ]]; then echo "TestFlight is not confirmed. No iOS marker created."; exit 1; fi
+            sleep 30
+          done
+          test "$result" = success
+          sha=335bb70528261cce485985fb3eee15baec7cb929
+          stamp="$(date +%s)"
+          for tag in testflight-ready-v1.25.0 "testflight-ready-v1.25.0-b81-t$stamp"; do
+            if ! gh api "repos/$GITHUB_REPOSITORY/git/refs" -X POST -f ref="refs/tags/$tag" -f sha="$sha" >/dev/null; then
+              test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$sha"
+            fi
+          done
+          echo "TestFlight availability marker recorded."

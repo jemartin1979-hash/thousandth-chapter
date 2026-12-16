@@ -24,8 +24,8 @@ const modes=["Edit","Access","Contribute","Borrowing"];
 const deliveryStatus=r=>r.resend?"Resend drafted":r.local?"Unsent":({sent:"Email sent",skipped:"Email skipped",sending:"Sending email…",limited:"Delivery limited",rateLimited:"Delivery limited"}[r.emailStatus]||"Delivery unconfirmed");
 const miniIcons={"Borrowing & Lending":"books","Refresh":"refresh","Invite":"plus","Edit":"edit","Access":"shield","Contribute":"hand","Borrowing":"books","Accept":"check","Decline":"close","Open In Library":"books","Share My Library Back":"return","Remove Connection":"unlink","Resend Email":"mail","Remove Invitation":"trash","Undo Draft":"undo"};
 const redMini=new Set(["Decline","Remove Connection","Remove Invitation"]);
-function Mini({children,onPress,disabled,selected,label}){
-  return <Button compact testID="sharing-action" tone={redMini.has(children)?"mutedDanger":children==="Accept"?"save":"soft"}
+function Mini({children,onPress,disabled,selected,label,tight=false}){
+  return <Button compact tight={tight} testID="sharing-action" tone={redMini.has(children)?"mutedDanger":children==="Accept"?"save":"soft"}
     icon={miniIcons[children]} onPress={onPress} disabled={disabled} selected={selected} accessibilityLabel={label}>{children}</Button>;
 }
 export function Connections(){
@@ -83,7 +83,7 @@ export function Connections(){
       {incoming&&r.status==="accepted"&&<>{!r.canOpen&&<Label style={{fontSize:12}}>Access not yet granted.</Label>}{email&&!rows.some(c=>c.direction==="outgoing"&&["pending","accepted","paused"].includes(c.status)&&c.recipientEmail?.toLowerCase()===email.toLowerCase())&&<Mini onPress={()=>create(email)}>Share My Library Back</Mini>}<Mini onPress={()=>confirm("Remove this connection?",()=>change(r,"leave"))}>Remove Connection</Mini></>}
       {!incoming&&pending&&!r.local&&<Mini disabled={r.resend} onPress={()=>change(r,"resend")}>Resend Email</Mini>}
       {!incoming&&!active&&<Mini onPress={()=>confirm("Remove this invitation?",()=>change(r,"remove"))}>Remove Invitation</Mini>}
-      {!incoming&&active&&modes.map(m=><View key={m} style={{flex:1,minWidth:0}}><Mini disabled={r.status==="paused"&&m!=="Access"} onPress={()=>begin(r,m)}>{m}</Mini></View>)}
+      {!incoming&&active&&modes.map(m=><View key={m} style={{flexGrow:1,flexShrink:0}}><Mini tight disabled={r.status==="paused"&&m!=="Access"} onPress={()=>begin(r,m)}>{m}</Mini></View>)}
      </View>}
      {local&&<View style={{alignItems:"flex-end"}}><Mini onPress={()=>save(d=>delete d.connectionDrafts[r.key])}>Undo Draft</Mini></View>}
     </View>

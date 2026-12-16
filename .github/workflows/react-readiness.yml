@@ -19,6 +19,5 @@ jobs:
       - name: Check approved-account coverage and sync configuration (no identifiers or writes)
         run: |
           set -euo pipefail
-          export TOKEN="$(gcloud auth application-default print-access-token --quiet 2>/dev/null)"
-          test -n "$TOKEN"
+          python3 -m pip install --quiet google-auth requests
           python3 readiness.py

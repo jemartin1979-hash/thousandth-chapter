@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: ttc-react-candidate-061
-  cancel-in-progress: false
+  cancel-in-progress: true
 defaults:
   run:
     working-directory: react-release
@@ -29,7 +29,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm ci --include=dev
+      - run: npm ci --legacy-peer-deps --include=dev
       - name: Verify source and runtime regression suite in isolated review test mode
         env:
           EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
@@ -52,7 +52,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: npm ci --include=dev
+      - run: npm ci --legacy-peer-deps --include=dev
       - name: Generate Expo Android project with verified official beta identity
         env:
           PLAY_FIREBASE_JSON: ${{ secrets.TTC_ANDROID_GOOGLE_SERVICES_JSON }}
@@ -122,7 +122,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm ci --include=dev
+      - run: npm ci --legacy-peer-deps --include=dev
       - name: Select existing Xcode and configure official beta
         env:
           FIREBASE_PLIST: ${{ secrets.TTC_IOS_GOOGLE_SERVICE_INFO_PLIST }}

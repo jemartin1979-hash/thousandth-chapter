@@ -29,6 +29,7 @@ import {
 import { Enrollment, StatusCard } from "./Enrollment";
 import { ClaimAccount, claimRoute } from "./ClaimAccount";
 import { Setup, setupStage } from "./Onboarding";
+import { DEFAULT_THEME } from "./palette";
 import { Enlarged } from "./Photos";
 import { Recommended, SharedShelf } from "./Discovery";
 import { afterSave } from "./batch";
@@ -324,8 +325,8 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
   const yearReview = readOnly ? null : pendingYear(display, calendarDay);
   const route = stack[stack.length - 1],
     t = colors(
-      stage && theme
-        ? { ...data.settings, theme }
+      stage === "profile" || stage === "library"
+        ? { ...data.settings, theme: theme || DEFAULT_THEME }
         : route.name === "Manage" && profileColors
           ? profileColors
           : data.settings,

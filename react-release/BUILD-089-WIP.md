@@ -11,4 +11,6 @@
 - Repeated taps on the selected bottom navigation tab return its root page to scroll position zero; switching tabs and ordinary back/save scroll restoration keep their previous behavior. Added Manage and Goals regression assertions.
 - About: moved Icons & Badges to Help & Documentation without changing its in-app reference guide.
 
+- Home sliders: full-size aligned covers in every slot, with the reading/listening progress in the existing header band. The stationary opaque heading masks progress as the strip moves beneath it; all existing slider clock, drag and cached-cover behavior is unchanged. Appearance display preview shows the same full-size cover alignment. Added shape/layout regression checks.
+
 Development only; not compiled, signed or distributed. The Manage profile card membership badge now sits in the profile row to the right of the account labels and just left of the chevron; the separate centered badge row is removed. Applies to every membership tier. Added a render regression assertion. Book Cover Search remains reserved for 089 and has not been implemented here.

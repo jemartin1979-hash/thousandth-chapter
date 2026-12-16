@@ -4,7 +4,7 @@ import {GoalDialog,YearTitle,Milestones} from "./GoalWidgets";
 import {changeTarget,rollingMonths,targets} from "./milestones";
 
 import Svg, {Path} from "react-native-svg";
-import { HomeGoal, HomeTile, HomeCard } from "./HomeCards";
+import { HomeGoal, HomeTile, HomeCard, HomeShelfCard } from "./HomeCards";
 import { Rating } from "./Rating";
 import { homeCounts } from "./homeStats";
 import { YearPrompt, YearControls } from "./YearPrompt";
@@ -349,14 +349,14 @@ export function Home() {
             );
           }
           return list.length ? (
-            <HomeCard
+            <HomeShelfCard
               key={"row:" + source + ":" + kind}
               title={
                 (other ? shelf.connection.libraryName + " · " : "") +
                 R.homeRowLabels[kind]
               }
             >
-              <Shelf clock={clock} paused={!!route.arranging}>
+              {band => <Shelf clock={clock} paused={!!route.arranging}>
                 {list.map((b, i) => (
                   <Pressable
                     accessibilityRole="button"
@@ -372,7 +372,7 @@ export function Home() {
                     key={b.id || i}
                     style={{ width: SHELF_PITCH, gap: 4, flexShrink:0 }}
                   >
-                    <Cover book={b} width={87} compactProgress />
+                    <Cover book={b} width={87} sliderHeaderHeight={band} />
                     {s.bookSliderDisplay !== "cover" && (
                       <Label numberOfLines={2} style={{ fontSize: 13 }}>
                         {s.bookSliderDisplay === "author"
@@ -382,8 +382,8 @@ export function Home() {
                     )}
                   </Pressable>
                 ))}
-              </Shelf>
-            </HomeCard>
+              </Shelf>}
+            </HomeShelfCard>
           ) : null;
         })}
     </Layout>

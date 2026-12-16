@@ -1738,10 +1738,24 @@ async function test() {
         assert.equal(bar.props.style.height,16);
         assert.equal(bar.findAllByType("Svg").length,1);
       }
-      assert(!ui.root.findAllByType("View").some(v=>v.props.testID==="progress-spacer"));
+      const bands=()=>ui.root.findAllByType("View").filter(v=>v.props.testID==="home-slider-progress-band");
+      assert.equal(bands().length,3);
+      assert(bands().every(v=>v.props.style.height===22));
+      assert.equal(bands().filter(v=>v.findAllByType("View").some(x=>x.props.accessibilityRole==="progressbar")).length,2);
+      const mask=()=>ui.root.findByProps({testID:"home-slider-heading-mask"});
+      assert.equal(mask().props.pointerEvents,"none");
+      assert.equal(mask().props.style.position,"absolute");
+      assert.equal(mask().props.style.backgroundColor,load("ui.jsx").colors(fixture.settings).card);
+      assert(mask().props.style.zIndex>0);
       const coverHeights=ui.root.findAllByType("View").filter(v=>v.props.style?.width===87&&typeof v.props.style?.height==="number").map(v=>v.props.style.height);
-      assert.equal(coverHeights.filter(h=>Math.abs(h-(87*1.46-19))<0.01).length,2);
-      assert.equal(coverHeights.filter(h=>Math.abs(h-87*1.46)<0.01).length,1);
+      assert.equal(coverHeights.filter(h=>Math.abs(h-87*1.46)<0.01).length,3);
+      assert.equal(coverHeights.filter(h=>Math.abs(h-(87*1.46-19))<0.01).length,0);
+      // A long shared title or larger font takes a taller header band, not
+      // a shorter cover. Every slot remains aligned when that band changes.
+      await act(async()=>mask().props.onLayout({nativeEvent:{layout:{height:42}}}));
+      assert(bands().every(v=>v.props.style.height===42));
+      await act(async()=>mask().props.onLayout({nativeEvent:{layout:{height:22}}}));
+      assert(bands().every(v=>v.props.style.height===22));
       const frame=()=>ui.root.findByProps({testID:"layout-frame"}).props;
       const event=(pageX,pageY)=>({nativeEvent:{pageX,pageY,touches:[{}]}});
       const start=(key,x,y)=>ui.root.findByProps({testID:"home-item-"+key}).props.onTouchStart(event(x,y));
@@ -1896,7 +1910,7 @@ async function test() {
       assert(button("Recommended for You") && !button("Show Now"));
       console.log("PASS compact theme tile colors and early recommendations for 18 finished titles");
       await act(async()=>ui.unmount());ui=originalUI;
-      console.log("PASS Home swipe cancellation, hold and drag, full-width goal reorder, fixed cover placeholders, audio and print icons, tile and slider drags, undo, save, restart and cancel");
+      console.log("PASS Home swipe cancellation, hold and drag, full-width goal reorder, full-size aligned covers, stationary heading mask, audio and print icons, tile and slider drags, undo, save, restart and cancel");
     }
     {
       // Native cache fixture: previously loaded covers must be present on the

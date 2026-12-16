@@ -121,7 +121,7 @@ export function AppearanceLayout(){
   {!draft.hideRecommendations&&<Line title="Recommend Before 20 Finished Books" on={draft.earlyRecommendations===true} set={earlyRecommendations=>patch({earlyRecommendations})}/>}
   <Label bold style={{fontSize:14}}>Slider Display</Label>
   <Segment value={mode} options={[["cover","Cover Only"],["author","Cover & Author"],["title","Cover & Title"]]} set={bookSliderDisplay=>patch({bookSliderDisplay})}/>
-  {preview.length>0&&<View style={{...row,alignItems:"flex-start",justifyContent:"center",gap:7,paddingTop:3}}>{preview.map((b,i)=><View key={b.id||i} style={{width:76,alignItems:"center",gap:3}}><Cover book={b} width={66} compactProgress/>{mode!=="cover"&&<Label numberOfLines={2} style={{fontSize:11,textAlign:"center"}}>{mode==="author"?b.author:b.title}</Label>}</View>)}</View>}
+  {preview.length>0&&<View style={{...row,alignItems:"flex-start",justifyContent:"center",gap:7,paddingTop:3}}>{preview.map((b,i)=><View key={b.id||i} style={{width:76,alignItems:"center",gap:3}}><Cover book={b} width={66} sliderHeaderHeight={22}/>{mode!=="cover"&&<Label numberOfLines={2} style={{fontSize:11,textAlign:"center"}}>{mode==="author"?b.author:b.title}</Label>}</View>)}</View>}
  </Card>
  </Body>
  {dialog==="theme"&&<PopupChoice label="Theme" value={title} options={[...Object.keys(R.themes),"Custom"].map(id=>({id,name:id==="Classic"?"Classic Library":id}))} choose={theme=>patch(theme==="Custom"?{theme,customTheme:[...palette(draft.customTheme)]}:{theme})} close={close}/>}

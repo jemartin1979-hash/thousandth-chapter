@@ -1,0 +1,29 @@
+name: TTC Build 089 regression only
+on:
+  push:
+    branches: [react-next-089]
+permissions:
+  contents: read
+concurrency:
+  group: ttc-react-next-089-regression
+  cancel-in-progress: true
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: react-release
+    env:
+      CI: '1'
+      EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+      NODE_ENV: test
+      TZ: Pacific/Honolulu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --legacy-peer-deps --include=dev
+      - name: Run regression suite without production access or deployment
+        run: npm test

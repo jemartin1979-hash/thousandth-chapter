@@ -294,7 +294,7 @@ export function Choices({ options, value, set, compact=false }) {
     </View>
   );
 }
-export function Cover({ book: b, width = 78, compactProgress = false }) {
+export function Cover({ book: b, width = 78, compactProgress = false, sliderHeaderHeight = 0 }) {
   const { t, data, account } = useApp(),
     p = bookCompletionPercent(b),
     hasProgress = b.status === "Reading" && p != null;
@@ -330,9 +330,7 @@ export function Cover({ book: b, width = 78, compactProgress = false }) {
         left: (-100 * f.x) / f.w + "%",
       }
     : { width: "100%", height: "100%" };
-  return (
-    <View style={{ width, gap: 3 }}>
-      {hasProgress ? (
+  const progress = hasProgress ? (
         <View accessible accessibilityRole="progressbar"
           accessibilityLabel={(media(b) === "audio" ? "Listening" : "Reading") + " · " + b.title}
           accessibilityValue={{min:0,max:100,now:p}}
@@ -343,11 +341,15 @@ export function Cover({ book: b, width = 78, compactProgress = false }) {
             <View style={{ width:p+"%", height:6, borderRadius:4, backgroundColor:t.accentFill }} />
           </View>
         </View>
-      ) : null}
+      ) : null;
+  const shelf = sliderHeaderHeight > 0;
+  return (
+    <View style={{ width, gap: shelf ? 0 : 3 }}>
+      {shelf ? <View testID="home-slider-progress-band" style={{height:sliderHeaderHeight,justifyContent:"center"}}>{progress}</View> : progress}
       <View
         style={{
           width,
-          height: width * 1.46 - (compactProgress && hasProgress ? 19 : 0),
+          height: width * 1.46 - (compactProgress && hasProgress && !shelf ? 19 : 0),
           borderRadius: 6,
           overflow: "hidden",
           backgroundColor: hasCover&&!broken?t.card:t.green,
@@ -371,7 +373,7 @@ export function Cover({ book: b, width = 78, compactProgress = false }) {
               fadeDuration={0}
               onError={imageFailed}
               resizeMode={
-                frame || data.settings.stretchCoverPhotos || (compactProgress && hasProgress)
+                frame || data.settings.stretchCoverPhotos || (compactProgress && hasProgress && !shelf)
                   ? "stretch"
                   : "contain"
               }

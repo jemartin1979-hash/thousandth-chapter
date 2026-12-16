@@ -24,3 +24,7 @@ Web Build 091 adds standalone /claim route for beta onboarding. Uses existing Fi
 
 ### Web Build 092 — account email compatibility
 Restores the existing TTC branded verification and password recovery callable; verification is authenticated and recipient-bound, with existing server-side throttling. No test accounts created and no live emails sent by regression tests. Native releases unchanged; confirm real delivery separately after hosting deployment.
+
+
+### Web Build 093 — new-reader profile setup
+Optional profile photo operations cannot disable Continue or Sign Out; cancel remains available during permission, picker and capture work, and late results cannot alter a later operation or completed profile. Remove private-review wording from beta profile setup. New verified reader fixture exercises a stalled camera capture, cancellation, name validation and library creation; no production users created or altered. Web hotfix only; native store build counters unchanged.

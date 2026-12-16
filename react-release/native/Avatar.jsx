@@ -53,49 +53,59 @@ export function Avatar({ profile, change, lock }) {
     [busy, setBusy] = useState(false),
     camera = useRef(),
     live = useRef(false),
-    running = useRef(false);
+    running = useRef(0),
+    sequence = useRef(0);
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
+      running.current = 0;
     };
   }, []);
-  function close() {
+  function hideCamera() {
     toggle(false);
     setReady(false);
   }
+  function cancel() {
+    running.current = 0;
+    hideCamera();
+    setBusy(false);
+    lock?.(false);
+  }
   async function action(kind) {
     if (busy || running.current) return;
-    running.current = true;
+    const operation = ++sequence.current;
+    running.current = operation;
+    const active = () => live.current && running.current === operation;
     let uri;
     setBusy(true);
-    lock(true);
+    lock?.(true);
     try {
       if (kind === "start") {
         if (!(await Camera.requestCameraPermissionsAsync()).granted)
           throw Error("Camera permission is required for selfies.");
-        if (live.current) toggle(true);
+        if (active()) toggle(true);
         return;
       }
 
       if (kind === "take") {
         uri = (await camera.current.takePictureAsync()).uri;
-        if (live.current) close();
+        if (active()) hideCamera();
       } else {
         uri = await choosePhoto();
         if (!uri) return;
       }
-      if (!live.current) return;
+      if (!active()) return;
       const photo = await avatarJPEG(uri);
-      if (live.current) change(photo);
+      if (active()) change(photo);
     } catch (e) {
-      if (live.current) Alert.alert("Profile Photo", userError(e,"The photo could not be loaded. Please try again.","TTC-PHOTO-001"));
+      if (active()) Alert.alert("Profile Photo", userError(e,"The photo could not be loaded. Please try again.","TTC-PHOTO-001"));
     } finally {
       discardCache(uri);
-      running.current = false;
-      if (live.current) {
+      if (active()) {
+        running.current = 0;
         setBusy(false);
-        lock(false);
+        lock?.(false);
       }
     }
   }
@@ -108,14 +118,14 @@ export function Avatar({ profile, change, lock }) {
         mirror
         onCameraReady={() => setReady(true)}
         onMountError={() => {
-          close();
+          cancel();
           Alert.alert("Camera Unavailable");
         }}
       />
       <Button disabled={busy || !ready} onPress={() => action("take")}>
         Take Photo
       </Button>
-      <Button disabled={busy} onPress={close}>
+      <Button onPress={cancel}>
         Cancel
       </Button>
     </View>
@@ -161,6 +171,7 @@ export function Avatar({ profile, change, lock }) {
         >
           Remove Photo
         </Button>
+        {busy && <Button small tone="soft" onPress={cancel}>Cancel</Button>}
       </View>
     </View>
   );

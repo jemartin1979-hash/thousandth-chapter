@@ -2825,6 +2825,52 @@ async function test() {
   stub.AppState.currentState = "background";
   ui = originalUI;
   console.log("PASS scanner default flash off, zoom presets, dark-frame threshold, automatic recovery, manual retry and fallback");
+  {
+    // Capture can hang indefinitely (particularly on web). Exercise real
+    // onboarding buttons and their disabled props, not just handler calls.
+    const oldCamera=mocks["expo-camera"], beforeUI=ui;
+    let resolveCapture;
+    mocks["expo-camera"]={
+      Camera:{requestCameraPermissionsAsync:async()=>({granted:true})},
+      CameraView:React.forwardRef(({onCameraReady},ref)=>{
+        React.useImperativeHandle(ref,()=>({takePictureAsync:()=>new Promise(resolve=>{resolveCapture=resolve})}));
+        React.useEffect(()=>{onCameraReady()},[]);
+        return React.createElement("View");
+      })
+    };
+    const {Reader:NewReader}=load("App.jsx");
+    const state={revision:0,books:[],settings:{onboardingComplete:false,goals:{},theme:"Lavender"}};
+    const newRepo={snapshot:()=>structuredClone(state),edit:async(rev,change)=>{assert.equal(rev,state.revision);change(state);state.revision++;return structuredClone(state)}};
+    const pressable=label=>{let x=button(label);assert(x,label);while(!x.props.onPress)x=x.parent;return x};
+    const beginCapture=async()=>{
+      await tap("Take Selfie");assert(!pressable("Take Photo").props.disabled);
+      await act(async()=>{void pressable("Take Photo").props.onPress()});
+      assert(pressable("Take Photo").props.disabled);
+      assert(!pressable("Cancel").props.disabled);
+    };
+    try{
+      await act(async()=>{ui=renderer.create(React.createElement(NewReader,{repo:newRepo,account:{uid:"new-profile-fixture",email:"reader@example.invalid",emailVerified:true},plan:{plan:"lifetime"},logout:()=>{}}))});
+      assert(pressable("Continue").props.disabled);
+      await enter("First Name","New");await enter("Last Name","Reader");
+      assert(!pressable("Continue").props.disabled);
+      await beginCapture();const firstCapture=resolveCapture;
+      assert(!pressable("Continue").props.disabled&&!pressable("Sign Out").props.disabled);
+      await tap("Cancel");assert(button("Choose Photo"));
+      await beginCapture();const secondCapture=resolveCapture;
+      await act(async()=>{firstCapture({uri:"file:///cache/canceled-photo.jpg"})});
+      assert(pressable("Take Photo").props.disabled,"late canceled capture cannot unlock a newer capture");
+      assert(!pressable("Continue").props.disabled);
+      await tap("Continue");
+      assert(button("Make It Yours"));
+      assert.equal(state.settings.userProfile.firstName,"New");assert.equal(state.settings.userProfile.lastName,"Reader");assert.equal(state.settings.userProfile.photo,"");
+      await act(async()=>{secondCapture({uri:"file:///cache/late-photo.jpg"})});
+      assert.equal(state.settings.userProfile.photo,"");
+      assert(!pressable("Start My Library").props.disabled);
+      await tap("Start My Library");assert.equal(state.settings.onboardingComplete,true);assert(button("Library"));
+      await act(async()=>ui.unmount());
+    } finally {mocks["expo-camera"]=oldCamera;ui=beforeUI;}
+    console.log("PASS new verified reader profile without photo, pending camera capture never blocks Continue or Sign Out, cancellation and late capture isolation, full library setup");
+  }
   const first = {
     revision: 0,
     books: [],

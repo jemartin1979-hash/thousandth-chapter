@@ -8,6 +8,7 @@ import {
 import { catalogLanguage, preferredBookLanguage } from "./ranking";
 import { themes } from "./rules";
 import { DEFAULT_THEME } from "./palette";
+import { betaCandidate } from "./releaseChannel";
 import { Avatar } from "./Avatar";
 import { Select } from "./Books";
 import { Body, Card, Label, Field, Button, Choices, useApp, row } from "./ui";
@@ -63,14 +64,16 @@ export function Setup({ stage, preview }) {
     profilePrefill(account, data.settings.userProfile),
   );
   const [lang, choose] = useState(() => preferredBookLanguage(data.settings));
-  const [photoBusy, lock] = useState(false);
+  const [avatarEpoch, resetAvatar] = useState(0);
   const [library, change] = useState({
     libraryName: "My Personal Library",
     ownershipGoal: "1000",
     readingGoal: "50",
     theme: data.settings.theme||DEFAULT_THEME,
   });
-  const disabled = busy || photoBusy;
+  // A profile photo is optional. Never gate onboarding or sign-out on
+  // an unresolved permission, picker, capture, or image encoding call.
+  const disabled = busy;
   const finish = async (skip) => {
     if (await save((d) => setupLibrary(d.settings, library, skip)))
       preview(null);
@@ -83,11 +86,12 @@ export function Setup({ stage, preview }) {
             <Button
               tone="save"
               disabled={disabled || !profileComplete(profile)}
-              onPress={() =>
-                save((d) => {
+              onPress={() => {
+                resetAvatar(n => n + 1);
+                return save((d) => {
                   Object.assign(d.settings, cleanProfile(profile, lang));
-                })
-              }
+                });
+              }}
             >
               Continue
             </Button>
@@ -112,11 +116,11 @@ export function Setup({ stage, preview }) {
         <Card title="Create Your Profile">
           <Label>
             Enter your first name, last name and book language. A photo is
-            optional. Changes stay on this device during private review.
+            optional.{!betaCandidate && " Changes stay on this device during private review."}
           </Label>
           <Avatar
+            key={avatarEpoch}
             profile={profile}
-            lock={lock}
             change={(photo) => set((p) => ({ ...p, photo }))}
           />
           {["firstName", "lastName"].map((key, i) => (

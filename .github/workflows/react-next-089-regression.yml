@@ -1,4 +1,4 @@
-name: TTC Build 092 — restore branded verification emails
+name: TTC Build 093 — fix optional profile photo onboarding
 on:
   push:
     branches: [react-next-089]
@@ -17,10 +17,10 @@ env:
   EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
   TTC_ANDROID_APPLICATION_ID: com.thethousandthchapter.app
   TTC_PREVIOUS_ANDROID_VERSION_CODE: '125006'
-  TTC_ANDROID_VERSION_CODE: '125010'
+  TTC_ANDROID_VERSION_CODE: '125011'
   TTC_IOS_BUNDLE_ID: com.thethousandthchapter.app
   TTC_PREVIOUS_IOS_BUILD_NUMBER: '88'
-  TTC_IOS_BUILD_NUMBER: '92'
+  TTC_IOS_BUILD_NUMBER: '93'
 jobs:
   backend-gate:
     runs-on: ubuntu-latest
@@ -151,7 +151,7 @@ jobs:
           exit 1
       - uses: actions/upload-artifact@v4
         with:
-          name: ttc-react-092-web
+          name: ttc-react-093-web
           path: react-release/web-dist/
           if-no-files-found: error
           retention-days: 30
@@ -169,7 +169,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: ttc-react-092-web
+          name: ttc-react-093-web
           path: react-release/web-dist
       - uses: google-github-actions/auth@v2
         with:
@@ -193,13 +193,13 @@ jobs:
           site='https://thousandth-chapter-dev.web.app'
           policy=requests.get(site+'/update-policy.json',timeout=30);policy.raise_for_status()
           p=policy.json()
-          assert p.get('beta') is True and p.get('latest')=='1.25.3' and p.get('releaseBuild')=='091' and p.get('nativeBuilds')=={'android':125006,'ios':88}, 'Expected current React beta policy for this site; stopped.'
+          assert p.get('beta') is True and p.get('latest')=='1.25.3' and p.get('releaseBuild')=='092' and p.get('nativeBuilds')=={'android':125006,'ios':88}, 'Expected current React beta policy for this site; stopped.'
           html=requests.get(site+'/',timeout=30);html.raise_for_status()
-          assert 'content="1.25.3-091"' in html.text, 'Expected existing TTC React hosting; stopped.'
+          assert 'content="1.25.3-092"' in html.text, 'Expected existing TTC React hosting; stopped.'
           pathlib.Path('web-rollback-version.json').write_text(json.dumps({'site':'thousandth-chapter-dev','previousVersion':prior,'previousPolicy':p},indent=2))
           candidate=pathlib.Path('react-release/web-dist/update-policy.json')
           new=json.loads(candidate.read_text())
-          assert new.get('latest')=='1.25.3' and new.get('releaseBuild')=='092', 'Wrong web candidate'
+          assert new.get('latest')=='1.25.3' and new.get('releaseBuild')=='093', 'Wrong web candidate'
           # Native releases are not being published here. Preserve exact verified store counters.
           new['nativeBuilds']=p['nativeBuilds']
           assert new['minimumSupported']==p['minimumSupported'], 'Unexpected minimum supported version'
@@ -208,7 +208,7 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ttc-web-092-before-update
+          name: ttc-web-093-before-update
           path: web-rollback-version.json
           if-no-files-found: error
       - name: Deploy only the existing beta app hosting site
@@ -224,11 +224,11 @@ jobs:
           import requests,time
           site='https://thousandth-chapter-dev.web.app'
           for i in range(20):
-              html=requests.get(site+'/?release-check=092-'+str(i),headers={'Cache-Control':'no-cache'},timeout=25)
-              claim=requests.get(site+'/claim?release-check=092-'+str(i),headers={'Cache-Control':'no-cache'},timeout=25)
-              policy=requests.get(site+'/update-policy.json?release-check=092-'+str(i),timeout=25)
-              if html.ok and claim.ok and 'content="1.25.3-092"' in claim.text and 'content="1.25.3-092"' in html.text and policy.ok and policy.json().get('latest')=='1.25.3' and policy.json().get('releaseBuild')=='092' and policy.json().get('nativeBuilds')=={'android':125006,'ios':88}:
-                  print('WEB RELEASE VERIFIED: 1.25.3 Build 092 live on existing Firebase app hosting.')
+              html=requests.get(site+'/?release-check=093-'+str(i),headers={'Cache-Control':'no-cache'},timeout=25)
+              claim=requests.get(site+'/claim?release-check=093-'+str(i),headers={'Cache-Control':'no-cache'},timeout=25)
+              policy=requests.get(site+'/update-policy.json?release-check=093-'+str(i),timeout=25)
+              if html.ok and claim.ok and 'content="1.25.3-093"' in claim.text and 'content="1.25.3-093"' in html.text and policy.ok and policy.json().get('latest')=='1.25.3' and policy.json().get('releaseBuild')=='093' and policy.json().get('nativeBuilds')=={'android':125006,'ios':88}:
+                  print('WEB RELEASE VERIFIED: 1.25.3 Build 093 live on existing Firebase app hosting.')
                   break
               time.sleep(5)
           else: raise RuntimeError('Hosting deployment returned but the expected web release was not yet verified.')

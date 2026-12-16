@@ -203,7 +203,7 @@ function Health() {
      {visible.map(f=>{const n=f.missing.length,required=!f.optional;return <Pressable key={f.k} disabled={!n} accessibilityRole="button" accessibilityLabel={f.l+" · "+n+" "+f.issue} onPress={()=>issue(f.k)} style={{...row,minHeight:27,paddingVertical:2,paddingHorizontal:2,backgroundColor:n?(required?"#be35452a":"#e6a33b25"):"transparent",borderBottomWidth:1,borderColor:t.line}}>
        <View style={fill}><Label style={{fontSize:12}}>{f.l}</Label>{!!f.undetermined&&<Label style={{fontSize:10}}>{f.undetermined} undetermined</Label>}{n>0&&f.issue!=="missing"&&<Label style={{fontSize:10}}>{f.issue}</Label>}</View>
        <Label style={{width:66,textAlign:"center",fontSize:12}}>{f.total}</Label>
-       <View style={{...row,width:53,justifyContent:"center",gap:2}}><IssueCount count={n} required={required}/>{!!n&&<Label bold>›</Label>}</View>
+       <View style={{...row,width:68,justifyContent:"flex-end",gap:2}}><View style={{width:48,alignItems:"stretch"}}><IssueCount count={n} required={required}/></View><View style={{width:16,alignItems:"center"}}>{!!n&&<Label bold>›</Label>}</View></View>
       </Pressable>})}
     </View>
    })}

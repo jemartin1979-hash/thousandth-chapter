@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ttc-react-candidate-061
+  group: ttc-react-candidate-061-${{ github.sha }}
   cancel-in-progress: true
 defaults:
   run:
@@ -33,6 +33,7 @@ jobs:
       - name: Verify source and runtime regression suite in isolated review test mode
         env:
           EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+          NODE_ENV: test
           TZ: Pacific/Honolulu
         run: npm test
       - name: Verify web compilation — no Hosting deployment
@@ -40,6 +41,7 @@ jobs:
           TTC_RELEASE_PLATFORM: web
         run: npx expo export --platform web --max-workers 2 --output-dir web-candidate
   android:
+    if: ${{ !contains(github.event.head_commit.message, '[ios-regression-only]') }}
     runs-on: ubuntu-latest
     env:
       TTC_RELEASE_PLATFORM: android
@@ -140,6 +142,16 @@ jobs:
           printf 'EXPO_PUBLIC_TTC_GOOGLE_IOS_ID=%s\n' "$EXPO_PUBLIC_TTC_GOOGLE_IOS_ID" >> "$GITHUB_ENV"
           export TTC_IOS_GOOGLE_CONFIG="$config"
           npx expo prebuild --no-install --platform ios
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          p=Path("ios/Podfile")
+          s=p.read_text()
+          anchor="target 'TheThousandthChapter' do"
+          assert s.count(anchor)==1
+          s=s.replace(anchor,anchor+"\n  pod 'GoogleUtilities', :modular_headers => true\n  pod 'RecaptchaInterop', :modular_headers => true")
+          p.write_text(s)
+          print("Enabled module maps for the two Swift Google Sign-In dependencies")
+          PYTHON
           (cd ios && pod install)
       - name: Build and sign archive — no TestFlight upload
         env:

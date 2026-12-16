@@ -34,6 +34,13 @@ jobs:
         env:
           EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
           NODE_ENV: test
+          TTC_ANDROID_APPLICATION_ID: ''
+          TTC_ANDROID_VERSION_CODE: ''
+          TTC_PREVIOUS_ANDROID_VERSION_CODE: ''
+          TTC_IOS_BUNDLE_ID: ''
+          TTC_IOS_BUILD_NUMBER: ''
+          TTC_PREVIOUS_IOS_BUILD_NUMBER: ''
+          EXPO_PUBLIC_TTC_GOOGLE_IOS_ID: ''
           TZ: Pacific/Honolulu
         run: npm test
       - name: Verify web compilation — no Hosting deployment
@@ -41,7 +48,7 @@ jobs:
           TTC_RELEASE_PLATFORM: web
         run: npx expo export --platform web --max-workers 2 --output-dir web-candidate
   android:
-    if: ${{ !contains(github.event.head_commit.message, '[ios-regression-only]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[ios-regression-only]') && !contains(github.event.head_commit.message, '[regression-only]') }}
     runs-on: ubuntu-latest
     env:
       TTC_RELEASE_PLATFORM: android
@@ -115,6 +122,7 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/ttc-react-google-services.json" android/app/google-services.json
   ios:
+    if: ${{ !contains(github.event.head_commit.message, '[regression-only]') }}
     runs-on: avrea-macos-27-8-vcpu
     env:
       TTC_RELEASE_PLATFORM: ios

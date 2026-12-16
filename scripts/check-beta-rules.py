@@ -101,16 +101,23 @@ def rollout():
     check_files()
     initial = classify(live_rules())
     if initial == TARGET:
+        subprocess.run(["node", "scripts/verify-current-beta-access.cjs", "--allow-enabled"], check=True)
         return
     check_callables()
-    subprocess.run(["node", "scripts/verify-beta-grants.cjs"], check=True)
-    subprocess.run(["node", "scripts/inspect-library-coverage.cjs", "--require-active"], check=True)
+    # Only the exact reviewed, already-entitlement-gated ruleset qualifies
+    # for the maintenance-only upgrade. Preserve the old migration safeguards.
+    maintenance_upgrade = initial == PRE_MAINTENANCE
+    if maintenance_upgrade:
+        subprocess.run(["node", "scripts/verify-current-beta-access.cjs"], check=True)
+    else:
+        subprocess.run(["node", "scripts/verify-beta-grants.cjs"], check=True)
+        subprocess.run(["node", "scripts/inspect-library-coverage.cjs", "--require-active"], check=True)
     if classify(live_rules()) == initial:
         subprocess.run(["npx", "--yes", "firebase-tools@14", "deploy", "--non-interactive",
                         "--project", PROJECT, "--config", CONFIG, "--only", "firestore:rules"], check=True)
     if classify(live_rules()) != TARGET:
         raise SystemExit("Subscription rules were not confirmed active.")
-    subprocess.run(["node", "scripts/verify-beta-grants.cjs"], check=True)
+    subprocess.run(["node", "scripts/verify-current-beta-access.cjs" if maintenance_upgrade else "scripts/verify-beta-grants.cjs"], check=True)
 
 
 if __name__ == "__main__":

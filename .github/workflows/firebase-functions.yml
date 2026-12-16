@@ -27,6 +27,8 @@ on:
       - scripts/test-beta-rules-recovery.cjs
       - scripts/test-subscription-firestore-rules.cjs
       - scripts/verify-beta-grants.cjs
+      - scripts/verify-current-beta-access.cjs
+      - scripts/test-current-beta-access.cjs
       - firebase.subscriptions.json
       - scripts/deploy-isolated-function.sh
       - scripts/test-deploy-isolated-function.py
@@ -75,6 +77,7 @@ jobs:
           node --test functions-push/test-retired-book-field.cjs
           npm --prefix functions test
           node scripts/test-maintenance.cjs
+          node scripts/test-current-beta-access.cjs
           node scripts/test-beta.cjs
           node scripts/test-beta-matches.cjs
           node --test scripts/test-feature-availability.cjs

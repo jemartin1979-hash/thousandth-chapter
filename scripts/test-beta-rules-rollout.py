@@ -70,7 +70,7 @@ class Rollout(unittest.TestCase):
         return calls
 
     def test_no_publish_if_changed_or_uncovered(self):
-        self.assertEqual(self.simulate([target]), [])
+        self.assertEqual(self.simulate([target]), [["node", "scripts/verify-current-beta-access.cjs", "--allow-enabled"]])
         self.assertEqual(self.simulate(["unknown"], stop=True), [])
         for failure in ("scripts/verify-beta-grants.cjs", "--require-active", None):
             calls = self.simulate([legacy, "unknown"], failure, stop=True)
@@ -82,6 +82,17 @@ class Rollout(unittest.TestCase):
         self.assertIn("npx", [cmd[0] for cmd in self.simulate([previous, previous, target])])
         calls = self.simulate([previous, legacy, legacy], stop=True)
         self.assertFalse(any("deploy" in c for c in calls))
+
+    def test_maintenance_upgrade_checks_current_accounts_not_original_beta_cohort(self):
+        current = Path(rules.PRE_MAINTENANCE).read_text()
+        calls = self.simulate([current, current, target])
+        self.assertEqual([cmd[0] for cmd in calls], ["probe","node","npx","node"])
+        self.assertEqual(calls[1], ["node","scripts/verify-current-beta-access.cjs"])
+        self.assertEqual(calls[1], calls[-1])
+        failed = self.simulate([current, current, target], "scripts/verify-current-beta-access.cjs", stop=True)
+        self.assertFalse(any("deploy" in cmd for cmd in failed))
+        changed = self.simulate([current, legacy, legacy], stop=True)
+        self.assertFalse(any("deploy" in cmd for cmd in changed))
 
     def test_publish_rules_only_and_confirm(self):
         calls = self.simulate([legacy, legacy, target])

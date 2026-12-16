@@ -1430,6 +1430,7 @@ async function test() {
       const style=item.props.style({pressed:false});
       assert.equal(style.flex,1);
       assert.equal(style.minHeight,48);
+      assert.equal(style.borderRadius,24);
       assert.equal(style.height,undefined);
       const labels=item.findAllByType("Text");
       assert.equal(labels.length,2);
@@ -1442,7 +1443,7 @@ async function test() {
       assert.equal(labels.map(label=>label.children.join("").trim()).join(" "),item.props.accessibilityLabel);
     }
     const {libraryShortcutLayout}=load("Books.jsx");
-    assert.deepEqual(libraryShortcutLayout(320,1),{twoColumns:false,fontSize:11.5});
+    assert.deepEqual(libraryShortcutLayout(320,1),{twoColumns:true,fontSize:13});
     assert.deepEqual(libraryShortcutLayout(390,1),{twoColumns:false,fontSize:12});
     assert.deepEqual(libraryShortcutLayout(430,1),{twoColumns:false,fontSize:13});
     assert.deepEqual(libraryShortcutLayout(390,1.5),{twoColumns:true,fontSize:13});
@@ -2965,6 +2966,21 @@ async function test() {
   assert.equal(isbnLine().props.style.borderWidth,1);
   assert.equal(status.findAllByType("Text").at(-1).children.join(""),"✓");
   console.log("PASS inline ISBN-10, ISBN-13, invalid, partial entry and blank states");
+  const asinLine=()=>ui.root.findByProps({testID:"asin-line"});
+  const originalASIN=asinLine().findByType("TextInput").props.value;
+  await enter("ASIN","B012345678");
+  assert(button("Valid ASIN format"));
+  assert.equal(asinLine().findByProps({testID:"asin-mark"}).children.join(""),"✓");
+  await act(async()=>asinLine().findByType("TextInput").props.onFocus());
+  await enter("ASIN","B01");
+  assert(!button("Invalid ASIN"));
+  await act(async()=>asinLine().findByType("TextInput").props.onBlur());
+  assert(button("Invalid ASIN"));
+  await enter("ASIN","");
+  assert(!button("Invalid ASIN"));
+  await enter("ASIN",originalASIN);
+  console.log("PASS native ASIN field format-only status and editing states");
+
   await enter("Listening Position Hours", "1");
   await enter("Listening Position Minutes", "91");
   const audioInput = (title) =>

@@ -1,8 +1,8 @@
 {
-  "build": "062",
+  "build": "088",
   "status": "candidate-not-for-distribution",
   "required": {
-    "automatedRegression": true,
+    "automatedRegression": false,
     "officialAndroidSigningAndVersion": false,
     "officialIOSProvisioningAndVersion": false,
     "liveFirestoreRulesAndAccountIsolation": false,

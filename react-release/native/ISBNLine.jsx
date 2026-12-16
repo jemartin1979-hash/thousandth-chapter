@@ -1,6 +1,7 @@
 import React, {useState} from "react";
 import {View,Text,TextInput} from "react-native";
 import {cleanISBN} from "../port/core";
+import {asinStatus} from "../port/asin";
 import {checkedISBN} from "./model";
 import {useApp,row,fill,Label} from "./ui";
 
@@ -10,17 +11,27 @@ export function ISBNField({title,...props}) {
   </View>;
 }
 
-export function ISBNLine({value,set,label="ISBN",automatic=false,boxed=false,compact=false,...input}) {
+export function ISBNLine(props) {
+  return <IdentifierLine {...props} label={props.label || "ISBN"} kind="isbn"/>;
+}
+
+export function ASINLine(props) {
+  return <IdentifierLine {...props} label={props.label || "ASIN"} kind="asin"/>;
+}
+
+function IdentifierLine({kind,value,set,label,automatic=false,boxed=false,compact=false,...input}) {
   const {t}=useApp();
   const [focused,focus]=useState(false);
   const raw=String(value??"");
-  const valid=checkedISBN(raw);
-  const status=valid ? "Valid ISBN-"+cleanISBN(raw).length
+  const isbnValid=kind==="isbn" && checkedISBN(raw);
+  const isbnText=isbnValid ? "Valid ISBN-"+cleanISBN(raw).length
     : raw.trim() && !automatic && !focused ? "Invalid ISBN" : "";
+  const result=kind==="asin"?asinStatus(raw,{focused}):{valid:isbnValid,text:isbnText,accessibilityLabel:isbnText};
+  const {valid,text:status,accessibilityLabel}=result;
   const color=valid?t.positive:t.negative;
   const digits={...fill,color:t.ink,fontSize:compact?14:raw.length>14?14:16,fontVariant:["tabular-nums"]};
   return (
-    <View testID="isbn-line" style={{...row,gap:4,...(set||boxed?{
+    <View testID={kind+"-line"} style={{...row,gap:4,...(set||boxed?{
       borderWidth:1,borderColor:focused?t.green:t.border,borderRadius:8,
       backgroundColor:t.card,paddingHorizontal:8,minHeight:compact?34:44
     }:{})}}>
@@ -30,13 +41,13 @@ export function ISBNLine({value,set,label="ISBN",automatic=false,boxed=false,com
         style={{...digits,minHeight:compact?32:42,padding:0}}/>
         : <Text numberOfLines={1} adjustsFontSizeToFit style={digits}>{raw}</Text>}
       {!!status && (
-        <View testID="isbn-status" accessible accessibilityLabel={status} accessibilityLiveRegion="polite"
+        <View testID={kind+"-status"} accessible accessibilityLabel={accessibilityLabel} accessibilityLiveRegion="polite"
           pointerEvents="none" style={{...row,gap:3,marginLeft:"auto",maxWidth:"42%"}}>
           <Text numberOfLines={1} adjustsFontSizeToFit
             style={{flexShrink:1,textAlign:"right",fontSize:12,fontWeight:"700",color}}>
             {status}
           </Text>
-          <Text testID="isbn-mark" style={{color,fontWeight:"800",fontSize:17}}>{valid?"✓":"✕"}</Text>
+          <Text testID={kind+"-mark"} style={{color,fontWeight:"800",fontSize:17}}>{valid?"✓":"✕"}</Text>
         </View>
       )}
     </View>

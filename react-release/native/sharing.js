@@ -229,6 +229,13 @@ export function previewRows(remote, data, now = Date.now()) {
     },
   );
 }
+// Keep slider setup on the same limited, authorized incoming-grant read as Home.
+// The full list is still required for invitations and outgoing permissions.
+export async function sharedSliderSources(account,data,signal) {
+ const result=await readConnection(account,{action:"list",sharedSync:1},signal);
+ if(!Array.isArray(result?.connections))throw Error("Unable to confirm connected libraries.");
+ return previewRows(result.connections,data).filter(r=>r.canOpen);
+}
 export function previewChange(d, item, mode, value) {
   const patch = { ...item.patch, ...changePermission(item, mode, value) };
   d.connectionDrafts = {

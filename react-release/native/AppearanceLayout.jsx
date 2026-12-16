@@ -6,7 +6,7 @@ import {Popup,PopupChoice} from "./Popup";
 import {CustomTheme} from "./CustomTheme";
 import {palette,DEFAULT_THEME} from "./palette";
 import * as R from "./rules";
-import {readConnection,previewRows} from "./sharing";
+import {sharedSliderSources} from "./sharing";
 import {sharedRowScope} from "./ranking";
 const keyOf=x=>x.source+":"+x.kind;
 const defaultTiles=()=>R.homeTileSelection({},true);
@@ -56,7 +56,10 @@ function Selector({kind,stage,update,apply,close}){
  const label=x=>isTiles?R.homeTileLabels[x]:(x.source==="own"?"":(names.get(x.source)||"Connected library")+" · ")+R.homeRowLabels[x.kind];
  async function load(){
   if(loading)return;wait(true);info("");
-  try {const result=await readConnection(account,{action:"list"});setSources(previewRows(result.connections,data).filter(r=>r.canOpen));if(!result.connections.some(r=>r.direction==="incoming"&&r.status==="accepted"))info("No connected libraries available.");}
+  try {// This picker only needs accepted incoming grants (the same read Home uses).
+      // Do not fetch the larger invitation/outgoing list just to select sliders.
+      const rows=await sharedSliderSources(account,data);
+      setSources(rows);if(!rows.length)info("No connected libraries available.");}
   catch{info("Unable to confirm connected libraries.");}finally{wait(false)}
  }
  const selectedSource=sources.find(x=>x.id===source);

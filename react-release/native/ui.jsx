@@ -187,6 +187,7 @@ export function ActionBar({ children }) {
       testID="page-actions"
       style={{
         ...wrap,
+        alignItems: "stretch",
         flexShrink: 0,
         justifyContent: "center",
         padding: 8,

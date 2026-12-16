@@ -1,5 +1,6 @@
 // Derived from candidate-v1.24.3. Regenerate via node native/extract.cjs.
 import {media,validISBN,cleanISBN,normISBN} from '../port/core'
+import {validASIN} from '../port/asin'
 const tabs=[['home','⌂','Home'],['library','▤','Library'],['add','＋','Add'],['goals','☆','Goals'],['more','☰','Manage']],manage=[['account','Notifications & Updates'],['health','Collection Health'],['insurance','Insurance Center'],['profile','Profile'],['appearance','Appearance & Layout'],['sharing','Sharing & Invitations'],['backup','Backup & Data'],['guide','Icons & Badges'],['feedback','Feedback & Support'],['about','About']]
 const themes={Classic:['#183b28','#b58b43','#ffffff','#183526','#f3ead6','#fff0d0'],Bohemian:['#783d67','#d88436','#ffffff','#49283c','#fff0df','#ffffff'],Garden:['#416b59','#b36b88','#ffffff','#263e34','#f4f7eb','#ffffff'],Romantasy:['#342544','#9b65bc','#ffffff','#352544','#f1e6f7','#ffffff'],Cottage:['#8c4d45','#c58c45','#ffffff','#472b28','#fff0df','#ffffff'],Rainbow:['#344663','#ce667e','#ffffff','#253448','#f5f4ff','#ffffff'],Lavender:['#69528e','#b17caa','#ffffff','#36274c','#f7efff','#ffffff'],Ocean:['#17647a','#288f92','#ffffff','#163e50','#e6f7f7','#ffffff'],Berry:['#772f58','#c15b83','#ffffff','#4c253d','#fff0f4','#ffffff'],Midnight:['#25243b','#c49a55','#303149','#f4eadb','#222335','#ffffff']};
 function validCatalogFrame(f) {
@@ -187,7 +188,6 @@ function amazonReadingPlatform(b){
  return /\b(?:kindle|amazon|audible|kdp)\b|\bprime reading\b/i.test((b.format||'')+' '+(b.digitalPlatform||''));
 }
 function supportsASIN(b){return /^(?:Audiobook|Kindle eBook)$/i.test(String(b.format||'').trim())}
-function validASIN(value){return /^[a-z0-9]{10}$/i.test(String(value??'').trim())}
 function isbnOptionalForFormat(b){
  const kind=media(b);
  // Keep the ISBN exemption on older eBook records that already have an Amazon identifier.

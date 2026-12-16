@@ -18,7 +18,7 @@ import { quarterRating } from "../port/core";
 import { Replacement } from "./Valuation";
 import { Publication } from "./PublicationEditor";
 import { publicationDateLabel } from "./publication";
-import { ISBNLine } from "./ISBNLine";
+import { ASINLine, ISBNLine } from "./ISBNLine";
 import { AudioPosition, AudioDetails } from "./AudioPosition";
 import { listeningText } from "./readingText";
 import { Preview, PhotoButtons, CoverLookup } from "./Photos";
@@ -109,13 +109,12 @@ function LibraryShortcut({ label, onPress, fontSize, twoColumns }) {
     <Pressable accessibilityRole="button" accessibilityLabel={label}
       onPress={onPress}
       style={({pressed})=>({
-        flex:twoColumns?0:1, flexBasis:twoColumns?"48.5%":undefined, minWidth:0, minHeight:48, justifyContent:"center", paddingHorizontal:2,paddingVertical:4,
-        borderRadius:9, backgroundColor:t.line, opacity:pressed?0.65:1,
+        ...pillStyle(t,{pressed}), flex:twoColumns?0:1, flexBasis:twoColumns?"48.5%":undefined,
+        minWidth:0, minHeight:48, borderRadius:24, paddingHorizontal:3,paddingVertical:4,
       })}>
       {(shortcutLines[label] || label).split("\n").map((line,i)=>
         <Text key={i} accessible={false} numberOfLines={1}
-          style={{color:t.ink,fontWeight:"700",fontSize,
-            textAlign:"center",includeFontPadding:false}}>
+          style={{...pillText(t),fontSize,lineHeight:Math.ceil(fontSize*1.25)}}>
           {line}
         </Text>
       )}
@@ -127,8 +126,8 @@ export function libraryShortcutLayout(width, fontScale=1) {
   // Keep real text sizes; never ask native text layout to squeeze two lines
   // into a fixed-height text block. Larger accessibility text gets more room.
   const scale=Math.max(1,fontScale||1);
-  const twoColumns=(width-35)/scale<280;
-  const fontSize=twoColumns||width>=400?13:width>=355?12:11.5;
+  const twoColumns=(width-35)/scale<320;
+  const fontSize=twoColumns||width>=400?13:12;
   return {twoColumns,fontSize};
 }
 
@@ -692,8 +691,8 @@ export function Details() {
                 })
               : "Not Available";
           return v != null && v !== "" ? (
-            <DetailField key={k} title={l} wide={k==="isbn" || String(v).length>30 || ["notes","quotes","signatureNotes","valuationNotes","subtitle","genre"].includes(k)}>
-              {k === "isbn" ? <ISBNLine compact value={v}/> : (
+            <DetailField key={k} title={l} wide={["isbn","asin"].includes(k) || String(v).length>30 || ["notes","quotes","signatureNotes","valuationNotes","subtitle","genre"].includes(k)}>
+              {k === "isbn" ? <ISBNLine compact value={v}/> : k === "asin" ? <ASINLine compact value={v}/> : (
                 <Label style={{fontSize:13}}>{k === "published" ? publicationDateLabel(v) : String(v)}</Label>
               )}
             </DetailField>
@@ -1185,7 +1184,10 @@ export function Editor() {
             on={b.noISBN}
             set={(v) => patch({ noISBN: v, ...(v ? { isbn: "" } : {}) })}
           />
-          {R.supportsASIN(b) && field("asin")}
+          {R.supportsASIN(b) && <View style={{gap:4}}>
+            <Label bold style={{fontSize:13}}>ASIN</Label>
+            <ASINLine compact value={b.asin} set={v=>change("asin",v)}/>
+          </View>}
         </Card>
         <Card compact gap={5}>
           <View style={{alignItems: "center"}}>

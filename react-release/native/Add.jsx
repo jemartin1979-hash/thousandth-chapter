@@ -2,6 +2,7 @@ import {pillStyle,pillText} from "../port/actionStyle";
 import {usePageScroll,pageScrollKey} from "./pageScroll";
 import {userError} from "../port/userError";
 import {ISBNField} from "./ISBNLine";
+import {validASIN} from "../port/asin";
 import { commitChecklist } from "./checklist";
 import { Member } from "./Member";
 import { emptyBatch, scanned, finishLookup } from "./batch";
@@ -317,6 +318,7 @@ export function Add() {
       autoCapitalize={["isbn","asin"].includes(mode)?"characters":"sentences"} onChangeText={v=>{type(v);revise({text:v})}}
       style={{flex:1,minWidth:0,fontSize:15,color:t.ink,padding:0,minHeight:42}}/>
     {valid&&<Text accessibilityLabel="Valid ISBN" style={{color:t.positive,fontSize:16,fontWeight:"700"}}>✓</Text>}
+    {mode==="asin"&&validASIN(text)&&<Text accessibilityLabel="Valid ASIN format" style={{color:t.positive,fontSize:16,fontWeight:"700"}}>✓</Text>}
     {canScan&&<Pressable accessibilityRole="button" accessibilityLabel="Open Scanner" disabled={busy||(limited&&data.used>=5)} style={{width:36,minHeight:40,alignItems:"center",justifyContent:"center",opacity:busy||(limited&&data.used>=5)?.5:1}} onPress={()=>{cameraWanted.current=true;Keyboard?.dismiss?.();focus(false);remember({scan:true});scanner(true)}}><Glyph name="scan" color={t.accentInk}/></Pressable>}
    </View>
    {mode==="title-author"&&<Field title="Author" value={author} set={v=>{name(v);revise({author:v})}} onSubmitEditing={()=>search()}/>}

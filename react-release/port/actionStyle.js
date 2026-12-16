@@ -12,7 +12,7 @@ function pillStyle(t,{tone,selected,disabled,pressed,icon}={}){
  return {minHeight:26,borderRadius:13,justifyContent:"center",alignItems:"center",
    flexDirection:icon?"row":"column",gap:icon?3:0,paddingHorizontal:8,paddingVertical:2,
    backgroundColor:bg,opacity:disabled?.45:pressed?.65:1,
-   borderWidth:selected===true?1:0,borderColor:fg};
+   borderWidth:1,borderColor:selected===true?fg:"transparent"};
 }
-function pillText(t,tone){return {color:actionColors(t,tone).fg,fontSize:13,fontWeight:"600",textAlign:"center",flexShrink:1};}
+function pillText(t,tone){return {color:actionColors(t,tone).fg,fontSize:13,lineHeight:16,includeFontPadding:false,fontWeight:"600",textAlign:"center",flexShrink:1};}
 module.exports={actionColors,pillStyle,pillText};

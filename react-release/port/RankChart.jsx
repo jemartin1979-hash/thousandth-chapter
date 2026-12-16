@@ -2,7 +2,7 @@ import React from "react";
 import {pillStyle,pillText} from "./actionStyle";
 import { View, Text, Pressable, Modal, useWindowDimensions } from "react-native";
 export function LightPill({t,children,onPress,label,selected,disabled}){
- return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={selected==null?undefined:{selected}} onPress={onPress} disabled={disabled}
+ return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled:!!disabled,...(selected==null?{}:{selected})}} onPress={onPress} disabled={disabled}
  hitSlop={6} style={({pressed})=>pillStyle(t,{selected,disabled,pressed})}>
  <Text style={pillText(t)}>{children}</Text></Pressable>;
 }

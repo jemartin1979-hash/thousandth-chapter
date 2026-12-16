@@ -1,3 +1,4 @@
+import {accountRequest} from "./access";
 import {MaintenanceControl} from "./Maintenance";
 import {betaCandidate} from "./releaseChannel";
 import {pageReads} from "../port/readCache";
@@ -6,7 +7,7 @@ import {userError} from "../port/userError";
 import React, { useEffect, useState } from "react";
 import { View, Pressable, ScrollView, ActivityIndicator } from "react-native";
 import { isBetaOwner } from "./owner";
-import { Label, Button, useApp, row, fill } from "./ui";
+import { Label, Button, Field, useApp, row, fill } from "./ui";
 import { Rocker } from "./Preferences";
 import { MembershipBadge } from "./MembershipBadge";
 import { Popup } from "./Popup";
@@ -81,7 +82,7 @@ function DraftMark({value}){
 }
 const flagNames={emailPassword:"Email / Password",google:"Google",apple:"Apple",pushNotifications:"Push Notifications"};
 export function Admin({section="App Access"}) {
- return section==="Database Maintenance"?<MaintenanceControl/>:<AdminSection section={section}/>;
+ return section==="Database Maintenance"?<MaintenanceControl/>:betaCandidate?<LiveAdminSection section={section}/>:<AdminSection section={section}/>;
 }
 function AdminSection({section}) {
   const { account, data, save, t, busy, route, remember, scrollPositions } = useApp();
@@ -122,9 +123,7 @@ function AdminSection({section}) {
     <View testID="admin-toolbar" style={{...row,marginHorizontal:10,marginBottom:4,minHeight:34}}>
       <Label color={t.ink} style={{...fill,fontSize:11}}>Draft Changes Only · No Changes Sent</Label>
       {!result&&!error&&<ActivityIndicator size="small" color={t.green}/>}
-      <Pressable accessibilityLabel="Refresh Admin Data" accessibilityRole="button" onPress={refresh} style={{minHeight:28,width:30,justifyContent:"center",alignItems:"center",borderRadius:15,borderWidth:1,borderColor:t.border,backgroundColor:t.card}}>
-        <Label bold color={t.green} style={{fontSize:19}}>↻</Label>
-      </Pressable>
+      <Button small tone="soft" accessibilityLabel="Refresh Admin Data" onPress={refresh}>Refresh</Button>
     </View>
     <View testID="admin-body-bounds" style={{...fill,position:"relative",overflow:"hidden"}}>
       <View style={fill}>
@@ -197,4 +196,149 @@ function AdminSection({section}) {
       <Button small tone="soft" onPress={()=>chooseMembership(null)}>Cancel</Button>
     </Popup>}
   </View>;
+}
+
+// All mutations go through the existing owner-authorized callable. The
+// review build cannot send writes; no local draft is ever submitted implicitly.
+const liveActions={
+ mode:"betaAdministration",approveTesterEmail:"betaAdministration",removeTesterEmail:"betaAdministration",
+ approve:"betaAdministration",decline:"betaAdministration",revoke:"betaAdministration",
+ setMemberPlan:"betaAdministration",suspendMember:"betaAdministration",restoreMember:"betaAdministration",
+ setFeatureAvailability:"betaAdministration",verify:"ttcCatalogReview",reject:"ttcCatalogReview"
+};
+export async function writeAdmin(account,action,values){
+ if(!betaCandidate||!isBetaOwner(account)||!Object.hasOwn(liveActions,action))throw Error("Live owner access required.");
+ const token=await account.getIdToken();
+ const r=await accountRequest("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/"+liveActions[action],
+ {method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({data:{...values,action}})},45000);
+ let payload;try{payload=await r.json()}catch{}
+ if(!r.ok||!payload?.result||payload.error)throw Error("Change not confirmed. Refresh and check the server status before trying again.");
+ pageReads.invalidate(account,"admin");
+ return payload.result;
+}
+const liveRegistrationOptions=registrationOptions.filter(([id])=>id!=="approval");
+const validRegistration=value=>liveRegistrationOptions.some(([id])=>id===value);
+const liveModeDescription={
+ invite:"Approved tester emails and active invitations can join. Unapproved users may request access.",
+ open:"Open registration may allow new accounts without an invitation. Use only when you intend to open registration.",
+ closed:"New registration and invitation redemption are blocked. Existing approved users retain access."
+};
+const featureKeys=["emailPassword","google","apple","facebook","replacementLookup"];
+const completeFlags=value=>Number.isSafeInteger(value?.revision)&&value.revision>=0&&value.flags&&Object.keys(value.flags).length===featureKeys.length&&featureKeys.every(k=>typeof value.flags[k]==="boolean");
+const validEmail=value=>/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(value.trim())&&value.trim().length<=254;
+export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
+ const {account,t,route,remember,scrollPositions}=useApp();
+ const [after,cursor]=useState(route.adminAfter||""),[result,show]=useState(null),[error,fail]=useState(""),[notice,notify]=useState(""),[iteration,retry]=useState(0);
+ const [mode,chooseMode]=useState(null),[flags,setFlags]=useState(null),[email,setEmail]=useState(""),[membership,chooseMembership]=useState(null),[decision,confirm]=useState(null),[writing,wait]=useState(false);
+ const lock=React.useRef(false),alive=React.useRef(true);
+ useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
+ const scroll=usePageScroll(scrollPositions,pageScrollKey(route),{ready:!!result});
+ useEffect(()=>{
+  let current=true;show(null);fail("");chooseMode(null);setFlags(null);
+  if(!isBetaOwner(account))return;
+  read(account,section,after,iteration>0).then(value=>{if(current){if(!value||typeof value!=="object")throw Error("Invalid admin response.");show(value);}})
+   .catch(()=>{if(current)fail("Unable To Load Admin Data. Check your connection and retry.")});
+  return()=>{current=false};
+ },[account,section,after,iteration,read]);
+ if(!isBetaOwner(account))return null;
+ const busy=writing||!!decision;
+ function refresh(){pageReads.invalidate(account,"admin");show(null);fail("");retry(n=>n+1);}
+ function page(next){if(busy)return;scroll.reset();show(null);cursor(next);remember({adminAfter:next});}
+ function propose(action,values,title,detail){if(!lock.current&&!decision&&result){confirm({action,values,title,detail});}}
+ async function apply(){
+  if(!decision||lock.current)return;
+  lock.current=true;wait(true);notify("");
+  const pending=decision;
+  try{
+   await send(account,pending.action,pending.values);
+   if(alive.current){notify("Change Confirmed By Server");if(pending.action==="approveTesterEmail")setEmail("");}
+  }catch(e){if(alive.current)notify("Change Not Confirmed. Review the refreshed server status before trying again.")}
+  finally{
+   lock.current=false;
+   if(alive.current){confirm(null);chooseMembership(null);wait(false);refresh();}
+  }
+ }
+ const selectedMode=mode??result?.mode;
+ const selectedFlags=flags??result?.flags;
+ const modeChanged=validRegistration(selectedMode)&&selectedMode!==result?.mode;
+ const flagsChanged=completeFlags(result)&&featureKeys.some(k=>selectedFlags[k]!==result.flags[k]);
+ const applyMode=()=>propose("mode",{mode:selectedMode,previous:result.mode},"Change Registration Mode?", "Set "+labelize(selectedMode)+". "+liveModeDescription[selectedMode]);
+ const applyFlags=()=>propose("setFeatureAvailability",{flags:{...selectedFlags},expectedRevision:result.revision},"Apply Feature Availability?", "The server checks each affected sign-in method before saving. Accounts cannot lose their last enabled sign-in method.");
+ const footer=(section==="Registration Settings"&&result||section==="Feature Availability"&&result||result&&(after||result.next))?<View testID="page-actions" style={{...row,justifyContent:"space-between",paddingHorizontal:9,paddingVertical:5,borderTopWidth:1,borderColor:t.line,backgroundColor:t.card}}>
+   {section==="Registration Settings"?<><Button small tone="soft" disabled={busy||!modeChanged} onPress={()=>chooseMode(null)}>Cancel</Button><Button small tone="save" disabled={busy||!modeChanged} onPress={applyMode}>Apply</Button></>:
+    section==="Feature Availability"?<><Button small tone="soft" disabled={busy||!flagsChanged} onPress={()=>setFlags(null)}>Cancel</Button><Button small tone="save" disabled={busy||!flagsChanged} onPress={applyFlags}>Apply</Button></>:
+    <><Button small tone="soft" disabled={busy||!after} onPress={()=>page("")}>First Page</Button><Button small tone="soft" disabled={busy||!result.next} onPress={()=>page(result.next)}>Next Page</Button></>}
+ </View>:null;
+ const content=section==="App Access"?result?.members:section==="Tester Approvals"?result?.requests:section==="Invitation History"?result?.entries:result?.items;
+ const items=Array.isArray(content)?content:[];
+ return <View style={fill}>
+  <View testID="admin-toolbar" style={{...row,marginHorizontal:9,marginBottom:5,minHeight:34}}>
+   <Label bold style={{...fill,fontSize:12}}>Live Owner Controls</Label>
+   <Button small tone="soft" accessibilityLabel="Refresh Admin Data" disabled={busy} onPress={()=>{notify("");refresh();}}>Refresh</Button>
+  </View>
+  {!!notice&&<Label style={{marginHorizontal:9,fontSize:12}}>{notice}</Label>}
+  <ScrollView {...scroll.props} key={section+":"+after} keyboardShouldPersistTaps="handled" style={fill} contentContainerStyle={{paddingHorizontal:9,paddingTop:2,paddingBottom:14,gap:7}}>
+   {!result?<CompactGroup>{error?<><Label color={t.negative}>{error}</Label><Button small onPress={refresh}>Retry</Button></>:<View style={row}><ActivityIndicator color={t.ink}/><Label>Loading Admin Data…</Label></View>}</CompactGroup>:<>
+    {section==="Registration Settings"&&<CompactGroup title="Registration Mode">
+     <Label bold>Current: {labelize(result.mode)||"Unknown"}</Label>
+     {validRegistration(result.mode)?<Label>{liveModeDescription[result.mode]}</Label>:<Label color={t.negative}>The saved mode is not supported by the current server. Refresh before choosing a supported mode.</Label>}
+     <Segments options={liveRegistrationOptions} subject="Registration Mode" value={selectedMode} disabled={busy} set={chooseMode}/>
+     {modeChanged&&<Label>Pending Change: {labelize(selectedMode)}. Tap Apply to confirm.</Label>}
+     <Label style={{fontSize:12}}>Changes affect registration, not the Database Maintenance control.</Label>
+    </CompactGroup>}
+    {section==="Tester Approvals"&&<>
+     <CompactGroup title="Preapprove A Tester"><Field title="Tester Email Address" value={email} set={setEmail} editable={!busy} autoCapitalize="none" keyboardType="email-address"/>
+       <Label style={{fontSize:12}}>Preapprove the exact email for TTC. The existing approval-email service is triggered; platform invitations remain separate in Google Play or TestFlight.</Label>
+       <Button accessibilityLabel="Approve Tester Email" disabled={busy||!validEmail(email)} onPress={()=>propose("approveTesterEmail",{email:email.trim().toLowerCase()},"Approve Tester Email?","Approve "+email.trim()+" to register and verify their email in TTC. This does not enroll them in a mobile store.")}>Approve Tester Email</Button>
+     </CompactGroup>
+     <CompactGroup title="Pending Approvals" count={items.length}>
+      {!items.length&&<Label>No Pending Requests</Label>}
+      {items.map((x,i)=><CompactRow key={x.uid||i} first={!i}>
+       <Label bold>{x.email||"Unknown Email"}</Label>
+       <Segments options={["Approve","Decline"]} subject={x.email} disabled={busy||!x.uid||!x.email} set={v=>propose(v.toLowerCase(),{uid:x.uid,email:x.email},v+" Tester Request?",v+" the verified request from "+x.email+".")}/>
+      </CompactRow>)}
+     </CompactGroup>
+     <CompactGroup title="Approved Tester Emails" count={(result.roster||[]).length}>
+      {!(result.roster||[]).length&&<Label>No Approved Tester Emails</Label>}
+      {(result.roster||[]).map((x,i)=><CompactRow key={x.email||i} first={!i}><View style={row}><Label bold style={fill}>{x.email}</Label><Label>{labelize(x.status)}</Label></View>{x.status==="approved"&&<Button small tone="danger" disabled={busy} onPress={()=>propose("removeTesterEmail",{email:x.email},"Remove Tester Approval?","Remove the unused approval for "+x.email+". An already joined account must be managed in App Access.")}>Remove Approval</Button>}</CompactRow>)}
+     </CompactGroup>
+    </>}
+    {section==="App Access"&&<CompactGroup title="Accounts" count={items.length}>
+     {!items.length&&<Label>No Accounts On This Page</Label>}
+     {items.map((x,i)=>{
+      const plan=planLabel(x.subscription?.plan),canEdit=!!x.subscription?.revision&&x.enabled&&!x.owner&&!x.subscription?.storeManaged&&!x.deleting;
+      return <CompactRow key={x.uid||i} first={!i}><View style={row}><View style={fill}><Label bold>{x.email||x.uid}</Label><Label>{memberStatus(x)}{Number.isSafeInteger(x.bookCount)?" · "+x.bookCount+" Books":""}</Label></View>
+       <Pressable accessibilityRole="button" accessibilityLabel={"Membership for "+x.email} disabled={busy||!canEdit} onPress={()=>chooseMembership(x)}><MembershipBadge tier={plan.toLowerCase()||"unknown"} name={plan||"Membership Unavailable"}/></Pressable>
+      </View>
+      {canEdit&&<Button small tone="soft" disabled={busy} onPress={()=>chooseMembership(x)}>Edit Membership</Button>}
+      {!x.owner&&!x.deleting&&x.uid&&x.email&&(x.enabled||x.restorable)&&<Button small tone={x.enabled?"danger":"soft"} disabled={busy} onPress={()=>propose(x.enabled?"suspendMember":"restoreMember",{uid:x.uid,email:x.email},x.enabled?"Suspend Member?":"Restore Member?","Change app access for "+x.email+".")}>{x.enabled?"Suspend Access":"Restore Access"}</Button>}
+     </CompactRow>})}
+    </CompactGroup>}
+    {section==="Invitation History"&&<CompactGroup title="Invitations" count={items.length}>
+     {!items.length&&<Label>No Invitations On This Page</Label>}
+     {items.map((x,i)=><CompactRow key={x.email||i} first={!i}><Label bold>{x.email}</Label><Label>{[labelize(x.status),...(x.platforms||[]).map(labelize),x.emailStatus?"Email: "+labelize(x.emailStatus):""].filter(Boolean).join(" · ")}</Label>
+      {["pending","paused","accepted"].includes(x.status)&&<Button small tone="danger" disabled={busy||!x.email} onPress={()=>propose("revoke",{email:x.email},"Revoke Invitation?",x.status==="accepted"?"This also disables app access for "+x.email+".":"Revoke the invitation for "+x.email+".")}>Revoke Invitation</Button>}
+     </CompactRow>)}
+    </CompactGroup>}
+    {section==="Feature Availability"&&<CompactGroup title="Feature Availability">
+     {!completeFlags(result)?<Label color={t.negative}>The server settings could not be verified. Refresh before editing.</Label>:featureKeys.filter(k=>k!=="facebook").map((k,i)=><CompactRow key={k} first={!i}><View style={row}><Label style={fill} bold>{flagNames[k]||labelize(k)}</Label><Rocker label={flagNames[k]||labelize(k)} on={selectedFlags[k]} disabled={busy} set={v=>setFlags({...selectedFlags,[k]:v})}/></View></CompactRow>)}
+     {flagsChanged&&<Label>Pending Changes · Tap Apply to confirm.</Label>}
+    </CompactGroup>}
+    {section==="TTC Catalog"&&<CompactGroup title="Catalog Review" count={result.verified??"—"}>
+     {!items.length&&<Label>No Catalog Items To Review</Label>}
+     {items.map((x,i)=><CompactRow key={x.id||i} first={!i}><Label bold>{x.record?.title||"Untitled Book"}</Label><Label>{x.record?.author||""}</Label><Label>{[x.record?.isbn,x.conflicting?"Conflicting Edition":(x.count||0)+" Of 5"].filter(Boolean).join(" · ")}</Label>
+      <Segments options={["Verify","Reject"]} subject={x.record?.title||"Book"} disabled={busy||!x.id} set={v=>propose(v.toLowerCase(),{id:x.id},v+" Catalog Proposal?",v+" "+(x.record?.title||"this edition")+". Server validation protects existing verified metadata.")}/>
+     </CompactRow>)}
+    </CompactGroup>}
+   </>}
+  </ScrollView>
+  {footer}
+  {membership&&!decision&&<Popup title="Membership" close={()=>chooseMembership(null)} actions={<Button onPress={()=>chooseMembership(null)}>Cancel</Button>}>
+   <Label bold>{membership.email}</Label><Label>Current: {planLabel(membership.subscription?.plan)}</Label>
+   <Segments options={planOptions} subject={membership.email} value={planLabel(membership.subscription?.plan)} disabled={busy} set={v=>{if(v!==planLabel(membership.subscription?.plan)){chooseMembership(null);propose("setMemberPlan",{uid:membership.uid,email:membership.email,plan:v.toLowerCase(),revision:membership.subscription.revision},"Change Membership?","Assign "+v+" to "+membership.email+". Existing store purchases are protected by the server.");}}}/>
+  </Popup>}
+  {decision&&<Popup title={decision.title} close={()=>{if(!writing)confirm(null)}} actions={<><Button accessibilityLabel="Cancel Admin Change" tone="soft" disabled={writing} onPress={()=>confirm(null)}>Cancel</Button><Button tone="save" disabled={writing} onPress={apply}>{writing?"Applying…":"Confirm"}</Button></>}>
+   <Label>{decision.detail}</Label>
+  </Popup>}
+ </View>;
 }

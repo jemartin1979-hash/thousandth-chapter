@@ -13,4 +13,6 @@
 
 - Home sliders: full-size aligned covers in every slot, with the reading/listening progress in the existing header band. The stationary opaque heading masks progress as the strip moves beneath it; all existing slider clock, drag and cached-cover behavior is unchanged. Appearance display preview shows the same full-size cover alignment. Added shape/layout regression checks.
 
+- Owner Admin Panel: beta builds now use explicit confirmed, server-authorized actions for registration (Open / Invite / Closed, matching backend modes), tester preapproval and pending requests, invitations, eligible membership and access, feature settings with revision, and catalog review. Review builds remain draft-only; old local drafts are ignored by live controls. Labeled Refresh replaces the unreadable circular icon. No registration or user data changed in development.
+
 Development only; not compiled, signed or distributed. The Manage profile card membership badge now sits in the profile row to the right of the account labels and just left of the chevron; the separate centered badge row is removed. Applies to every membership tier. Added a render regression assertion. Book Cover Search remains reserved for 089 and has not been implemented here.

@@ -21,10 +21,10 @@ const stub = {
     currentState: "background",
     addEventListener: () => ({ remove() {} }),
   },
-  FlatList: ({ data, renderItem, ListHeaderComponent, ListEmptyComponent }) =>
+  FlatList: ({ data, renderItem, ListHeaderComponent, ListEmptyComponent, ...props }) =>
     React.createElement(
       "List",
-      {},
+      props,
       ListHeaderComponent,
       !data.length&&ListEmptyComponent,
       ...data.map((item, i) =>
@@ -1195,8 +1195,8 @@ async function test() {
     let localFixture=fixture;
     const scrollCommands=[];
     const restoreRepo={snapshot:()=>localFixture,edit:async(_,change)=>{const next=structuredClone(localFixture);change(next);next.revision=(next.revision||0)+1;localFixture=next;return next}};
-    await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:restoreRepo,account:{...u,providerData:[{providerId:"password"},{providerId:"google.com"}]},plan:{plan:"lifetime"}}),{createNodeMock:el=>el.props.testID==="page-scroll"?{scrollTo:cmd=>scrollCommands.push(cmd)}:null})});
-    const bodyScroll=()=>ui.root.findAllByType("ScrollView").find(n=>n.props.testID==="page-scroll");
+    await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:restoreRepo,account:{...u,providerData:[{providerId:"password"},{providerId:"google.com"}]},plan:{plan:"lifetime"}}),{createNodeMock:el=>el.type==="List"?{scrollToOffset:cmd=>scrollCommands.push({y:cmd.offset,animated:cmd.animated})}:el.props.testID==="page-scroll"?{scrollTo:cmd=>scrollCommands.push(cmd)}:null})});
+    const bodyScroll=()=>ui.root.findAllByType("ScrollView").find(n=>n.props.testID==="page-scroll")||ui.root.findAllByType("List").find(n=>typeof n.props.onScroll==="function");
     const scrollEvent=y=>({nativeEvent:{contentOffset:{x:0,y}}});
     const simulateLayout=async (height,initialZero=false)=>{const n=bodyScroll();assert(n);await act(async()=>{
       n.props.onLayout({nativeEvent:{layout:{width:390,height:300}}});
@@ -1306,6 +1306,48 @@ async function test() {
       assert.equal(requests.length,beforeUnauthorized);
       console.log("PASS 059 unified owner-only Admin menu, six sections, parent navigation, actual status, segmented plan/approval/catalog drafts, registration, rocker, paging, refresh and no remote writes");
     }finally{await act(async()=>ui.unmount());ui=originalUI;global.fetch=originalFetch;}
+  }
+  {
+    // Exercise live-screen decisions with fake transport only; review build
+    // must never reach a production write, even for a valid owner fixture.
+    const prior=ui, {AdminFixture,writeAdmin}=load("adminFixture.jsx"),calls=[];
+    const dataBySection={
+      "Registration Settings":{mode:"invite"},
+      "Tester Approvals":{mode:"invite",requests:[{uid:"pending-1",email:"pending@example.invalid"}],roster:[{email:"roster@example.invalid",status:"approved"}]},
+      "App Access":{members:[{uid:"member-1",email:"member@example.invalid",enabled:true,subscription:{plan:"monthly",revision:"a".repeat(64)}}]},
+      "Invitation History":{entries:[{email:"invite@example.invalid",status:"pending",platforms:["android"]}]},
+      "Feature Availability":{revision:4,flags:{emailPassword:true,google:true,apple:true,facebook:false,replacementLookup:false}},
+      "TTC Catalog":{verified:1,items:[{id:"b".repeat(64),record:{title:"Fake Catalog",author:"Example Author",isbn:"9781234567890"}}]}
+    };
+    const read=async(_a,section)=>structuredClone(dataBySection[section]);
+    const send=async(_a,action,values)=>{calls.push({action,values});if(action==="mode")dataBySection["Registration Settings"].mode=values.mode;return {status:"fixture"}};
+    async function mountAdmin(section,account=u){
+      if(ui!==prior)await act(async()=>ui.unmount());
+      await act(async()=>{ui=renderer.create(React.createElement(AdminFixture,{section,account,read,send}));});
+    }
+    try{
+      await assert.rejects(writeAdmin(u,"mode",{mode:"open",previous:"invite"}),/Live owner access required/);
+      await mountAdmin("Registration Settings");
+      assert(button("Current: Invite")&&button("Refresh")&&!button("Approval"));
+      const control=ui.root.findAllByProps({testID:"admin-segment"}).find(x=>x.props.accessibilityLabel==="Invite · Registration Mode");
+      assert(control.props.accessibilityState.selected);
+      await pressLabel("Closed · Registration Mode");assert.equal(calls.length,0);
+      await tap("Apply");assert.equal(calls.length,0);await pressLabel("Cancel Admin Change");assert.equal(calls.length,0);
+      await tap("Apply");await tap("Confirm");assert.deepEqual(calls.pop(),{action:"mode",values:{mode:"closed",previous:"invite"}});
+      assert(button("Current: Closed"));
+      await mountAdmin("Tester Approvals");
+      await enter("Tester Email Address","new@example.invalid");await pressLabel("Approve Tester Email");assert.equal(calls.length,0);await tap("Confirm");
+      assert.deepEqual(calls.pop(),{action:"approveTesterEmail",values:{email:"new@example.invalid"}});
+      await pressLabel("Approve · pending@example.invalid");await tap("Confirm");assert.deepEqual(calls.pop(),{action:"approve",values:{uid:"pending-1",email:"pending@example.invalid"}});
+      await mountAdmin("App Access");await tap("Edit Membership");await pressLabel("Lifetime · member@example.invalid");assert.equal(calls.length,0);await tap("Confirm");
+      assert.deepEqual(calls.pop(),{action:"setMemberPlan",values:{uid:"member-1",email:"member@example.invalid",plan:"lifetime",revision:"a".repeat(64)}});
+      await mountAdmin("Invitation History");await tap("Revoke Invitation");await tap("Confirm");assert.deepEqual(calls.pop(),{action:"revoke",values:{email:"invite@example.invalid"}});
+      await mountAdmin("Feature Availability");await pressLabel("Google");await tap("Apply");await tap("Confirm");
+      assert.deepEqual(calls.pop(),{action:"setFeatureAvailability",values:{flags:{emailPassword:true,google:false,apple:true,facebook:false,replacementLookup:false},expectedRevision:4}});
+      await mountAdmin("TTC Catalog");await pressLabel("Verify · Fake Catalog");await tap("Confirm");assert.deepEqual(calls.pop(),{action:"verify",values:{id:"b".repeat(64)}});
+      await mountAdmin("Registration Settings",{...u,uid:"ordinary-member",email:"member@example.invalid"});assert(!button("Live Owner Controls")&&calls.length===0);
+      console.log("PASS live owner Admin confirmations, registration, roster, approvals, membership, invitations, feature flags and catalog; review mode cannot write");
+    }finally{if(ui!==prior)await act(async()=>ui.unmount());ui=prior;}
   }
   {
     const rules=load("contributorRules.js");

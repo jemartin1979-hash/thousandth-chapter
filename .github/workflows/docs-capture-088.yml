@@ -1,0 +1,40 @@
+name: TTC Build 088 documentation screen captures
+on:
+  push:
+    branches: [docs-capture-088]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: react-release
+    env:
+      CI: '1'
+      EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --legacy-peer-deps --include=dev
+      - name: Select the documentation-only entry point
+        run: node -e 'const fs=require("fs"),p=require("./package.json");p.main="native/GuideFixture.jsx";fs.writeFileSync("package.json",JSON.stringify(p))'
+      - name: Export the app’s real components against fictional in-memory records
+        run: npx expo export --platform web --max-workers 2 --output-dir guide-fixture-web
+      - name: Install local browser and video recorder
+        run: |
+          npm install --no-save --package-lock=false --legacy-peer-deps playwright
+          npx playwright install --with-deps chromium
+      - name: Capture documented interactions
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory guide-fixture-web > /tmp/ttc-guide-server.log 2>&1 &
+          node capture-guide.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: TTC-088-Lavender-documentation-captures
+          path: react-release/guide-captures
+          if-no-files-found: warn

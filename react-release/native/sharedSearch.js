@@ -235,7 +235,7 @@ export function sharedSearch(account, read = readConnection, now = Date.now) {
         7000,
       );
     } catch (error) {
-      if (generation === p.version) clear();
+      if (generation === p.version){clear();if(read===readConnection)invalidateConnections(account);}
       throw error;
     }
   }

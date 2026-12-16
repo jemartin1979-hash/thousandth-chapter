@@ -40,7 +40,7 @@ make_app(){
   cp "$TMP/pages/$phase.html" "$dir/page.html"
   python3 - "$dir/Info.plist" "$build" "$version" <<'PY'
 import plistlib,sys
-with open(sys.argv[1],'wb') as f: plistlib.dump({'CFBundleIdentifier':'com.thethousandthchapter.app','CFBundleExecutable':'Fixture','CFBundleName':'Offline Fixture','CFBundleVersion':sys.argv[2],'CFBundleShortVersionString':sys.argv[3],'CFBundlePackageType':'APPL','LSRequiresIPhoneOS':True,'MinimumOSVersion':'15.1','UIDeviceFamily':[1,2],'CFBundleSupportedPlatforms':['iPhoneSimulator']},f)
+with open(sys.argv[1],'wb') as f: plistlib.dump({'CFBundleIdentifier':'com.thethousandthchapter.app','CFBundleExecutable':'Fixture','CFBundleName':'Offline Fixture','CFBundleVersion':sys.argv[2],'CFBundleShortVersionString':sys.argv[3],'CFBundlePackageType':'APPL','LSRequiresIPhoneOS':True,'MinimumOSVersion':'15.1','UIDeviceFamily':[1,2],'CFBundleSupportedPlatforms':['iPhoneSimulator'],'UIApplicationSceneManifest':{'UIApplicationSupportsMultipleScenes':False,'UISceneConfigurations':{'UIWindowSceneSessionRoleApplication':[{'UISceneConfigurationName':'Fixture','UISceneClassName':'UIWindowScene','UISceneDelegateClassName':'TTCFixtureScene'}]}}},f)
 PY
   codesign --force --sign - "$dir"
 }
@@ -59,6 +59,8 @@ xcrun simctl install "$device" "$TMP/seed.app"
 xcrun simctl launch "$device" "$pkg"
 get_result seed
 xcrun simctl terminate "$device" "$pkg"
+data="$(xcrun simctl get_app_container "$device" "$pkg" data)"
+rm -f "$data/Documents/legacy-result.json"
 xcrun simctl install "$device" "$TMP/recover.app"
 xcrun simctl launch "$device" "$pkg"
 get_result recover

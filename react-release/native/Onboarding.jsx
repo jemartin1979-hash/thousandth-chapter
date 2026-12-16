@@ -69,7 +69,7 @@ export function Setup({ stage, preview }) {
     libraryName: "My Personal Library",
     ownershipGoal: "1000",
     readingGoal: "50",
-    theme: data.settings.theme||DEFAULT_THEME,
+    theme: DEFAULT_THEME,
   });
   // A profile photo is optional. Never gate onboarding or sign-out on
   // an unresolved permission, picker, capture, or image encoding call.

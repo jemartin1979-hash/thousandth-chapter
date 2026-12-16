@@ -7,7 +7,7 @@ permissions:
   actions: read
 concurrency:
   group: ttc-react-release-087
-  cancel-in-progress: false
+  cancel-in-progress: true
 defaults:
   run:
     working-directory: react-release
@@ -407,7 +407,7 @@ jobs:
       run:
         working-directory: .
     runs-on: ubuntu-latest
-    needs: [android, ios, web-build, backend-gate]
+    needs: [android, ios, web-build, backend-gate, play, apple-confirm]
     timeout-minutes: 20
     concurrency:
       group: ttc-firebase-hosting-live

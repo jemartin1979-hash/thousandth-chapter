@@ -93,7 +93,7 @@ export async function readContribution(
         if (signal.aborted || account.uid !== uid)
           throw Error("Session changed.");
       }
-      const { connections } = await read(account, { action: "list" }, signal);
+      const { connections } = await read(account, { action: "list" }, signal,{fresh:true});
       verify();
       const raw = connections.find(
         (x) => x.id === ref.id && x.direction === "incoming",
@@ -109,7 +109,7 @@ export async function readContribution(
       const page = await read(
         account,
         { action: "view", id: ref.id, cursor: ref.cursor },
-        signal,
+        signal,{fresh:true},
       );
       verify();
       if (

@@ -1,3 +1,4 @@
+import {pageReads} from "../port/readCache";
 import {usePageScroll,pageScrollKey} from "./pageScroll";
 import {userError} from "../port/userError";
 import React, { useEffect, useState } from "react";
@@ -16,16 +17,18 @@ const sections = {
   "TTC Catalog": "catalog",
 };
 export const adminSections=Object.keys(sections);
-export async function readAdmin(account, section, after = "") {
+export async function readAdmin(account, section, after = "", fresh=false) {
   if (!isBetaOwner(account) || !Object.hasOwn(sections, section))
     throw Error("Owner access required.");
-  const token = await account.getIdToken();
   const catalog = section === "TTC Catalog",
     action = catalog ? "list" : sections[section];
   const url =
     "https://us-central1-thousandth-chapter-dev.cloudfunctions.net/" +
     (catalog ? "ttcCatalogReview" : "betaAdministration");
+  return pageReads.read(account,"admin",[url,action,after],async signal=>{
+  const token=await account.getIdToken();
   const r = await fetch(url, {
+    signal,
     method: "POST",
     headers: {
       Authorization: "Bearer " + token,
@@ -37,6 +40,7 @@ export async function readAdmin(account, section, after = "") {
   });
   if (!r.ok) throw Error("Admin data unavailable.");
   return (await r.json()).result;
+  },{ttl:90000,fresh});
 }
 const planOptions=["Free","Monthly","Annual","Lifetime"];
 const registrationOptions=[["open","Open"],["invite","Invite"],["approval","Approval"],["closed","Closed"]];
@@ -105,7 +109,7 @@ export function Admin({section="App Access"}) {
     });
   }
   function page(next){pageScroll.reset();show(null);fail("");cursor(next);remember({adminAfter:next});}
-  const refresh=()=>{show(null);fail("");retry(n=>n+1);};
+  const refresh=()=>{pageReads.invalidate(account,"admin");show(null);fail("");retry(n=>n+1);};
   const rows = section==="App Access"?result?.members:section==="Tester Approvals"?result?.requests:section==="Invitation History"?result?.entries:[];
   const items=Array.isArray(rows)?rows:[];
   const isMembers=section==="App Access",isTesters=section==="Tester Approvals";

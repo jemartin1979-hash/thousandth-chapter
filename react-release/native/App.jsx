@@ -1,3 +1,5 @@
+import {count} from "../port/usage";
+import {pageReads} from "../port/readCache";
 import {userError} from "../port/userError";
 import ChristmasGreeting from "./ChristmasGreeting";
 import {markReached} from "./milestones";
@@ -271,6 +273,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
       verifiedEditions.clear(account);
     };
   }, [inventorySearch]);
+  useEffect(()=>()=>pageReads.invalidate(account),[account,repo]);
   const [thoughtId, showThoughts] = useState(null);
   const thought =
     thoughtId &&
@@ -667,7 +670,7 @@ export default function App() {
         pendingImport = controller;
         if(betaCandidate&&mode!=="premium"&&Platform.OS==="web")throw Error("Free and retained libraries remain available on your mobile device. Premium is required to open the web library.");
         const migrationGuard=()=>{if(epoch!==generation||auth.currentUser!==account||controller.signal.aborted)throw Error("Account changed.");};
-        let activePlan=plan,bookGrant=plan.bookSync||null;
+        let activePlan=plan,bookGrant=plan.bookSync||null,lastAccessCheck=Date.now();
         let legacy=null;
         if(betaCandidate){
           const prior=await readLegacyDevice(account.uid,plan.archive,migrationGuard);
@@ -676,7 +679,7 @@ export default function App() {
         const checkAccess=async(purpose)=>{
           const next=await access(account,true,purpose==="refresh");
           if(epoch!==generation||auth.currentUser!==account||!entitled(next))throw Error("Premium access ended. Reopen your library.");
-          activePlan=next;if(purpose==="refresh")bookGrant=next.bookSync||null;
+          activePlan=next;lastAccessCheck=Date.now();if(purpose==="refresh")bookGrant=next.bookSync||null;
         };
         const report=(progress,canCancel=true)=>{
           if(epoch===generation&&auth.currentUser===account&&pendingImport===controller)set({loading:true,progress,cancel:canCancel?()=>controller.abort():null});

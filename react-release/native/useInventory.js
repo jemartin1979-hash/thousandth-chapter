@@ -58,7 +58,7 @@ export function useInventory(session, data, enabled, cacheOnly = false) {
               : ""
           : "Loading shared libraries…"),
     refresh: () => {
-      session?.clear();
+      if(session?.invalidate)session.invalidate();else session?.clear();
       set(null);
       retry((x) => x + 1);
     },

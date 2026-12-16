@@ -1,3 +1,5 @@
+import {pageReads} from "../port/readCache";
+import {invalidateConnections} from "./sharing";
 import {deadline} from "../port/deadline";
 import {createFeedbackDelivery} from "./feedbackDelivery";
 import {createSharingDelivery} from "./sharingDelivery";
@@ -10,13 +12,19 @@ export function liveCallable(auth,uid){
   const user=auth.currentUser;
   if(!callableNames.has(name)||user?.uid!==uid||user.emailVerified!==true)throw Error("Verified account required.");
   const guard=()=>{if(auth.currentUser!==user)throw Error("Account changed.");};
+  const request=async()=>{
   const token=await deadline(()=>user.getIdToken());guard();
-  const result=await deadline(async signal=>{
+  const mutation=["libraryConnections","libraryProfileConnections"].includes(name)&&data.action!=="loanBookStatus";
+  if(mutation)invalidateConnections(user);
+  try{const result=await deadline(async signal=>{
    const r=await fetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/"+name,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},signal,body:JSON.stringify({data})});
    const body=await r.json();guard();
    if(!r.ok||body.error||!("result" in body))throw Error("Unable to confirm the request. Check your connection and refresh before retrying.");
    return {data:body.result};
-  },30000);guard();return result;
+  },30000);guard();return result;}finally{if(mutation)invalidateConnections(user)}
+  };
+  if(name==="getExpiredLibraryPage"){const result=await pageReads.read(user,"retainedLibrary",data,request,{ttl:90000});guard();return result;}
+  return request();
  };
 }
 export function liveServices(auth,account){

@@ -1,26 +1,57 @@
-// Share only overlapping inventory requests for the identical session and
-// cancellation scope. Nothing survives completion, failure or cancellation.
-const pendingInventory = new WeakMap();
-export async function readConnection(account, request, signal) {
-  if (signal?.aborted) throw Error("Search cancelled.");
-  const { action, id, cursor } = request;
-  if (action !== "list" && action !== "view")
-    return fetchConnection(account, request, signal);
-  let pending = pendingInventory.get(account);
-  if (!pending) pendingInventory.set(account, pending = new Map());
-  const key = JSON.stringify([account.uid, action, id, cursor || null]);
-  let entry = pending.get(key);
-  if (!entry || entry.signal !== signal) {
-    entry = { signal, task: fetchConnection(account, request, signal) };
-    pending.set(key, entry);
-  }
-  try {
-    const result = await entry.task;
-    if (signal?.aborted) throw Error("Search cancelled.");
-    return result == null ? result : JSON.parse(JSON.stringify(result));
-  } finally {
-    if (pending.get(key) === entry) pending.delete(key);
-  }
+import {pageReads} from "../port/readCache";
+const LEASE=90000, PAYLOAD_TTL=30*60*1000;
+const scopeFor={recent:"recent",finished:"readHistory",reading:"readingStatus",tbr:"tbr",wishlist:"wishlist"};
+const readKey=r=>[r.action,r.id||"",r.kind||"",r.cursor||null,r.direction||"",r.after||"",r.preview===true,r.sharedSync===1];
+// Version validation is performed by the authenticated server before any
+// previously cached protected data is returned. No shared content is written
+// to disk. Older servers without a versioned grant use a bounded lease only.
+export function invalidateConnections(account){
+ for(const group of ["connections","sharedGrants","sharedPayload","loans"])pageReads.invalidate(account,group);
+}
+export function connectionLease(account,shared=false){
+ return pageReads.peek(account,shared?"sharedGrants":"connections",readKey({action:"list",...(shared?{sharedSync:1}:{})}))?.until||Date.now();
+}
+export function peekSharedShelf(account,request){
+ if(!account?.uid)return null;
+ const cached=pageReads.peek(account,"sharedGrants",readKey({action:"list",sharedSync:1}));
+ if(!cached)return null;
+ const grant=cached.value?.connections?.find(c=>c.id===request.id&&c.direction==="incoming"&&c.status==="accepted");
+ if(!grant||!grant.collections?.includes(scopeFor[request.kind]))return null;
+ const sync=cached.value.sharedSync===1&&grant.sync;
+ const version=sync&&typeof sync.grant==="string"&&typeof sync.head==="string"?[sync.grant,sync.head]:null;
+ const payload=pageReads.peek(account,"sharedPayload",[readKey(request),version])?.value;
+ return payload?{payload,grant}:null;
+}
+export async function readConnection(account,request,signal,{fresh=false}={}){
+ if(!account?.uid||signal?.aborted)throw Error("Search cancelled.");
+ const action=request.action;
+ if(!["list","view","loanList","loanGet","homeRow"].includes(action))throw Error("Only read operations are enabled in private review.");
+ if(action==="homeRow"&&(!/^[a-f0-9]{64}$/.test(request.id)||!scopeFor[request.kind]))throw Error("Invalid shared shelf.");
+ if(action==="loanGet"&&(typeof request.id!=="string"||!/^[A-Za-z0-9_-]{1,150}$/.test(request.id)))throw Error("Invalid loan reference.");
+ const load=child=>fetchConnection(account,request,child);
+ const key=readKey(request);
+ if(action==="list"){
+  const group=request.sharedSync===1?"sharedGrants":"connections";
+  if(fresh&&request.sharedSync!==1)pageReads.invalidate(account,"sharedGrants");
+  try{return await pageReads.read(account,group,key,load,{signal,ttl:LEASE,fresh})}
+  catch(e){if(!signal?.aborted&&request.sharedSync===1)pageReads.invalidate(account,"sharedPayload");throw e}
+ }
+ if(action==="loanList"||action==="loanGet")return pageReads.read(account,"loans",key,load,{signal,ttl:LEASE,fresh});
+ // A fresh action recheck always reaches the server; it must never be
+ // satisfied by the navigation cache (borrow, contribute, copy, matching).
+ if(fresh)return load(signal);
+ const grantResult=await readConnection(account,{action:"list",sharedSync:1},signal);
+ if(!Array.isArray(grantResult?.connections))throw Error("Unable to confirm sharing permissions.");
+ const grant=grantResult.connections.find(c=>c.id===request.id&&c.direction==="incoming"&&c.status==="accepted");
+ if(!grant||!Array.isArray(grant.collections)||action==="homeRow"&&!grant.collections.includes(scopeFor[request.kind])||
+ action==="view"&&!grant.collections.some(k=>["owned","tbr","wishlist"].includes(k)))throw Error("Access unavailable.");
+ const sync=grantResult.sharedSync===1&&grant.sync;
+ const version=sync&&typeof sync.grant==="string"&&typeof sync.head==="string"?[sync.grant,sync.head]:null;
+ const until=connectionLease(account,true);
+ if(until<=Date.now())throw Error("Refresh to confirm sharing permissions.");
+ const payload=await pageReads.read(account,"sharedPayload",[key,version],load,{signal,ttl:version?PAYLOAD_TTL:LEASE,...(!version?{until}:{})});
+ if(Date.now()>=until)throw Error("Refresh to confirm sharing permissions.");
+ return payload;
 }
 async function fetchConnection(account, request, signal) {
   const { action } = request;
@@ -46,7 +77,7 @@ async function fetchConnection(account, request, signal) {
       : action === "homeRow"
         ? { action, id: request.id, kind: request.kind, all: true, ...(request.preview===true?{preview:true}:{}) }
         : action === "list"
-          ? { action }
+          ? { action, ...(request.sharedSync===1?{sharedSync:1}:{}) }
           : action === "view"
             ? { action, id: request.id, cursor: request.cursor || null }
             : {

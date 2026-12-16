@@ -1,3 +1,4 @@
+import {pageReads} from "../port/readCache";
 import {verifiedEditions} from "./editionCache";
 import { validISBN, normISBN, cleanISBN } from "../port/core";
 import {
@@ -67,6 +68,20 @@ export async function bounded(task, parent, ms) {
   }
 }
 
+async function catalogRead(account,data,signal,fresh=false){
+  return pageReads.read(account,"catalog",[data.isbn,data.title,data.author],async child=>{
+    const token=await account.getIdToken();
+    if(child.aborted)throw Error("Cancelled");
+    const response=await fetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcCatalogLookup",{
+      signal:child,method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
+      body:JSON.stringify({data}),
+    });
+    if(!response.ok)throw Error("Catalog unavailable.");
+    const {result}=await response.json();
+    if(!Array.isArray(result?.books))throw Error("Invalid catalog response.");
+    return result.books;
+  },{signal,ttl:300000,fresh});
+}
 export async function findBooks(account,text,mode,author,offset=0) {
   const page = await lookupPage(account,text,mode,author,{offset});
   if (!page.rows.length && page.failed.length)
@@ -94,28 +109,8 @@ export async function lookupPage(
   if (mode === "isbn" && !isbn) throw Error("Check the ISBN before searching.");
   const parts = searchTerms(q, mode, author.trim());
   async function catalog(signal) {
-    const token = await account.getIdToken();
-    if (signal.aborted) throw Error("Cancelled");
-    const data = {
-      isbn,
-      title: isbn ? "" : parts.title || (!parts.author ? q : ""),
-      author: isbn ? "" : parts.author || "",
-    };
-    const r = await fetch(
-      "https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcCatalogLookup",
-      {
-        signal,
-        method: "POST",
-        headers: {
-          Authorization: "Bearer " + token,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ data }),
-      },
-    );
-    if (!r.ok) throw Error("Catalog unavailable");
-    const { result } = await r.json();
-    return (result.books || []).filter(b => b?.title).map(b => bookSeed(b,true));
+    const data={isbn,title:isbn?"":parts.title||(!parts.author?q:""),author:isbn?"":parts.author||""};
+    return (await catalogRead(account,data,signal,retry)).filter(b=>b?.title).map(b=>bookSeed(b,true));
   }
   if (review && !key && account?.getIdToken) {
     if(signal?.aborted)throw Error("Search cancelled.");
@@ -264,24 +259,8 @@ export async function matchCatalog(account, query, parent) {
   if (!isbn && q.length < 3) throw Error("Enter at least three characters.");
   const terms=searchTerms(q,"auto","");
   return bounded(async signal=>{
-  const token = await account.getIdToken();
-  if(signal.aborted)throw Error("Cancelled");
-  const r = await fetch(
-    "https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcCatalogLookup",
-    {
-      signal,method: "POST",
-      headers: {
-        Authorization: "Bearer " + token,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        data: { isbn, title: isbn ? "" : terms.title||(!terms.author?q:""), author: isbn?"":terms.author||"" },
-      }),
-    },
-  );
-  if (!r.ok) throw Error("Catalog unavailable.");
-  const result = (await r.json()).result;
-  return (result.books || [])
+  const data={isbn,title:isbn?"":terms.title||(!terms.author?q:""),author:isbn?"":terms.author||""};
+  return (await catalogRead(account,data,signal))
     .filter(
       (x) =>
         x.title &&

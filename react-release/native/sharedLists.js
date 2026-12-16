@@ -63,7 +63,7 @@ export async function checkShared(
         if (child.aborted || uid !== account.uid)
           throw Error("Session changed.");
       };
-      const { connections } = await read(account, { action: "list" }, child);
+      const { connections } = await read(account, { action: "list" }, child,{fresh:true});
       active();
       const grant = previewRows(connections, data).find(
         (c) => c.id === id && c.canOpen,
@@ -86,7 +86,7 @@ export async function checkShared(
       const page = await read(
         account,
         kind ? { action: "homeRow", id, kind } : { action: "view", id, cursor },
-        child,
+        child,{fresh:true},
       );
       active();
       if (

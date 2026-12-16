@@ -1,5 +1,5 @@
 import { publicRow } from "./libraryIndex";
-import { previewRows, readConnection } from "./sharing";
+import { previewRows, readConnection, connectionLease, invalidateConnections } from "./sharing";
 import { bookSeed, rankedMatches, bounded } from "./search";
 
 function scope(connection) {
@@ -33,8 +33,8 @@ export function sharedSearch(account, read = readConnection, now = Date.now) {
     pending = null;
     job?.ctl.abort();
   }
-  async function grants(data, signal) {
-    const result = await read(account, { action: "list" }, signal);
+  async function grants(data, signal, fresh=false) {
+    const result = await read(account, { action: "list", sharedSync:1 }, signal,{fresh});
     return previewRows(result.connections, data).filter(
       (c) => c.canOpen && c.id && scope(c).length,
     );
@@ -81,8 +81,9 @@ export function sharedSearch(account, read = readConnection, now = Date.now) {
     const version = generation;
     const entries = [];
     let incomplete = false;
-    const until = now() + 90000;
-    for (const grant of await grants(data, signal)) {
+    const authorized=await grants(data,signal);
+    const until = read===readConnection?connectionLease(account,true):now()+90000;
+    for (const grant of authorized) {
       const books = [],
         seen = new Set(),
         records = new Set();
@@ -211,14 +212,14 @@ export function sharedSearch(account, read = readConnection, now = Date.now) {
       return await bounded(
         async (child) => {
           live(child);
-          const grant = (await grants(data, child)).find((c) => c.id === p.id);
+          const grant = (await grants(data, child,true)).find((c) => c.id === p.id);
           live(child);
           if (!grant || grant.fingerprint !== p.fingerprint)
             throw Error("Sharing permissions changed.");
           const page = await read(
             account,
             { action: "view", id: p.id, cursor: p.cursor },
-            child,
+            child,{fresh:true},
           );
           live(child);
           validate(page, grant);
@@ -281,5 +282,5 @@ export function sharedSearch(account, read = readConnection, now = Date.now) {
     if(!connection||!id||!cache||now()>=cache.until)return;
     return cache.entries.find(e=>e.grant.id===connection)?.books.find(b=>b.row.loanBookId===id)?.row;
   }
-  return { find, confirm, clear, browse, loanCover };
+  return { find, confirm, clear, browse, loanCover, invalidate:()=>{clear();if(read===readConnection)invalidateConnections(account)} };
 }

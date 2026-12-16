@@ -9,7 +9,7 @@ import {Popup} from "./Popup";
 import {Rocker} from "./Preferences";
 import {profilePhotoValid} from "./profileRules";
 import {shareChoices} from "./connectionOptions";
-import {readConnection,previewRows,previewChange,invite,lists,changePermission} from "./sharing";
+import {readConnection,invalidateConnections,previewRows,previewChange,invite,lists,changePermission} from "./sharing";
 
 function Lists({value,set}){
  const {t}=useApp();
@@ -56,7 +56,7 @@ export function Connections(){
   else await change(item,mode,value);
  }
  return <><Body compact>
- <View style={{...row,gap:5}}><Mini onPress={()=>open("Borrowing & Lending")}>Borrowing &amp; Lending</Mini><View style={fill}/><Mini disabled={working||message==="Loading connections…"} onPress={()=>reload(v=>v+1)}>Refresh</Mini></View>
+ <View style={{...row,gap:5}}><Mini onPress={()=>open("Borrowing & Lending")}>Borrowing &amp; Lending</Mini><View style={fill}/><Mini disabled={working||message==="Loading connections…"} onPress={()=>{invalidateConnections(account);reload(v=>v+1)}}>Refresh</Mini></View>
  {!!message&&<Label style={{fontSize:12}}>{message}</Label>}
  {!sharingDelivery&&<Label style={{fontSize:12}}>Invitations and permission changes remain unsent.</Label>}
  {["outgoing","incoming"].map(direction=>{

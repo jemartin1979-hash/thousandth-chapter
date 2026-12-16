@@ -14,7 +14,7 @@ import {
   cleanSearchText,
   queryURL,
 } from "./ranking";
-import { previewRows, readConnection } from "./sharing";
+import { previewRows, readConnection, connectionLease, invalidateConnections, peekSharedShelf } from "./sharing";
 import { homeRowSelection, homeRowLabels, rowBooks } from "./rules";
 export function terms(profile) {
   return [
@@ -311,82 +311,73 @@ export function approvedRows(config, connections) {
   });
 }
 export function useSharedRows(data, account) {
-  const [items, set] = useState({});
   const configKey = JSON.stringify(homeRowSelection(data.settings).filter(x=>x.source!=="own"));
   const accessKey = JSON.stringify(data.connectionDrafts || {});
+  function warmRows(){
+    if(AppState.currentState!=="active"||!account?.uid)return {};
+    const next={};
+    for(const {source,kind} of JSON.parse(configKey)){
+      const cached=peekSharedShelf(account,{action:"homeRow",id:source,kind,preview:true});
+      if(!cached||!Array.isArray(cached.payload.books))continue;
+      const hit=cached.payload;
+      // The async path confirms the authorized connection and populates its
+      // display metadata. Do not expose a row for a local permission draft.
+      if(data.connectionDrafts?.["incoming:"+source])continue;
+      const books=rowBooks(kind,hit.books).slice(0,20);
+      if(books.length)next[source+":"+kind]={books,connection:cached.grant};
+    }
+    return next;
+  }
+  const [items, set] = useState(warmRows);
   const [attempt,retry] = useState(0);
   const [expired,expire] = useState([]);
   useEffect(() => {
     const config=JSON.parse(configKey);
     if (!config.length || !account?.uid) {set({});expire([]);return;}
-    const loaded = new Set();
-    let generation = 0,
-      controller,
-      timeout;
-    function clear() {
-      generation++;
-      controller?.abort();
-      clearTimeout(timeout);
-      set({});
-      loaded.clear();
+    let generation=0,controller,timeout,active=false;
+    function stop(hide=true) {
+      generation++;controller?.abort();clearTimeout(timeout);
+      if(hide)set({});
     }
-    async function refresh() {
-      clear();
-      const seq = generation;
-      controller = new AbortController();
-      const { signal } = controller;
-      timeout = setTimeout(()=>{
-        expire([...loaded]);
-        clear();
-      }, 90000);
-      const { connections } = await readConnection(
-        account,
-        { action: "list" },
-        signal,
-      );
-      if (seq !== generation) return;
-      const allowed = approvedRows(config, previewRows(connections, data));
-      for (const { source, kind, connection } of allowed) {
-        if (seq !== generation) return;
-        const result = await readConnection(
-          account,
-          {
-            action: "homeRow",
-            id: source,
-            kind,
-            preview:true,
-          },
-          signal,
-        ).catch(() => null);
-        if (seq !== generation || !Array.isArray(result?.books)) continue;
-        const books = rowBooks(kind, result.books).slice(0, 20);
-        if (books.length) {
-          loaded.add(source+":"+kind);
-          set((old) => ({
-            ...old,
-            [source + ":" + kind]: { books, connection },
-          }));
-        }
+    async function refresh(){
+      stop(false);
+      if(!active)return;
+      set(warmRows());
+      const seq=generation;
+      controller=new AbortController();
+      const {signal}=controller;
+      try{
+        const {connections}=await readConnection(account,{action:"list",sharedSync:1},signal);
+        if(seq!==generation)return;
+        const allowed=approvedRows(config,previewRows(connections,data));
+        const until=connectionLease(account,true);
+        // A lease can expire while a large first download is in progress.
+        // Never keep painting expired data; renew only while Home is visible.
+        timeout=setTimeout(()=>{if(active&&seq===generation)refresh()},Math.max(0,until-Date.now()));
+        const next={};
+        await Promise.all(allowed.map(async({source,kind,connection})=>{
+          const result=await readConnection(account,{action:"homeRow",id:source,kind,preview:true},signal).catch(()=>null);
+          if(seq!==generation||Date.now()>=until||!Array.isArray(result?.books))return;
+          const books=rowBooks(kind,result.books).slice(0,20);
+          if(books.length)next[source+":"+kind]={books,connection};
+        }));
+        if(seq!==generation)return;
+        set(next);expire([]);
+      }catch{
+        if(seq===generation){expire(config.map(x=>x.source+":"+x.kind));set({});}
       }
     }
-    let active=null;
-    function change(v) {
-      if (active === (v==="active")) return;
-      active=v==="active";
-      expire([]);
-      if(active) refresh().catch(()=>{});
-      else clear();
+    function change(v){
+      const next=v==="active";
+      if(active===next)return;
+      active=next;
+      if(active){expire([]);refresh()}else{stop();expire([])}
     }
-    const sub = AppState.addEventListener("change", change);
+    const sub=AppState.addEventListener("change",change);
     change(AppState.currentState);
-    return () => {
-      generation++;
-      controller?.abort();
-      clearTimeout(timeout);
-      sub.remove();
-    };
-  }, [configKey, account?.uid, accessKey, attempt]);
-  return {items,expired,refresh:()=>retry(n=>n+1)};
+    return()=>{active=false;generation++;controller?.abort();clearTimeout(timeout);sub.remove()};
+  }, [configKey, account, accessKey, attempt]);
+  return {items,expired,refresh:()=>{invalidateConnections(account);retry(n=>n+1)}};
 }
 export function SharedShelf() {
   const { route, account, data, save } = useApp();
@@ -402,7 +393,7 @@ export function SharedShelf() {
       controller.abort();
       set({ error: "Refresh to confirm access again." });
     }
-    const timer = setTimeout(expire, 90000);
+    let timer;
     const sub = AppState.addEventListener("change", (s) => {
       if (s !== "active") expire();
     });
@@ -410,10 +401,11 @@ export function SharedShelf() {
       set(null);
       const { connections } = await readConnection(
         account,
-        { action: "list" },
+        { action: "list", sharedSync:1 },
         signal,
       );
       if (!live) return;
+      timer=setTimeout(expire,Math.max(0,connectionLease(account,true)-Date.now()));
       const allowed = approvedRows(
         [{ source, kind }],
         previewRows(connections, data),
@@ -446,7 +438,7 @@ export function SharedShelf() {
     return (
       <Body>
         <Label>{result.error}</Label>
-        <Button onPress={() => retry(attempt + 1)}>Refresh</Button>
+        <Button onPress={() => {invalidateConnections(account);retry(attempt + 1)}}>Refresh</Button>
       </Body>
     );
   return (

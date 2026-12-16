@@ -1,3 +1,4 @@
+import {count} from "../port/usage";
 import { deadline } from "../port/deadline";
 import { isBetaOwner, matchesOwnerEmail } from "./owner";
 import { mobileMode } from "./plans";
@@ -22,6 +23,7 @@ export async function access(user, beta = betaCandidate, bookFeed = false) {
   if(identity)stop(identity, beta?"An approved beta account is required.":"Sign in with the TTC owner account.");
   if (!/^[a-zA-Z0-9_-]+$/.test(user.uid)) throw Error("Invalid account.");
   const token = await deadline(() => user.getIdToken());
+  count("account.approvalRequests");
   const clearance = await accountRequest(
     "https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents/approvedUsers/" +
       user.uid,
@@ -45,6 +47,7 @@ export async function access(user, beta = betaCandidate, bookFeed = false) {
   const enabled = (await clearance.json()).fields?.enabled?.booleanValue;
   if (enabled === false) stop("suspended", "Access disabled.");
   if (enabled !== true) stop("unavailable", "Unable to verify approval.");
+  count("account.subscriptionRequests");
   const response = await accountRequest(
     "https://us-central1-thousandth-chapter-dev.cloudfunctions.net/getSubscriptionAccess",
     {

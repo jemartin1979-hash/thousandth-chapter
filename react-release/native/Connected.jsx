@@ -13,7 +13,7 @@ import { Alert } from "react-native";
 import DatePicker from "@react-native-community/datetimepicker";
 import { today } from "./model";
 import { questions } from "./connectionOptions";
-import { readConnection, loanPreview, recordLoan } from "./sharing";
+import { readConnection, connectionLease, invalidateConnections, loanPreview, recordLoan } from "./sharing";
 import { loanClosed, loanActions, loanStatusLabels } from "./rules";
 import { Body, Cover, wrap, row,fill,useBackOverlay } from "./ui";
 import { AppState } from "react-native";
@@ -89,7 +89,7 @@ export function Shared() {
       cursor(null);
       wait(false);
       fail("Refresh to confirm access again.");
-    }, 90000);
+    }, Math.max(0,(connectionLease(account,true)>Date.now()?connectionLease(account,true):Date.now()+90000)-Date.now()));
     const sub = AppState.addEventListener("change", (v) => {
       if (v !== "active") {
         version.current++;
@@ -138,7 +138,7 @@ export function Shared() {
         {!!error && (
           <>
             <Label>{error}</Label>
-            <Button onPress={() => remember({ renew: Date.now() })}>
+            <Button onPress={() => {invalidateConnections(account);remember({ renew: Date.now() })}}>
               Refresh
             </Button>
           </>
@@ -301,7 +301,7 @@ export function Loans() {
             tone={filter===v?"selected":"plain"} onPress={()=>scope(v)}>{v[0].toUpperCase()+v.slice(1)}</Button>)}
         </View>
         <Button compact tone="soft" icon="refresh" disabled={message==="Loading loans…"}
-          onPress={()=>{type({});pick("");refresh(retry+1)}}>Refresh</Button>
+          onPress={()=>{invalidateConnections(account);type({});pick("");refresh(retry+1)}}>Refresh</Button>
       </View>
       {!loanDelivery&&<Label style={{fontSize:11}}>Review changes stay on this device. No requests or reminders are sent.</Label>}
       {(route.loanId||message||!rows.length)&&<View style={{gap:3}}>

@@ -28,3 +28,7 @@ Restores the existing TTC branded verification and password recovery callable; v
 
 ### Web Build 093 — new-reader profile setup
 Optional profile photo operations cannot disable Continue or Sign Out; cancel remains available during permission, picker and capture work, and late results cannot alter a later operation or completed profile. Remove private-review wording from beta profile setup. New verified reader fixture exercises a stalled camera capture, cancellation, name validation and library creation; no production users created or altered. Web hotfix only; native store build counters unchanged.
+
+
+### Next native build — remove separate subtitle field
+Remove Subtitle from New Book, Edit Book and Book Details. Preserve any previously stored subtitle metadata and existing catalog/search behavior. Regression assertions guard both book-entry routes.

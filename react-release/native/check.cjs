@@ -3731,6 +3731,7 @@ async function test() {
   await tap("Library");
   await tap("Sample Title");
   await tap("Edit");
+  assert(!ui.root.findAllByType("TextInput").some(x=>x.props.accessibilityLabel==="Subtitle"),"Edit Book must not display Subtitle");
   pinned("Save","Delete");
   assert(ui.root.findAllByType("TextInput").some(x=>x.props.accessibilityLabel==="Total Pages"&&x.props.style.minHeight===34));
   await pressLabel("Format");
@@ -3936,6 +3937,7 @@ async function test() {
   await tap("Search Book Databases");
   await tap("Review Shared Copy");
   assert(button("Save & Finish"));
+  assert(!ui.root.findAllByType("TextInput").some(x=>x.props.accessibilityLabel==="Subtitle"),"New Book must not display Subtitle");
   assert.equal(ui.root.findAllByType("TextInput").find(x=>x.props.accessibilityLabel==="Title").props.value,"Review Shared Copy");
   assert.equal(data.books.length,lengthBefore);
   await act(async () => ui.unmount());

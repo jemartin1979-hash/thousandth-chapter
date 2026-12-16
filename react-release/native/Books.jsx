@@ -525,7 +525,6 @@ const labels = {
   valuationDate: "Valuation Date",
   valuationNotes: "Valuation Notes",
   boxedSet: "Boxed Set",
-  subtitle: "Subtitle",
   rating: "Personal Rating",
 };
 const numeric = [
@@ -691,7 +690,7 @@ export function Details() {
                 })
               : "Not Available";
           return v != null && v !== "" ? (
-            <DetailField key={k} title={l} wide={["isbn","asin"].includes(k) || String(v).length>30 || ["notes","quotes","signatureNotes","valuationNotes","subtitle","genre"].includes(k)}>
+            <DetailField key={k} title={l} wide={["isbn","asin"].includes(k) || String(v).length>30 || ["notes","quotes","signatureNotes","valuationNotes","genre"].includes(k)}>
               {k === "isbn" ? <ISBNLine compact value={v}/> : k === "asin" ? <ASINLine compact value={v}/> : (
                 <Label style={{fontSize:13}}>{k === "published" ? publicationDateLabel(v) : String(v)}</Label>
               )}
@@ -1231,7 +1230,7 @@ export function Editor() {
           {field("quotes")}
         </Card>
         <Card compact gap={5} title="Book Details">
-          {["subtitle","publisher","published"].map(field)}
+          {["publisher","published"].map(field)}
           {pair("edition","language")}
           {pair("series","volume")}
           {!limited && field("boxedSet")}

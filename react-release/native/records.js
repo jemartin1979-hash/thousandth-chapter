@@ -1,7 +1,7 @@
 import {known} from './rules'
 import {Buffer} from 'buffer'
 const clone=x=>JSON.parse(JSON.stringify(x)),atob=s=>Buffer.from(s,'base64').toString('binary')
-import {media,validISBN,cleanISBN,normISBN} from '../port/core'
+import {media,validISBN,cleanISBN,normISBN,isbnSearchMatch} from '../port/core'
 const replacementGrades=['like new','very good','good','acceptable'];
 function replacementRequest(copy){
  const raw=String(copy.isbn||'').trim();
@@ -51,7 +51,7 @@ function recordInsuranceValuation(previous,next,recordedAt=new Date().toISOStrin
  history.push({recordedAt,kind:'saved',values:after});next.valuationHistory=history;return next;
 }
 function insuranceFilteredBooks(rows,query='',scope='missing'){
- const q=String(query).trim().toLocaleLowerCase();return rows.filter(b=>!b.demo&&(!q||[b.title,b.author,b.isbn].some(v=>String(v||'').toLocaleLowerCase().includes(q)))&&(scope==='all'||scope==='missing'&&!known(b.replacementValue)||scope==='documents'&&insuranceDocuments(b).length||scope==='collectible'&&(b.signed||b.firstEdition||b.arc||/limited|collector|special|numbered|exclusive/i.test(b.edition||'')))).sort((a,b)=>String(a.title||'').localeCompare(String(b.title||'')));
+ const q=String(query).trim().toLocaleLowerCase();return rows.filter(b=>!b.demo&&(!q||isbnSearchMatch(q,b.isbn)||[b.title,b.author,b.isbn].some(v=>String(v||'').toLocaleLowerCase().includes(q)))&&(scope==='all'||scope==='missing'&&!known(b.replacementValue)||scope==='documents'&&insuranceDocuments(b).length||scope==='collectible'&&(b.signed||b.firstEdition||b.arc||/limited|collector|special|numbered|exclusive/i.test(b.edition||'')))).sort((a,b)=>String(a.title||'').localeCompare(String(b.title||'')));
 }
 const insurancePdfMaxBytes=240000,insurancePhotoSourceMaxBytes=22.5*1024*1024;
 const insurancePhotoTargetLength=315000,insuranceAttachmentMaxLength=330000,insuranceBookAttachmentsMaxLength=675000;

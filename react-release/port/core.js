@@ -192,6 +192,14 @@ function normISBN(s) {
   }
   return s;
 }
+// Match ISBN-10 and ISBN-13 forms of the same edition, including hyphens.
+function isbnSearchMatch(query, isbn) {
+  const q = String(query || "").trim();
+  const value = String(isbn || "").trim();
+  return /^[0-9Xx\s-]+$/.test(q) && /^[0-9Xx\s-]+$/.test(value) &&
+    validISBN(cleanISBN(q)) && validISBN(cleanISBN(value)) &&
+    normISBN(q) === normISBN(value);
+}
 function durationText(v) {
   const n = Math.max(0, Math.floor(Number(v) || 0));
   return Math.floor(n / 60) + " hr " + (n % 60) + " min";
@@ -233,6 +241,7 @@ export {
   cleanISBN,
   validISBN,
   normISBN,
+  isbnSearchMatch,
   durationText,
   bookCompletionPercent,
   pages,

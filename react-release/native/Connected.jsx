@@ -4,6 +4,7 @@ import {discoveryCopy,hasBookCover} from "./rules";
 import { loanPage, mergeLoanPage } from "./loanPages";
 import { SharedActions } from "./SharedActions";
 import {ScanSearchField} from "./ui";
+import {isbnSearchMatch} from "../port/core";
 import React, { useEffect, useState } from "react";
 import { View, Pressable } from "react-native";
 import { Label, Toggle, Button, Field, Card, useApp } from "./ui";
@@ -146,7 +147,7 @@ export function Shared() {
       </Card>
       {(route.noticeBook ? (target ? [target] : []) : books)
         .filter((b) =>
-          [b.title, b.author, b.isbn]
+          isbnSearchMatch(q,b.isbn) || [b.title, b.author, b.isbn]
             .join(" ")
             .toLowerCase()
             .includes(q.toLowerCase()),

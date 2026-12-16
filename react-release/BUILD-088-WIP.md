@@ -12,8 +12,16 @@ Baseline: React release 087 at c2b9b0ad8d4ee0ecdf64db2277cc22b70aa7039a.
 - Added React rendering assertions for ASIN edit status and responsive shortcut layout. Full npm test cannot run here because React and other project packages are absent; run the repository CI suite and test native devices before release.
 - No live Firestore read counts measured. Simulated repeated Home/slider-picker navigation used one list request within the lease; live billed counts depend on backend authorization, rule reads, activity and timing.
 
+## Candidate scope and release status
+- App version 1.25.3, Android versionCode 125006, Apple build 88, web marker 1.25.3-088. Verified distribution baseline 087: Android internal track 125005; Apple TestFlight internal group build 87; Firebase Hosting marker 1.25.3-087.
+- Lavender and soft purple navigation; device-specific appearance including signed-out login; local chart scaling; grouped Manage and Catalog Health navigation; direct update check; Salt Fork Digital and Our Story in About; Icons and Badges in About; profile/cloud order; status alignment, narrow sharing controls and inline ISBN camera actions. Scan filters recognise equivalent ISBN-10 and ISBN-13 editions.
+- Admin menu is restricted to the exact backend-approved owner; the maintenance control uses server-authorized calls with revision checks. Do not enable maintenance until the owner and standard-user behavior have been verified with live accounts.
+- iOS candidate adds the required location-purpose declaration and disables the optional camera location feature in the generated Podfile. No location feature is added. Verify the generated native app and the next Apple processing result.
+- Book Cover Search is excluded and reserved for Build 089.
+- GitHub Actions compiles and signs candidates using existing beta identity; this workflow does not upload to stores or deploy Hosting. The previous candidate's automated regression job passed with 181 PASS log entries; this revision requires its own full run.
+
 ## Still required before distributing 088
-1. Verify Build 087 release results; use the actual latest distributed baseline/counters and bump candidate native/web identities together. This development branch retains 087 identity until that is verified.
+1. Verify exact candidate signing, version counters and platform startup smoke tests; retain 087 as rollback baseline.
 2. Complete the page-by-page UI audit: consistent Log Reading-style actions, card padding, section headers, short equal-height button rows; review at large accessibility text sizes.
 3. Validate Home, Library, Manage, Add and Goals navigation against live read counts (cold vs warm, idle, personal/shared sliders on and off; changes on another device). Prioritize excessive shared read volume, not just HTTP counts.
 4. On physical iPhone/iPad and Android verify covers/taps, shared covers, cover cropping and saves (including conflict cases), navigation restoration, login theme and actual update-channel behavior; test web separately.

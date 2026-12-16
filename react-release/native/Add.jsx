@@ -27,7 +27,7 @@ import {Glyph} from "../port/camera/Controls";
 import ISBNScanner from "../port/camera/ISBNScanner";
 import { lookupPage, completeEdition } from "./search";
 import { searchIdentifier } from "./catalog";
-import { normISBN, validISBN, cleanISBN } from "../port/core";
+import { normISBN, validISBN, cleanISBN, isbnSearchMatch } from "../port/core";
 import { seriesState } from "./rules";
 const modes = ["auto", "isbn", "title", "title-author", "author", "asin"].map(
   (id, i) => ({
@@ -582,10 +582,10 @@ export function SetEditor() {
               {data.books
                 .filter(
                   (b) =>
-                    [b.title, b.author, b.isbn]
+                    (isbnSearchMatch(q,b.isbn) || [b.title, b.author, b.isbn]
                       .join(" ")
                       .toLowerCase()
-                      .includes(q.toLowerCase()) &&
+                      .includes(q.toLowerCase())) &&
                     !draft.members.some((m) => m.bookId === b.id),
                 )
                 .slice(0, 20)

@@ -4627,6 +4627,10 @@ function verifyPhotoIsolation() {
   assert.equal(draft.coverZoom, 1);
   assert.equal(saved.signaturePhoto, "old");
   const { insuranceFilteredBooks } = load("records.js");
+  const scanned=[{title:"ISBN Edition",isbn:"0-306-40615-2"}];
+  assert.equal(insuranceFilteredBooks(scanned,"9780306406157","all").length,1);
+  assert.equal(insuranceFilteredBooks(scanned,"9780306406158","all").length,0);
+  console.log("PASS ISBN camera searches match hyphenated ISBN-10 and ISBN-13 editions");
   const inventory = [
     { title: "One", signed: true, replacementValue: 0 },
     {

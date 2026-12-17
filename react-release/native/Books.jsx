@@ -1,3 +1,4 @@
+import {matchingBoxedSets} from "./boxSearch";
 import {isbnSearchStatus,SearchISBNStatus} from "../port/ISBNStatus";
 import {pillStyle,pillText} from "../port/actionStyle";
 import {usePageScroll,pageScrollKey} from "./pageScroll";
@@ -164,6 +165,7 @@ export function Library() {
   function selectSuggestion(item) {
     closeSuggestions();
     Keyboard?.dismiss?.();
+    if(item.kind==="Boxed Set"&&item.set){openBox(item.set);return;}
     if (item.kind === "TTC Catalog") {
       open("Add Book", {
         text: item.isbn || item.label,
@@ -239,6 +241,13 @@ export function Library() {
     );
     return filtered;
   }, [visible, data, f, limited, books]);
+  const boxedMatches=useMemo(()=>{
+    if(limited||f.origin||(f.source&&f.source!=="all"))return [];
+    const filtered=Object.entries(f).some(([k,v])=>!!v&&(!["search","sort","source","mode"].includes(k)||(k==="mode"&&v!=="all")));
+    const ids=new Set(result.filter(b=>!b.sourceId).map(b=>b.id));
+    return matchingBoxedSets(settings,f.search).filter(set=>!filtered||set.members.some(m=>ids.has(m?.bookId)));
+  },[limited,f,result,settings]);
+  function openBox(set){closeSuggestions();Keyboard?.dismiss?.();remember({offset:offset.current,page:p.page});open("Series / Boxed Set",{id:set.id});}
   function matches(book, by) {
     remember({ offset: offset.current, page: p.page });
     open("Library", {
@@ -422,6 +431,7 @@ export function Library() {
           limited={limited}
           scope={visible}
           all={combined}
+          boxedSets={boxedMatches}
           pick={selectSuggestion}
           close={closeSuggestions}
         />
@@ -456,10 +466,14 @@ export function Library() {
           ) : <View/>
         }
         key={p.page}
-        data={[{_ttcPager:true},...(p.total?p.items:[{_ttcEmpty:true}])]}
-        keyExtractor={item=>item._ttcPager?"__pager":item._ttcEmpty?"__empty":recordKey(item)}
+        data={[{_ttcPager:true},...(p.page===1?boxedMatches.map(set=>({_ttcBox:set})):[]),...(p.total?p.items:boxedMatches.length?[]:[{_ttcEmpty:true}])]}
+        keyExtractor={item=>item._ttcPager?"__pager":item._ttcEmpty?"__empty":item._ttcBox?"box:"+item._ttcBox.id:recordKey(item)}
         renderItem={({ item }) =>
-          item._ttcPager ? pager : item._ttcEmpty?<Label>{connected&&inventory.message?inventory.message:"No books match this search."}</Label>: item.sourceId ? (
+          item._ttcPager ? pager : item._ttcBox ? <Card compact gap={3}>
+            <Pressable accessibilityRole="button" accessibilityLabel={item._ttcBox.name+" · Boxed Set"} onPress={()=>openBox(item._ttcBox)} style={{...row,justifyContent:"space-between"}}>
+              <View style={fill}><Label bold>{item._ttcBox.name}</Label><Label style={{fontSize:12}}>Boxed Set · {item._ttcBox.members.length} {item._ttcBox.members.length===1?"book":"books"}{item._ttcBox.isbn?" · ISBN "+item._ttcBox.isbn:""}</Label></View><Label color={t.accentInk||t.ink}>›</Label>
+            </Pressable>
+          </Card> : item._ttcEmpty?<Label>{connected&&inventory.message?inventory.message:"No books match this search."}</Label>: item.sourceId ? (
             <SharedResult
               onOpen={()=>{if(item.proof?.until<=Date.now())return inventory.expire();remember({offset:offset.current,page:p.page});open("Book Details",{snapshot:item,shared:true})}}
               book={item}

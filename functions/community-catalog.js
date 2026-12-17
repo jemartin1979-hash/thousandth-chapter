@@ -204,7 +204,7 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
   // Backwards compatibility for older clients suggesting one saved copy.
   if(typeof id!=='string'||!id.length||id.length>1500||id.includes('/')||id==='.'||id==='..')fail('invalid-argument','Invalid book.');
   const access=await readAccess(request);
-  if(!access.premiumFeatures.includes('cloudBackupAndSync'))fail('permission-denied','Cloud contributions require Premium.');
+  if(access.canUseWeb!==true||!access.premiumFeatures.includes('cloudBackupAndSync'))fail('permission-denied','Cloud contributions require production Premium.');
   const [pref,snap]=await Promise.all([db.doc('users/'+uid+'/preferences/communityCatalog').get(),db.doc('users/'+uid+'/books/'+id).get()]);
   if(pref.data()?.enabled!==true&&pref.data()?.selectedBook!==id)fail('failed-precondition','Community catalog participation is not enabled.');
   const raw=snap.data(),record=bibliographic(raw);if(!record?.title||!record.author||raw.demo===true)return {status:'ineligible'};

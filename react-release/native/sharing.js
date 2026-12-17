@@ -40,17 +40,25 @@ export async function readConnection(account,request,signal,{fresh=false}={}){
  // A fresh action recheck always reaches the server; it must never be
  // satisfied by the navigation cache (borrow, contribute, copy, matching).
  if(fresh)return load(signal);
- const grantResult=await readConnection(account,{action:"list",sharedSync:1},signal);
+ // Use the current cached grant after the awaited permission check. If a
+ // simultaneous mutation removed the grant, do not reuse the earlier result.
+ await readConnection(account,{action:"list",sharedSync:1},signal);
+ const grantSnapshot=()=>pageReads.peek(account,"sharedGrants",readKey({action:"list",sharedSync:1}));
+ const initial=grantSnapshot(),grantResult=initial?.value;
  if(!Array.isArray(grantResult?.connections))throw Error("Unable to confirm sharing permissions.");
  const grant=grantResult.connections.find(c=>c.id===request.id&&c.direction==="incoming"&&c.status==="accepted");
  if(!grant||!Array.isArray(grant.collections)||action==="homeRow"&&!grant.collections.includes(scopeFor[request.kind])||
  action==="view"&&!grant.collections.some(k=>["owned","tbr","wishlist"].includes(k)))throw Error("Access unavailable.");
  const sync=grantResult.sharedSync===1&&grant.sync;
  const version=sync&&typeof sync.grant==="string"&&typeof sync.head==="string"?[sync.grant,sync.head]:null;
- const until=connectionLease(account,true);
+ const until=initial.until;
  if(until<=Date.now())throw Error("Refresh to confirm sharing permissions.");
  const payload=await pageReads.read(account,"sharedPayload",[key,version],load,{signal,ttl:version?PAYLOAD_TTL:LEASE,...(!version?{until}:{})});
- if(Date.now()>=until)throw Error("Refresh to confirm sharing permissions.");
+ // Reconfirm the same lease and grant/version locally after any asynchronous
+ // payload work. No extra network query: unchanged versioned payloads stay reusable.
+ const current=grantSnapshot();
+ const currentGrant=current?.value?.connections?.find(c=>c.id===request.id&&c.direction==="incoming"&&c.status==="accepted");
+ if(Date.now()>=until||!currentGrant||current.until!==until||JSON.stringify(currentGrant.collections)!==JSON.stringify(grant.collections)||JSON.stringify(currentGrant.sync||null)!==JSON.stringify(grant.sync||null))throw Error("Refresh to confirm sharing permissions.");
  return payload;
 }
 async function fetchConnection(account, request, signal) {

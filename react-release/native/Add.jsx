@@ -426,8 +426,9 @@ export function SetEditor() {
     .map((b) => staged.get(b.id)?.book || b)
     .concat([...staged.values()].filter((e) => !e.original).map((e) => e.book));
   if (fullEntry) {
-    return <Editor key={fullEntry.key} checklistEntry={{seed:fullEntry.seed,onlineEdition:fullEntry.onlineEdition,cancel:()=>{setFullEntry(null);editMember(null)},commit:async(book,mutate,again)=>{
+    return <Editor key={fullEntry.key} checklistEntry={{seed:fullEntry.seed,field:draft.kind==="box"?"boxedSet":"series",onlineEdition:fullEntry.onlineEdition,cancel:()=>{setFullEntry(null);editMember(null)},commit:async(book,mutate,again)=>{
       if(!draft.name.trim())return Alert.alert("Enter a name for the set before saving books.");
+      if(!book.title?.trim())return Alert.alert("Enter a book title.");
       const members=draft.members.slice();
       const existing=members[fullEntry.index];
       members[fullEntry.index]={...fullEntry.member,title:book.title.trim(),author:book.author||"",isbn:book.isbn||"",volume:book.volume||"",bookId:book.id};
@@ -435,6 +436,7 @@ export function SetEditor() {
       const nextStaged=new Map(staged);
       if(existing?.bookId&&existing.bookId!==book.id)nextStaged.delete(existing.bookId);
       const ok=await save(d=>{
+        if(checkedISBN(book.isbn)&&[...d.books,...[...nextStaged.values()].map(e=>e.book)].some(b=>isbnSearchMatch(book.isbn,b.isbn)))throw Error("This ISBN is already in your library. Link the existing copy instead.");
         mutate(d);
         commitChecklist(d,nextDraft,nextStaged);
       });

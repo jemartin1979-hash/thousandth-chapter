@@ -12,9 +12,9 @@ assert.equal(confidence(a,identity({...original,title:"Other book"})),55);
 assert.equal(confidence(a,identity({...original,isbn:"9780553535946"})),80);
 assert.equal(confidence(a,identity({...original,language:"French"})),75);
 assert.equal(confidence(identity({asin:"B08V8877BY",title:"Example Book",author:"Example Author",format:"Audiobook"}),identity({asin:"B08V8877BY",title:"Example Book",author:"Example Author",format:"Audiobook"})),100);
-const rows=new Map(),writes=[];
+const rows=new Map(),writes=[],reads=[];
 const snapshot=p=>({id:p.split("/").at(-1),ref:ref(p),exists:rows.has(p),data:()=>rows.get(p)});
-function ref(p){return {path:p,get:async()=>snapshot(p)}}
+function ref(p){return {path:p,get:async()=>{reads.push(p);return snapshot(p)}}}
 function collection(base){
  const query=(field,op,value,max=Infinity)=>({limit:n=>query(field,op,value,n),get:async()=>({docs:[...rows].filter(([p,v])=>p.startsWith(base+"/")&&!p.slice(base.length+1).includes("/")&&(op==="!="?v[field]!==value:v[field]===value)).slice(0,max).map(([p])=>snapshot(p))})});
  return {doc:id=>ref(base+"/"+id),where:(...args)=>query(...args)};
@@ -24,7 +24,7 @@ const users=["a","b","c","owncopy"];
 const premium={source:"billing",environment:"production",store:"ttc-beta",plan:"lifetime",paidThroughMs:null,revoked:false};
 for(const uid of users){rows.set("approvedUsers/"+uid,{enabled:true});rows.set("subscriptionEntitlements/"+uid,premium)}
 const save=(uid,id,b)=>rows.set("users/"+uid+"/books/"+id,b);
-const readAccess=async uid=>resolveSubscriptionAccess(rows.get("subscriptionEntitlements/"+uid));
+const readAccess=async uid=>{reads.push("subscriptionEntitlements/"+uid);return resolveSubscriptionAccess(rows.get("subscriptionEntitlements/"+uid))};
 const auth={getUser:async uid=>({uid,email:uid+"@example.test",emailVerified:true,tokensValidAfterTime:"2024-01-01T00:00:00Z"})};
 const fail=(code,text)=>{throw Object.assign(Error(text),{code})};
 const lookup=service({db,auth,readAccess,fail});
@@ -49,7 +49,15 @@ const run=(uid,id,data)=>lookup({auth:token(uid),data:data||{bookId:id}});
  }
  await assert.rejects(run("a","a1",{bookId:"a1",uid:"b"}),{code:"invalid-argument"});
  rows.set("approvedUsers/b",{enabled:false});rows.set("approvedUsers/c",{enabled:false});
+ reads.length=0;
  assert.equal((await run("a","a1")).otherScore,0,"exclude own duplicates and suspended other accounts");
+ for(const uid of ["b","c"]){assert.equal(reads.filter(p=>p==="approvedUsers/"+uid).length,1,"one authorization read per owner");assert(!reads.some(p=>p.startsWith("users/"+uid+"/books/")),"no suspended book reads");assert(!reads.includes("subscriptionEntitlements/"+uid),"no entitlement read for suspended owner")}
+ const sandbox={...premium,store:"app-store",environment:"sandbox"};
+ rows.set("approvedUsers/b",{enabled:true});rows.set("subscriptionEntitlements/b",sandbox);
+ reads.length=0;assert.equal((await run("a","a1")).otherScore,0,"sandbox grant cannot disclose live match");
+ assert.equal(reads.filter(p=>p==="subscriptionEntitlements/b").length,1);assert(!reads.some(p=>p.startsWith("users/b/books/")));
+ await assert.rejects(run("b","b1"),{code:"permission-denied"});
+ rows.set("subscriptionEntitlements/b",premium);
  // A delayed delete/index event reads the current state, not the event's stale version.
  rows.set("approvedUsers/b",{enabled:true});save("b","b1",{...original,format:"Paperback"});await indexSavedBook(db,"b","b1");
  assert.equal((await run("a","a1")).otherScore,75);

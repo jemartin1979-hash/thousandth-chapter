@@ -71,7 +71,7 @@ export function QuickScan(){
  <Button disabled={busy} tone="soft" onPress={()=>replaceScan("New Book",{...route,seed:book,onlineEdition:checking})}>Full Details</Button>
  <Button disabled={busy} tone="soft" onPress={()=>nextScan(true,false)}>Skip</Button>
  </View>
- <Button disabled={busy} tone="soft" onPress={()=>replaceScan("Series / Boxed Set",{seed:{name:book.title,kind:"box",isbn:book.isbn||"",members:[]}})}>This Is A Boxed Set</Button>
+ <Button disabled={busy} tone="soft" onPress={()=>replaceScan("Series / Boxed Set",{seed:{name:book.title,author:book.author||"",kind:"box",isbn:book.isbn||"",members:[]}})}>This Is A Boxed Set</Button>
  </Card>
  </Body>
  <View style={{...wrap,justifyContent:"center",padding:8}}>

@@ -50,6 +50,9 @@ test('Only approved Free accounts can claim receipts, with no client UID, plan, 
   for(const fields of [{receipt:'9780306406157'},{uid:'b'},{savedIsbnScans:0},{tier:'premium'},{isbn:'9780306406157'}])
     await assert.rejects(service.claim({auth:{uid:'a'},data:{receipt:id(1),...fields}}),{code:'invalid-argument'});
   await assert.rejects(call(id(1),'unapproved'),{code:'permission-denied'});
+  data.set('approvedUsers/b',{enabled:true,deleting:true});
+  await assert.rejects(call(id(1),'b'),{code:'permission-denied'});
+  assert.equal(data.has('freeScanUsage/b'),false);
   data.set('approvedUsers/b',{enabled:false});
   await assert.rejects(call(id(1),'b'),{code:'permission-denied'});
   for(const plan of ['lifetime','annual']){

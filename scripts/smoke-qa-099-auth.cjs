@@ -55,9 +55,18 @@ async function main(){
     requireOk(fn.serviceConfig?.serviceAccountEmail==='ttc-qa-099-runtime@'+PROJECT+'.iam.gserviceaccount.com','Unexpected function runtime identity');
     const triggers=config.blockingFunctions?.triggers||{};
     requireOk(!triggers.beforeSignIn,'Existing beforeSignIn hook; refusing to change it');
-    if(triggers.beforeCreate){verifyHook(config,fn);console.log('Existing exact QA creation hook verified');return}
-    requireOk(Object.keys(triggers).length===0,'Unexpected existing QA triggers');
-    const uri='https://'+REGION+'-'+PROJECT+'.cloudfunctions.net/'+FUNC;
+    // Gen2 Firebase SDK validates the Identity Platform JWT audience against
+    // run.app, not the legacy cloudfunctions.net URL. Correct only our exact
+    // existing QA hook, and never alter an unrelated trigger.
+    const uri=fn.serviceConfig?.uri;
+    const parsed=new URL(uri);
+    requireOk(parsed.protocol==='https:'&&parsed.hostname.endsWith('.run.app')&&parsed.pathname==='/'&&!parsed.search&&!parsed.hash,'Expected exact Gen2 Cloud Run service URI');
+    if(triggers.beforeCreate){
+      verifyHook(config,fn);
+      if(triggers.beforeCreate.functionUri===uri){console.log('Existing exact Gen2 QA creation hook verified');return}
+      requireOk(triggers.beforeCreate.functionUri==='https://'+REGION+'-'+PROJECT+'.cloudfunctions.net/'+FUNC,'Refusing to modify an unknown QA registration');
+    }
+    requireOk(Object.keys(triggers).every(k=>k==='beforeCreate'),'Unexpected existing QA triggers');
     // The Firebase blocking SDK validates Identity Platform signed tokens.
     // Confirm the deployed endpoint does not accept a fabricated request.
     const probe=await fetch(uri,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:{}}),signal:AbortSignal.timeout(15000)});
@@ -67,8 +76,10 @@ async function main(){
     const response=await fetch(url,{method:'PATCH',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','x-goog-user-project':PROJECT},
       body:JSON.stringify({blockingFunctions:{triggers:{beforeCreate:{functionUri:uri}}}}),signal:AbortSignal.timeout(20000)});
     requireOk(response.ok,'QA hook registration HTTP '+response.status);
-    verifyHook(await identityConfig(),fn);
-    console.log('QA-only beforeCreate hook registered, existing beforeSignIn unchanged');
+    const verified=await identityConfig();
+    verifyHook(verified,fn);
+    requireOk(verified.blockingFunctions?.triggers?.beforeCreate?.functionUri===uri,'Gen2 hook URI was not confirmed');
+    console.log('QA-only Gen2 beforeCreate hook registered with its exact Cloud Run URI; existing beforeSignIn unchanged');
     return;
   }
   requireOk(process.argv[2]==='smoke','Specify preflight, register, or smoke');

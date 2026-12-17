@@ -3703,6 +3703,12 @@ async function test() {
   await tap("Boxed Set");
   await enter("Name", "Fixture Box");
   await enter("Boxed Set ISBN", "9780593405741");
+  const boxInput=()=>ui.root.findAllByType("TextInput").find(n=>n.props.accessibilityLabel==="Boxed Set ISBN");
+  const boxLine=()=>ui.root.findByProps({testID:"isbn-line"});
+  const boxBg=boxLine().props.style.backgroundColor;
+  await act(async()=>boxInput().props.onFocus());assert.equal(boxLine().props.style.borderWidth,1);assert.equal(boxLine().props.style.backgroundColor,boxBg);assert.equal(boxInput().props.style.backgroundColor,"transparent");
+  await act(async()=>boxInput().props.onBlur());assert.equal(boxLine().props.style.backgroundColor,boxBg);pinned("Save");
+  assert(button("Look Up Boxed Set")&&button("Author"));
   await tap("Add Member");
   await enter("Member Title", "Wanted copy");
   await tap("Add to Wishlist");
@@ -4478,6 +4484,13 @@ assert.equal(stack[0].batch.added, 0);
 console.log(
   "PASS rapid scan duplicate, unmatched, Save & Next and Save & Finish counters",
 );
+const {boxedSetMetadata,addBoxContents}=load("boxLookup.js");
+const testSetISBN="9780593405741";
+const boxMetadata=boxedSetMetadata(testSetISBN,[{isbn:testSetISBN,title:"Fixture Boxed Set",author:"Fixture Author"},{isbn:"9780306406157",title:"Unrelated"}],{isbn_13:[testSetISBN],title:"Fixture Boxed Set",table_of_contents:[{title:"Book One"},{title:"Book Two"},{title:"Chapter 1"},{title:"Book One"},{title:"Outer ISBN",isbn:testSetISBN},{title:"Nested chapter",level:2}]});
+assert.equal(boxMetadata.name,"Fixture Boxed Set");assert.equal(boxMetadata.author,"Fixture Author");assert.deepEqual(boxMetadata.contents.map(x=>x.title),["Book One","Book Two"]);
+assert.deepEqual(boxedSetMetadata(testSetISBN,[],{isbn_13:["9780306406157"],title:"Wrong Set",table_of_contents:[{title:"Wrong"}]}).contents,[]);
+const oldMembers=[{id:"keep",title:"Book One",bookId:"owned-copy"}];const added=addBoxContents(oldMembers,boxMetadata.contents,testSetISBN);assert.equal(added.length,2);assert.equal(added[0].bookId,"owned-copy");assert.equal(added[1].title,"Book Two");assert(!added[1].bookId);
+console.log("PASS exact boxed-set metadata, review-only contents, outer ISBN exclusion, duplicate members and existing links");
 const { sessionPatch, applyHistory } = load("History.jsx");
 const first = {
   id: "a",

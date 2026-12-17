@@ -82,7 +82,7 @@ function overlay(q, w, h, ok = false, edit = false) {
     </Svg>
   );
 }
-function Live({ busy, device, camera, auto, capture, torch, ready, active, recovery,zoomControl,controls }) {
+function Live({ busy, device, camera, auto, capture, torch, ready, active, recovery,zoomControl,controls,detectEdges }) {
   const [box, size] = useState({ width: 1, height: 1 }),
     [result, show] = useState(null);
   const [focusPoint,markFocus]=useState(null);
@@ -105,13 +105,13 @@ function Live({ busy, device, camera, auto, capture, torch, ready, active, recov
   const { resize } = useResizePlugin();
   const analyze = useRunOnJS(
     (rgb, w, h, orientation, at) => {
-      if (!alive.current || !active || Date.now() - at > 500) return;
+      if (!detectEdges || !alive.current || !active || Date.now() - at > 500) return;
       const raw = unpack(rgb, w, h, orientation),
         view = inspect(raw);
       show({ ...view, ratio: raw.width / raw.height });
       if (auto && stable.current(view, at)) capture();
     },
-    [auto, active, capture],
+    [auto, active, capture, detectEdges],
   );
   const processor = useFrameProcessor(
     (frame) => {
@@ -170,7 +170,7 @@ function Live({ busy, device, camera, auto, capture, torch, ready, active, recov
           photoQualityBalance="balanced"
           resizeMode="contain"
           torch={torch ? "on" : "off"}
-          frameProcessor={processor}
+          frameProcessor={detectEdges ? processor : undefined}
           onStarted={() => { ready(true); recovery.started(); }}
           onStopped={() => ready(false)}
           onError={() => {
@@ -178,7 +178,7 @@ function Live({ busy, device, camera, auto, capture, torch, ready, active, recov
             recovery.fail();
           }}
         />
-        {overlay(q, w, h, result?.warning === "")}
+        {detectEdges && overlay(q, w, h, result?.warning === "")}
         {focusPoint && <View pointerEvents="none" style={{position:"absolute",left:focusPoint.x-26,top:focusPoint.y-26,
           width:52,height:52,borderRadius:8,borderColor:"#ffd478",borderWidth:2}}/>}
         {controls}
@@ -261,6 +261,8 @@ export default function CoverCamera({
   onClose,
   source,
   getCachedSource,
+  detectEdges = true,
+  startInCrop = false,
   accent = "#6e538e",
 }) {
   const camera = useRef(),
@@ -285,6 +287,7 @@ export default function CoverCamera({
   const recovery = useRecovery(active && !image && !source && !still);
   const [flash, setFlash] = useState("off");
   const [preview, review] = useState(null);
+  const [editingCrop, editCrop] = useState(detectEdges || startInCrop);
   // Release only generated editor files. Never delete the caller's source.
   useEffect(()=>()=>{if(image?.uri && image.uri!==original.current) removeTemp(image.uri)},[image]);
   useEffect(()=>()=>{if(preview?.uri && preview.uri!==image?.uri && preview.uri!==original.current) removeTemp(preview.uri)},[preview,image]);
@@ -335,20 +338,20 @@ export default function CoverCamera({
         };
         let input=prepared.current?.source===uri?prepared.current:await stage(true);
         if(!input)return;
-        try{next=await load(input.uri,turn);}
+        try{next=await load(input.uri,turn,detectEdges);}
         catch(e){
           if(!input.fromCache)throw e;
           // A cached file with valid magic bytes can still be damaged. Try
           // the original URL once; never modify the saved cover or cache.
           input=await stage(false);
           if(!input)return;
-          next=await load(input.uri,turn);
+          next=await load(input.uri,turn,detectEdges);
         }
       }catch{
         clearPrepared();
         throw Error("This online cover could not be opened. Try again, or choose a photo.");
       }finally{if(opening.current===controller)opening.current=null;}
-    }else next=await load(uri,turn);
+    }else next=await load(uri,turn,detectEdges);
     if (!mounted.current) {if(next.uri!==uri) removeTemp(next.uri);return;}
     original.current = uri;
     freeze(null);
@@ -419,9 +422,19 @@ export default function CoverCamera({
             {button("Use Photo", () => run(async()=>{const copy=await saveCopy(preview);if(mounted.current) await onApply(copy)}))}
           </View>
         </>
+      ) : image && !editingCrop ? (
+        <>
+          {text("Review full photo")}
+          <Image source={{uri:image.uri}} style={{flex:1}} fadeDuration={0} resizeMode="contain"/>
+          <View style={row}>
+            {button("Rotate 90°", () => run(() => open(original.current,(image.turn+90)%360,fullPhotoFrame())))}
+            {button("Adjust Crop", () => {change(fullPhotoFrame());editCrop(true)})}
+            {button("Use Photo", () => run(async()=>{const copy=await saveCopy(image);if(mounted.current) await onApply(copy)}))}
+          </View>
+        </>
       ) : image ? (
         <>
-          {text(image.detected ? "Edges found · Drag a corner or side to adjust" : "Drag the corners or sides to frame the book")}
+          {text(image.detected ? "Edges found · Drag a corner or side to adjust" : detectEdges ? "Drag the corners or sides to frame the book" : "Drag the corners or sides to crop manually")}
           <Editor image={image} q={q} change={change} />
           <View style={row}>
             {button("Rotate 90°", () =>
@@ -454,7 +467,7 @@ export default function CoverCamera({
             Photo captured · You can move now
           </Text>
           <Image source={{uri:still}} style={{flex:1}} fadeDuration={0} resizeMode="contain"/>
-          {busy ? text("Finding cover edges…") : button("Retry Photo",()=>run(()=>open(still)))}
+          {busy ? text(detectEdges ? "Finding cover edges…" : "Preparing photo…") : button("Retry Photo",()=>run(()=>open(still)))}
         </>
       ) : source ? (
         busy ? text("Opening Photo…") : button("Retry Photo", () => run(() => open(source)))
@@ -468,11 +481,11 @@ export default function CoverCamera({
         text("Waiting for the back camera…")
       ) : (
         <>
-          <Live busy={busy} key={recovery.attempt} {...{ device, camera, auto, capture, torch, ready, active, recovery,zoomControl }} controls={<>
+          <Live busy={busy} key={recovery.attempt} {...{ device, camera, auto, capture, torch, ready, active, recovery,zoomControl,detectEdges }} controls={<>
             <View style={{position:"absolute",left:6,right:6,top:6,...cameraRow}} pointerEvents="box-none">
               {device.hasFlash&&!torch&&<CameraIcon name={flash==="off"?"off":"flash"} label={"Flash "+(flash==="auto"?"Auto":flash==="on"?"On":"Off")} badge={flash==="auto"?"A":undefined} active={flash!=="off"} disabled={busy} onPress={()=>setFlash(flash==="off"?"auto":flash==="auto"?"on":"off")}/>}
               {device.hasTorch&&<CameraIcon name="light" label={torch?"Light Off":"Light On"} active={torch} disabled={busy} onPress={()=>light(!torch)}/>}
-              <CameraIcon name="auto" label="Auto Capture" active={auto} disabled={busy} onPress={()=>toggle(!auto)}/>
+              {detectEdges && <CameraIcon name="auto" label="Auto Capture" active={auto} disabled={busy} onPress={()=>toggle(!auto)}/>}
               <View style={{flex:1}}/><CameraIcon name="close" label="Cancel" disabled={busy} onPress={onClose}/>
             </View>
             <View style={{position:"absolute",bottom:12,left:0,right:0,alignItems:"center",gap:7}} pointerEvents="box-none">
@@ -494,6 +507,7 @@ export default function CoverCamera({
             review(null);
             set(null);
             reduce(false);
+            editCrop(detectEdges || startInCrop);
             toggle(false);
           })}
         {(image||still||source||!hasPermission||!device||recovery.phase==="failed"||recovery.phase==="waiting")&&button("Cancel", onClose)}
@@ -513,6 +527,7 @@ export function BookCoverEditor({
   return (
     <CoverCamera
       {...props}
+      detectEdges={!signature}
       onClose={onClose}
       onApply={(jpeg) => {
         setDraft((current) =>

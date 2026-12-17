@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ScrollView, AppState } from "react-native";
 import { Button } from "./ui";
 import { matchCatalog } from "./search";
+import {isbnSearchMatch} from "../port/core";
+import {boxSearchText} from "./boxSearch";
 
 const normalize = (s) =>
   String(s ?? "")
@@ -58,12 +60,15 @@ export function LibrarySuggest({
   all,
   account,
   limited,
+  boxedSets=[],
   pick,
   close,
 }) {
   const q = normalize(text);
   const local = useMemo(() => localSuggestions(q, scope, all), [q, scope, all]);
   const [extra, receive] = useState(null);
+  const boxes=limited?[]:boxedSets.map(set=>({kind:"Boxed Set",label:set.name,set}));
+  const exactBox=boxes.some(({set})=>boxSearchText(text)===boxSearchText(set.name)||isbnSearchMatch(text,set.isbn));
   useEffect(() => {
     const ctl = new AbortController();
     const sub = AppState.addEventListener("change", (state) => {
@@ -74,7 +79,7 @@ export function LibrarySuggest({
     });
     receive(null);
     const timer =
-      !limited && q.length >= 3 && account?.getIdToken
+      !limited && !exactBox && q.length >= 3 && account?.getIdToken
         ? setTimeout(async () => {
             if (ctl.signal.aborted || AppState.currentState !== "active")
               return;
@@ -89,8 +94,9 @@ export function LibrarySuggest({
       ctl.abort();
       sub.remove();
     };
-  }, [account, q, limited]);
+  }, [account, q, limited, exactBox]);
   const options = [
+    ...boxes,
     ...local.rows,
     ...(!limited && extra?.q === q
       ? catalogSuggestions(extra.books, local.titles)
@@ -106,7 +112,7 @@ export function LibrarySuggest({
       {options.map((item) => (
         <Button
           tone="soft"
-          key={item.kind + ":" + item.label}
+          key={item.kind + ":" + (item.set?.id||item.label)}
           onPress={() => pick(item)}
         >
           {item.label + " · " + item.kind}

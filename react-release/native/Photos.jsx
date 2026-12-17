@@ -91,7 +91,7 @@ export function PhotoButtons({ signature = false, book, patch, show, compact=fal
         <>
           <Button compact={compact}
             tone="soft"
-            onPress={() => show({ source: book[key], signature })}
+            onPress={() => show({ source: book[key], signature, manualCrop: true })}
           >
             Adjust Crop
           </Button>

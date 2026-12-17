@@ -1143,7 +1143,7 @@ async function test() {
   }
   async function goManage(name) {
     await tap("Manage");
-    const paths={"Profile":["Profile & Membership"],"Notifications & Updates":["Notifications"],"Collection Health":["Catalog Health","Field Review & Book Covers"],"Field Review & Book Covers":["Catalog Health","Field Review & Book Covers"],"Duplicates":["Catalog Health","Duplicates"],"Series":["Library Organization","Series & Boxed Sets"],"Bookshelves":["Library Organization","Bookshelves"],"Insights":["Collection Insights"],"Valuation":["Insurance Center"],"Icons & Badges":["About","Icons & Badges"],"Admin Panel":["Admin Panel","App Access"]};
+    const paths={"Profile":["Profile & Membership"],"Notifications & Updates":["Notifications"],"Collection Health":["Catalog Health"],"Field Review & Book Covers":["Catalog Health"],"Duplicates":["Duplicates"],"Series":["Library Organization","Series & Boxed Sets"],"Bookshelves":["Library Organization","Bookshelves"],"Insights":["Collection Insights"],"Valuation":["Insurance Center"],"Icons & Badges":["About","Icons & Badges"],"Admin Panel":["Admin Panel","App Access"]};
     for(const label of paths[name]||[name])await tap(label);
   }
   assert(!button("Create Your Profile"));
@@ -1292,8 +1292,13 @@ async function test() {
     await tap("Manage");
     assert(button("PROFILE & MEMBERSHIP")||button("Profile & Membership"));
     const menuTitles=()=>ui.root.findAllByProps({testID:"manage-menu-row"}).map(n=>n.props.accessibilityLabel);
-    const expectedManageOrder=["Profile & Membership","Appearance & Layout","Notifications","Catalog Health","Collection Insights","Library Organization","Insurance Center","Sharing & Invitations","Backup & Data","Offline Drafts","Feedback & Support","About","Admin Panel"];
+    const expectedManageOrder=["Profile & Membership","Appearance & Layout","Notifications","Catalog Health","Duplicates","Collection Insights","Library Organization","Insurance Center","Sharing & Invitations","Backup & Data","Offline Drafts","Feedback & Support","About","Admin Panel"];
     assert.deepEqual(menuTitles().slice(1),expectedManageOrder);
+    assert(ui.root.findAllByType("View").filter(v=>v.props.style?.paddingVertical===5&&v.props.style?.padding===12).length>=6,"Manage cards use reduced vertical padding without reducing horizontal margins");
+    await tap("Catalog Health");assert(button("Catalog Health")&&button("Collection Score")&&button("Book Covers"));assert(!button("Field Review & Book Covers")&&!button("Duplicates"));
+    await tap("‹ Back");assert(button("Catalog Health")&&button("Duplicates"));
+    await tap("Duplicates");assert(button("Duplicates")&&ui.root.findAllByType("Text").some(n=>n.children.join("").includes("Needs Review")));assert(!button("Collection Score"));
+    await tap("‹ Back");
     const profileMenuRow=ui.root.findAllByProps({testID:"manage-menu-row"})[0];
     const manageBadge=profileMenuRow.findByProps({testID:"manage-membership-accessory"});
     assert(manageBadge.findByProps({testID:"membership-badge"}).props.accessibilityLabel.startsWith("Diamond · "));
@@ -1560,7 +1565,7 @@ async function test() {
     console.log("PASS Library four equal compact buttons with two readable lines, no native shrinking and accessibility reflow");
     assert(button("Borrowing & Lending")&&button("Wishlist Matches")&&button("Collection Health"));
     await tap("Collection Health");
-    assert(button("Field Review & Book Covers") && button("Collection Score"));
+    assert(button("Catalog Health") && button("Collection Score"));
     await tap("‹ Back");
     await tap("Bookshelf & Collections");
     assert(button("Virtual Bookshelf"));
@@ -3495,10 +3500,8 @@ async function test() {
   await pressLabel("Fields Included In Your Score");
   assert(button("Fields Included In Your Score"));
   await pressLabel("Dismiss popup");
-  assert(button("Quality Checks"));
-  await pressLabel("Possible duplicate ISBN copies · 2 flagged");
-  assert(button("Close List"));await tap("Close List");
-  console.log("PASS native health score breakdown, quality checks and duplicate list controls");
+  assert(!button("Duplicates")&&!button("Field Review & Book Covers"));
+  console.log("PASS native Catalog Health score breakdown, direct navigation and separate duplicates review");
   const listenBefore=stub.AppState.addEventListener;
   let pauseMetadata;
   stub.AppState.addEventListener=(_,listener)=>{pauseMetadata=listener;return {remove(){}}};

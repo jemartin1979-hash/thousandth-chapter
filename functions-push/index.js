@@ -81,6 +81,19 @@ exports.betaAdministration = onCall({region:'us-central1',maxInstances:2,timeout
   return betaService({auth:getAuth(),db:getFirestore(),fail,timestamp:()=>FieldValue.serverTimestamp(),documentId:()=>FieldPath.documentId()})(request);
 });
 
+// Identity Platform prerequisite: deploy/register this targeted blocking
+// hook only after the project and production beta roster are verified.
+const {beforeUserCreated}=require('firebase-functions/v2/identity');
+const {enforceBetaAuthAdmission}=require('./beta-auth-admission');
+exports.beforeBetaAuthAccountCreated=beforeUserCreated({region:'us-central1',maxInstances:5},async event=>{
+  const fail=(code,message)=>{throw new HttpsError(code,message)};
+  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return fail('failed-precondition','Account creation is unavailable.');
+  return enforceBetaAuthAdmission(event,{db:getFirestore(),fail,report:result=>{
+    // No email, raw credential, UID, token, or IP in logs; no Firestore writes.
+    console.info('ttc.beta_auth_admission',{result});
+  }});
+});
+
 const {claimTesterApproval} = require('./claim-tester');
 exports.claimTesterApproval = onCall({region:'us-central1',maxInstances:3,timeoutSeconds:30},guarded(request=>{
   const fail=(code,message)=>{throw new HttpsError(code,message)};

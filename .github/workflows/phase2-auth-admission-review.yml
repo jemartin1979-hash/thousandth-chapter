@@ -1,0 +1,37 @@
+name: Phase 2 auth admission verification (no deployment)
+on:
+  push:
+    branches: [security-phase2-auth-review]
+  pull_request:
+    branches: [backend-release]
+    paths:
+      - functions-push/beta-auth-admission.js
+      - scripts/test-beta-auth-admission.cjs
+permissions:
+  contents: read
+jobs:
+  auth-admission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix functions-push --ignore-scripts --no-audit
+      - run: node --test scripts/test-beta-auth-admission.cjs
+      - run: node scripts/test-beta.cjs
+      - name: Check SDK recognizes the creation-only blocking hook
+        env:
+          GCLOUD_PROJECT: demo-ttc-auth-review
+        run: |
+          node --check functions-push/index.js
+          node <<'JS'
+          const fn=require('./functions-push').beforeBetaAuthAccountCreated;
+          if(!fn || typeof fn !== 'function') throw Error('Missing hook export');
+          const manifest=fn.__endpoint;
+          if(!manifest || !manifest.blockingTrigger || !['beforeCreate','providers/cloud.auth/eventTypes/user.beforeCreate'].includes(manifest.blockingTrigger.eventType)) throw Error('Creation-only Auth trigger not recognized');
+          console.log('Validated Auth beforeCreate manifest; no cloud operations performed');
+          JS

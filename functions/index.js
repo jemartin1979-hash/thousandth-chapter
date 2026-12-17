@@ -84,10 +84,13 @@ exports.sendAccountEmail = onCall({region:'us-central1',secrets:[apiKey],maxInst
   if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) reject('invalid-argument','Enter a valid email address.');
   const now=Date.now(),day=new Date(now).toISOString().slice(0,10);
   const identity=verification?request.auth.uid:(request.rawRequest?.ip||'unknown');
-  const refs=[mailBudget(action,day),db.doc('accountEmailLimits/'+action+'-actor-'+hash(identity)+'-'+day),db.doc('accountEmailLimits/'+action+'-recipient-'+hash(email))];
+  // Reset requests are throttled before looking up a user; only a real eligible
+  // account consumes a delivery reservation. Unlisted addresses receive the same reply.
+  const requestBudget=verification?mailBudget(action,day):db.doc('accountEmailLimits/reset-requests-'+day);
+  const refs=[requestBudget,db.doc('accountEmailLimits/'+action+'-actor-'+hash(identity)+'-'+day),db.doc('accountEmailLimits/'+action+'-recipient-'+hash(email))];
   const permitted=await db.runTransaction(async tx=>{
     const [g,a,r]=await Promise.all(refs.map(ref=>tx.get(ref)));
-    if((g.data()?.count||0)>=MAIL_CAPS[action]||(a.data()?.count||0)>=5||(r.data()?.lastAt||0)+60000>now||(r.data()?.day===day&&(r.data()?.count||0)>=5)) return false;
+    if((g.data()?.count||0)>=(verification?MAIL_CAPS.verify:80)||(a.data()?.count||0)>=5||(r.data()?.lastAt||0)+60000>now||(r.data()?.day===day&&(r.data()?.count||0)>=5)) return false;
     tx.set(refs[0],{count:FieldValue.increment(1),day},{merge:true});
     tx.set(refs[1],{count:FieldValue.increment(1),day},{merge:true});
     tx.set(refs[2],{lastAt:now,day,count:r.data()?.day===day?(r.data()?.count||0)+1:1});
@@ -98,6 +101,15 @@ exports.sendAccountEmail = onCall({region:'us-central1',secrets:[apiKey],maxInst
     const admin=getAuth();
     const user=verification?await admin.getUser(request.auth.uid):await admin.getUserByEmail(email);
     if(user.disabled||user.email?.toLowerCase()!==email||(verification&&user.emailVerified)) return {status:'requested'};
+    if(!verification){
+      const delivery=mailBudget('reset',day);
+      const reserved=await db.runTransaction(async tx=>{
+        const prior=await tx.get(delivery);
+        if((prior.data()?.count||0)>=MAIL_CAPS.reset)return false;
+        tx.set(delivery,{count:FieldValue.increment(1),day},{merge:true});return true;
+      });
+      if(!reserved)return {status:'requested'};
+    }
     const link=verification?await admin.generateEmailVerificationLink(user.email):await admin.generatePasswordResetLink(user.email);
     const subject=verification?'Verify your email — The Thousandth Chapter':'Reset your password — The Thousandth Chapter';
     const instruction=verification?'Verify your email address to open your library.':'Use this secure link to reset your password.';

@@ -5,6 +5,7 @@ import {userError} from "../port/userError";
 import {ISBNField} from "./ISBNLine";
 import {validASIN} from "../port/asin";
 import { commitChecklist } from "./checklist";
+import { lookupBoxSet, addBoxContents } from "./boxLookup";
 import { Member } from "./Member";
 import { emptyBatch, scanned, finishLookup } from "./batch";
 import React, { useState, useRef } from "react";
@@ -364,7 +365,7 @@ export function Add() {
     </ScrollView>}</View>;
 }
 export function SetEditor() {
-  const { route, save, data, back, guard, busy } = useApp();
+  const { route, save, data, back, guard, busy, account, t } = useApp();
   const list = seriesState(data.settings);
   const [draft, set] = useState(
     () =>
@@ -384,6 +385,27 @@ export function SetEditor() {
     [scan, scanner] = useState(false),
     [deleting, confirm] = useState(false),
     [staged, stage] = useState(new Map());
+  const [boxResult,setBoxResult]=useState(null),[boxBusy,setBoxBusy]=useState(false),[boxMessage,setBoxMessage]=useState("");
+  const boxRequest=useRef(null);
+  function cancelBoxLookup(){boxRequest.current?.abort();boxRequest.current=null;setBoxBusy(false);setBoxResult(null);setBoxMessage("");}
+  function changeBoxISBN(isbn){cancelBoxLookup();patch({isbn,contentsConfirmed:false});}
+  async function findBox(isbn){
+    cancelBoxLookup();
+    if(!validISBN(cleanISBN(isbn||""))){setBoxMessage("Enter a valid boxed-set ISBN.");return;}
+    const ctl=boxRequest.current=new AbortController();setBoxBusy(true);
+    try{
+      const result=await lookupBoxSet(account,isbn,ctl.signal);
+      if(ctl.signal.aborted||boxRequest.current!==ctl)return;
+      if(result.name||result.author){mark(true);set(old=>old.kind!=="box"||normISBN(old.isbn||"")!==normISBN(isbn)?old:{...old,name:old.name.trim()?old.name:result.name,author:old.author?.trim()?old.author:result.author});}
+      setBoxResult(result);
+      setBoxMessage(result.name?result.contents.length?"Set found. Review the listed titles before adding them.":"Set found. The catalog does not list individual books; add or link them below.":result.failed?"Set lookup incomplete. Try again or enter details manually.":"No exact set found. Enter details manually.");
+    }catch(e){if(!ctl.signal.aborted)setBoxMessage("Unable to look up this set. Try again or enter details manually.");}
+    finally{if(boxRequest.current===ctl){boxRequest.current=null;setBoxBusy(false);}}
+  }
+  React.useEffect(()=>{
+    if(!route.id&&route.seed?.kind==="box"&&validISBN(cleanISBN(route.seed.isbn||"")))void findBox(route.seed.isbn);
+    return ()=>{boxRequest.current?.abort();boxRequest.current=null;};
+  },[]);
   const prior = list.find((s) => s.id === route.id);
   guard.current = scan
     ? () => scanner(false)
@@ -401,8 +423,9 @@ export function SetEditor() {
     return (
       <ISBNScanner
         onScan={(isbn) => {
-          patch({ isbn });
+          changeBoxISBN(isbn);
           scanner(false);
+          void findBox(isbn);
         }}
         onClose={() => scanner(false)}
       />
@@ -476,7 +499,7 @@ export function SetEditor() {
   }
   function patch(v) {
     mark(true);
-    set({ ...draft, ...v });
+    set(old=>({ ...old, ...v }));
   }
   function add(b) {
     if (draft.members.length >= 200)
@@ -499,24 +522,13 @@ export function SetEditor() {
     if (await save((d) => commitChecklist(d, draft, staged))) back(true);
   }
   return (
-    <>
-      <Button
-        tone="save"
-        onPress={submit}
-        disabled={!draft.name.trim() || !dirty || busy}
-      >
-        Save
-      </Button>
-      <Body>
+      <Body actions={<Button tone="save" onPress={submit} disabled={!draft.name.trim() || !dirty || busy || boxBusy}>Save</Button>}>
         <Card title="Series / Boxed Set">
           <Choices
             options={["Series", "Boxed Set"]}
-            set={(v) =>
-              patch({
-                kind: v === "Series" ? "series" : "box",
-                ...(v === "Series" ? { isbn: "" } : {}),
-              })
-            }
+            set={(v) => {
+              cancelBoxLookup();patch({kind:v==="Series"?"series":"box",...(v==="Series"?{isbn:""}:{})});
+            }}
             value={draft.kind === "box" ? "Boxed Set" : "Series"}
           />
           <Field
@@ -524,16 +536,15 @@ export function SetEditor() {
             value={draft.name}
             set={(name) => patch({ name })}
           />
-          {draft.kind === "box" && (
-            <ISBNField
-              title="Boxed Set ISBN"
-              value={draft.isbn}
-              set={(isbn) => patch({ isbn })}
-            />
-          )}
-          {draft.kind === "box" && (
-            <Button onPress={() => scanner(true)}>Scan Box ISBN</Button>
-          )}
+          {draft.kind === "box" && <>
+            <Field title="Author" value={draft.author} set={author=>patch({author})}/>
+            <ISBNField title="Boxed Set ISBN" value={draft.isbn} set={changeBoxISBN} onSubmitEditing={()=>findBox(draft.isbn)}/>
+            <View style={wrap}><Button tone="soft" onPress={() => scanner(true)}>Scan Box ISBN</Button><Button tone="soft" disabled={boxBusy||!validISBN(cleanISBN(draft.isbn||""))} onPress={()=>findBox(draft.isbn)}>{boxBusy?"Searching…":"Look Up Boxed Set"}</Button>{boxBusy&&<Button tone="soft" onPress={cancelBoxLookup}>Cancel Lookup</Button>}</View>
+            {!!boxMessage&&<Label>{boxMessage}</Label>}
+            {boxResult?.name&&boxResult.name!==draft.name&&<Button tone="soft" onPress={()=>patch({name:boxResult.name})}>Use Catalog Name · {boxResult.name}</Button>}
+            {boxResult?.author&&boxResult.author!==draft.author&&<Button tone="soft" onPress={()=>patch({author:boxResult.author})}>Use Catalog Author · {boxResult.author}</Button>}
+            {!!boxResult?.contents.length&&<View style={{gap:4}}><Label bold>Suggested Contents</Label><Label style={{fontSize:12}}>Check the titles against your box. Catalog contents may include non-book entries.</Label>{boxResult.contents.map((m,i)=><Label key={i}>{m.title}{m.author?" · "+m.author:""}</Label>)}<Button tone="soft" onPress={()=>{patch({members:addBoxContents(draft.members,boxResult.contents,draft.isbn),contentsConfirmed:false});setBoxResult(old=>({...old,contents:[]}));}}>Add Listed Titles</Button></View>}
+          </>}
           {prior && (
             <Button tone="danger" onPress={() => confirm(true)}>
               Remove Checklist
@@ -596,6 +607,5 @@ export function SetEditor() {
           )}
         </Card>
       </Body>
-    </>
   );
 }

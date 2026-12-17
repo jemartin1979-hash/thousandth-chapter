@@ -47,18 +47,30 @@ function lendingService({db,HttpsError,project,readSubscriptionAccess,now=Date.n
  async function callable(request){
   if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development project only.');
   const uid=request.auth?.uid,email=String(request.auth?.token?.email||'').trim().toLowerCase(),d=request.data||{},stamp=now();
-  if(!safeId(uid)||request.auth?.token?.email_verified!==true||!email||!activeApproval((await approval(uid).get()).data()))fail('permission-denied','Verified approved account required.');
-  if(d.action==='loanBookStatus'){
-   if(!safeId(d.bookId))fail('invalid-argument','Invalid copy.');
+  if(!safeId(uid)||request.auth?.token?.email_verified!==true||!email)fail('permission-denied','Verified approved account required.');
+  if(d.action==='loanBookStatus'||d.action==='loanBooksStatus'){
+   const batch=d.action==='loanBooksStatus',ids=batch?d.bookIds:[d.bookId];
+   if(!Array.isArray(ids)||!ids.length||ids.length>50||!ids.every(safeId)||new Set(ids).size!==ids.length||
+      Object.keys(d).some(k=>!['action',batch?'bookIds':'bookId'].includes(k)))fail('invalid-argument','Invalid copies.');
    return db.runTransaction(async tx=>{
-    const [access,lock]=await Promise.all([tx.get(approval(uid)),tx.get(locks.doc(lockId(uid,d.bookId)))]);
+    const access=await tx.get(approval(uid));
     if(!activeApproval(access.data()))fail('permission-denied','Account unavailable.');
-    if(!lock.exists)return {open:false};
-    const r=(await tx.get(loans.doc(lock.data().loanId))).data();
-    if(!r||r.ownerUid!==uid||r.bookId!==d.bookId)fail('failed-precondition','Loan status unavailable.');
-    return {open:!terminal.has(r.status)&&!(r.status==='requested'&&r.expiresAt<=stamp),status:r.status};
+    // One current approval read for the batch; all locks are derived from
+    // the authenticated owner, not an externally supplied library selector.
+    const statuses=await Promise.all(ids.map(async bookId=>{
+     const lock=await tx.get(locks.doc(lockId(uid,bookId)));
+     if(!lock.exists)return {bookId,open:false};
+     const loanId=lock.data()?.loanId;
+     if(!hex(loanId))fail('failed-precondition','Loan status unavailable.');
+     const row=(await tx.get(loans.doc(loanId))).data();
+     if(!row||row.ownerUid!==uid||row.bookId!==bookId)fail('failed-precondition','Loan status unavailable.');
+     return {bookId,open:!terminal.has(row.status)&&!(row.status==='requested'&&row.expiresAt<=stamp),status:row.status};
+    }));
+    if(batch)return {statuses:statuses.map(({bookId,open})=>({bookId,open}))};
+    const {bookId,...status}=statuses[0];return status;
    });
   }
+  if(!activeApproval((await approval(uid).get()).data()))fail('permission-denied','Verified approved account required.');
   if(d.action==='loanClearHistory'){
    const directions=d.direction==='both'?['borrowing','lending']:['borrowing','lending'].includes(d.direction)?[d.direction]:[];
    if(!directions.length)fail('invalid-argument','Invalid history scope.');

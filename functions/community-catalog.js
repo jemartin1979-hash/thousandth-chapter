@@ -1,4 +1,5 @@
 'use strict';
+const {activeApproval}=require('./live-session');
 const {createHash}=require('node:crypto');
 const FIELDS=['isbn','title','author','genre','format','publisher','published','pages','narrator','durationMinutes','series','boxedSet','volume','language','edition'];
 const tidy=(x,max=400)=>typeof x==='string'?x.trim().replace(/[\x00-\x1f\x7f]/g,' ').replace(/\s+/g,' ').slice(0,max):'';
@@ -99,7 +100,7 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
  const fail=(code,message)=>{throw new HttpsError(code,message)};
  const editions=db.collection('ttcCatalogEditionsV1'),reviews=db.collection('ttcCatalogReviewV1');
  const assertProject=()=>{if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development catalog only.')};
- async function approved(request){assertProject();const uid=request.auth?.uid;if(!uid||request.auth.token?.email_verified!==true||(await db.doc('approvedUsers/'+uid).get()).data()?.enabled!==true)fail('permission-denied','Verified approved account required.');return uid}
+ async function approved(request){assertProject();const uid=request.auth?.uid;if(!uid||request.auth.token?.email_verified!==true||!activeApproval((await db.doc('approvedUsers/'+uid).get()).data()))fail('permission-denied','Verified approved account required.');return uid}
  async function lookup(request){
   await approved(request);const d=request.data||{},isbn=isbn13(d.isbn);
   if(d.isbn&&!isbn)fail('invalid-argument','Valid ISBN required.');
@@ -132,7 +133,7 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
   if(typeof trusted!=='boolean')fail('invalid-argument','Specify a role.');
   const target=await accountFor(uid);
   if(!target?.email||target.email.toLowerCase()!==String(email||'').toLowerCase())fail('failed-precondition','Account changed.');
-  if(trusted&&(target.disabled||!target.emailVerified||(await db.doc('approvedUsers/'+uid).get()).data()?.enabled!==true))
+  if(trusted&&(target.disabled||!target.emailVerified||!activeApproval((await db.doc('approvedUsers/'+uid).get()).data())))
    fail('permission-denied','Active, verified reader required.');
   await ref.set({trusted,changedAt:now()});
   return {trusted};

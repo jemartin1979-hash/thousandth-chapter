@@ -56,6 +56,9 @@ test('catalog checks server access before looking up an ISBN or reading private 
  await assert.rejects(lookup({isbn}),{code:'permission-denied'});
  await assert.rejects(proposal(),{code:'permission-denied'});
  assert.deepEqual(reads,[isbn]);
+ access=resolveSubscriptionAccess({...plan,environment:'sandbox'},199);
+ assert.equal(access.mobileLibrary,'premium');assert.equal(access.canUseWeb,false);
+ await assert.rejects(proposal(),{code:'permission-denied'});assert.deepEqual(reads,[isbn],'sandbox cannot read private books for a catalog submission');
  access=resolveSubscriptionAccess(plan,199);
  assert.equal((await lookup({isbn})).books.length,1);
  assert.equal((await proposal()).status,'underReview');
@@ -75,7 +78,7 @@ test('owner reviews a public starter once, scoped submissions stay private and c
   }),
   runTransaction:fn=>fn({get:ref=>ref.get(),set:({k},v)=>data.set(k,{...data.get(k),...v}),update:({k},v)=>data.set(k,{...data.get(k),...v})})
  };
- const catalog=service({db,project:()=>'thousandth-chapter-dev',ownerCheck:()=>{if(!owner)throw Error('owner only')},fetcher:async()=>({ok:false}),readAccess:async()=>({canChangeBooks:true,premiumFeatures:['fullLookup','cloudBackupAndSync']}),HttpsError:class extends Error{constructor(code,msg){super(msg);this.code=code}}});
+ const catalog=service({db,project:()=>'thousandth-chapter-dev',ownerCheck:()=>{if(!owner)throw Error('owner only')},fetcher:async()=>({ok:false}),readAccess:async()=>({canChangeBooks:true,canUseWeb:true,premiumFeatures:['fullLookup','cloudBackupAndSync']}),HttpsError:class extends Error{constructor(code,msg){super(msg);this.code=code}}});
  const review=(action,id)=>catalog.review({auth,data:{action,id}});
  const propose=()=>catalog.proposeOwnBook({auth,data:{bookId:'b',expectedIsbn:isbn}});
  await assert.rejects(review('list'),/owner only/);

@@ -1,0 +1,24 @@
+name: TTC Build 095 regression only
+on:
+  push:
+    branches: [react-verify-095]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: react-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 76af3229ad3bdf409e3c504eb6f64ab4449c5776
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: react-release/package-lock.json
+      - run: npm ci --legacy-peer-deps --include=dev
+      - run: npm test

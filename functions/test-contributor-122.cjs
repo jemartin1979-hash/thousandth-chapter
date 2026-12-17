@@ -20,7 +20,7 @@ const db={doc:ref,collection:name=>({doc:id=>ref(name+'/'+id)}),runTransaction:a
  const out=await work(tx);pending.forEach(f=>{f();writes++});return out;
 }};
 class HttpsError extends Error{constructor(code,message){super(message);this.code=code}}
-const service=connectionHandler({db,HttpsError,Filter:{where(){}},FieldPath:{documentId(){}},project:()=> 'thousandth-chapter-dev'});
+const service=connectionHandler({db,HttpsError,Filter:{where(){}},FieldPath:{documentId(){}},project:()=> 'thousandth-chapter-dev',readSubscriptionAccess:async()=>({canUseWeb:true,premiumFeatures:['connectedLibraries','borrowingAndLending']})});
 const req=(uid,changes,revision=publicRevision(data.get('users/owner/books/'+bookId)))=>({auth:{uid,token:{email:uid+'@example.com',email_verified:true}},data:{action:'editMetadata',id,bookId,expectedRevision:revision,changes}});
 (async()=>{
  const oldHash=publicRevision(base);

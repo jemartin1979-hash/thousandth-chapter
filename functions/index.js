@@ -12,7 +12,13 @@ const apiKey = defineSecret('RESEND_API_KEY');
 const db = getFirestore();
 const {guardMaintenance,guarded:wrapMaintenance}=require('./maintenance');
 const guarded=handler=>wrapMaintenance(db,HttpsError,handler);
-const DAY = 86400000, COOLDOWN = 600000, MAX_USER = 10, MAX_GLOBAL = 80;
+const DAY = 86400000, COOLDOWN = 600000, MAX_USER = 10;
+// Independent daily delivery reservations, totaling the former shared 80-message
+// ceiling. Public requests cannot consume authenticated or owner mail capacity.
+// Connection mail keeps its own 10-message allocation in connections.js.
+const MAIL_CAPS = Object.freeze({invitation:10, reset:10, verify:20, status:15, betaApproval:10, feedback:5});
+const MAX_GLOBAL = MAIL_CAPS.invitation;
+const mailBudget = (kind,day) => db.doc('invitationEmailLimits/'+(kind==='invitation'?'global':kind+'-global')+'-'+day);
 const hash = s => createHash('sha256').update(s).digest('hex');
 const reject = (code, text, details) => { throw new HttpsError(code, text, details); };
 exports.sendInvitation = onCall({region:'us-central1', secrets:[apiKey], maxInstances:2, timeoutSeconds:30}, async request => {
@@ -27,7 +33,7 @@ exports.sendInvitation = onCall({region:'us-central1', secrets:[apiKey], maxInst
   const tester = await testerByEmail(getAuth(), email);
   const now=Date.now(), day=new Date(now).toISOString().slice(0,10), attempt=randomUUID();
   const approval=db.doc('approvedUsers/'+auth.uid), invite=db.doc('invitations/'+email);
-  const daily=db.doc('invitationEmailLimits/global-'+day), userDaily=db.doc('invitationEmailLimits/user-'+hash(auth.uid)+'-'+day), recipient=db.doc('invitationEmailLimits/recipient-'+hash(email));
+  const daily=mailBudget('invitation',day), userDaily=db.doc('invitationEmailLimits/user-'+hash(auth.uid)+'-'+day), recipient=db.doc('invitationEmailLimits/recipient-'+hash(email));
   await db.runTransaction(async tx => {
     const [a,i,g,u,r,config,testerAccess]=await Promise.all([
       ...[approval,invite,daily,userDaily,recipient,db.doc('appConfig/registration')].map(ref=>tx.get(ref)),
@@ -78,11 +84,10 @@ exports.sendAccountEmail = onCall({region:'us-central1',secrets:[apiKey],maxInst
   if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) reject('invalid-argument','Enter a valid email address.');
   const now=Date.now(),day=new Date(now).toISOString().slice(0,10);
   const identity=verification?request.auth.uid:(request.rawRequest?.ip||'unknown');
-  const keys=['global-'+day,action+'-actor-'+hash(identity)+'-'+day,action+'-recipient-'+hash(email)];
-  const refs=keys.map((key,i)=>db.doc((i===0?'invitationEmailLimits/':'accountEmailLimits/')+key));
+  const refs=[mailBudget(action,day),db.doc('accountEmailLimits/'+action+'-actor-'+hash(identity)+'-'+day),db.doc('accountEmailLimits/'+action+'-recipient-'+hash(email))];
   const permitted=await db.runTransaction(async tx=>{
     const [g,a,r]=await Promise.all(refs.map(ref=>tx.get(ref)));
-    if((g.data()?.count||0)>=80||(a.data()?.count||0)>=5||(r.data()?.lastAt||0)+60000>now||(r.data()?.day===day&&(r.data()?.count||0)>=5)) return false;
+    if((g.data()?.count||0)>=MAIL_CAPS[action]||(a.data()?.count||0)>=5||(r.data()?.lastAt||0)+60000>now||(r.data()?.day===day&&(r.data()?.count||0)>=5)) return false;
     tx.set(refs[0],{count:FieldValue.increment(1),day},{merge:true});
     tx.set(refs[1],{count:FieldValue.increment(1),day},{merge:true});
     tx.set(refs[2],{lastAt:now,day,count:r.data()?.day===day?(r.data()?.count||0)+1:1});
@@ -118,11 +123,11 @@ async function statusEmail(uid,kind,eventId,expectedEmail){
   if(!user||user.disabled||!user.emailVerified||!user.email||(expectedEmail&&user.email.toLowerCase()!==expectedEmail.toLowerCase()))return;
   const [sender,subject,message]=NOTICE[kind], id=hash(kind+':'+uid+':'+eventId);
   const log=db.doc('statusEmailDeliveries/'+id), day=new Date().toISOString().slice(0,10);
-  const budget=db.doc('invitationEmailLimits/global-'+day);
+  const budget=mailBudget('status',day);
   const reserved=await db.runTransaction(async tx=>{
     const [existing,limit]=await Promise.all([tx.get(log),tx.get(budget)]);
     if(existing.data())return false;
-    if((limit.data()?.count||0)>=MAX_GLOBAL){tx.set(log,{kind,status:'rate-limited',createdAt:FieldValue.serverTimestamp()});return false;}
+    if((limit.data()?.count||0)>=MAIL_CAPS.status){tx.set(log,{kind,status:'rate-limited',createdAt:FieldValue.serverTimestamp()});return false;}
     tx.set(budget,{count:FieldValue.increment(1),day},{merge:true});
     tx.set(log,{kind,status:'sending',createdAt:FieldValue.serverTimestamp()});return true;
   });
@@ -264,8 +269,8 @@ async function sendBetaApproval(id,incoming){
  const member=user?(await db.doc('approvedUsers/'+user.uid).get()).data():null;
  const preapproved=roster.data()?.status==='approved'&&roster.data()?.approvedBy===current.approvedBy&&roster.data()?.email===email;
  if(config.data()?.mode==='closed'||member?.enabled===false||user?.disabled||!(member?.enabled===true&&user?.emailVerified||preapproved))return finish('skipped');
- const day=new Date().toISOString().slice(0,10),quota=db.doc('invitationEmailLimits/global-'+day),reservation=db.doc('betaApprovalEmailReservations/'+id);
- const allowed=await db.runTransaction(async tx=>{const [old,q]=await Promise.all([tx.get(reservation),tx.get(quota)]);if(old.exists)return true;if((q.data()?.count||0)>=MAX_GLOBAL)return false;tx.set(quota,{count:FieldValue.increment(1),day},{merge:true});tx.set(reservation,{createdAt:FieldValue.serverTimestamp()});return true});
+ const day=new Date().toISOString().slice(0,10),quota=mailBudget('betaApproval',day),reservation=db.doc('betaApprovalEmailReservations/'+id);
+ const allowed=await db.runTransaction(async tx=>{const [old,q]=await Promise.all([tx.get(reservation),tx.get(quota)]);if(old.exists)return true;if((q.data()?.count||0)>=MAIL_CAPS.betaApproval)return false;tx.set(quota,{count:FieldValue.increment(1),day},{merge:true});tx.set(reservation,{createdAt:FieldValue.serverTimestamp()});return true});
  if(!allowed)return finish('limited');
  const response=await fetch('https://api.resend.com/emails',{method:'POST',signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-'+id},body:JSON.stringify({from:'The Thousandth Chapter <notifications@thethousandthchapter.com>',to:[email],subject:'You’re approved for The Thousandth Chapter beta!',text:'Your access to The Thousandth Chapter beta is approved. Sign in or create an account using this email address, and verify it if needed.\n\nOpen your library: '+APP_URL+'\n\nIf you have not installed the mobile beta, follow the current enrollment steps for your device below. Store testing access and app account approval are separate. Wait for the organizer to arrange store access if needed.\n\n'+instructions(['ios','android'])+'\n\nFinish and save scans and edits before updating. For help, email support@thethousandthchapter.com.'})});
  if(response.ok){if(typeof(await response.json()).id==='string')return finish('accepted');return}
@@ -280,9 +285,12 @@ exports.notifyAdminIssue=onDocumentWritten({...eventOptions,document:'adminEmail
   if(!before&&after&&['provider','backend'].includes(after.kind))await adminAlert(after.kind,event.params.issue);
 });
 exports.notifyAdminEmailLimit=onDocumentWritten({...eventOptions,document:'invitationEmailLimits/{id}'},async event=>{
-  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev'||!/^global-\d{4}-\d{2}-\d{2}$/.test(event.params.id))return;
+  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
+  const match=/^(?:(reset|verify|status|betaApproval|feedback|connection)-)?global-\d{4}-\d{2}-\d{2}$/.exec(event.params.id);
+  if(!match)return;
+  const cap=match[1]==='connection'?10:MAIL_CAPS[match[1]||'invitation'];
   const before=event.data?.before.data(),after=event.data?.after.data();
-  if((before?.count||0)<MAX_GLOBAL&&(after?.count||0)>=MAX_GLOBAL)await adminAlert('limit',event.params.id);
+  if((before?.count||0)<cap&&(after?.count||0)>=cap)await adminAlert('limit',event.params.id);
 });
 
 // User-initiated feedback, delivered only to the private developer mailbox.
@@ -298,12 +306,12 @@ exports.submitFeedback=onCall({region:'us-central1',secrets:[apiKey],maxInstance
   const version=typeof data.version==='string'&&/^\d+\.\d+\.\d+$/.test(data.version)?data.version:'Unknown';
   const platform=['android-play','android-dev','ios','web'].includes(data.platform)?data.platform:'Unknown';
   const day=new Date().toISOString().slice(0,10),id=hash(auth.uid+'|'+requestId),record=db.doc('feedbackSubmissions/'+id);
-  const approval=db.doc('approvedUsers/'+auth.uid),global=db.doc('invitationEmailLimits/global-'+day),daily=db.doc('feedbackLimits/global-'+day),userDaily=db.doc('feedbackLimits/user-'+hash(auth.uid)+'-'+day);
+  const approval=db.doc('approvedUsers/'+auth.uid),global=mailBudget('feedback',day),daily=db.doc('feedbackLimits/global-'+day),userDaily=db.doc('feedbackLimits/user-'+hash(auth.uid)+'-'+day);
   const reservation=await db.runTransaction(async tx=>{
     const [a,r,g,d,u]=await Promise.all([approval,record,global,daily,userDaily].map(x=>tx.get(x)));
     if(a.data()?.enabled!==true)reject('permission-denied','This account cannot send feedback.');
     if(r.data())return {existing:true,status:r.data().status};
-    if((g.data()?.count||0)>=MAX_GLOBAL||(d.data()?.count||0)>=20||(u.data()?.count||0)>=3)reject('resource-exhausted','Feedback limit reached. Please try again tomorrow.');
+    if((g.data()?.count||0)>=MAIL_CAPS.feedback||(d.data()?.count||0)>=20||(u.data()?.count||0)>=3)reject('resource-exhausted','Feedback limit reached. Please try again tomorrow.');
     for(const ref of [global,daily,userDaily])tx.set(ref,{count:FieldValue.increment(1),day},{merge:true});
     tx.set(record,{uid:auth.uid,email:auth.token.email,category,message,version,platform,status:'sending',createdAt:FieldValue.serverTimestamp()});
     return {existing:false};

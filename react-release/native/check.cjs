@@ -202,7 +202,7 @@ async function test() {
     const {ClaimFixture,claimRoute}=load("claimFixture.jsx");
     assert(claimRoute("/claim"));assert(claimRoute("/claim/"));assert(!claimRoute("/"));assert(!claimRoute("/claim/other"));
     let listener,account=null,mode="invite",claimStatus="accepted",log=[];
-    const service={observe:f=>{listener=f;f(account);return()=>{}},registration:async()=>mode,
+    const service={observe:f=>{listener=f;f(account);return()=>{}},currentUser:()=>account,registration:async()=>mode,openApp:()=>{},recover:async()=>{},
       create:async(email,password)=>{assert.equal(email,"approved@example.invalid");assert.equal(password,"test-only");log.push("create");account={uid:"claim-fixture",email,emailVerified:false};listener(account);return account},
       verify:async()=>log.push("verify"),refresh:async user=>account,claim:async user=>{assert(user.emailVerified);log.push("claim");return claimStatus},
       signIn:async()=>{},signOut:async()=>{account=null;listener(null)}};

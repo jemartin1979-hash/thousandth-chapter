@@ -1,0 +1,267 @@
+name: TTC 1.25.3 Build 099 — publish verified existing candidates
+on:
+  push:
+    branches: [react-publish-099-phase2]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ttc-react-publish-099-phase2
+  cancel-in-progress: false
+defaults:
+  run:
+    working-directory: react-release
+env:
+  CI: '1'
+jobs:
+  security-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify immutable candidate, all beta checks and deployed backend
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const {owner,repo}=context.repo;
+            const head='ce2e61ef5ad1c9fde3b95b6eaa3a3520c5839843',run_id=50132851878;
+            const deadline=Date.now()+65*60*1000;
+            let available=[];
+            for(;;){
+              const candidate=(await github.rest.actions.getWorkflowRun({owner,repo,run_id})).data;
+              if(candidate.head_sha!==head||candidate.head_branch!=='react-stage-099-phase2')throw Error('Candidate run identity changed');
+              available=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id,per_page:100})).data.jobs;
+              const required=['preflight / regression-and-web','preflight / native-generation (android, ubuntu-latest)','preflight / native-generation (ios, avrea-macos-27-8-vcpu)','preflight / preflight-complete','regression','backend-source-gate','ios','android','web-build','public-launch-readiness-report'];
+              for(const name of required){
+                const job=available.find(j=>j.name===name);
+                if(job?.status==='completed'&&job.conclusion!=='success')throw Error('Candidate gate failed: '+name);
+              }
+              if(candidate.status==='completed'&&candidate.conclusion==='success'&&required.every(n=>available.some(j=>j.name===n&&j.conclusion==='success')))break;
+              if(candidate.status==='completed'||Date.now()>deadline)throw Error('Required candidate jobs did not all pass');
+              await new Promise(resolve=>setTimeout(resolve,30000));
+            }
+            const ref=(await github.rest.git.getRef({owner,repo,ref:'heads/react-stage-099-phase2'})).data.object.sha;
+            if(ref!==head)throw Error('Candidate branch changed since review');
+            if(!available.some(j=>j.name==='web-build'&&j.steps?.some(s=>s.name==='Browser startup smoke test before deploying Hosting'&&s.conclusion==='success')))throw Error('Real-time web browser gate not passed');
+            const artifacts=(await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id,per_page:100})).data.artifacts;
+            for(const name of ['ttc-react-099-signed-android-candidate','ttc-react-099-signed-ios-candidate','ttc-react-099-web']){
+              const matches=artifacts.filter(a=>a.name===name&&!a.expired&&a.workflow_run?.head_sha===head&&a.digest);
+              if(matches.length!==1)throw Error('Missing unique verified artifact: '+name);
+            }
+            const backendId=50166710335,backendHead='de025dc177d38edc7726b3cb68c6c6b2200afe01';
+            let backend,security;
+            const backendDeadline=Date.now()+125*60*1000;
+            for(;;){
+              backend=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:backendId})).data;
+              if(backend.head_sha!==backendHead||backend.head_branch!=='backend-release')throw Error('Live backend run identity changed');
+              if(backend.status==='completed'){
+                if(backend.conclusion!=='success')throw Error('Live Phase 2 backend deployment did not pass; publishing blocked');
+                break;
+              }
+              if(Date.now()>backendDeadline)throw Error('Live Phase 2 deployment not confirmed before deadline');
+              await new Promise(resolve=>setTimeout(resolve,30000));
+            }
+            const current=(await github.rest.git.getRef({owner,repo,ref:'heads/backend-release'})).data.object.sha;
+            if(current!==backendHead)throw Error('Backend changed since reviewed deployment');
+            security=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id:backendId,per_page:100})).data.jobs;
+            for(const name of ['verify','deploy','beta-migration'])if(!security.some(j=>j.name===name&&j.conclusion==='success'))throw Error('Backend security gate not passed: '+name);
+            const deploy=security.find(j=>j.name==='deploy');
+            for(const name of ['Require the independently verified full Phase 2 release evidence','Verify live account access and read-only Phase 2 migration plan before deployment','Confirm access endpoints and publish reviewed subscription rules last','Populate the reviewed private matching index without changing library books','Deploy only the real-tested creation hook without activating it yet','Activate and verify only the exact creation hook after backend and matching rollout'])if(!deploy.steps?.some(s=>s.name===name&&s.conclusion==='success'))throw Error('Required live release step absent or unsuccessful: '+name);
+            core.info('PASS immutable signed candidates, real-provider QA evidence, live backend and rules, private index rollout and exact beforeCreate hook. Authorized closed-beta only.');
+      - name: Verify live unauthenticated denial and maintenance disabled
+        working-directory: .
+        run: python3 verify-live-auth-088.py --beta-deferred-authenticated-check
+      - name: Verify live beta policy still represents the approved predecessor
+        working-directory: .
+        run: |
+          python3 - <<'PY'
+          import json,urllib.request
+          site='https://thousandth-chapter-dev.web.app/update-policy.json?candidate-check=099'
+          with urllib.request.urlopen(urllib.request.Request(site,headers={'Cache-Control':'no-cache'}),timeout=25) as response:
+              p=json.load(response)
+          assert p['beta'] is True and p['latest']=='1.25.3' and p['releaseBuild']=='098'
+          assert p['nativeBuilds']=={'android':125016,'ios':98} and p['updateClassification']=='optional'
+          assert p['minimumSupported']=={'web':'1.12.4','androidPlay':'1.12.4','androidDev':'1.12.4','ios':'1.12.4'}
+          print('Confirmed live optional 098 predecessor and unchanged minimums before store publishing.')
+          PY
+      - name: Record approved beta testing scope
+        run: |
+          echo 'Owner-approved closed beta only. Actual isolated password, Google, and Apple authentication gates passed. Live authenticated owner/tester UI and physical device validation remain beta-testing scope; no public release authorization.'
+          echo 'No maintenance change, tester admission, or additional compilation is authorized.'
+  play:
+    runs-on: ubuntu-latest
+    needs: security-gate
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50132851878
+          name: ttc-react-099-signed-android-candidate
+          path: candidate-aab
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify exact signed artifact
+        working-directory: .
+        run: |
+          set -euo pipefail
+          aab=candidate-aab/TTC-React-1.25.3-125017-candidate.aab
+          python3 react-release/ci/verify-aab.py "$aab"
+          jarsigner -verify "$aab"
+          keytool -J-Duser.language=en -printcert -jarfile "$aab" | grep -F 'F4:0D:34:48:E9:BE:3C:49:0B:C2:81:52:6A:A8:B4:0E:12:AE:CA:71:0D:7B:F5:35:97:95:CB:60:B3:18:C3:37'
+      - run: pip install 'google-auth[requests]>=2.40,<3'
+        working-directory: .
+      - name: Publish exact signed bundle to existing internal testers
+        working-directory: .
+        env:
+          PLAY_SERVICE_ACCOUNT: ${{ secrets.TTC_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python3 publish-play-099.py candidate-aab/TTC-React-1.25.3-125017-candidate.aab
+  apple-upload:
+    defaults:
+      run:
+        working-directory: .
+    needs: security-gate
+    runs-on: avrea-macos-27-8-vcpu
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50132851878
+          name: ttc-react-099-signed-ios-candidate
+          path: candidate-ipa
+      - name: Verify distribution archive and export identity
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode_27.1.app/Contents/Developer ]; then sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer; fi
+          ipa=candidate-ipa/TTC-React-1.25.3-99-candidate.ipa
+          test -s "$ipa"
+          python3 - "$ipa" <<'PY'
+          import zipfile,plistlib,sys
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert z.testzip() is None
+              names=[n for n in z.namelist() if n.startswith('Payload/') and n.count('/')==2 and n.endswith('.app/Info.plist')]
+              assert len(names)==1
+              p=plistlib.loads(z.read(names[0]))
+              assert p['CFBundleIdentifier']=='com.thethousandthchapter.app' and p['CFBundleShortVersionString']=='1.25.3' and p['CFBundleVersion']=='99' and bool(p.get('NSLocationWhenInUseUsageDescription'))
+          PY
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          unzip -q "$ipa" -d "$work"
+          codesign --verify --deep --strict "$work"/Payload/*.app
+          shasum -a 256 "$ipa"
+      - name: Upload verified IPA to the existing TestFlight app
+        env:
+          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$API_KEY" && test -n "$API_KEY_ID" && test -n "$API_ISSUER_ID"
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          p="$HOME/.appstoreconnect/private_keys/AuthKey_$API_KEY_ID.p8"
+          test ! -e "$p"
+          trap 'rm -f "$p"' EXIT
+          printf '%s' "$API_KEY" > "$p"
+          unset API_KEY
+          xcrun altool --upload-app -f candidate-ipa/TTC-React-1.25.3-99-candidate.ipa --type ios --apiKey "$API_KEY_ID" --apiIssuer "$API_ISSUER_ID"
+  apple-confirm:
+    defaults:
+      run:
+        working-directory: .
+    runs-on: ubuntu-latest
+    needs: apple-upload
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm exact build in existing TestFlight tester groups
+        env:
+          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
+          RELEASE_VERSION: '1.25.3'
+          IOS_BUILD_NUMBER: '99'
+        run: python3 check-testflight-062.py --wait-seconds 1800
+  web-release:
+    defaults:
+      run:
+        working-directory: .
+    runs-on: ubuntu-latest
+    needs: [security-gate, play, apple-confirm]
+    timeout-minutes: 20
+    concurrency:
+      group: ttc-firebase-hosting-live
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50132851878
+          name: ttc-react-099-web
+          path: react-release/web-dist
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          create_credentials_file: true
+          export_environment_variables: true
+      - name: Confirm exact existing beta site and retain current live release version
+        run: |
+          python3 -m pip install --quiet google-auth requests
+          python3 - <<'PY'
+          import google.auth,requests,json,pathlib
+          from google.auth.transport.requests import AuthorizedSession
+          creds,_=google.auth.default(scopes=['https://www.googleapis.com/auth/firebase.hosting','https://www.googleapis.com/auth/cloud-platform'])
+          s=AuthorizedSession(creds)
+          url='https://firebasehosting.googleapis.com/v1beta1/sites/thousandth-chapter-dev/channels/live'
+          r=s.get(url,timeout=30)
+          if not r.ok: raise RuntimeError('Current hosting channel could not be verified: HTTP '+str(r.status_code))
+          live=r.json()
+          prior=live.get('release',{}).get('version',{}).get('name')
+          assert prior and prior.endswith('/versions/3815fa4c1c78d66f'), 'Live 098 hosting version changed; refusing to replace it.'
+          site='https://thousandth-chapter-dev.web.app'
+          policy=requests.get(site+'/update-policy.json',timeout=30);policy.raise_for_status()
+          p=policy.json()
+          assert p.get('beta') is True and p.get('latest')=='1.25.3' and p.get('releaseBuild')=='098' and p.get('nativeBuilds')=={'android':125016,'ios':98} and p.get('updateClassification')=='optional', 'Expected current React beta policy for this site; stopped.'
+          html=requests.get(site+'/',timeout=30);html.raise_for_status()
+          assert 'content="1.25.3-098"' in html.text, 'Expected existing TTC React hosting; stopped.'
+          pathlib.Path('web-rollback-version.json').write_text(json.dumps({'site':'thousandth-chapter-dev','previousVersion':prior,'previousPolicy':p},indent=2))
+          candidate=json.loads(pathlib.Path('react-release/web-dist/update-policy.json').read_text())
+          assert candidate.get('releaseBuild')=='099' and candidate.get('latest')=='1.25.3'
+          assert candidate.get('nativeBuilds')=={'android':125017,'ios':99} and candidate.get('updateClassification')=='recommended' and candidate.get('minimumSupported')==p.get('minimumSupported')
+          print('Verified existing TTC web beta and retained exact previous Hosting version for rollback.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-web-099-before-update
+          path: web-rollback-version.json
+          if-no-files-found: error
+      - name: Deploy only the existing beta app hosting site
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          projectId: thousandth-chapter-dev
+          channelId: live
+          entryPoint: react-release
+      - name: Verify live web release marker and policy
+        run: |
+          python3 - <<'PY'
+          import requests,time
+          site='https://thousandth-chapter-dev.web.app'
+          for i in range(20):
+              html=requests.get(site+'/?release-check=099-'+str(i),headers={'Cache-Control':'no-cache'},timeout=25)
+              policy=requests.get(site+'/update-policy.json?release-check=099-'+str(i),timeout=25)
+              if html.ok and 'content="1.25.3-099"' in html.text and policy.ok and policy.json().get('latest')=='1.25.3' and policy.json().get('releaseBuild')=='099' and policy.json().get('nativeBuilds')=={'android':125017,'ios':99} and policy.json().get('updateClassification')=='recommended' and policy.json().get('minimumSupported')=={'web':'1.12.4','androidPlay':'1.12.4','androidDev':'1.12.4','ios':'1.12.4'}:
+                  print('WEB RELEASE VERIFIED: 1.25.3 Build 099 live on existing Firebase app hosting.')
+                  break
+              time.sleep(5)
+          else: raise RuntimeError('Hosting deployment returned but the expected web release was not yet verified.')
+          PY

@@ -104,21 +104,9 @@ jobs:
         run: |
           set -euo pipefail
           test "$(gcloud projects describe thousandth-chapter --format='value(projectNumber)')" = 117940933133
-          # Firebase's CLI checks actAs on the old App Engine default SA even
-          # though our explicit runtime is isolated. Use the supported Cloud
-          # Functions API route with the same SDK handler and dedicated runtime.
-          existing=$(gcloud functions list --gen2 --regions=us-central1 --project=thousandth-chapter --filter='name:beforeBetaAuthAccountCreated' --format='value(name,labels.ttc-qa-release)')
-          if [[ -n "$existing" && "$existing" != *
-      - name: Real QA password signup, denial, existing sign-in and cleanup
-        env:
-          QA_STAGE: ${{ runner.temp }}/ttc-qa-099
-          GCLOUD_PROJECT: thousandth-chapter
-          GOOGLE_CLOUD_PROJECT: thousandth-chapter
-        run: node "$QA_STAGE/functions/smoke-qa-099-auth.cjs" smoke
-      - name: State remaining gate clearly
-        if: success()
-        run: echo "Password gate passed in QA only. Real Google and Apple creation-denial and existing-linked sign-in tests remain required; no production release is authorized by this workflow."
-\t099' ]]; then
+          # Use the Cloud Functions API with the same SDK handler and dedicated runtime.
+          existing=$(gcloud functions list --gen2 --regions=us-central1 --project=thousandth-chapter --filter='name:beforeBetaAuthAccountCreated' --format=json)
+          if ! jq -e 'length == 0 or (length == 1 and .[0].labels["ttc-qa-release"] == "099")' <<<"$existing" >/dev/null; then
             echo "Unknown same-name QA function; refusing to replace."
             exit 1
           fi

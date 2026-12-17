@@ -16,6 +16,7 @@ const db={
   const tx={
    get:async r=>({data:()=>records.get(r.path)}),
    update:(r,value)=>writes.push([r.path,value]),
+   set:(r,value)=>writes.push([r.path,value]),
    delete:r=>writes.push([r.path,null])
   };
   const result=await work(tx);
@@ -55,5 +56,18 @@ const request=(uid,collections=['tbr','wishlist'])=>({auth:{uid,token:{email:uid
  const revoke=request('owner');revoke.data.action='revoke';
  assert.equal((await premiumHandler(revoke)).status,'revoked');
  assert.equal(records.has(path),false);
- console.log('PASS: shared-list scope, Premium access for both accounts, expiry, and revocation after expiry');
+ const stamp=Date.parse('2026-12-16T12:00:00Z'),day=new Date(stamp).toISOString().slice(0,10),hash='b'.repeat(64);
+ records.set(path,{ownerUid:'owner',recipientEmail:'reader@example.com',recipientHash:hash,guestUid:'',status:'pending',expiresAt:stamp+86400000});
+ records.set('invitationEmailLimits/global-'+day,{count:10});
+ let deliveries=0;
+ const mailHandler=connectionHandler({db,HttpsError,project:()=> 'thousandth-chapter-dev',now:()=>stamp,notify:async()=>{deliveries++;return 'sent'}});
+ const resend={auth:{uid:'owner',token:{email:'owner@example.com',email_verified:true}},data:{action:'resend',id}};
+ assert.equal((await mailHandler(resend)).emailStatus,'sent');
+ assert.equal(deliveries,1);
+ assert.equal(records.get('invitationEmailLimits/global-'+day).count,10);
+ assert.equal(records.get('invitationEmailLimits/connection-global-'+day).count,1);
+ records.set('invitationEmailLimits/connection-global-'+day,{count:10});
+ assert.equal((await mailHandler(resend)).emailStatus,'limited');
+ assert.equal(deliveries,1);
+ console.log('PASS: isolated connected-library mail budget and daily limit; existing scope, Premium and revocation checks');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,0 +1,74 @@
+name: Phase 1 dependency and secret inventory
+on:
+  push:
+    branches: [security-phase1-097]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {ref: react-security-097, dir: react-release}
+          - {ref: security-phase1-097, dir: functions}
+          - {ref: security-phase1-097, dir: functions-push}
+          - {ref: security-phase1-097, dir: functions-account}
+          - {ref: security-phase1-097, dir: functions-billing}
+          - {ref: security-phase1-097, dir: functions-pricing}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Audit exact or resolved package tree
+        working-directory: ${{ matrix.dir }}
+        shell: bash
+        run: |
+          set -eu
+          if [[ ! -f package-lock.json ]]; then
+            echo "No committed lockfile; generating inventory only"
+            npm install --package-lock-only --ignore-scripts --legacy-peer-deps --no-audit
+          fi
+          for scope in production all; do
+            opts=()
+            if [[ "$scope" == production ]]; then opts+=(--omit=dev); fi
+            npm audit "${opts[@]}" --json > "$RUNNER_TEMP/audit-$scope.json" || true
+            node - "$RUNNER_TEMP/audit-$scope.json" "$scope" <<'NODE'
+          const fs=require('fs');const a=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          if(a.error||!a.metadata||!a.vulnerabilities)throw Error('Audit registry unavailable or invalid response');
+          console.log(process.argv[3],JSON.stringify(a.metadata.vulnerabilities));
+          for(const [name,v] of Object.entries(a.vulnerabilities))if(['high','critical'].includes(v.severity))console.log(JSON.stringify({name,severity:v.severity,direct:v.isDirect,range:v.range,fix:v.fixAvailable,via:v.via.map(x=>typeof x==='string'?x:{source:x.source,title:x.title,url:x.url,range:x.range})}));
+          NODE
+          done
+  secret-inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: react-security-097
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan tracked and historical app content without printing values
+        shell: bash
+        run: |
+          set -euo pipefail
+          pattern='-----BEGIN ([A-Z ]+ )?PRIVATE KEY-----|re_[A-Za-z0-9]{24,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[A-Z0-9]{16}'
+          git log --all --format='%h' -G "$pattern" -- . ':!*.lock' ':!package-lock.json' ':!**/package-lock.json' | sort -u | wc -l | xargs echo 'Historical candidate commits:'
+          git grep -IlE -e "$pattern" HEAD -- . ':!package-lock.json' ':!**/package-lock.json' || test "$?" -eq 1
+      - uses: actions/checkout@v4
+        with:
+          ref: security-phase1-097
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan backend content without printing values
+        shell: bash
+        run: |
+          set -euo pipefail
+          pattern='-----BEGIN ([A-Z ]+ )?PRIVATE KEY-----|re_[A-Za-z0-9]{24,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[A-Z0-9]{16}'
+          git log --all --format='%h' -G "$pattern" -- . ':!*.lock' ':!package-lock.json' ':!**/package-lock.json' | sort -u | wc -l | xargs echo 'Historical candidate commits:'
+          git grep -IlE -e "$pattern" HEAD -- . ':!package-lock.json' ':!**/package-lock.json' || test "$?" -eq 1

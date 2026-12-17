@@ -1,0 +1,26 @@
+name: Build 097 tar compatibility diagnosis
+on:
+  push:
+    branches: [react-097-native-prebuild-fix]
+    paths: ['.github/workflows/097-native-prebuild-diagnosis.yml']
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --legacy-peer-deps --include=dev --no-audit
+        working-directory: react-release
+      - name: Inspect pinned Expo CLI tar extraction interface
+        working-directory: react-release
+        run: |
+          node -e 'console.log("expo cli",require("@expo/cli/package.json").version);console.log("tar",require("tar/package.json").version)'
+          sed -n '145,215p' node_modules/@expo/cli/build/src/utils/npm.js
+          grep -nE 'tar\(|_tar|\.extract\(' node_modules/@expo/cli/build/src/utils/npm.js
+          node -e 'console.log(Object.keys(require("tar")).sort().join(", "))'

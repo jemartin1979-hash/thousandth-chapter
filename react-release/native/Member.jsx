@@ -1,9 +1,12 @@
 import {userError} from "../port/userError";
 import {ISBNField} from "./ISBNLine";
-import React, { useState } from "react";
-import { View } from "react-native";
-import { Body, Card, Label, Button, Field, BookRow, Choices, wrap } from "./ui";
+import React, { useState, useRef, useEffect } from "react";
+import { View, AppState } from "react-native";
+import { Body, Card, Label, Button, Field, BookRow, Choices, wrap, useApp } from "./ui";
 import { copyFormats, candidates, stageCopy } from "./checklist";
+import {checkedISBN} from "./model";
+import {normISBN} from "../port/core";
+import {lookupMemberISBN} from "./memberLookup";
 import ISBNScanner from "../port/camera/ISBNScanner";
 export function Member({
   member,
@@ -16,12 +19,20 @@ export function Member({
   scanning,
   scan,
 }) {
+  const {account,t}=useApp();
   const [m, set] = useState(member),
     [error, fail] = useState(""),
     [format, choose] = useState("Hardcover"),
     [confirm, ask] = useState("");
+  const [looking,setLooking]=useState(false),[results,setResults]=useState([]),[message,setMessage]=useState("");
+  const pending=useRef(null);
+  function stopLookup(){pending.current?.abort();pending.current=null;setLooking(false);}
+  useEffect(()=>{
+    const sub=AppState.addEventListener("change",state=>{if(state!=="active")stopLookup()});
+    return ()=>{pending.current?.abort();pending.current=null;sub.remove()};
+  },[]);
   const b = books.find((x) => x.id === m.bookId);
-  const options = m.title?.trim()
+  const options = (m.title?.trim() || checkedISBN(m.isbn))
     ? candidates(
         m,
         books,
@@ -29,9 +40,32 @@ export function Member({
       )
     : [];
   function change(key, value) {
-    set({ ...m, [key]: value, bookId: undefined });
+    stopLookup();setResults([]);setMessage("");
+    set(old=>({ ...old, [key]: value, bookId: undefined }));
     ask("");
     fail("");
+  }
+  function chooseResult(book,source){
+    const isbn=normISBN(book.isbn);
+    set(old=>normISBN(old.isbn||"")!==isbn?old:{...old,title:book.title,author:book.author||"",isbn,bookId:undefined});
+    setResults([]);
+    setMessage(source==="library"?"Found in your library. Choose the matching copy below.":source==="catalog"?"Found in the TTC Catalog.":"Found in online book databases.");
+  }
+  async function findISBN(isbn){
+    stopLookup();setResults([]);setMessage("");fail("");ask("");
+    if(!checkedISBN(isbn)){fail("Enter a valid individual ISBN.");return}
+    set(old=>({...old,isbn,bookId:old.isbn===isbn?old.bookId:undefined}));
+    const ctl=pending.current=new AbortController();setLooking(true);
+    try{
+      const found=await lookupMemberISBN(account,isbn,books,members.filter(x=>x!==member),ctl.signal);
+      if(ctl.signal.aborted||pending.current!==ctl)return;
+      if(found.alreadyLinked){setMessage("This ISBN is already linked to another book in this checklist.");return}
+      if(!found.rows.length){setMessage(found.failed?"Some databases could not be reached. Try again or enter details manually.":"No exact book found. Enter details manually.");return}
+      if(found.source==="library"||found.rows.length===1){chooseResult(found.rows[0],found.source);return}
+      setResults(found.rows.map(book=>({book,source:found.source})));
+      setMessage("Choose the correct edition.");
+    }catch(e){if(!ctl.signal.aborted)fail(userError(e))}
+    finally{if(pending.current===ctl){pending.current=null;setLooking(false)}}
   }
   function stage(kind) {
     try {
@@ -46,11 +80,11 @@ export function Member({
   }
   if (scanning)
     return (
-      <ISBNScanner
+      <ISBNScanner accent={t.green}
         onClose={() => scan(false)}
         onScan={(isbn) => {
-          change("isbn", isbn);
           scan(false);
+          void findISBN(isbn);
         }}
       />
     );
@@ -76,7 +110,7 @@ export function Member({
         ) : (
           <>
             <Button
-              disabled={!m.title?.trim()}
+              disabled={looking||!m.title?.trim()}
               tone="save"
               onPress={() => accept(m)}
             >
@@ -109,8 +143,15 @@ export function Member({
           title="Individual ISBN"
           value={m.isbn}
           set={(v) => change("isbn", v)}
-          scanAction={()=>scan(true)}
+          scanAction={()=>{stopLookup();scan(true)}}
+          onSubmitEditing={()=>findISBN(m.isbn)}
         />
+        <View style={wrap}>
+          <Button tone="soft" disabled={looking||!checkedISBN(m.isbn)} onPress={()=>findISBN(m.isbn)}>{looking?"Searching…":"Look Up Book"}</Button>
+          {looking&&<Button tone="soft" onPress={stopLookup}>Cancel Lookup</Button>}
+        </View>
+        {!!message&&<Label>{message}</Label>}
+        {results.map(({book,source},i)=><BookRow key={i} small book={book} action={()=>chooseResult(book,source)}/>)}
         {b ? (
           <>
             <Label bold>

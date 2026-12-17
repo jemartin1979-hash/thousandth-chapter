@@ -1,26 +1,47 @@
-name: Build 097 tar compatibility diagnosis
+name: TTC 097 native prebuild compatibility smoke
 on:
   push:
     branches: [react-097-native-prebuild-fix]
-    paths: ['.github/workflows/097-native-prebuild-diagnosis.yml']
 permissions:
   contents: read
+concurrency:
+  group: ttc-native-097-smoke
+  cancel-in-progress: true
 jobs:
-  diagnose:
-    runs-on: ubuntu-latest
+  native-prebuild:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            os: ubuntu-latest
+          - platform: ios
+            os: avrea-macos-27-8-vcpu
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: react-release
+    env:
+      CI: '1'
+      EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+      NODE_ENV: test
+      TTC_RELEASE_PLATFORM: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm ci --legacy-peer-deps --include=dev --no-audit
-        working-directory: react-release
-      - name: Inspect pinned Expo CLI tar extraction interface
-        working-directory: react-release
+      - run: npm ci --legacy-peer-deps --include=dev
+      - run: node ci/test-expo-tar8.cjs
+      - name: Generate native project with no release credentials
+        run: npx expo prebuild --no-install --platform ${{ matrix.platform }}
+      - name: Verify generated native project
         run: |
-          node -e 'console.log("expo cli",require("@expo/cli/package.json").version);console.log("tar",require("tar/package.json").version)'
-          sed -n '145,215p' node_modules/@expo/cli/build/src/utils/npm.js
-          grep -nE 'tar\(|_tar|\.extract\(' node_modules/@expo/cli/build/src/utils/npm.js
-          node -e 'console.log(Object.keys(require("tar")).sort().join(", "))'
+          if [ "${{ matrix.platform }}" = android ]; then
+            test -f android/app/build.gradle
+          else
+            test -f ios/Podfile
+          fi
+      - name: Security audit gate
+        run: npm audit --omit=dev --audit-level=high

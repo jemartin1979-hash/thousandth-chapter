@@ -19,7 +19,7 @@ let serial=Promise.resolve();
 const db={doc,collection,runTransaction:cb=>{
  const result=serial.then(async()=>{let writing=false;const writes=[];const tx={get:r=>{if(writing)throw Error('Read after write');return r.get()},set:(r,v)=>{writing=true;writes.push(()=>state.set(r.path,clone(v)))},delete:r=>{writing=true;writes.push(()=>state.delete(r.path))}};const v=await cb(tx);writes.forEach(fn=>fn());return v});serial=result.catch(()=>{});return result;
 }};
-const service=lendingService({db,HttpsError,project:()=> 'thousandth-chapter-dev',now:()=>stamp});
+const service=lendingService({db,HttpsError,project:()=> 'thousandth-chapter-dev',readSubscriptionAccess:async()=>({canUseWeb:true,premiumFeatures:['connectedLibraries','borrowingAndLending']}),now:()=>stamp});
 const token=uid=>({uid,token:{email_verified:true,email:uid+'@example.org'}});
 const call=(uid,data)=>service.callable({auth:token(uid),data});
 const req=(uid,connectionId,bookId,requestId)=>call(uid,{action:'loanRequest',connectionId,bookId,requestId});
@@ -37,11 +37,16 @@ const notices=[];
  await assert.rejects(req('reader',conn,'copy1','request-reader-optin'),/not enabled borrowing/);
  state.set('libraryConnectionsV1/'+conn,rel);
  await assert.rejects(freeUser.callable({auth:token('reader'),data:{action:'loanRequest',connectionId:conn,bookId:'copy1',requestId:'request-reader-free'}}),/Premium/);
+ for(const sandbox of ['owner','reader']){
+  const gated=lendingService({db,HttpsError,project:()=> 'thousandth-chapter-dev',now:()=>stamp,
+   readSubscriptionAccess:async uid=>({canUseWeb:uid!==sandbox,premiumFeatures:['borrowingAndLending']})});
+  await assert.rejects(gated.callable({auth:token('reader'),data:{action:'loanRequest',connectionId:conn,bookId:'copy1',requestId:'request-reader-sandbox-'+sandbox}}),/Premium/);
+ }
  await assert.rejects(req('other',conn,'copy1','request-other-001'),{code:'permission-denied'});
  await assert.rejects(req('reader',conn,'digital','request-digital-01'),{code:'failed-precondition'});
  await assert.rejects(req('reader',conn,'closed','request-closed-01'),{code:'failed-precondition'});
  await assert.rejects(req('reader',conn,'borrowed','request-borrowed-01'),{code:'failed-precondition'});
- const view=connectionHandler({db,Filter:{where:(k,op,v)=>x=>x[k]===v,or:(...f)=>x=>f.some(test=>test(x))},FieldPath:{documentId:()=> '__name__'},HttpsError,project:()=> 'thousandth-chapter-dev',now:()=>stamp});
+ const view=connectionHandler({db,Filter:{where:(k,op,v)=>x=>x[k]===v,or:(...f)=>x=>f.some(test=>test(x))},FieldPath:{documentId:()=> '__name__'},HttpsError,project:()=> 'thousandth-chapter-dev',readSubscriptionAccess:async()=>({canUseWeb:true,premiumFeatures:['connectedLibraries','borrowingAndLending']}),now:()=>stamp});
  const shared=()=>view({auth:token('reader'),data:{action:'view',id:conn}});
  let result=await shared(),offered=result.books.find(x=>x.loanBookId==='copy1');
  assert.equal(offered.loanAvailability,'available');assert(!('notes' in offered));assert(!('signaturePhoto' in offered));assert(!result.books.some(x=>x.loanBookId==='digital'||x.loanBookId==='closed'||x.loanBookId==='borrowed'));

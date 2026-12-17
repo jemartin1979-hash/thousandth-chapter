@@ -40,7 +40,7 @@ async function nativeAccountSession(request, {auth, db, fail, project, now = Dat
   await db.runTransaction(async transaction => {
     const approval = db.doc('approvedUsers/' + session.uid), limit = db.doc('nativeAccountSessionLimits/' + session.uid);
     const [grant, prior] = await Promise.all([transaction.get(approval), transaction.get(limit)]);
-    if (grant.data()?.enabled !== true) fail('permission-denied', 'An active approved account is required.');
+    if (grant.data()?.enabled !== true || (grant.data()?.deleting !== undefined && grant.data()?.deleting !== false)) fail('permission-denied', 'An active approved account is required.');
     const previous = prior.data(), sameWindow = Number.isFinite(previous?.startedAt) && timestamp - previous.startedAt < 60000;
     const count = sameWindow ? Number(previous.count) || 0 : 0;
     if (count >= 6) fail('resource-exhausted', 'Please wait a minute before trying again.');

@@ -220,6 +220,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B scripts/select-backend-changes.py
+      - name: Require the independently verified full Phase 2 release evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -f phase2-099-qa-evidence.json || { echo "Full Phase 2 real-provider evidence not present; no live deployment."; exit 1; }
+          jq -e '.backendCommit == "4b8ef09617b85c2fe1dbf8a063174d2498ae2664" and .passwordGate == true and .googleNewDenied == true and .googleLinkedSignIn == true and .appleNewDenied == true and .appleLinkedSignIn == true and .liveActivationApproved == true' phase2-099-qa-evidence.json >/dev/null
+          run=$(jq -er '.qaPasswordRun|numbers' phase2-099-qa-evidence.json)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e '.head_branch == "qa-099-auth-cloud" and .conclusion == "success" and .name == "Build 099 isolated QA auth gate (password smoke only)"' >/dev/null
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -261,7 +270,7 @@ jobs:
           node scripts/stage-subscription-functions.cjs stage "$stage"
           npm ci --prefix "$stage/functions" --ignore-scripts
           node scripts/stage-subscription-functions.cjs verify "$stage"
-          names=(getSubscriptionAccess claimFreeIsbnScan getExpiredLibraryPage ttcCatalogLookup ttcCatalogPropose ttcCatalogReview)
+          names=(getSubscriptionAccess claimFreeIsbnScan getExpiredLibraryPage ttcCatalogLookup ttcCatalogPropose ttcCatalogReview reportBetaAppActivity)
           targets=$(IFS=,; echo "${names[*]/#/functions:}")
           (cd "$stage" && npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.json --only "$targets")
           for name in "${names[@]}"; do
@@ -332,11 +341,18 @@ jobs:
               fi
             fi
           done
+      - name: Deploy new owner-only member email callable without sending email
+        if: steps.changes.outputs.functions == 'true'
+        run: |
+          set -euo pipefail
+          npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.json --only functions:adminTesterEmail
+          test "$(gcloud functions describe adminTesterEmail --gen2 --region us-central1 --project thousandth-chapter-dev --format='value(state)')" = ACTIVE
+          gcloud functions describe adminTesterEmail --gen2 --region us-central1 --project thousandth-chapter-dev --format=json | jq -e '[.serviceConfig.secretEnvironmentVariables[].key] | index("RESEND_API_KEY") != null' >/dev/null
       - name: Deploy beta enrollment and notification functions
         if: steps.changes.outputs.functions-push == 'true' && steps.changes.outputs.timer-only != 'true'
         run: |
           config=(--non-interactive --project thousandth-chapter-dev --config firebase.push.json)
-          callables=(nativePush betaAdministration claimTesterApproval libraryProfileConnections)
+          callables=(nativePush betaAdministration claimTesterApproval libraryProfileConnections getBookMatchStatus)
           targets=$(IFS=,; echo "${callables[*]/#/functions:native-push:}")
           npx --yes firebase-tools@14 deploy "${config[@]}" --only "$targets"
           # Firebase CLI requires explicit confirmation to enable event retries.
@@ -344,7 +360,7 @@ jobs:
           triggers=(notifyLibraryConnectionPush notifySharedBookPush trackLibraryAlertPreferences notifyLoanWork notifyNewTesterRequest)
           targets=$(IFS=,; echo "${triggers[*]/#/functions:native-push:}")
           npx --yes firebase-tools@14 deploy "${config[@]}" --only "$targets" --force
-          for name in notifySharedBookPush notifyLibraryConnectionPush libraryProfileConnections betaAdministration claimTesterApproval trackLibraryAlertPreferences notifyLoanWork notifyNewTesterRequest; do
+          for name in notifySharedBookPush notifyLibraryConnectionPush libraryProfileConnections betaAdministration claimTesterApproval trackLibraryAlertPreferences notifyLoanWork notifyNewTesterRequest getBookMatchStatus; do
             state=$(gcloud functions describe "$name" --gen2 --region us-central1 \
               --project thousandth-chapter-dev --format='value(state)')
             test "$state" = ACTIVE

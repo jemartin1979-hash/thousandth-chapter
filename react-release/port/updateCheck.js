@@ -31,7 +31,12 @@ function comparePolicy(installed,p){
   const local=native?installed.nativeBuild:buildNumber(installed.build);
   if(remote!==null&&local!==null)status=remote>local?"update":remote<local?"newer":"current";
  }
- return {status,version:p.latest,build:latestBuild};
+ return {status,version:p.latest,build:latestBuild,updateClassification:p.updateClassification==="recommended"?"recommended":p.updateClassification===undefined||p.updateClassification==="optional"?"optional":null};
+}
+function updateNotice(result){
+ if(result?.status!=="update")return null;
+ const recommended=result.updateClassification==="recommended";
+ return {headline:recommended?"Recommended Update":"An update is available.",description:recommended?"We recommend installing this update soon. You can continue using your current version.":null,dismissLabel:"Later"};
 }
 async function checkPublishedRelease(installed,{signal,fetcher=globalThis.fetch,timeoutMs=10000,now=Date.now}={}){
  if(signal?.aborted)throw Error("Check cancelled.");
@@ -52,4 +57,4 @@ async function checkPublishedRelease(installed,{signal,fetcher=globalThis.fetch,
  try{return await Promise.race([task,cancelled]);}
  finally{clearTimeout(id);signal?.removeEventListener("abort",abort);}
 }
-module.exports={compareVersion,installedRelease,comparePolicy,checkPublishedRelease};
+module.exports={compareVersion,installedRelease,comparePolicy,checkPublishedRelease,updateNotice};

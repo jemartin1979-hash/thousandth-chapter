@@ -206,7 +206,7 @@ jobs:
     if: github.event.before != 'a248b9491abd502239090f045cf404200a084147' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
     needs: [verify, beta-migration]
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     permissions:
       actions: read
       contents: read
@@ -247,6 +247,17 @@ jobs:
         env:
           EXPECTED_COHORT: 1cf3f6051e91a5b0a9a5806c9a931a438f196f4b6ebef61ba264551345e5e5fd
         run: NODE_PATH="$PWD/functions-push/node_modules" python3 -B scripts/check-beta-rules.py --preflight
+      - name: Verify live account access and read-only Phase 2 migration plan before deployment
+        env:
+          GCLOUD_PROJECT: thousandth-chapter-dev
+          GOOGLE_CLOUD_PROJECT: thousandth-chapter-dev
+        run: |
+          set -euo pipefail
+          node scripts/phase2-live-auth-gate.cjs preflight
+          export NODE_PATH="$PWD/functions-push/node_modules"
+          node scripts/verify-current-beta-access.cjs
+          node scripts/phase2-private-index-rollout.cjs --plan | tee "$RUNNER_TEMP/phase2-index-plan.json"
+          jq -e '.mode == "plan-read-only" and (.eligibleUsers|numbers) >= 0 and (.indexEligibleBooks|numbers) >= 0' "$RUNNER_TEMP/phase2-index-plan.json" >/dev/null
       - name: Check registration migration access
         run: python3 scripts/check-registration-access.py
       - name: Verify existing library access before first subscription deployment
@@ -433,3 +444,73 @@ jobs:
         env:
           EXPECTED_COHORT: 1cf3f6051e91a5b0a9a5806c9a931a438f196f4b6ebef61ba264551345e5e5fd
         run: NODE_PATH="$PWD/functions-push/node_modules" python3 -B scripts/check-beta-rules.py --rollout
+      - name: Populate the reviewed private matching index without changing library books
+        if: github.event_name == 'push'
+        env:
+          GCLOUD_PROJECT: thousandth-chapter-dev
+          GOOGLE_CLOUD_PROJECT: thousandth-chapter-dev
+          TTC_PHASE2_AUTH_GATE_VERIFIED: "099"
+        run: |
+          set -euo pipefail
+          export NODE_PATH="$PWD/functions-push/node_modules"
+          users=$(jq -er '.eligibleUsers|numbers' "$RUNNER_TEMP/phase2-index-plan.json")
+          books=$(jq -er '.indexEligibleBooks|numbers' "$RUNNER_TEMP/phase2-index-plan.json")
+          node scripts/phase2-private-index-rollout.cjs --apply --users="$users" --books="$books"
+      - name: Deploy only the real-tested creation hook without activating it yet
+        if: github.event_name == 'push'
+        env:
+          GCLOUD_PROJECT: thousandth-chapter-dev
+          GOOGLE_CLOUD_PROJECT: thousandth-chapter-dev
+        run: |
+          set -euo pipefail
+          project=thousandth-chapter-dev
+          candidate=4b8ef09617b85c2fe1dbf8a063174d2498ae2664
+          test "$(gcloud projects describe "$project" --format='value(projectNumber)')" = 409262482559
+          git fetch --no-tags --depth=1 origin "$candidate"
+          for path in functions-push/index.js functions-push/beta-auth-admission.js functions-push/beta-owner.js functions-push/package.json; do
+            git show "$candidate:$path" | cmp - "$path"
+          done
+          runtime=$(gcloud functions describe betaAdministration --gen2 --project="$project" --region=us-central1 --format='value(serviceConfig.serviceAccountEmail)')
+          test -n "$runtime"
+          existing=$(gcloud functions list --v2 --regions=us-central1 --project="$project" --format=json | jq '[.[] | select(.name | endswith("/beforeBetaAuthAccountCreated"))]')
+          jq -e 'length == 0 or (length == 1 and .[0].labels["ttc-phase2-release"] == "099")' <<<"$existing" >/dev/null
+          if jq -e --arg runtime "$runtime" 'length == 1 and .[0].state == "ACTIVE" and .[0].labels["ttc-phase2-release"] == "099" and .[0].serviceConfig.serviceAccountEmail == $runtime' <<<"$existing" >/dev/null; then
+            echo "Existing exact tagged hook already active as a Cloud Function."
+            exit 0
+          fi
+          stage=$(mktemp -d)
+          export PHASE2_HOOK_STAGE="$stage"
+          cp functions-push/{beta-auth-admission.js,beta-owner.js,package.json} "$stage/"
+          if test -f functions-push/package-lock.json; then
+            git show "$candidate:functions-push/package-lock.json" | cmp - functions-push/package-lock.json
+            cp functions-push/package-lock.json "$stage/"
+          fi
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          source=Path('functions-push/index.js').read_text()
+          start=source.index('exports.beforeBetaAuthAccountCreated=beforeUserCreated(')
+          stop=source.index('\n});',start)+len('\n});')
+          wrapper=source[start:stop]
+          assert wrapper.count("'thousandth-chapter-dev'")==1
+          assert wrapper.count('maxInstances:5')==1
+          stage=Path(os.environ['PHASE2_HOOK_STAGE'])
+          (stage/'index.js').write_text("'use strict';\nconst {initializeApp}=require('firebase-admin/app');\nconst {getFirestore}=require('firebase-admin/firestore');\nconst {HttpsError}=require('firebase-functions/v2/https');\nconst {beforeUserCreated}=require('firebase-functions/v2/identity');\nconst {enforceBetaAuthAdmission}=require('./beta-auth-admission');\ninitializeApp();\n"+wrapper+'\n')
+          PY
+          node --check "$stage/index.js"
+          build=$(gcloud functions describe betaAdministration --gen2 --project="$project" --region=us-central1 --format='value(buildConfig.serviceAccount)')
+          buildArgs=()
+          if test -n "$build"; then buildArgs+=("--build-service-account=$build"); fi
+          gcloud functions deploy beforeBetaAuthAccountCreated --gen2 --project="$project" --region=us-central1 --runtime=nodejs22 \
+            --source="$stage" --entry-point=beforeBetaAuthAccountCreated --trigger-http --allow-unauthenticated \
+            --service-account="$runtime" "${buildArgs[@]}" --max-instances=5 --timeout=60s \
+            --set-env-vars=GCLOUD_PROJECT=thousandth-chapter-dev --update-labels=ttc-phase2-release=099 --quiet
+          test "$(gcloud functions describe beforeBetaAuthAccountCreated --gen2 --project="$project" --region=us-central1 --format='value(state)')" = ACTIVE
+      - name: Activate and verify only the exact creation hook after backend and matching rollout
+        if: github.event_name == 'push'
+        env:
+          GCLOUD_PROJECT: thousandth-chapter-dev
+          GOOGLE_CLOUD_PROJECT: thousandth-chapter-dev
+        run: |
+          node scripts/phase2-live-auth-gate.cjs register
+          NODE_PATH="$PWD/functions-push/node_modules" node scripts/verify-current-beta-access.cjs

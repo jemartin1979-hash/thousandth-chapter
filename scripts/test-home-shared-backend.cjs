@@ -18,12 +18,12 @@ assert(full.coversTruncated);assert(full.books.reduce((sum,b)=>sum+(b.cover?.len
 const rows=new Map([['approvedUsers/a',{enabled:true}],['approvedUsers/b',{enabled:true}],['approvedUsers/c',{enabled:true}],['libraryConnectionsV1/'+'a'.repeat(64),{ownerUid:'a',guestUid:'b',status:'accepted',collections:['tbr'],libraryName:'A'}]]);
 class HttpsError extends Error{constructor(code,msg){super(msg);this.code=code}}
 const doc=k=>({get:async()=>({data:()=>rows.get(k)})});let lastLimit;const query={where(){return this},orderBy(){return this},limit(n){lastLimit=n;return this},get:async()=>({docs:[{data:()=>book}]})};const db={doc,collection:p=>p==='libraryConnectionsV1'?{doc:id=>doc(p+'/'+id)}:query,runTransaction:async fn=>fn({get:r=>r.get()})};
-const handler=profileConnections({db,HttpsError,project:()=> 'thousandth-chapter-dev'});
+const handler=profileConnections({db,HttpsError,project:()=> 'thousandth-chapter-dev',readSubscriptionAccess:async()=>({canUseWeb:true,premiumFeatures:['connectedLibraries','borrowingAndLending']})});
 const call=(uid,kind)=>handler({auth:{uid,token:{email:uid+'@x.test',email_verified:true}},data:{action:'homeRow',id:'a'.repeat(64),kind}});
 (async()=>{
  for(const blocked of ['a','b']){
   const guarded=profileConnections({db,HttpsError,project:()=> 'thousandth-chapter-dev',
-   readSubscriptionAccess:async uid=>({premiumFeatures:uid===blocked?[]:['connectedLibraries']})});
+   readSubscriptionAccess:async uid=>({canUseWeb:uid!==blocked,premiumFeatures:['connectedLibraries']})});
   await assert.rejects(guarded({auth:{uid:'b',token:{email:'b@x.test',email_verified:true}},
    data:{action:'homeRow',id:'a'.repeat(64),kind:'tbr'}}),/Premium/);
  }

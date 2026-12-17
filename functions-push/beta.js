@@ -4,6 +4,8 @@ const {OWNER_UID,OWNERS_EMAIL,requireOwner,testerByEmail}=require('./beta-owner'
 const {randomUUID,createHash}=require('node:crypto');
 const {featureAvailabilityService}=require('./feature-availability');
 const {publicProfile}=require('./connections');
+const {memberActivity,lastBookActivity}=require('./member-details');
+const {stageInitialBetaLifetime}=require('./beta-lifetime');
 const {readPlans, memberPlan, countPlans, setMemberPlan} = require('./admin-plans');
 const {bookCount,removeRevoked}=require('./remove-revoked');
 const modes = ['closed', 'invite', 'open'];
@@ -64,26 +66,26 @@ function betaService({auth, db, fail, timestamp, documentId}) {
       if (cursor) query = query.startAfter(cursor);
       const page = await query.limit(51).get();
       const docs = page.docs.slice(0, 50);
-      const missing = docs.filter(doc => !doc.data().email).map(doc => ({uid:doc.id}));
-      const lookup = missing.length ? await auth.getUsers(missing) : {users:[]};
-      const addresses = new Map(lookup.users.map(u => [u.uid,u.email]));
+      const lookup = docs.length ? await auth.getUsers(docs.map(doc=>({uid:doc.id}))).catch(()=>({users:[]})) : {users:[]};
+      const identities = new Map(lookup.users.map(u => [u.uid,u]));
       // Only the verified owner can reach this branch. Fetch the displayed
       // page by approved UID and never send preferences or book details.
       const [profileResult, planResult] = await Promise.allSettled([
         docs.length ? db.getAll(
         ...docs.map(doc=>db.doc('users/'+doc.id+'/preferences/library')),
-        {fieldMask:['userProfile.firstName','userProfile.lastName','userProfile.photo']}
+        {fieldMask:['userProfile.firstName','userProfile.lastName','userProfile.photo','onboardingComplete','profileSetupSkipped','librarySetupSkipped']}
         ) : [],
         readPlans(db, docs)
       ]);
-      const counts=await Promise.all(docs.map(doc=>bookCount(db,doc.id)));
+      const [counts,lastBooks]=await Promise.all([Promise.all(docs.map(doc=>bookCount(db,doc.id))),Promise.all(docs.map(doc=>lastBookActivity(db,doc.id)))]);
       const profiles = profileResult.value || [], now = Date.now();
-      const byPath = new Map(profiles.map(snap=>[snap.ref.path,publicProfile(snap.data()?.userProfile)]));
+      const byPath = new Map(profiles.map(snap=>[snap.ref.path,snap.data()]));
       return {profilesUnavailable:profileResult.status === 'rejected', members:docs.map((doc,index) => {
-        const member=doc.data(), email=member.email || addresses.get(doc.id) || '';
+        const member=doc.data(), live=identities.get(doc.id), email=live?.email || member.email || '', prefs=profileResult.status==='fulfilled'?(byPath.get('users/'+doc.id+'/preferences/library')||{}):null;
         return {uid:doc.id,email,bookCount:counts[index],deleting:!!member.deleting,enabled:member.enabled===true,
           subscription:planResult.value ? memberPlan(doc,email,planResult.value(doc.id),now) : null,
-          profile:byPath.get('users/'+doc.id+'/preferences/library')||null,
+          profile:publicProfile(prefs?.userProfile),
+          ...memberActivity(member,live,prefs,counts[index],lastBooks[index]),
           owner:doc.id===OWNER_UID,restorable:member.enabled===false && member.betaRevokedBy===OWNER_UID};
       }), next:page.size>50 ? docs.at(-1).id : ''};
     }
@@ -171,6 +173,7 @@ function betaService({auth, db, fail, timestamp, documentId}) {
         if (!pendingRequest && !activeInvite && !restore) fail('failed-precondition', 'No active invitation or request exists.');
         if (record?.enabled === false && !restore) fail('failed-precondition', 'This account is suspended.');
         if (record?.enabled === true && !(ownerInvite && row.acceptedUid === user.uid)) fail('failed-precondition', 'This user already has access.');
+        if (!record) await stageInitialBetaLifetime(tx,db,user.uid);
         if (!record?.enabled) tx.set(access, {enabled:true, email, joinedAt:record?.joinedAt || timestamp(), betaRevokedBy:null}, {merge:true});
         if (pendingRequest) tx.update(joinRequest, {status:'approved', reviewedAt:timestamp(), reviewedBy:OWNER_UID,ownerAlertPending:false});
         if(!record?.enabled)mail(tx,email);

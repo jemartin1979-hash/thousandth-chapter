@@ -1,6 +1,7 @@
 'use strict';
 const {OWNER_UID, OWNERS_EMAIL, testerByEmail}=require('./beta-owner');
 const {createHash}=require('node:crypto');
+const {indexSavedBook}=require('./private-book-matching');
 const hash=s=>createHash('sha256').update(s).digest('hex');
 async function bookCount(db,uid){
  try{
@@ -52,10 +53,20 @@ async function removeRevoked({db,auth,fail},request,email){
  const root=db.doc('users/'+uid);
  await db.recursiveDelete(root);
  if((await root.get()).exists||(await root.listCollections()).length)reject('Private library cleanup incomplete. Retry deletion.');
+ // Remove per-book anonymous matching memberships after the library is gone.
+ // Queries are private and idempotent; stale buckets are also live-validated
+ // on every lookup. This is part of explicit revoked-account deletion only.
+ const matchState=db.collection('ttcMatchBookStateV1').where('uid','==',uid).limit(100);
+ for(let i=0;i<20;i++){
+  const page=await matchState.get();if(page.empty)break;
+  for(const item of page.docs)await indexSavedBook(db,uid,item.data().bookId);
+ }
+ if(!(await matchState.get()).empty)reject('Matching data cleanup incomplete. Retry deletion.');
+
  for(const [collection,field,value] of [
   ['libraryConnectionsV1','ownerUid',uid],['libraryConnectionsV1','guestUid',uid],
   ['libraryConnectionsV1','recipientUid',uid],['libraryConnectionsV1','recipientHash',hash(email)],
-  ['pushDevicesV1','uid',uid],['adminEmailIssues','email',email],['ownerPlanHistory','uid',uid]
+  ['pushDevicesV1','uid',uid],['adminEmailIssues','email',email],['ownerPlanHistory','uid',uid],['ttcMatchLookupLimitsV1','uid',uid]
  ]){
   const query=db.collection(collection).where(field,'==',value).limit(100);
   for(let i=0;i<20;i++){

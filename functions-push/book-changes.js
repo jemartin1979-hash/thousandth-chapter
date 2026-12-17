@@ -20,7 +20,9 @@ function bookChangeRecorder({db, serverTimestamp}) {
   const marker=db().collection('users').doc(uid).collection('bookChangesV1').doc(bookId);
   // Leave the marker in place on deletion. The time is the marker write
   // time, never the device clock or the original event delivery time.
-  await marker.set({changedAt:serverTimestamp(),token:event.id});
+  // Preserve the latest processed successful addition/edit, not a deletion.
+  // Uses the existing marker write rather than a new per-book document.
+  await marker.set({changedAt:serverTimestamp(),token:event.id,...(event.data?.after?.exists?{lastSavedAt:serverTimestamp()}:null)},{merge:true});
   if(!ready)ready=publishReady().catch(error=>{ready=null;throw error});
   await ready;
  };

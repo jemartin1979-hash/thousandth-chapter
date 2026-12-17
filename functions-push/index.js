@@ -42,6 +42,8 @@ async function finishJobs(tasks) {
  if(failed)throw failed.reason;
 }
 const {retiredFieldsOnlyChange,migrate}=require('./retired-book-field');
+const {matchingEvent,service:matchingService}=require('./private-book-matching');
+const indexBookMatch=matchingEvent(getFirestore);
 const recordBookChange=require('./book-changes').bookChangeRecorder({
  db:getFirestore,serverTimestamp:()=>FieldValue.serverTimestamp()
 });
@@ -49,7 +51,7 @@ exports.notifySharedBookPush=onDocumentWritten({region:'us-central1',maxInstance
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
  if(await retiredFieldsOnlyChange(event,()=>FieldValue.delete()))return;
  const {alerts,loans,goals,discovery}=alertJobs();
- await finishJobs([recordBookChange(event),alerts.bookEvent(event),loans.bookEvent(event),goals.bookEvent(event),discovery.bookEvent(event),betaSync('book',event)]);
+ await finishJobs([recordBookChange(event),indexBookMatch(event),alerts.bookEvent(event),loans.bookEvent(event),goals.bookEvent(event),discovery.bookEvent(event),betaSync('book',event)]);
 });
 exports.trackLibraryAlertPreferences=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:120,retry:true,document:'users/{uid}/preferences/{preferenceId}'},async event=>{
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
@@ -70,6 +72,12 @@ const {profileConnections}=require('./connections');
 const {lendingService}=require('./lending');
 const {subscriptionAccessReader}=require('./subscription-access');
 const readSubscriptionAccess=subscriptionAccessReader(getFirestore());
+exports.getBookMatchStatus=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:30},guarded(async request=>{
+ const fail=(code,message)=>{throw new HttpsError(code,message)};
+ if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')fail('failed-precondition','Development project only.');
+ return matchingService({db:getFirestore(),auth:getAuth(),readAccess:readSubscriptionAccess,fail})(request);
+}));
+
 const lending=()=>lendingService({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT,documentId:()=>FieldPath.documentId(),readSubscriptionAccess});
 exports.libraryProfileConnections=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:45},guarded(request=>typeof request.data?.action==='string'&&request.data.action.startsWith('loan')?lending().callable(request):profileConnections({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT,readSubscriptionAccess})(request)));
 
@@ -79,6 +87,19 @@ exports.betaAdministration = onCall({region:'us-central1',maxInstances:2,timeout
   const fail=(code,message)=>{throw new HttpsError(code,message)};
   if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev') fail('failed-precondition','Development project only.');
   return betaService({auth:getAuth(),db:getFirestore(),fail,timestamp:()=>FieldValue.serverTimestamp(),documentId:()=>FieldPath.documentId()})(request);
+});
+
+// Identity Platform prerequisite: deploy/register this targeted blocking
+// hook only after the project and production beta roster are verified.
+const {beforeUserCreated}=require('firebase-functions/v2/identity');
+const {enforceBetaAuthAdmission}=require('./beta-auth-admission');
+exports.beforeBetaAuthAccountCreated=beforeUserCreated({region:'us-central1',maxInstances:5},async event=>{
+  const fail=(code,message)=>{throw new HttpsError(code,message)};
+  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return fail('failed-precondition','Account creation is unavailable.');
+  return enforceBetaAuthAdmission(event,{db:getFirestore(),fail,report:result=>{
+    // No email, raw credential, UID, token, or IP in logs; no Firestore writes.
+    console.info('ttc.beta_auth_admission',{result});
+  }});
 });
 
 const {claimTesterApproval} = require('./claim-tester');

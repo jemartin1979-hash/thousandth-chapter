@@ -374,8 +374,32 @@ exports.ttcCatalogLookup=onCall({region:'us-central1',maxInstances:3,timeoutSeco
 exports.ttcCatalogPropose=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:20},guarded(communityCatalog.proposeOwnBook));
 exports.ttcCatalogReview=onCall({region:'us-central1',maxInstances:1,timeoutSeconds:35},communityCatalog.review);
 
-exports.getSubscriptionAccess = onCall({ region: 'us-central1' }, guarded(scans.access));
-exports.claimFreeIsbnScan = onCall({ region: 'us-central1' }, guarded(scans.claim));
+const {requireLiveIdentity,requireApprovedSession,requireApprovedRecord}=require('./live-session');
+const {recordActivity}=require('./member-activity');
+const {memberEmail}=require('./admin-member-email');
+exports.adminTesterEmail=onCall({region:'us-central1',secrets:[apiKey],maxInstances:2,timeoutSeconds:30},async request=>{
+ if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')reject('failed-precondition','Development project only.');
+ return memberEmail(request,{auth:getAuth(),db,requireOwner,reject,deliver:async({email,subject,text,id})=>{
+  const res=await fetch('https://api.resend.com/emails',{method:'POST',signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-member-'+id},body:JSON.stringify({from:'The Thousandth Chapter <notifications@thethousandthchapter.com>',to:[email],subject,text})});
+  if(res.ok)return typeof(await res.json()).id==='string'?'accepted':'unknown';
+  return res.status<500&&![408,409,429].includes(res.status)?'rejected':'unknown';
+ }});
+});
+
+exports.reportBetaAppActivity=onCall({region:'us-central1',maxInstances:2,timeoutSeconds:15},guarded(async request=>{
+ if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')reject('failed-precondition','Development project only.');
+ return recordActivity(request,{auth:getAuth(),db,reject,requireApprovedRecord});
+}));
+const liveSession=request=>requireApprovedSession(request,{auth:getAuth(),db,reject});
+exports.getSubscriptionAccess = onCall({ region: 'us-central1' }, guarded(async request=>{
+ await liveSession(request);
+ return {...await scans.access(request),sessionVerified:1};
+}));
+exports.claimFreeIsbnScan = onCall({ region: 'us-central1' }, guarded(async request=>{
+ // scans.claim already validates the approval in its transaction.
+ await requireLiveIdentity(request,{auth:getAuth(),reject});
+ return scans.claim(request);
+}));
 
 exports.getExpiredLibraryPage = onCall({region:'us-central1', maxInstances:3, timeoutSeconds:60},
   guarded(require('./expired-library').expiredLibrary({db, FieldPath, readAccess:readSubscriptionAccess, reject})));

@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
-const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc } = require('firebase/firestore');
+const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc, serverTimestamp, writeBatch } = require('firebase/firestore');
 
 (async () => {
   const env = await initializeTestEnvironment({
@@ -62,8 +62,48 @@ const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc } = requi
       await assertFails(deleteDoc(usage));
       await assertFails(getDoc(entitlement));
       await assertFails(setDoc(entitlement, active));
+      await assertFails(setDoc(doc(database,'ttcMatchBookStateV1','private'),{uid}));
+      await assertFails(getDoc(doc(database,'ttcMatchBookStateV1','private')));
+      await assertFails(getDocs(collection(database,'ttcMatchBucketsV1','private','members')));
+      await assertFails(setDoc(doc(database,'users',uid,'bookChangesV1','fake'),{changedAt:serverTimestamp(),lastSavedAt:serverTimestamp()}));
       await assertFails(getDoc(doc(database, 'users', uid==='monthly'?'annual':'monthly', 'books', 'new')));
     }
+    // An existing paid/approved grant is insufficient without a verified token.
+    // Keep self-approval reads available for access/recovery UX; deny library data.
+    for(const token of [
+      {email_verified:false,email:'monthly@example.test'},
+      {email:'monthly@example.test'},
+      {email_verified:true},
+    ]){
+      const unverified=env.authenticatedContext('monthly',token).firestore();
+      await assertSucceeds(getDoc(doc(unverified,'approvedUsers','monthly')));
+      const record=doc(unverified,'users','monthly','books','new');
+      await assertFails(getDoc(record));
+      await assertFails(getDocs(collection(unverified,'users','monthly','books')));
+      await assertFails(setDoc(doc(unverified,'users','monthly','books','denied'),{title:'Denied'}));
+      await assertFails(updateDoc(record,{title:'Denied'}));
+      await assertFails(deleteDoc(record));
+    }
+    console.log('PASS: paid approved member with unverified or incomplete token cannot read or write cloud library');
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const db=ctx.firestore();
+      await setDoc(doc(db,'appConfig','registration'),{mode:'open'});
+      await setDoc(doc(db,'invitations','new@example.test'),{email:'new@example.test',status:'pending',expiresAt:Date.now()+600000,createdBy:'owner'});
+    });
+    const newcomer=env.authenticatedContext('new',{email_verified:true,email:'new@example.test'}).firestore();
+    const ownRoster=doc(newcomer,'betaTesterRoster','new@example.test');
+    await assertFails(getDoc(ownRoster));
+    await assertFails(getDocs(collection(newcomer,'betaTesterRoster')));
+    await assertFails(setDoc(ownRoster,{email:'new@example.test',status:'approved',approvedBy:require('../functions-push/beta-owner').OWNER_UID}));
+    await assertFails(getDoc(doc(newcomer,'users','monthly','books','new')));
+    await assertFails(setDoc(doc(newcomer,'users','new','books','fake'),{title:'Denied'}));
+    await assertFails(setDoc(doc(newcomer,'approvedUsers','new'),{enabled:true,email:'new@example.test',joinedAt:serverTimestamp()}));
+    const batch=writeBatch(newcomer);
+    batch.set(doc(newcomer,'approvedUsers','new'),{enabled:true,email:'new@example.test',joinedAt:serverTimestamp()});
+    batch.update(doc(newcomer,'invitations','new@example.test'),{status:'accepted',acceptedUid:'new',acceptedAt:serverTimestamp()});
+    await assertFails(batch.commit());
+    console.log('PASS: even open mode or legacy invite cannot self-grant; owner-verified server claim required');
+
     const anonymous = env.unauthenticatedContext().firestore();
     await assertFails(getDoc(doc(anonymous, 'users', 'monthly', 'books', 'new')));
     const ownerUid=require('../functions-push/beta-owner').OWNER_UID;

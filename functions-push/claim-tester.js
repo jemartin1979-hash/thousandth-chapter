@@ -1,6 +1,8 @@
 'use strict';
 
 const {OWNER_UID} = require('./beta-owner');
+const {ownerApprovedRoster,ownerPendingInvite}=require('./beta-auth-admission');
+const {stageInitialBetaLifetime}=require('./beta-lifetime');
 
 async function claimTesterApproval(request, {auth, db, fail, timestamp}) {
   const session = request.auth;
@@ -25,16 +27,18 @@ async function claimTesterApproval(request, {auth, db, fail, timestamp}) {
     const requestRef=db.doc('accessRequests/'+session.uid);
     const pending=(await tx.get(requestRef)).data();
     const requestAccess=()=>{if(request.data?.requestAccess!==true)return {status:'unlisted'};if(pending?.status==='declined')return {status:'declined'};if(!pending)tx.set(requestRef,{email,status:'pending',requestedAt:timestamp(),ownerAlertPending:true});return {status:'pending'}};
-    if (roster?.status === 'approved' && roster.approvedBy === OWNER_UID && roster.email === email) {
-      tx.update(rosterRef, {status:'claimed', claimedUid:session.uid, claimedAt:timestamp()});
-    } else {
+    const approvedRoster=ownerApprovedRoster(roster,email);
+    let legacyRef;
+    if (!approvedRoster) {
       // A claimed/withdrawn approval must not be reused, including via an old invitation.
       if (roster) return requestAccess();
-      const legacyRef = db.doc('invitations/' + email);
+      legacyRef = db.doc('invitations/' + email);
       const invite = (await tx.get(legacyRef)).data();
-      if (invite?.status !== 'pending' || !(invite.expiresAt > Date.now())) return requestAccess();
-      tx.update(legacyRef, {status:'accepted', acceptedUid:session.uid, acceptedAt:timestamp()});
+      if (!ownerPendingInvite(invite,email,Date.now())) return requestAccess();
     }
+    await stageInitialBetaLifetime(tx,db,session.uid);
+    if(approvedRoster)tx.update(rosterRef, {status:'claimed', claimedUid:session.uid, claimedAt:timestamp()});
+    else tx.update(legacyRef, {status:'accepted', acceptedUid:session.uid, acceptedAt:timestamp()});
     if(pending?.status==='pending')tx.update(requestRef,{status:'approved',reviewedAt:timestamp(),reviewedBy:OWNER_UID,ownerAlertPending:false});
     tx.set(access, {enabled:true, email, joinedAt:timestamp()});
     return {status:'accepted'};

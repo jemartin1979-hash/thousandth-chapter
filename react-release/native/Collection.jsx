@@ -134,6 +134,7 @@ export function Intelligence({embeddedMode}) {
              <View style={row}><Label bold style={{...fill,fontSize:17}}>{s.name}</Label><Button small tone="soft" onPress={()=>open("Series / Boxed Set",{id:s.id})}>Edit Checklist</Button></View>
              <View style={row}><Label bold style={{...fill,fontSize:13}}>{p.held} of {p.total} Owned</Label><Label style={{fontSize:11}} color={p.complete?t.positive:t.ink}>{p.complete?"✓ Complete":s.contentsConfirmed?"Incomplete":"Contents Unconfirmed"}</Label></View>
              <View style={{height:5,borderRadius:4,backgroundColor:t.line}}><View style={{height:5,borderRadius:4,backgroundColor:t.positive,width:(p.total?100*p.held/p.total:0)+"%"}}/></View>
+             {!!s.author&&<Label style={{fontSize:13}}>{s.author}</Label>}
              {!!s.isbn&&<Label style={{fontSize:11}}>Box ISBN · {s.isbn}</Label>}
              {s.members.map((m,i)=>{const b=books.find(x=>x.id===m.bookId),held=b?.owned&&!b.borrowed;return <View key={m.id||i} style={{backgroundColor:held?"transparent":"#e6a33b20",borderRadius:5,paddingHorizontal:3}}>
                {b?<BookRow book={b} small compact rating/>:<Label style={{fontSize:13,padding:4}}>{m.title}</Label>}

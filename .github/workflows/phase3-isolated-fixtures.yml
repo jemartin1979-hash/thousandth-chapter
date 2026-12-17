@@ -2,9 +2,13 @@ name: Phase 3 isolated fixtures
 on:
   push:
     branches: [security-phase3-100-development]
+    paths: ['PHASE3-DEVELOPMENT.md', '.github/workflows/phase3-isolated-fixtures.yml']
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: phase3-isolated-fixtures
+  cancel-in-progress: true
 jobs:
   fixtures:
     if: github.ref == 'refs/heads/security-phase3-100-development'
@@ -19,6 +23,11 @@ jobs:
           node-version: '22'
       - name: Match and connected-library regressions
         run: |
+          node --check functions/index.js
+          node --check functions-push/index.js
+          node --test functions/live-session.test.cjs functions/test-free-scan-usage.cjs functions/test-expired-library.cjs
+          node functions/test-community-catalog.cjs
+          node scripts/test-native-account-session.cjs
           node scripts/test-private-book-matching.cjs
           node scripts/test-profile-connections.cjs
           node scripts/test-home-shared-backend.cjs

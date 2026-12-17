@@ -184,7 +184,7 @@ class SourceSelection(unittest.TestCase):
         self.change('functions/index.js')
         self.assert_selected('functions')
         self.assertEqual(self.selected_mail_functions(),
-                         ['libraryConnections','submitFeedback','notifyAdminIssue','sendInvitation','notifyAccountApproval'])
+                         ['libraryConnections','submitFeedback','notifyAdminIssue','sendInvitation','sendAccountEmail','notifyAccessRequest','notifyAccountApproval','notifyInvitationResponse','notifyAdminEmailLimit'])
 
     def test_verification_only_changes_do_not_redeploy(self):
         self.change("scripts/test-native-account-session.cjs", "scripts/test-replacement-quote.cjs",

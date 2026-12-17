@@ -105,7 +105,7 @@ jobs:
           set -euo pipefail
           test "$(gcloud projects describe thousandth-chapter --format='value(projectNumber)')" = 117940933133
           # Use the Cloud Functions API with the same SDK handler and dedicated runtime.
-          existing=$(gcloud functions list --gen2 --regions=us-central1 --project=thousandth-chapter --filter='name:beforeBetaAuthAccountCreated' --format=json)
+          existing=$(gcloud functions list --v2 --regions=us-central1 --project=thousandth-chapter --filter='name:beforeBetaAuthAccountCreated' --format=json)
           if ! jq -e 'length == 0 or (length == 1 and .[0].labels["ttc-qa-release"] == "099")' <<<"$existing" >/dev/null; then
             echo "Unknown same-name QA function; refusing to replace."
             exit 1

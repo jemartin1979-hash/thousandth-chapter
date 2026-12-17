@@ -27,6 +27,8 @@ function fixture(){
   f=>f.request.auth.token.auth_time=now/1000+61,
   f=>f.request.auth.token.auth_time=undefined,
   f=>f.records.set('approvedUsers/reader',{enabled:false}),
+  f=>f.records.set('approvedUsers/reader',{enabled:true,deleting:true}),
+  f=>f.records.set('approvedUsers/reader',{enabled:true,deleting:'false'}),
   f=>f.records.delete('approvedUsers/reader'),
   f=>f.request.data.uid='someone-else',
   f=>f.request.data.provider='google.com',

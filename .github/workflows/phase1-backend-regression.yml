@@ -2,7 +2,7 @@ name: Phase 1 isolated backend regression
 on:
   push:
     branches: [security-phase1-097]
-    paths: ['.github/workflows/phase1-backend-regression.yml', 'functions/**', 'functions-push/**', 'scripts/test-select-backend-changes.py']
+    paths: ['.github/workflows/phase1-backend-regression.yml', 'functions/**', 'functions-push/**', 'scripts/test-select-backend-changes.py', 'scripts/update-invitation-source.py', 'scripts/test-invitation-source.py']
 permissions:
   contents: read
 jobs:

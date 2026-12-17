@@ -1,0 +1,99 @@
+name: TTC Build 097 — recommended update metadata only
+on:
+  push:
+    branches: [react-policy-097-recommended]
+    paths: ['.github/workflows/react-policy-097-recommended.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ttc-firebase-hosting-live
+  cancel-in-progress: false
+jobs:
+  policy-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require previously verified beta publication
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const {owner,repo}=context.repo;
+            const r=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:49976373393})).data;
+            if(r.head_sha!=='e471d90f0f8e3877716eb8bbebedc1e6809b1f65'||r.conclusion!=='success')throw Error('Previous beta publication not verified');
+            const jobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id:r.id,per_page:100})).data.jobs;
+            for(const name of ['security-gate','play','apple-confirm','web-release'])if(!jobs.some(j=>j.name===name&&j.conclusion==='success'))throw Error('Missing verified publication job '+name);
+            const a=(await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id:49976325794,per_page:100})).data.artifacts.filter(a=>a.name==='ttc-react-097-web'&&!a.expired);
+            if(a.length!==1||a[0].digest!=='sha256:9e17468f7b9552dd285bcc176594df3374c89627a5dd99249e1d8ebaf5870c04'||a[0].workflow_run?.head_sha!=='6037987d193a26643f0cf14fcf5d8477fa4d33e3')throw Error('Unexpected original web artifact');
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49976325794
+          name: ttc-react-097-web
+          path: react-release/web-dist
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          create_credentials_file: true
+          export_environment_variables: true
+      - name: Verify exact live version; change only recommended classification
+        run: |
+          python3 -m pip install --quiet google-auth requests
+          python3 - <<'PY'
+          import google.auth,requests,json,pathlib
+          from google.auth.transport.requests import AuthorizedSession
+          creds,_=google.auth.default(scopes=['https://www.googleapis.com/auth/firebase.hosting','https://www.googleapis.com/auth/cloud-platform'])
+          s=AuthorizedSession(creds)
+          url='https://firebasehosting.googleapis.com/v1beta1/sites/thousandth-chapter-dev/channels/live'
+          r=s.get(url,timeout=30); r.raise_for_status()
+          version=r.json().get('release',{}).get('version',{}).get('name','')
+          assert version.endswith('/versions/1eb9cd8ad8742c62'), 'Live Hosting version has changed; refuse to overwrite newer release or modifications.'
+          site='https://thousandth-chapter-dev.web.app'
+          resp=requests.get(site+'/update-policy.json?classification-check=097',headers={'Cache-Control':'no-cache'},timeout=25);resp.raise_for_status()
+          current=resp.json()
+          path=pathlib.Path('react-release/web-dist/update-policy.json')
+          original=json.loads(path.read_text())
+          assert current==original, 'Live policy does not exactly match the original verified artifact.'
+          assert original['beta'] is True and original['latest']=='1.25.3' and original['releaseBuild']=='097'
+          assert original['nativeBuilds']=={'android':125015,'ios':97}
+          assert original['minimumSupported']=={'web':'1.12.4','androidPlay':'1.12.4','androidDev':'1.12.4','ios':'1.12.4'}
+          assert 'content="1.25.3-097"' in pathlib.Path('react-release/web-dist/index.html').read_text()
+          before={'previousVersion':version,'previousPolicy':original}
+          pathlib.Path('policy-097-rollback.json').write_text(json.dumps(before,indent=2))
+          updated={**original,'updateClassification':'recommended'}
+          assert {k:v for k,v in updated.items() if k!='updateClassification'}==original
+          path.write_text(json.dumps(updated,separators=(',',':')))
+          print('PASS exact existing 097 policy; recommended classification added; minimum supported versions unchanged.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-097-policy-rollback
+          path: policy-097-rollback.json
+          if-no-files-found: error
+      - name: Deploy verified original web artifact with only policy metadata changed
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          projectId: thousandth-chapter-dev
+          channelId: live
+          entryPoint: react-release
+      - name: Verify live recommendation and unchanged minimum versions
+        run: |
+          python3 - <<'PY'
+          import json,pathlib,requests,time
+          expected=json.loads(pathlib.Path('react-release/web-dist/update-policy.json').read_text())
+          for i in range(20):
+              try:
+                  base='https://thousandth-chapter-dev.web.app'
+                  p=requests.get(base+'/update-policy.json?recommendation-097='+str(i),headers={'Cache-Control':'no-cache'},timeout=20)
+                  h=requests.get(base+'/?recommendation-097='+str(i),headers={'Cache-Control':'no-cache'},timeout=20)
+                  if p.ok and p.json()==expected and h.ok and 'content="1.25.3-097"' in h.text:
+                      print('PASS live Build 097 recommended; original release identity and minimum versions preserved.')
+                      break
+              except (requests.RequestException,ValueError): pass
+              time.sleep(5)
+          else: raise RuntimeError('Live recommendation not verified.')
+          PY

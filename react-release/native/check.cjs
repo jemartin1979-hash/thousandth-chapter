@@ -3894,7 +3894,13 @@ async function test() {
     assert(button("Full Editor Box · Boxed Set"));
     await act(async()=>ui.root.findAllByType("TextInput").find(n=>n.props.accessibilityLabel==="Search books").props.onSubmitEditing());
     await tap("Full Editor Box · Boxed Set");
+    assert(button("Books in This Set")&&button("9780804429573")&&button("Edit Boxed Set"));
+    assert(button("Full Editor Book One")&&button("Full Editor Book Two"));
+    assert(!ui.root.findAllByType("TextInput").some(n=>n.props.accessibilityLabel==="Boxed Set ISBN"),"Set search opens read-only details first");
+    await tap("Edit Boxed Set");
     assert(ui.root.findAllByType("TextInput").some(n=>n.props.accessibilityLabel==="Boxed Set ISBN"&&n.props.value==="9780804429573"));
+    await tap("‹ Back");
+    assert(button("Books in This Set")&&button("Edit Boxed Set"));
     await tap("‹ Back");
     assert(button("Full Editor Book One")&&button("Full Editor Book Two"));
     console.log("PASS Library boxed set title and ISBN searches, linked books, source isolation, filters and set navigation");

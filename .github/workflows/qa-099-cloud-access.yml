@@ -105,7 +105,7 @@ jobs:
           set -euo pipefail
           test "$(gcloud projects describe thousandth-chapter --format='value(projectNumber)')" = 117940933133
           # Use the Cloud Functions API with the same SDK handler and dedicated runtime.
-          existing=$(gcloud functions list --v2 --regions=us-central1 --project=thousandth-chapter --filter='name:beforeBetaAuthAccountCreated' --format=json)
+          existing=$(gcloud functions list --v2 --regions=us-central1 --project=thousandth-chapter --format=json | jq '[.[] | select(.name | endswith("/beforeBetaAuthAccountCreated"))]')
           if ! jq -e 'length == 0 or (length == 1 and .[0].labels["ttc-qa-release"] == "099")' <<<"$existing" >/dev/null; then
             echo "Unknown same-name QA function; refusing to replace."
             exit 1
@@ -120,6 +120,7 @@ jobs:
             --source="$QA_STAGE/functions" --entry-point=beforeBetaAuthAccountCreated \
             --trigger-http --allow-unauthenticated \
             --service-account=ttc-qa-099-runtime@thousandth-chapter.iam.gserviceaccount.com \
+            --build-service-account=projects/thousandth-chapter/serviceAccounts/ttc-qa-099-build@thousandth-chapter.iam.gserviceaccount.com \
             --max-instances=1 --timeout=60s --set-env-vars=GCLOUD_PROJECT=thousandth-chapter \
             --update-labels=ttc-qa-release=099 --quiet
       - name: Register exact QA creation-only hook and reject unsigned request

@@ -1,4 +1,5 @@
 'use strict';
+const {activeApproval}=require('./live-session');
 const {createHash}=require('node:crypto');
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const disconnectKey=(id,row)=>hash(id+':'+row.createdAt+':'+row.acceptedAt);
@@ -60,7 +61,7 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()
  return async request=>{
   if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development project only.');
   const uid=request.auth?.uid,email=String(request.auth?.token?.email||'').trim().toLowerCase(),data=request.data||{};
-  if(!uid||request.auth.token.email_verified!==true||!email||(await approved(uid).get()).data()?.enabled!==true)fail('permission-denied','Verified approved account required.');
+  if(!uid||request.auth.token.email_verified!==true||!email||!activeApproval((await approved(uid).get()).data()))fail('permission-denied','Verified approved account required.');
   const emailHash=hash(email),stamp=now();
   if(data.action==='list'){
    if(!await hasConnectionAccess(uid))fail('permission-denied','Connected Libraries requires Premium.');
@@ -72,7 +73,7 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()
     const incoming=await Promise.all(links.docs.map(async doc=>{
      const r=doc.data();
      if(r.status!=='accepted'||r.guestUid!==uid||!Array.isArray(r.collections)||!r.ownerUid)return null;
-     if((await approved(r.ownerUid).get()).data()?.enabled!==true||!await hasConnectionAccess(r.ownerUid))return null;
+     if(!activeApproval((await approved(r.ownerUid).get()).data())||!await hasConnectionAccess(r.ownerUid))return null;
      const [pref,sync]=await Promise.all([db.doc('users/'+r.ownerUid+'/preferences/library').get(),sharedHead(db,doc)]);
      const p=pref.data()||{};
      return {id:doc.id,direction:'incoming',status:'accepted',libraryName:String(p.libraryName||r.libraryName||'Personal Library').slice(0,100),
@@ -92,7 +93,7 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()
    const ids=[...new Set([...rows.values()].map(r=>r.status==='accepted'?(r.ownerUid===uid?r.guestUid:r.ownerUid):r.status==='pending'&&r.ownerUid!==uid&&r.expiresAt>stamp?r.ownerUid:null).filter(Boolean))];
    const profiles=new Map();
    await Promise.all(ids.map(async other=>{
-    if((await approved(other).get()).data()?.enabled!==true||!await hasConnectionAccess(other))return;
+    if(!activeApproval((await approved(other).get()).data())||!await hasConnectionAccess(other))return;
     const pref=(await db.doc('users/'+other+'/preferences/library').get()).data();
     profiles.set(other,publicProfile(pref?.userProfile));
    }));
@@ -109,7 +110,7 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()
    if(!scope||typeof data.id!=='string'||!/^[a-f0-9]{64}$/.test(data.id))fail('invalid-argument','Invalid shared list.');
    return db.runTransaction(async tx=>{
     const r=(await tx.get(root.doc(data.id))).data();
-    if(!r||r.status!=='accepted'||r.guestUid!==uid||!r.collections?.includes(scope)||(await tx.get(approved(r.ownerUid))).data()?.enabled!==true||(await tx.get(approved(uid))).data()?.enabled!==true)fail('permission-denied','This list is not shared with you.');
+    if(!r||r.status!=='accepted'||r.guestUid!==uid||!r.collections?.includes(scope)||!activeApproval((await tx.get(approved(r.ownerUid))).data())||!activeApproval((await tx.get(approved(uid))).data()))fail('permission-denied','This list is not shared with you.');
     if(!await hasConnectionAccess(uid,tx)||!await hasConnectionAccess(r.ownerUid,tx))
      fail('permission-denied','Shared Home rows require Premium for both accounts.');
     const source=db.collection('users/'+r.ownerUid+'/books');let query=source;
@@ -129,11 +130,11 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()
   const ref=root.doc(data.id);
   return db.runTransaction(async tx=>{
    const [snap,grant]=await Promise.all([tx.get(ref),tx.get(approved(uid))]),r=snap.data();
-   if(!r||grant.data()?.enabled!==true)fail('permission-denied','Connection unavailable.');
+   if(!r||!activeApproval(grant.data()))fail('permission-denied','Connection unavailable.');
    if(data.action==='setAccess'){
     if(r.ownerUid!==uid||!r.guestUid||!['accepted','paused'].includes(r.status)||!['accepted','paused'].includes(data.status))
      fail('permission-denied','Only the library owner can pause or restore an accepted connection.');
-    if(data.status==='accepted'&&((await tx.get(approved(r.guestUid))).data()?.enabled!==true||
+    if(data.status==='accepted'&&(!activeApproval((await tx.get(approved(r.guestUid))).data())||
       !await hasConnectionAccess(uid,tx)||!await hasConnectionAccess(r.guestUid,tx)))
      fail('permission-denied','Both readers need active library access to resume sharing.');
     if(data.status!==r.status)tx.set(ref,{...r,status:data.status,accessUpdatedAt:stamp});
@@ -146,7 +147,7 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()
    if(data.action==='editBorrowing'){
     if(r.ownerUid!==uid||r.status!=='accepted'||!r.guestUid)fail('permission-denied','Only the library owner can change borrowing access.');
     if(typeof data.allowed!=='boolean')fail('invalid-argument','Choose whether this person may borrow books.');
-    if(data.allowed&&(!r.collections?.includes('owned')||(await tx.get(approved(r.guestUid))).data()?.enabled!==true)){
+    if(data.allowed&&(!r.collections?.includes('owned')||!activeApproval((await tx.get(approved(r.guestUid))).data()))){
      fail('failed-precondition','Share your Owned list with this person before allowing borrowing.');
     }
     if(data.allowed&&(!await hasConnectionAccess(uid,tx)||!await hasConnectionAccess(r.guestUid,tx))){
@@ -156,13 +157,13 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()
     return {borrowingAllowed:data.allowed};
    }
    if(data.action==='editRole'){
-    if(r.ownerUid!==uid||r.status!=='accepted'||!r.guestUid||(await tx.get(approved(r.guestUid))).data()?.enabled!==true)fail('permission-denied','Only an approved owner may change contributor access.');
+    if(r.ownerUid!==uid||r.status!=='accepted'||!r.guestUid||!activeApproval((await tx.get(approved(r.guestUid))).data()))fail('permission-denied','Only an approved owner may change contributor access.');
     if(!['viewer','contributor'].includes(data.role))fail('invalid-argument','Choose Viewer or Contributor.');
     if(r.role!==data.role)tx.set(ref,{...r,role:data.role,roleUpdatedAt:stamp});
     return {status:'accepted',role:data.role};
    }
    if(data.action==='editCollections'){
-    if(r.ownerUid!==uid||r.status!=='accepted'||!r.guestUid||(await tx.get(approved(r.guestUid))).data()?.enabled!==true)fail('permission-denied','Connection unavailable.');
+    if(r.ownerUid!==uid||r.status!=='accepted'||!r.guestUid||!activeApproval((await tx.get(approved(r.guestUid))).data()))fail('permission-denied','Connection unavailable.');
     if(!Array.isArray(data.collections)||!data.collections.length||data.collections.length>6||new Set(data.collections).size!==data.collections.length||data.collections.some(k=>!['owned','tbr','wishlist','recent','readHistory','readingStatus'].includes(k)))fail('invalid-argument','Select valid shared lists.');
     const collections=['owned','tbr','wishlist','recent','readHistory','readingStatus'].filter(k=>data.collections.includes(k));
     if(JSON.stringify(collections)!==JSON.stringify(r.collections))tx.set(ref,{...r,collections,scopeUpdatedAt:stamp,...(!collections.includes('owned')?{borrowingAllowed:false}:{})});

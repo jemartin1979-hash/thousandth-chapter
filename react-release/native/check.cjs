@@ -184,6 +184,20 @@ const plan = transfers.externalImportPlan(
 );
 assert.equal(plan.stats.added, 1);
 async function test() {
+  // Verify the ordinary startup presentation has no progress text, spinner,
+  // import button or other interactive elements. The separate MainApp error,
+  // maintenance and recovery branches still render only after verification.
+  {
+    const {StartupShell}=load("App.jsx");
+    let shell;
+    await act(async()=>{shell=renderer.create(React.createElement(StartupShell))});
+    assert.equal(shell.root.findAllByType("Text").length,0);
+    assert.equal(shell.root.findAllByType("Pressable").length,0);
+    assert.equal(shell.root.findAllByType("ActivityIndicator").length,0);
+    assert(shell.root.findByProps({testID:"startup-neutral-shell"}));
+    await act(async()=>{shell.unmount()});
+    console.log("PASS neutral startup shell; no routine progress text, spinner or import action");
+  }
   {
     const {ClaimFixture,claimRoute}=load("claimFixture.jsx");
     assert(claimRoute("/claim"));assert(claimRoute("/claim/"));assert(!claimRoute("/"));assert(!claimRoute("/claim/other"));

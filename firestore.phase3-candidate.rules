@@ -60,10 +60,28 @@ service cloud.firestore {
      || (grant.plan in ['monthly','annual'] && grant.paidThroughMs is int
       && grant.paidThroughMs > request.time.toMillis()));
   }
+  // These values control ownership/shared collections and lending eligibility.
+  // Validate new or changed fields only. Missing fields and unchanged legacy
+  // representations remain readable/editable; do not force a data migration.
+  function validFlag(data, changed, key) {
+   return !changed.hasAny([key]) || !data.keys().hasAny([key]) || data[key] is bool;
+  }
+  function validBookFlags(changed) {
+   let data = request.resource.data;
+   return validFlag(data, changed, 'owned') && validFlag(data, changed, 'borrowed')
+    && validFlag(data, changed, 'tbr') && validFlag(data, changed, 'wishlist')
+    && validFlag(data, changed, 'lendable');
+  }
+  function validBookWrite() {
+   return request.method == 'delete'
+    || (request.method == 'create' && validBookFlags(request.resource.data.keys()))
+    || (request.method == 'update' && validBookFlags(request.resource.data.diff(resource.data).affectedKeys()));
+  }
   match /users/{uid} { allow read, write: if approved() && own(uid) && activePaidCloudAccess(uid); }
   match /users/{uid}/{collectionId}/{document=**} {
    allow read: if approved() && own(uid) && activePaidCloudAccess(uid);
-   allow write: if collectionId != 'bookChangesV1' && approved() && own(uid) && activePaidCloudAccess(uid);
+   allow write: if collectionId != 'bookChangesV1' && approved() && own(uid) && activePaidCloudAccess(uid)
+      && (collectionId != 'books' || validBookWrite());
   }
  }
 }

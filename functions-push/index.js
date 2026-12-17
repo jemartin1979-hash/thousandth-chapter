@@ -79,7 +79,8 @@ exports.getBookMatchStatus=onCall({region:'us-central1',maxInstances:3,timeoutSe
 }));
 
 const lending=()=>lendingService({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT,documentId:()=>FieldPath.documentId(),readSubscriptionAccess});
-exports.libraryProfileConnections=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:45},guarded(request=>typeof request.data?.action==='string'&&request.data.action.startsWith('loan')?lending().callable(request):profileConnections({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT,readSubscriptionAccess})(request)));
+const {withLiveIdentity}=require('./live-session');
+exports.libraryProfileConnections=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:45},guarded(request=>withLiveIdentity(request,{auth:getAuth(),reject:(code,message,details)=>{throw new HttpsError(code,message,details)}},checked=>typeof checked.data?.action==='string'&&checked.data.action.startsWith('loan')?lending().callable(checked):profileConnections({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT,readSubscriptionAccess})(checked))));
 
 const {betaService} = require('./beta');
 const {FieldPath,FieldValue} = require('firebase-admin/firestore');

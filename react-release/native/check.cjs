@@ -1298,7 +1298,14 @@ async function test() {
     const manageBadge=profileMenuRow.findByProps({testID:"manage-membership-accessory"});
     assert(manageBadge.findByProps({testID:"membership-badge"}).props.accessibilityLabel.startsWith("Diamond · "));
     assert.equal(manageBadge.props.style.flexShrink,0);
-    assert.equal(manageBadge.props.style.marginRight,8);
+    assert.equal(manageBadge.props.style.width,56);
+    assert.equal(manageBadge.props.style.marginRight,7);
+    assert.equal(manageBadge.props.style.alignItems,"center");
+    const chevron=profileMenuRow.findByProps({testID:"manage-row-chevron"});
+    assert.equal(chevron.props.style.width,16);
+    assert.equal(chevron.props.style.flexShrink,0);
+    // Shared row gap (7) + accessory right margin (7) + half of each column.
+    assert.equal(manageBadge.props.style.width/2+manageBadge.props.style.marginRight+7+chevron.props.style.width/2,50);
     assert.equal(ui.root.findAllByProps({testID:"membership-badge"}).length,1);
     console.log("PASS Manage membership badge is inside profile row beside chevron");
     assert(!button("Icons & Badges")&&!button("Collection Health"));

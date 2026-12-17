@@ -305,7 +305,7 @@ export function Library() {
       () =>
         open(
           limited ? "Organization" : "Manage",
-          limited ? { kind: "health" } : {section:"health"},
+          limited ? { kind: "health" } : {section:"catalog"},
         ),
     ],
   ];

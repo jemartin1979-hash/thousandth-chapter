@@ -65,7 +65,11 @@ const {BoxedSetDetails,setsForBook,setDetailRoute,memberRows}=load("BoxedSetDeta
  const source=name=>fs.readFileSync(path.join(__dirname,name),"utf8");
  assert(source("App.jsx").includes('"Boxed Set Details": BoxedSetDetails'));
  assert(source("App.jsx").includes('"Edit Boxed Set": SetEditor'));
- assert(source("App.jsx").includes('"Book Details","Boxed Set Details","Cover Photo"'));
+ // This compatible release deliberately retains Build 098's live-verified access path.
+ assert(!source("App.jsx").includes("readPreviewLease"),"No unvalidated cached-authorization path in the compatible build");
+ const openSource=source("App.jsx").split("function open(name, params = {}) {")[1].split("function replaceScan")[0];
+ assert(openSource.includes("readOnly &&")&&openSource.includes("limited &&"),"Existing limited and retained-access route restrictions must remain");
+ assert(!openSource.includes('"Boxed Set Details"'),"Do not add the boxed-set editor/viewer to either limited-mode route allowlist");
  assert(source("Books.jsx").includes('open(setDetailRoute(s), { id: s.id })'));
  assert(source("Books.jsx").includes('open(setDetailRoute(set),{id:set.id})'));
  assert(source("Add.jsx").includes('if (box) return open("Boxed Set Details", {id:box.id})'));

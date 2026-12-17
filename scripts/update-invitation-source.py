@@ -19,7 +19,8 @@ import zipfile
 
 PROJECT = "thousandth-chapter-dev"
 LOCATION = f"projects/{PROJECT}/locations/us-central1"
-MAIL_ENDPOINTS = ("sendInvitation", "libraryConnections", "notifyAdminIssue", "notifyAccountApproval", "submitFeedback")
+MAIL_ENDPOINTS = ("sendInvitation", "libraryConnections", "notifyAdminIssue", "notifyAccountApproval", "submitFeedback",
+                  "sendAccountEmail", "notifyAccessRequest", "notifyInvitationResponse", "notifyAdminEmailLimit")
 FUNCTION = f"{LOCATION}/functions/sendInvitation"
 ALLOWED_PROJECTS = {PROJECT, "409262482559"}
 API = "https://cloudfunctions.googleapis.com/v2/"
@@ -91,6 +92,20 @@ def live():
                len(documents) == 1 and documents[0].get("value") == "approvedUsers/{uid}" and
                documents[0].get("operator") == "match-path-pattern",
                "Existing account approval trigger does not match approvedUsers/{uid}")
+    elif endpoint in ("notifyAccessRequest", "notifyInvitationResponse", "notifyAdminEmailLimit"):
+        expected_path = {
+            "notifyAccessRequest": "accessRequests/{uid}",
+            "notifyInvitationResponse": "invitations/{email}",
+            "notifyAdminEmailLimit": "invitationEmailLimits/{id}",
+        }[endpoint]
+        filters = trigger.get("eventFilters") if isinstance(trigger, dict) else None
+        ensure(isinstance(filters, list) and all(isinstance(item, dict) for item in filters),
+               "Existing email trigger is missing filters")
+        documents = [item for item in filters if item.get("attribute") == "document"]
+        ensure(trigger.get("eventType") == "google.cloud.firestore.document.v1.written" and
+               len(documents) == 1 and documents[0].get("value") == expected_path and
+               documents[0].get("operator") == "match-path-pattern",
+               "Existing email trigger does not match its reviewed document path")
     else:
         ensure(not trigger, "Expected a callable mail function")
     ensure(result.get("name") in expected and result.get("environment") == "GEN_2" and

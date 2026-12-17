@@ -7,18 +7,8 @@ import { choosePhoto } from "./choosePhoto";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import { Button, Label, row, fill } from "./ui";
 export function avatarActions(w, h) {
-  const size = Math.min(w, h);
-  return [
-    {
-      crop: {
-        originX: Math.floor((w - size) / 2),
-        originY: Math.floor((h - size) / 2),
-        width: size,
-        height: size,
-      },
-    },
-    { resize: { width: 160, height: 160 } },
-  ];
+  // Resize proportionally without discarding any of the original photo.
+  return [{ resize: w > h ? { width: 160 } : { height: 160 } }];
 }
 export async function avatarJPEG(
   uri,
@@ -135,6 +125,7 @@ export function Avatar({ profile, change, lock }) {
         {profile.photo ? (
           <Image
             source={{ uri: profile.photo }}
+            resizeMode="contain"
             style={{ width: 80, height: 80, borderRadius: 40 }}
           />
         ) : (

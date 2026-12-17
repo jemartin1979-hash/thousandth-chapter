@@ -1,5 +1,5 @@
 import React, {useState} from "react";
-import {View,Text,TextInput} from "react-native";
+import {View,Text,TextInput,Platform} from "react-native";
 import {cleanISBN} from "../port/core";
 import {asinStatus} from "../port/asin";
 import {checkedISBN} from "./model";
@@ -32,13 +32,13 @@ function IdentifierLine({kind,value,set,label,automatic=false,boxed=false,compac
   const digits={...fill,color:t.ink,fontSize:compact?14:raw.length>14?14:16,fontVariant:["tabular-nums"]};
   return (
     <View testID={kind+"-line"} style={{...row,gap:4,...(set||boxed?{
-      borderWidth:1,borderColor:focused?t.green:t.border,borderRadius:8,
-      backgroundColor:t.card,paddingHorizontal:8,minHeight:compact?34:44
+      borderWidth:1,borderColor:focused?(t.accentInk||t.ink):t.border,borderRadius:8,
+      backgroundColor:set?t.paper:t.card,paddingHorizontal:8,minHeight:compact?34:44
     }:{})}}>
       {set ? <TextInput {...input} accessibilityLabel={label} value={raw} onChangeText={set}
         placeholderTextColor={t.ink+"99"} autoCapitalize={automatic?"sentences":"characters"} autoCorrect={false} multiline={false}
         onFocus={()=>focus(true)} onBlur={()=>focus(false)}
-        style={{...digits,minHeight:compact?32:42,padding:0}}/>
+        underlineColorAndroid="transparent" style={{...digits,minHeight:compact?32:42,padding:0,backgroundColor:"transparent",borderWidth:0,...(Platform.OS==="web"?{outlineStyle:"none"}:null)}}/>
         : <Text numberOfLines={1} adjustsFontSizeToFit style={digits}>{raw}</Text>}
       {!!status && (
         <View testID={kind+"-status"} accessible accessibilityLabel={accessibilityLabel} accessibilityLiveRegion="polite"

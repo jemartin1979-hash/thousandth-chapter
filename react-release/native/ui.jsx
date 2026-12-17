@@ -451,7 +451,7 @@ export function BookRow({
             )}
         </View>
         <View style={{ ...row, gap: 2 }}>
-          <Label style={{flexShrink:1}}>{b.author || "Unknown author"}</Label>
+          <Label style={{flexShrink:1,...(completed?{flex:1,minWidth:0}:null)}}>{b.author || "Unknown author"}</Label>
           {authorMatch}
           {showLink && !!editionType(b) && !!editionAddress(b.editionUrl) && (
             <Pressable accessibilityRole="button"
@@ -464,21 +464,18 @@ export function BookRow({
               <SymbolIcon name={media(b)==="audio"?"Open Audiobook":"Open eBook"} color={t.ink} size={21}/>
             </Pressable>
           )}
+          {!!completed && (
+            <View testID="completed-book-middle-row" style={{...row,flexShrink:0,gap:4,marginLeft:"auto"}}>
+              <Label style={{fontSize:12,textAlign:"right"}}>{new Date(completed+"T12:00:00").toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"})}</Label>
+              <Label>›</Label>
+            </View>
+          )}
           {!rating && !Number(b.rating) && !completed && <Label style={{marginLeft:"auto"}}>›</Label>}
         </View>
-        {(!!rating || !!Number(b.rating) || !!completed) && (
+        {(!!rating || !!Number(b.rating)) && (
         <View style={{...wrap,gap:4}}>
           {rating || (!!Number(b.rating) && <Label bold>{b.rating} / 5</Label>)}
-          {!!completed && (
-            <Label style={{ fontSize: 12, marginLeft: "auto" }}>
-              {new Date(completed + "T12:00:00").toLocaleDateString(undefined, {
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-              })}
-            </Label>
-          )}
-          <Label style={{marginLeft:completed ? 0 : "auto"}}>›</Label>
+          {!completed&&<Label style={{marginLeft:"auto"}}>›</Label>}
         </View>
         )}
         {!small && <Badges book={b} />}

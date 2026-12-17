@@ -1,3 +1,4 @@
+import {setsForBook,setDetailRoute} from "./BoxedSetDetails";
 import {matchingBoxedSets} from "./boxSearch";
 import {isbnSearchStatus,SearchISBNStatus} from "../port/ISBNStatus";
 import {pillStyle,pillText} from "../port/actionStyle";
@@ -31,6 +32,7 @@ import { Rating } from "./Rating";
 import { Evidence } from "./Collection";
 import React, { useMemo, useState } from "react";
 import { View, Alert, FlatList, Pressable, Image, Text, TextInput, useWindowDimensions } from "react-native";
+import {DetailField,DetailValue} from "./DetailField";
 import { Picker } from "@react-native-picker/picker";
 import { DateSelection } from "./DateSelection";
 import {
@@ -65,7 +67,7 @@ export function Select({ title, options, value, set, all = "All", compact=false 
       accessibilityState={{expanded}} onPress={()=>{Keyboard?.dismiss?.();toggle(true)}}
       style={{...row,minHeight:34,borderRadius:8,paddingHorizontal:8,paddingVertical:4,
         borderWidth:1,borderColor:t.border,backgroundColor:t.line}}>
-      <Label style={{flex:1,fontSize:14}}>{choices.find(x=>x.id===(value||""))?.name||value||all}</Label>
+      <DetailValue value={choices.find(x=>x.id===(value||""))?.name||value||all} fontSize={14} grow/>
       <Label bold>⌄</Label>
     </Pressable>
     {expanded&&<PopupChoice label={title} options={choices} value={value} choose={set} close={()=>toggle(false)}/>}
@@ -247,7 +249,7 @@ export function Library() {
     const ids=new Set(result.filter(b=>!b.sourceId).map(b=>b.id));
     return matchingBoxedSets(settings,f.search).filter(set=>!filtered||set.members.some(m=>ids.has(m?.bookId)));
   },[limited,f,result,settings]);
-  function openBox(set){closeSuggestions();Keyboard?.dismiss?.();remember({offset:offset.current,page:p.page});open("Series / Boxed Set",{id:set.id});}
+  function openBox(set){closeSuggestions();Keyboard?.dismiss?.();remember({offset:offset.current,page:p.page});open(setDetailRoute(set),{id:set.id});}
   function matches(book, by) {
     remember({ offset: offset.current, page: p.page });
     open("Library", {
@@ -559,14 +561,6 @@ const numeric = [
   "marketValue",
   "retailValue",
 ];
-function DetailField({title,children,wide=false}) {
-  const {t}=useApp();
-  return <View style={{borderTopWidth:1,borderTopColor:t.line,paddingTop:4,
-      ...(wide?{gap:2}:{flexDirection:"row",alignItems:"flex-start",gap:8})}}>
-    <Label bold style={{fontSize:13,...(!wide?{width:"40%"}:{})}}>{title}</Label>
-    <View style={wide?undefined:{flex:1,minWidth:0,alignItems:"flex-end"}}>{children}</View>
-  </View>;
-}
 function EditorToggle({title,on,set}) {
   return <View style={{...row,gap:4,justifyContent:"space-between"}}>
     <Label style={{flex:1,fontSize:13}}>{title}</Label>
@@ -590,11 +584,7 @@ export function Details() {
   const personal = !limited && !readOnly && !route.snapshot;
   const type = personal && editionType(b);
   const link = type && R.editionAddress(b.editionUrl);
-  const sets = personal
-    ? R.seriesState(data.settings).filter((s) =>
-        s.members.some((m) => m?.bookId === b.id),
-      )
-    : [];
+  const sets = personal ? setsForBook(data.settings,b) : [];
   const rating = quarterRating(b.rating);
   const audio = media(b) === "audio";
   return (
@@ -668,7 +658,7 @@ export function Details() {
             return null;
           if (k === "isbn" && R.isbnNotIssued(b))
             return (
-              <DetailField key={k} title="ISBN"><Label style={{fontSize:13}}>No ISBN Issued</Label></DetailField>
+              <DetailField key={k} title="ISBN"><DetailValue value="No ISBN Issued"/></DetailField>
             );
           if (
             [
@@ -710,9 +700,9 @@ export function Details() {
                 })
               : "Not Available";
           return v != null && v !== "" ? (
-            <DetailField key={k} title={l} wide={k !== "genre" && (["isbn","asin"].includes(k) || String(v).length>30 || ["notes","quotes","signatureNotes","valuationNotes"].includes(k))}>
-              {k === "isbn" ? <ISBNLine compact value={v}/> : k === "asin" ? <ASINLine compact value={v}/> : (
-                <Label style={{fontSize:13,...(k === "genre" ? {textAlign:"right",maxWidth:"100%"} : {})}}>{k === "published" ? publicationDateLabel(v) : String(v)}</Label>
+            <DetailField key={k} title={l} identifier={["isbn","asin"].includes(k)} wide={["notes","quotes","signatureNotes","valuationNotes"].includes(k)}>
+              {k === "isbn" ? <ISBNLine compact detail value={v}/> : k === "asin" ? <ASINLine compact detail value={v}/> : (
+                <DetailValue wide={["notes","quotes","signatureNotes","valuationNotes"].includes(k)} value={k === "published" ? publicationDateLabel(v) : String(v)}/>
               )}
             </DetailField>
           ) : null;
@@ -724,7 +714,7 @@ export function Details() {
             </Label>
             <Button compact
               tone="soft"
-              onPress={() => open("Series / Boxed Set", { id: s.id })}
+              onPress={() => open(setDetailRoute(s), { id: s.id })}
             >
               {s.name}
             </Button>
@@ -1139,7 +1129,7 @@ export function Editor({checklistEntry}={}) {
             <Label bold style={{fontSize:13,marginBottom:2}}>Collections</Label>
             <View style={{ ...row, borderWidth: 1, borderColor: t.border,
               minHeight: 34, borderRadius: 8, paddingHorizontal: 8,backgroundColor:t.line }}>
-              <Label style={{flex: 1,fontSize:13}}>{selection}</Label>
+              <DetailValue value={selection} grow/>
               <Label>{collectionsOpen ? "▲" : "▼"}</Label>
             </View>
           </Pressable>

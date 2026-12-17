@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { listeningPosition, durationText } from "../port/core";
 import { listeningText } from "./readingText";
 import { Button, Field, Label, row, fill } from "./ui";
+import {DetailField,DetailValue} from "./DetailField";
 const present = (x) => x !== null && x !== undefined && x !== "";
 function parts(n) {
   return present(n) ? [String(Math.floor(n / 60)), String(n % 60)] : ["", ""];
@@ -123,16 +124,10 @@ export function AudioDetails({ book }) {
   return (
     <>
       {present(total) && (
-        <View>
-          <Label bold style={{fontSize:13}}>Total Duration</Label>
-          <Label style={{fontSize:13}}>{durationText(total)}</Label>
-        </View>
+        <DetailField title="Total Duration"><DetailValue value={durationText(total)}/></DetailField>
       )}
       {!!progress && (
-        <View>
-          <Label bold style={{fontSize:13}}>Listening Position</Label>
-          <Label style={{fontSize:13}}>{progress}</Label>
-        </View>
+        <DetailField title="Listening Position"><DetailValue value={progress}/></DetailField>
       )}
     </>
   );

@@ -281,7 +281,7 @@ export function Organization() {
         )
         .map((s) => (
           <Card title={s.name} key={s.id}>
-            <Button onPress={() => open("Series / Boxed Set", { id: s.id })}>
+            <Button onPress={() => open(R.setKind(s)==="box"?"Edit Boxed Set":"Series / Boxed Set", { id: s.id })}>
               Edit
             </Button>
             {s.members.map((x, i) => {

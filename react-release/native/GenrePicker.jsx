@@ -3,6 +3,7 @@ import React,{useMemo,useState} from "react";
 import {View,Pressable} from "react-native";
 import {Field,Label,Button,useApp,row,fill} from "./ui";
 import {Popup} from "./Popup";
+import {DetailValue} from "./DetailField";
 import {addGenres,genreKey,genreOptions,typedGenres,uniqueGenres} from "./genreOptions";
 
 export function GenrePicker({value=[],books=[],change,title="Genre / Categories",disabled=false}){
@@ -39,7 +40,7 @@ export function GenrePicker({value=[],books=[],change,title="Genre / Categories"
       <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{expanded:open,disabled}}
         accessibilityValue={{text:value.join(", ")||"No genres selected"}} disabled={disabled} onPress={begin}
         style={{...row,minHeight:34,borderRadius:8,borderWidth:1,borderColor:t.border,backgroundColor:t.paper,paddingHorizontal:8,paddingVertical:5}}>
-        <Label numberOfLines={2} style={{...fill,fontSize:14}} color={value.length?t.ink:t.ink+"99"}>{value.join(", ")||"Select genres"}</Label>
+        <DetailValue value={value.join(", ")||"Select genres"} fontSize={14} grow/>
         <Label bold style={{fontSize:17}}>⌄</Label>
       </Pressable>
     </View>

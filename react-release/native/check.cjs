@@ -184,6 +184,20 @@ const plan = transfers.externalImportPlan(
 );
 assert.equal(plan.stats.added, 1);
 async function test() {
+  // Verify the ordinary startup presentation has no progress text, spinner,
+  // import button or other interactive elements. The separate MainApp error,
+  // maintenance and recovery branches still render only after verification.
+  {
+    const {StartupShell}=load("App.jsx");
+    let shell;
+    await act(async()=>{shell=renderer.create(React.createElement(StartupShell))});
+    assert.equal(shell.root.findAllByType("Text").length,0);
+    assert.equal(shell.root.findAllByType("Pressable").length,0);
+    assert.equal(shell.root.findAllByType("ActivityIndicator").length,0);
+    assert(shell.root.findByProps({testID:"startup-neutral-shell"}));
+    await act(async()=>{shell.unmount()});
+    console.log("PASS neutral startup shell; no routine progress text, spinner or import action");
+  }
   {
     const {ClaimFixture,claimRoute}=load("claimFixture.jsx");
     assert(claimRoute("/claim"));assert(claimRoute("/claim/"));assert(!claimRoute("/"));assert(!claimRoute("/claim/other"));
@@ -2402,10 +2416,10 @@ async function test() {
       const genre=button(book.genres.join(", "));
       assert(genre,"Book Details displays the selected genres");
       assert.equal(Object.assign({},...[genre.props.style].flat()).textAlign,"right");
-      assert.equal(Object.assign({},...[genre.props.style].flat()).maxWidth,"100%");
+      assert.equal(genre.props.testID,"detail-value");
       let valueColumn=genre.parent;
-      while(valueColumn && valueColumn.props.style?.alignItems!=="flex-end")valueColumn=valueColumn.parent;
-      assert(valueColumn,"Genre uses the right-aligned value column");
+      while(valueColumn && valueColumn.props.style?.alignItems!=="stretch")valueColumn=valueColumn.parent;
+      assert(valueColumn && valueColumn.props.style.flex===1 && valueColumn.props.style.minWidth===0,"Genre uses the measured right-aligned value column");
       assert.equal(valueColumn.parent.props.style.flexDirection,"row","Genre remains beside its label even when long");
       const partial=ui.root.findByProps({testID:"rating-portion"});
       assert.equal(partial.props.style.width,44*0.75);
@@ -2420,7 +2434,7 @@ async function test() {
     await tap("Reading Order");
     assert.deepEqual(visits.pop(),["Series / Boxed Set",{id:"series"}]);
     await tap("Shelf Box");
-    assert.deepEqual(visits.pop(),["Series / Boxed Set",{id:"box"}]);
+    assert.deepEqual(visits.pop(),["Boxed Set Details",{id:"box"}]); // Read-only viewer, not editor.
   pinned("Edit", "Add Audiobook Link");
     await tap("Add Audiobook Link");
     const field="Paste the HTTPS share link for this edition";
@@ -3857,7 +3871,13 @@ async function test() {
     assert(button("Full Editor Box · Boxed Set"));
     await act(async()=>ui.root.findAllByType("TextInput").find(n=>n.props.accessibilityLabel==="Search books").props.onSubmitEditing());
     await tap("Full Editor Box · Boxed Set");
+    assert(button("Books in This Set")&&button("9780804429573")&&button("Edit Boxed Set"));
+    assert(button("Full Editor Book One")&&button("Full Editor Book Two"));
+    assert(!ui.root.findAllByType("TextInput").some(n=>n.props.accessibilityLabel==="Boxed Set ISBN"),"Set search opens read-only details first");
+    await tap("Edit Boxed Set");
     assert(ui.root.findAllByType("TextInput").some(n=>n.props.accessibilityLabel==="Boxed Set ISBN"&&n.props.value==="9780804429573"));
+    await tap("‹ Back");
+    assert(button("Books in This Set")&&button("Edit Boxed Set"));
     await tap("‹ Back");
     assert(button("Full Editor Book One")&&button("Full Editor Book Two"));
     console.log("PASS Library boxed set title and ISBN searches, linked books, source isolation, filters and set navigation");
@@ -4282,6 +4302,23 @@ async function test() {
       const aboutLinks=[["User Guide","/user-guide"],["How To Guides","/how-to"],["Screen Demonstrations","/guide-demos"],["Frequently Asked Questions","/faq"],["Contact & Support","/contact"],["Website Privacy Policy","/privacy"],["Website Terms Of Use","/terms"]];
       const assertAboutMenu=()=>{for(const label of ["Our Story","Icons & Badges","Visit Our Website",...aboutLinks.map(x=>x[0])])assert(button(label),label+" missing from About");};
       assertAboutMenu();
+      const aboutRows=ui.root.findAllByProps({testID:"about-menu-row"});
+      assert.deepEqual(aboutRows.map(n=>n.props.accessibilityLabel),["Icons & Badges",...aboutLinks.map(x=>x[0])]);
+      assert.equal(aboutRows.length,8);
+      aboutRows.forEach((n,i)=>{
+        assert.equal(n.props.accessibilityRole,"button");
+        const style=n.props.style({pressed:false});
+        assert.equal(style.minHeight,44);
+        assert.equal(style.borderTopWidth,i===0||i===6?0:1);
+        assert.equal(n.props.style({pressed:true}).opacity,.65);
+        const chevron=n.findByProps({testID:"about-row-chevron"});
+        assert.equal(chevron.props.style.width,16);assert.equal(chevron.props.style.flexShrink,0);
+        assert.equal(chevron.props.accessible,false);
+      });
+      const storyAction=ui.root.findByProps({testID:"about-story-action"});
+      assert.equal(storyAction.props.style.alignSelf,"center");
+      assert.equal(storyAction.props.style.width,"36%");
+      assert.equal(storyAction.props.style.maxWidth,240);
       let url;const priorLinking=stub.Linking;stub.Linking={openURL:async value=>{url=value}};
       for(const [label,path] of aboutLinks){await tap(label);assert.equal(url,"https://thethousandthchapter.com"+path);}
       await tap("Icons & Badges");assert(button("Icons & Badges"));await tap("‹ Back");assertAboutMenu();

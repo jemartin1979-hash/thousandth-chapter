@@ -45,6 +45,7 @@ import { Match } from "./Match";
 import { Shared, Loans } from "./Connected";
 import { Metadata } from "./Collection";
 import { Add, SetEditor } from "./Add";
+import {BoxedSetDetails} from "./BoxedSetDetails";
 import React, { useEffect, useRef, useState } from "react";
 import {
   View,
@@ -116,6 +117,8 @@ const screens = {
   Library: Library,
   "Add Book": Add,
   "Series / Boxed Set": SetEditor,
+  "Boxed Set Details": BoxedSetDetails,
+  "Edit Boxed Set": SetEditor,
   "New Book": Editor,
   "Review Scanned Book":QuickScan,
   "My Goals": Goals,
@@ -653,6 +656,12 @@ export function SignedOut(props) {
     </Context.Provider>
   );
 }
+// Ordinary app startup is intentionally quiet. Keep the branded header visible
+// while access verification and repository opening run; only actionable denial,
+// maintenance and recovery states below should interrupt the user.
+export function StartupShell(){
+  return <View testID="startup-neutral-shell" style={fill} accessible={false} importantForAccessibility="no-hide-descendants"/>;
+}
 function MainApp() {
   const [font] = useFonts({
     GreatVibes: require("@expo-google-fonts/great-vibes/400Regular/GreatVibes_400Regular.ttf"),
@@ -858,13 +867,7 @@ function MainApp() {
           <SafeAreaView style={{ ...fill, backgroundColor: t.paper }}>
             <Banner />
             {state.loading ? (
-              <View style={{ marginTop: 50, gap: 15, alignItems: "center" }}>
-                <ActivityIndicator />
-                <Label>{state.progress || "Checking library access…"}</Label>
-                {state.cancel && (
-                  <Button tone="soft" onPress={state.cancel}>Cancel Import</Button>
-                )}
-              </View>
+              <StartupShell />
             ) : state.status==="maintenance" ? (
               <MaintenanceScreen message={state.maintenanceMessage} check={()=>retry(n=>n+1)} logout={logout}/>
             ) : state.status ? (

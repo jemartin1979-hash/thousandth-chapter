@@ -20,7 +20,7 @@ export function ASINLine(props) {
   return <IdentifierLine {...props} label={props.label || "ASIN"} kind="asin"/>;
 }
 
-function IdentifierLine({kind,value,set,label,automatic=false,boxed=false,compact=false,scanAction,scanDisabled=false,...input}) {
+function IdentifierLine({kind,value,set,label,automatic=false,boxed=false,compact=false,detail=false,scanAction,scanDisabled=false,...input}) {
   const {t}=useApp();
   const [focused,focus]=useState(false);
   const raw=String(value??"");
@@ -31,9 +31,9 @@ function IdentifierLine({kind,value,set,label,automatic=false,boxed=false,compac
   const {valid,text:status,accessibilityLabel}=result;
   const color=valid?t.positive:t.negative;
   const canScan=kind==="isbn" && !!set && typeof scanAction==="function";
-  const digits={...fill,minWidth:0,color:t.ink,fontSize:compact?14:raw.length>14?14:16,fontVariant:["tabular-nums"]};
+  const digits={...fill,minWidth:0,color:t.ink,fontSize:detail?13:compact?14:raw.length>14?14:16,fontVariant:["tabular-nums"],...(detail?{textAlign:"right",flexShrink:1}:null)};
   return (
-    <View testID={kind+"-line"} style={{...row,gap:4,...(set||boxed?{
+    <View testID={kind+"-line"} style={{...row,gap:4,...(detail?{flex:1,width:"100%",minWidth:0,justifyContent:"flex-end"}:null),...(set||boxed?{
       borderWidth:1,borderColor:focused?(t.accentInk||t.ink):t.border,borderRadius:8,
       backgroundColor:set?t.paper:t.card,paddingHorizontal:8,paddingRight:canScan?0:8,minHeight:canScan?44:compact?34:44
     }:{})}}>
@@ -44,7 +44,7 @@ function IdentifierLine({kind,value,set,label,automatic=false,boxed=false,compac
         : <Text numberOfLines={1} adjustsFontSizeToFit style={digits}>{raw}</Text>}
       {!!status && (
         <View testID={kind+"-status"} accessible accessibilityLabel={accessibilityLabel} accessibilityLiveRegion="polite"
-          pointerEvents="none" style={{...row,gap:3,marginLeft:"auto",maxWidth:"42%"}}>
+          pointerEvents="none" style={{...row,gap:3,marginLeft:detail?3:"auto",maxWidth:detail?"54%":"42%",flexShrink:0}}>
           <Text numberOfLines={1} adjustsFontSizeToFit
             style={{flexShrink:1,textAlign:"right",fontSize:12,fontWeight:"700",color}}>
             {status}

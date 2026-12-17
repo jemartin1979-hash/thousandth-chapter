@@ -31,7 +31,7 @@ import ISBNScanner from "../port/camera/ISBNScanner";
 import { lookupPage, completeEdition, bookSeed } from "./search";
 import { searchIdentifier } from "./catalog";
 import { normISBN, validISBN, cleanISBN, isbnSearchMatch } from "../port/core";
-import { seriesState } from "./rules";
+import { seriesState,setKind } from "./rules";
 const modes = ["auto", "isbn", "title", "title-author", "author", "asin"].map(
   (id, i) => ({
     id,
@@ -228,8 +228,8 @@ export function Add() {
             throw Error("Search by title or author, or enter the book manually. Link and ASIN searches require Premium.");
         }
         if (isbn && !limited) {
-          const box = seriesState(data.settings).find(s => s.isbn && normISBN(s.isbn) === isbn);
-          if (box) return open("Series / Boxed Set", {id:box.id});
+          const box = seriesState(data.settings).find(s => setKind(s)==="box" && s.isbn && normISBN(s.isbn) === isbn);
+          if (box) return open("Boxed Set Details", {id:box.id});
         }
         if (kind === "isbn" && !isbn) throw Error("Check the ISBN before searching.");
         const matches = await session.find(data, [q,kind,by,isbn], controller.signal,
@@ -425,6 +425,7 @@ export function SetEditor() {
   const books = data.books
     .map((b) => staged.get(b.id)?.book || b)
     .concat([...staged.values()].filter((e) => !e.original).map((e) => e.book));
+  if(route.id&&!prior){guard.current=null;return <Body compact><Card compact><Label>Boxed set or series no longer available.</Label></Card></Body>;}
   if (fullEntry) {
     return <Editor key={fullEntry.key} checklistEntry={{seed:fullEntry.seed,field:draft.kind==="box"?"boxedSet":"series",onlineEdition:fullEntry.onlineEdition,cancel:()=>{setFullEntry(null);editMember(null)},commit:async(book,mutate,again)=>{
       if(!draft.name.trim())return Alert.alert("Enter a name for the set before saving books.");
@@ -471,7 +472,7 @@ export function SetEditor() {
                     );
                   })
                 )
-                  back(true);
+                  back(true, route.fromBoxedSetDetails ? 2 : 1);
               }}
             >
               Confirm Removal
@@ -551,11 +552,11 @@ export function SetEditor() {
     type("");
   }
   async function submit() {
-    if (await save((d) => commitChecklist(d, draft, staged))) back(true);
+    if (await save((d) => commitChecklist(d, draft, staged))) back(true, route.fromBoxedSetDetails && draft.kind !== "box" ? 2 : 1);
   }
   return (
       <Body actions={<Button tone="save" onPress={submit} disabled={!draft.name.trim() || !dirty || busy || boxBusy}>Save</Button>}>
-        <Card title="Series / Boxed Set">
+        <Card title={route.name==="Edit Boxed Set"?"Boxed Set Information":"Series / Boxed Set"}>
           <Choices
             options={["Series", "Boxed Set"]}
             set={(v) => {

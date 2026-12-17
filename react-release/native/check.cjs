@@ -4282,6 +4282,23 @@ async function test() {
       const aboutLinks=[["User Guide","/user-guide"],["How To Guides","/how-to"],["Screen Demonstrations","/guide-demos"],["Frequently Asked Questions","/faq"],["Contact & Support","/contact"],["Website Privacy Policy","/privacy"],["Website Terms Of Use","/terms"]];
       const assertAboutMenu=()=>{for(const label of ["Our Story","Icons & Badges","Visit Our Website",...aboutLinks.map(x=>x[0])])assert(button(label),label+" missing from About");};
       assertAboutMenu();
+      const aboutRows=ui.root.findAllByProps({testID:"about-menu-row"});
+      assert.deepEqual(aboutRows.map(n=>n.props.accessibilityLabel),["Icons & Badges",...aboutLinks.map(x=>x[0])]);
+      assert.equal(aboutRows.length,8);
+      aboutRows.forEach((n,i)=>{
+        assert.equal(n.props.accessibilityRole,"button");
+        const style=n.props.style({pressed:false});
+        assert.equal(style.minHeight,44);
+        assert.equal(style.borderTopWidth,i===0||i===6?0:1);
+        assert.equal(n.props.style({pressed:true}).opacity,.65);
+        const chevron=n.findByProps({testID:"about-row-chevron"});
+        assert.equal(chevron.props.style.width,16);assert.equal(chevron.props.style.flexShrink,0);
+        assert.equal(chevron.props.accessible,false);
+      });
+      const storyAction=ui.root.findByProps({testID:"about-story-action"});
+      assert.equal(storyAction.props.style.alignSelf,"center");
+      assert.equal(storyAction.props.style.width,"36%");
+      assert.equal(storyAction.props.style.maxWidth,240);
       let url;const priorLinking=stub.Linking;stub.Linking={openURL:async value=>{url=value}};
       for(const [label,path] of aboutLinks){await tap(label);assert.equal(url,"https://thethousandthchapter.com"+path);}
       await tap("Icons & Badges");assert(button("Icons & Badges"));await tap("‹ Back");assertAboutMenu();

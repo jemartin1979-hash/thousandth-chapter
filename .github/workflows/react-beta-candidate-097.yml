@@ -69,6 +69,16 @@ jobs:
         env:
           TTC_RELEASE_PLATFORM: web
         run: npx expo export --platform web --max-workers 2 --output-dir web-candidate
+      - name: Verify dependency security gate
+        run: npm audit --omit=dev --audit-level=high
+      - name: Verify native Android generation before signed builds
+        env:
+          EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+          NODE_ENV: test
+          TTC_RELEASE_PLATFORM: android
+        run: |
+          npx expo prebuild --no-install --platform android
+          test -f android/app/build.gradle
   android:
     needs: [regression, backend-gate]
     timeout-minutes: 60

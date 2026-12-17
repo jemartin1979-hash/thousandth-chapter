@@ -1,0 +1,111 @@
+name: TTC 094 — exact-source web browser verification
+on:
+  push:
+    branches: [react-web-verify-094]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ttc-react-web-verify-094
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: react-release
+env:
+  CI: '1'
+  NODE_ENV: production
+  EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
+  TTC_ANDROID_APPLICATION_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_ANDROID_VERSION_CODE: '125006'
+  TTC_ANDROID_VERSION_CODE: '125012'
+  TTC_IOS_BUNDLE_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_IOS_BUILD_NUMBER: '88'
+  TTC_IOS_BUILD_NUMBER: '94'
+jobs:
+  web-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e5a6fd48590cdb7e4bf3428a9711ea7acee62964
+      - name: Verify exact source and passed candidate source and backend tests
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const run=(await github.rest.actions.getWorkflowRun({owner:context.repo.owner,repo:context.repo.repo,run_id:49957316353})).data;
+            if(run.head_sha!=='e5a6fd48590cdb7e4bf3428a9711ea7acee62964')throw Error('Wrong source run');
+            const jobs=(await github.rest.actions.listJobsForWorkflowRun({owner:context.repo.owner,repo:context.repo.repo,run_id:run.id,per_page:100})).data.jobs;
+            for(const name of ['regression','backend-gate'])if(!jobs.some(j=>j.name===name&&j.conclusion==='success'))throw Error(name+' has not passed');
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compile React 1.25.3 web beta
+        working-directory: react-release
+        env:
+          NODE_ENV: production
+          EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
+          TTC_RELEASE_PLATFORM: web
+        run: |
+          npm ci --legacy-peer-deps --include=dev
+          npx expo export --platform web --max-workers 2 --output-dir web-dist
+          python3 -m pip install --quiet Pillow
+          python3 - <<'PY'
+          from PIL import Image
+          im=Image.open('native/icon.png').convert('RGBA')
+          for n in (192,512): im.resize((n,n),Image.Resampling.LANCZOS).save(f'web-dist/icon-{n}.png')
+          PY
+          node web-release.cjs
+      - name: Browser startup smoke test before deploying Hosting
+        working-directory: react-release
+        run: |
+          cat > /tmp/ttc-smoke-server.py <<'PY'
+          from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
+          class Handler(SimpleHTTPRequestHandler):
+              def __init__(self,*args,**kwargs):super().__init__(*args,directory='web-dist',**kwargs)
+              def do_GET(self):
+                  if self.path.split('?')[0] in ('/claim','/claim/'): self.path='/index.html'
+                  super().do_GET()
+          ThreadingHTTPServer(('127.0.0.1',8374),Handler).serve_forever()
+          PY
+          python3 /tmp/ttc-smoke-server.py >/tmp/ttc-web-smoke-server.log 2>&1 &
+          trap 'kill $!' EXIT
+          for i in {1..20}; do curl -fsS http://localhost:8374/ >/dev/null && break || sleep 1; done
+          python3 -m pip install --quiet playwright==1.52.0
+          python3 - <<'PY'
+          from playwright.sync_api import sync_playwright
+          import shutil
+          with sync_playwright() as p:
+              executable=shutil.which('google-chrome') or shutil.which('chromium')
+              assert executable, 'Missing installed Chrome'
+              browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+              try:
+                  for path, expected, forbidden in [
+                      ('/', ['Welcome to Your Library','Sign In With Google','Create Account'], []),
+                      ('/claim', ['Claim Your Approved Account','Approved Email Address'], ['Welcome to Your Library'])
+                  ]:
+                      context=browser.new_context()
+                      page=context.new_page()
+                      errors=[]
+                      page.on("pageerror", lambda e: errors.append(str(e)[:160]))
+                      page.goto('http://localhost:8374'+path,wait_until='domcontentloaded',timeout=60000)
+                      try:
+                          for label in expected:
+                              page.get_by_text(label,exact=True).first.wait_for(state='visible',timeout=60000)
+                          for label in forbidden:
+                              assert not page.get_by_text(label,exact=True).is_visible(), 'Unexpected root login controls in claim page'
+                      except Exception:
+                          print('Visible page text:',page.locator('body').inner_text()[:1200])
+                          print('Browser errors:',errors[:5])
+                          raise
+                      print('Browser real-time gate PASS:',path)
+                      context.close()
+              finally:
+                  browser.close()
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-react-094-web-reverified
+          path: react-release/web-dist/
+          if-no-files-found: error
+          retention-days: 30

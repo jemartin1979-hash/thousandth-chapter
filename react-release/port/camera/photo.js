@@ -67,7 +67,7 @@ export async function prepareOnlinePhoto(url, {getCachedSource, signal} = {}) {
   }
 }
 const options = {compress:0.97, base64:true};
-export async function load(uri, turn = 0) {
+export async function load(uri, turn = 0, detectEdges = true) {
   // Normalize orientation before choosing the long axis. Avoid a full-size JPEG round trip.
   const context = ImageManipulator.manipulate(uri);
   let raw, resized, image;
@@ -85,6 +85,7 @@ export async function load(uri, turn = 0) {
     raw?.release();
     context.release();
   }
+  if (!detectEdges) return {...image,points:fullPhotoFrame(),detected:false,turn};
   let small;
   try {
     const axis = image.width > image.height ? "width" : "height";

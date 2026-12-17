@@ -109,8 +109,8 @@ export function Member({
           title="Individual ISBN"
           value={m.isbn}
           set={(v) => change("isbn", v)}
+          scanAction={()=>scan(true)}
         />
-        <Button onPress={() => scan(true)}>Scan ISBN</Button>
         {b ? (
           <>
             <Label bold>

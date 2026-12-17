@@ -7,6 +7,8 @@ const stateId=(uid,id)=>hash(JSON.stringify([uid,id]));
 const keys=i=>i?[workKey(i)&&"work-"+hash(workKey(i)),editionKey(i)&&"edition-"+hash(editionKey(i))].filter(Boolean):[];
 const bucket=(db,key)=>db.collection("ttcMatchBucketsV1/"+key+"/members");
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+// A sandbox purchase can unlock device-only Premium, never production cloud data.
+const productionPremium=access=>access?.canUseWeb===true&&access.mobileLibrary==="premium"&&access.premiumFeatures?.includes("cloudBackupAndSync");
 // Current authoritative book is re-read in the transaction. A delayed event,
 // duplicate event, removal or an edit cannot restore an old index membership.
 async function indexSavedBook(db,uid,id){
@@ -35,7 +37,7 @@ async function authorized(request,{db,auth,readAccess,fail}){
  if(!live||live.disabled||!live.emailVerified||live.email?.toLowerCase()!==session.token.email.toLowerCase()||
     !Number.isSafeInteger(session.token.auth_time)||!(session.token.auth_time*1000>=Date.parse(live.tokensValidAfterTime)))fail("permission-denied","Sign in again.");
  const [grant,access]=await Promise.all([db.doc("approvedUsers/"+session.uid).get(),readAccess(session.uid)]);
- if(grant.data()?.enabled!==true||grant.data()?.deleting||access.mobileLibrary!=="premium"||!access.premiumFeatures?.includes("cloudBackupAndSync"))fail("permission-denied","Premium library required.");
+ if(grant.data()?.enabled!==true||grant.data()?.deleting||!productionPremium(access))fail("permission-denied","Premium library required.");
  return session.uid;
 }
 // Fixed per-account daily budget; the endpoint accepts only the caller's
@@ -46,6 +48,17 @@ async function reserve(db,uid,fail,now){
 }
 async function privateScore(db,uid,own,readAccess){
  let best=0;
+ // Per invocation only; never retain authorization across calls or users.
+ // Avoid both entitlement and book reads for suspended accounts, and repeat
+ // approval/entitlement reads when several candidate books share an owner.
+ const permissions=new Map();
+ const eligible=async otherUid=>{
+  if(!permissions.has(otherUid))permissions.set(otherUid,(async()=>{
+   const grant=(await db.doc("approvedUsers/"+otherUid).get()).data();
+   return grant?.enabled===true&&!grant.deleting&&productionPremium(await readAccess(otherUid));
+  })());
+  return permissions.get(otherUid);
+ };
  // Exact edition bucket first, then bounded same-work suggestions. Do not
  // fetch anyone's whole library. Check current source and access before even
  // returning the anonymous boolean/score. No count, names, IDs or metadata leave.
@@ -54,9 +67,8 @@ async function privateScore(db,uid,own,readAccess){
   for(const doc of page.docs){
    const other=doc.data();
    if(!validId(other?.uid)||other.uid===uid||!validId(other.bookId))continue;
-   const [live,grant,access]=await Promise.all([
-    db.doc("users/"+other.uid+"/books/"+other.bookId).get(),db.doc("approvedUsers/"+other.uid).get(),readAccess(other.uid)]);
-   if(grant.data()?.enabled!==true||grant.data()?.deleting||access.mobileLibrary!=="premium")continue;
+   if(!await eligible(other.uid))continue;
+   const live=await db.doc("users/"+other.uid+"/books/"+other.bookId).get();
    const current=identity(live.data());if(!keys(current).includes(key))continue;
    best=Math.max(best,confidence(own,current));
    if(best===100)return best;

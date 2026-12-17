@@ -1142,13 +1142,8 @@ export function Editor() {
             set={(x) => change("format", x)}
           />
           <View style={{gap:4}}>
-            <View style={row}>
-              <Label bold style={{...fill,fontSize:13}}>ISBN</Label>
-              <Button compact tone="soft" disabled={limited && data.used >= 5} onPress={() => show("isbn")}>
-                Scan ISBN
-              </Button>
-            </View>
-            <ISBNLine compact value={b.isbn} set={v=>change("isbn",v)}/>
+            <Label bold style={{fontSize:13}}>ISBN</Label>
+            <ISBNLine compact value={b.isbn} set={v=>change("isbn",v)} scanAction={()=>show("isbn")} scanDisabled={limited && data.used >= 5}/>
           </View>
           <EditorToggle
             title="This Edition Does Not Have An ISBN"

@@ -33,16 +33,24 @@ async function audit(db,auth,{ownerUid=OWNER_UID,ownerEmail=OWNERS_EMAIL,now=Dat
   if(!approvals.size||approvals.size>200)throw Error('Unexpected approved cohort size');
   const state=policy.data();
   if((state&&typeof state.enabled!=='boolean')||(requireOff&&state?.enabled===true))throw Error('Maintenance must remain off for the first rollout');
-  const counts={approved:approvals.size,owner:0,free:0,monthly:0,annual:0,lifetime:0,cloud:0,verifiedReceipts:0};
+  // A deleted Auth account may leave an enabled approval record. Preserve it
+  // and still verify any grants/receipts; count only existing identities as testers.
+  const counts={approved:approvals.size,orphanedApprovals:0,orphanedCloudGrants:0,owner:0,free:0,monthly:0,annual:0,lifetime:0,cloud:0,verifiedReceipts:0};
   for(const account of approvals.docs){
    const uid=account.id,listed=emailKey(account.data().email);
+   let absent=false;
    const [user,entitlement,purchases]=await Promise.all([
-    auth.getUser(uid),
+    auth.getUser(uid).catch(e=>{
+     // Only an explicit Firebase user-not-found for a non-owner is an orphan.
+     // Every other auth error, including permission failures, blocks the rollout.
+     if(e?.code!=='auth/user-not-found'||uid===ownerUid)throw e;
+     absent=true;return null;
+    }),
     tx.get(db.doc('subscriptionEntitlements/'+uid)),
     tx.get(db.collection('billingPurchases').where('uid','==',uid)
       .select('uid','store','environment','plan','paidThroughMs','graceUntilMs','revoked','superseded','checkedAt','ownerAssigned','freeSinceMs').limit(101))
    ]);
-   if(!user||user.uid!==uid||user.disabled||user.emailVerified!==true||!emailKey(user.email)||(listed&&listed!==emailKey(user.email)))throw Error('Approved account identity requires review');
+   if(!absent&&(!user||user.uid!==uid||user.disabled||user.emailVerified!==true||!emailKey(user.email)||(listed&&listed!==emailKey(user.email))))throw Error('Approved account identity requires review');
    if(purchases.size>100)throw Error('Purchase coverage requires review');
    const rows=purchases.docs.map(s=>s.data()),g=entitlement.data(),access=resolveSubscriptionAccess(g,now),cloud=ruleAllows(g,now);
    if(access.canUseWeb!==cloud||(cloud&&(!access.canChangeBooks||access.mobileLibrary!=='premium'||g.source!=='billing')))throw Error('Cloud access does not match existing rules');
@@ -51,6 +59,13 @@ async function audit(db,auth,{ownerUid=OWNER_UID,ownerEmail=OWNERS_EMAIL,now=Dat
     counts.verifiedReceipts++;
    }
    if(!g&&rows.some(r=>validReceipt(r,uid)&&r.revoked===false&&(r.plan==='lifetime'||cutoff(r)>now)))throw Error('Active receipt lacks access record');
+   if(absent){
+    // Never revoke an approval, grant or receipt on a read-only release audit.
+    // Orphaned records are reported, not treated as existing signed-in users.
+    counts.orphanedApprovals++;
+    if(cloud)counts.orphanedCloudGrants++;
+    continue;
+   }
    if(uid===ownerUid){
     if(!ownerEmail(emailKey(user.email))||!cloud)throw Error('Owner cloud access is not confirmed');
     counts.owner++;

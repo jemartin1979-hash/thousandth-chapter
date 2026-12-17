@@ -321,7 +321,7 @@ export const DEFAULT_MANAGE_SECTION="menu";
 const menuGroups=[
  ["Account", [["profile","Profile & Membership","Profile, linked accounts and subscription"]]],
  ["Personalization", [["appearance","Appearance & Layout","Themes, home layout and ranked charts"],["account","Notifications","Manage notification preferences"]]],
- ["Library Management", [["catalog","Catalog Health","Field review, covers and duplicates"],["insights","Collection Insights","Collection statistics and breakdowns"],["organization","Library Organization","Series, bookshelves and collections"],["insurance","Insurance Center","Valuation and supporting records"],["sharing","Sharing & Invitations","Connected libraries and access"]]],
+ ["Library Management", [["catalog","Catalog Health","Review missing fields and book covers"],["duplicates","Duplicates","Review potential duplicate book records"],["insights","Collection Insights","Collection statistics and breakdowns"],["organization","Library Organization","Series, bookshelves and collections"],["insurance","Insurance Center","Valuation and supporting records"],["sharing","Sharing & Invitations","Connected libraries and access"]]],
  ["Data & Maintenance", [["backup","Backup & Data","Export, backup and restore"],["drafts","Offline Drafts","Review saved changes"]]],
  ["Help & Information", [["feedback","Feedback & Support","Get help or send feedback"],["about","About","Our Story, version, help and legal links"]]]
 ];
@@ -341,23 +341,24 @@ export function Manage(){
  const title=section==="health"?active:section==="beta"?adminActive||"Admin Panel":section==="guide"?"Icons & Badges":menuGroups.flatMap(g=>g[1]).find(r=>r[0]===section)?.[1]||"Manage";
  const tier=plan.betaTester||plan.store==="ttc-beta"||plan.plan==="lifetime"?"lifetime":plan.tier==="free"?"free":plan.plan||"premium";
  if(section==="menu")return <Body>
-  <Card gap={0}><MenuRow first label={data.settings.userProfile?.firstName||account?.displayName||"My Profile"} description={planName(plan)} press={()=>go("profile")} accessory={<MembershipBadge tier={tier} name={planName(plan).split(" · ")[0]}/>}/></Card>
+  <Card gap={0} paddingVertical={5}><MenuRow first label={data.settings.userProfile?.firstName||account?.displayName||"My Profile"} description={planName(plan)} press={()=>go("profile")} accessory={<MembershipBadge tier={tier} name={planName(plan).split(" · ")[0]}/>}/></Card>
   {menuGroups.map(([label,items])=><View key={label} style={{gap:3}}>
    <Label bold color={t.accentInk} style={{fontSize:12,marginHorizontal:4,textTransform:"uppercase"}}>{label}</Label>
-   <Card gap={0}>{items.map(([key,name,description],i)=><MenuRow key={key} first={!i} label={name} description={description} press={()=>go(key)}/>)}
+   <Card gap={0} paddingVertical={5}>{items.map(([key,name,description],i)=><MenuRow key={key} first={!i} label={name} description={description} press={()=>go(key)}/>)}
     {label==="Data & Maintenance"&&<ApplicationUpdates direct/>}
    </Card>
   </View>)}
-  {owner&&<Card gap={0}><MenuRow first label="Admin Panel" press={()=>go("beta")}/></Card>}
+  {owner&&<Card gap={0} paddingVertical={5}><MenuRow first label="Admin Panel" press={()=>go("beta")}/></Card>}
  </Body>;
  if(section==="beta"&&!owner)return <Body><Label>Owner access required.</Label><Button onPress={()=>back()}>Back</Button></Body>;
- const list=(entries)=><Body><Card gap={0}>{entries.map(([name,action],i)=><MenuRow key={name} first={!i} label={name} press={action}/>)}</Card></Body>;
+ const list=(entries)=><Body><Card gap={0} paddingVertical={5}>{entries.map(([name,action],i)=><MenuRow key={name} first={!i} label={name} press={action}/>)}</Card></Body>;
  return <View style={fill}>
  <View style={{...row,paddingHorizontal:10,minHeight:43}}>
   {stackDepth>1&&<Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={()=>back()} style={{padding:5}}><Label bold>‹ Back</Label></Pressable>}
   <Label big style={fill}>{title}</Label>
  </View>
- {section==="catalog"?list([[healthSections[0],()=>health(healthSections[0])],["Duplicates",()=>health("Duplicates")]]):
+ {section==="catalog"?<HealthSections section={healthSections[0]} Audit={Health} Insurance={Insurance}/>:
+  section==="duplicates"?<HealthSections section="Duplicates" Audit={Health} Insurance={Insurance}/>:
   section==="organization"?list([["Series & Boxed Sets",()=>health("Series")],["Bookshelves",()=>health("Bookshelves")],["Custom Collections",()=>open("Organization",{kind:"collections"})]]):
   section==="insights"?<HealthSections section="Insights" Audit={Health} Insurance={Insurance}/>:
   section==="drafts"?<HealthSections section="Offline Drafts" Audit={Health} Insurance={Insurance}/>:

@@ -2754,6 +2754,31 @@ async function test() {
   await tap("Use Photo");
   assert.equal(savedActions[0].resize.height,800);
   assert.equal(savedPhoto,"data:image/jpeg;base64,saved");
+  await act(async()=>ui.unmount());
+  savedPhoto=undefined;savedActions=undefined;
+  let edgeScans=0;
+  const encodePhoto=mocks["expo-image-manipulator"].manipulateAsync;
+  mocks["expo-image-manipulator"].manipulateAsync=async(uri,actions)=>{
+    if(actions[0]?.resize?.height===360) edgeScans++;
+    assert(!actions.some(action=>action.crop),"Non-cover photo was cropped automatically");
+    return encodePhoto(uri,actions);
+  };
+  await act(async()=>{ui=renderer.create(React.createElement(CoverCamera,{detectEdges:false,onApply:value=>{savedPhoto=value}}),{createNodeMock:node=>node.type==="MockCamera"?fakeCamera:null});});
+  assert(!preview().frameProcessor);
+  assert(!button("Auto Capture"));
+  await act(async()=>preview().onStarted());
+  await act(async()=>{let btn=button("Take Photo");while(!btn.props.onPress)btn=btn.parent;btn.props.onPress();await new Promise(r=>setTimeout(r,55));});
+  await act(async()=>resumeImage());
+  assert(button("Review full photo"));
+  assert(button("Adjust Crop"));
+  assert(!button("Use Crop"));
+  await tap("Use Photo");
+  assert.equal(edgeScans,0);
+  assert.deepEqual(savedActions,[{resize:{height:800}}]);
+  assert.equal(savedPhoto,"data:image/jpeg;base64,saved");
+  await tap("Adjust Crop");
+  assert(button("Drag the corners or sides to crop manually"));
+  console.log("PASS non-cover capture preserves framing, skips edge detection, and offers optional manual crop");
   if(oldManipulator)mocks["expo-image-manipulator"]=oldManipulator;else delete mocks["expo-image-manipulator"];
   console.log("PASS frozen capture before processing, edge failure recovery, high-resolution review, zoom and bounded save");
   await act(async () => ui.unmount());
@@ -4346,22 +4371,12 @@ async function verifyAvatar() {
     SaveFormat: { PNG: "png", JPEG: "jpeg" },
   };
   const { avatarActions, avatarJPEG } = load("Avatar.jsx");
-  assert.deepEqual(avatarActions(301, 220)[0].crop, {
-    originX: 40,
-    originY: 0,
-    width: 220,
-    height: 220,
-  });
-  assert.deepEqual(avatarActions(260, 340)[0].crop, {
-    originX: 0,
-    originY: 40,
-    width: 260,
-    height: 260,
-  });
+  assert.deepEqual(avatarActions(301, 220), [{resize:{width:160}}]);
+  assert.deepEqual(avatarActions(260, 340), [{resize:{height:160}}]);
   const levels = [];
   const encode = async (uri, actions, opts) => {
     if (!actions.length) return { uri: "local", width: 400, height: 250 };
-    assert.deepEqual(actions[1].resize, { width: 160, height: 160 });
+    assert.deepEqual(actions, [{resize:{width:160}}]);
     levels.push(opts.compress);
     return { base64: opts.compress > 0.5 ? "a".repeat(24000) : "YWJj" };
   };
@@ -4374,7 +4389,7 @@ async function verifyAvatar() {
   for(const path of ["file:///cache/ok.jpg","file:///cache/../private","file:///cache-other/image","content://library/book","file:///cache/%2e%2e/doc"])discardCache(path,"file:///cache/",p=>removed.push(p));
   assert.deepEqual(removed,["temp","file:///cache/ok.jpg"]);
   console.log("PASS cache cleanup after failed compression and protection of non-cache files");
-  console.log("PASS profile center crop, resizing and compression fallback");
+  console.log("PASS profile full-frame resizing and compression fallback");
 }
 verifyAvatar().catch((e) => {
   console.error(e);
@@ -4923,6 +4938,8 @@ function verifyPhotoIsolation() {
       setDraft: (f) => (draft = f(draft)),
       onClose: () => {},
     });
+  assert.equal(make(true).props.detectEdges,false);
+  assert.equal(make(false).props.detectEdges,true);
   make(true).props.onApply("signature");
   assert.deepEqual(draft, {
     cover: "original",

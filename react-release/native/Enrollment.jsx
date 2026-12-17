@@ -157,7 +157,9 @@ export function Enrollment({
         notify(
           e.code === "auth/email-already-in-use"
             ? "An account already exists. Sign in instead."
-            : "Unable to complete this request. Check your connection and try again.",
+            : ["auth/admin-restricted-operation","auth/blocking-function-error-response"].includes(e?.code)
+              ? "Account creation is restricted during the beta. Use your approved email or contact TTC support if the problem continues."
+              : "Unable to complete this request. Check your connection and try again.",
         );
     } finally {
       sending.current = false;

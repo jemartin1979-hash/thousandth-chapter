@@ -81,7 +81,7 @@ export async function openLimited({
   page,
   progress,
   legacySeed=null,
-  scanService=null,
+  scanService=null,cacheOnly=false,
 }) {
   const uid = account?.uid,
     mode = mobileMode(plan),
@@ -97,7 +97,7 @@ export async function openLimited({
   active.add(key);
   let closed = false,
     busy = false,
-    state;
+    state,initializing=cacheOnly;
   function guard() {
     if (
       closed ||
@@ -140,7 +140,7 @@ export async function openLimited({
     await commit(next);return snapshot();
   }
   async function resolvePending(choice){
-    guard();if(busy||!state.pendingScan)throw Error("No saved scan pending.");
+    guard();if(initializing||busy||!state.pendingScan)throw Error("No saved scan pending.");
     busy=true;try{
       if(choice==="retry")return await finishScan();
       if(choice!=="discard")throw Error("Choose a recovery action.");
@@ -169,9 +169,10 @@ export async function openLimited({
       verifyBooks(state.books);
       if (mode === "free") {
         checkFreeBooks(state.books);
-        if (freeScanCount(state.used) < used)
+        if (!initializing&&freeScanCount(state.used) < used)
           await commit({ ...state, used, revision: state.revision + 1 });
       }
+    } else if(initializing) {throw Error("No safe local library snapshot.");
     } else if(legacySeed) {
       const original=clone(legacySeed);
       verifyBooks(original.books);
@@ -207,14 +208,25 @@ export async function openLimited({
         revision: 0,
       });
     }
-    if(state.pendingScan&&scanService){try{await finishScan()}catch{guard();/* persisted recovery will be shown to the user */}}
+    if(!initializing&&state.pendingScan&&scanService){try{await finishScan()}catch{guard();/* persisted recovery will be shown to the user */}}
     guard();
   } catch (e) {
     close();
     throw e;
   }
-  async function edit(revision, change, scanId) {
+  async function syncStartup(nextPlan){
     guard();
+    if(!initializing)return snapshot();
+    if(busy||mobileMode(nextPlan)!==mode||!sameArchive(nextPlan.archive,archive))throw Error("Account plan changed.");
+    busy=true;try{
+      plan=nextPlan;
+      if(mode==="free"&&freeScanCount(state.used)<freeScanCount(plan.savedIsbnScans))await commit({...state,used:freeScanCount(plan.savedIsbnScans),revision:state.revision+1});
+      if(state.pendingScan&&scanService){try{await finishScan()}catch{guard()}}
+      initializing=false;return snapshot();
+    }finally{busy=false;if(closed)active.delete(key)}
+  }
+  async function edit(revision, change, scanId) {
+    guard();if(initializing)throw Error("Reconnect to confirm library access before saving.");
     if (mode !== "free") throw Error("This library is read-only.");
     if(state.pendingScan)throw Error("Review the earlier saved scan first.");
     if (busy || revision !== state.revision)
@@ -250,7 +262,7 @@ export async function openLimited({
     }
   }
   async function exportCsv(report) {
-    guard();
+    guard();if(initializing)throw Error("Reconnect to confirm library access before exporting.");
     const revision = state.revision;
     const retained =
       archive?.plan === "monthly"
@@ -264,7 +276,7 @@ export async function openLimited({
       !archive,
     );
   }
-  return { snapshot, edit, close, exportCsv, guard, mode, ...(scanService?{pendingSave:()=>state.pendingScan?{status:"retryable",kind:"local-scan"}:null,resolvePending}:{}) };
+  return { snapshot, edit, close, exportCsv, guard, mode, ...(cacheOnly?{syncStartup}:null), ...(scanService?{pendingSave:()=>state.pendingScan?{status:"retryable",kind:"local-scan"}:null,resolvePending}:{}) };
 }
 export function openLimitedOwner(auth, plan, valid, files) {
   const account = auth.currentUser;
@@ -305,14 +317,14 @@ export function openLimitedOwner(auth, plan, valid, files) {
 
 // Beta access was verified by access() before calling. No owner-only check,
 // no new cloud library, and no promotion or entitlement changes.
-export function openLimitedBeta(auth,plan,valid,files,legacy){
+export function openLimitedBeta(auth,plan,valid,files,legacy,cacheOnly=false){
  const account=auth.currentUser;
  const current=()=>auth.currentUser===account&&account?.emailVerified===true&&valid();
  if(!current())throw Error("Verified beta account required.");
  const call=liveCallable(auth,account.uid);
  const archive=plan.archive||null;
- const legacySeed=archive?legacy.archive:legacy.free;
- return openLimited({account,plan,valid:current,files,legacySeed,
+ const legacySeed=archive?legacy?.archive:legacy?.free;
+ return openLimited({account,plan,valid:current,files,legacySeed,cacheOnly,
   page:async data=>(await call("getExpiredLibraryPage",data)).data,
   scanService:{
    receipt:()=>Crypto.randomUUID().replace(/-/g,"").toLowerCase(),

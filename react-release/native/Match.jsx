@@ -1,3 +1,6 @@
+import {AutomaticMatchStatus} from "./AutomaticMatchStatus";
+import {identity,confidence} from "./matchConfidence";
+import {Alert} from "react-native";
 import {userError} from "../port/userError";
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { View, AppState } from "react-native";
@@ -47,8 +50,8 @@ export function Match() {
     }
   }
   useEffect(() => {
-    const isbn = discoveryIdentity(book).isbn;
-    if (isbn && AppState.currentState === "active") lookup(isbn);
+    // Automatic status already checks the catalog; fetch the actual catalog
+    // candidate only when the reader explicitly searches for verification.
     function stop() {
       pending.current?.abort();
       linking.current?.abort();
@@ -97,6 +100,9 @@ export function Match() {
   return (
     <Body>
       <Card title={book.title}>
+        <AutomaticMatchStatus book={book} sharedRows={shared.rows} showRefresh/>
+      </Card>
+      <Card title="Manually Linked Books">
         {links.map((ref, i) => {
           const match = candidates.find((x) =>
             sameMatchingReference(ref, matchingReference(x)),
@@ -153,7 +159,13 @@ export function Match() {
         {!list.length && <Label>No Results Found!</Label>}
       </Card>
       {list.slice(0, limit).map((x) => {
-        const choose = () => link(matchingReference(x), false, x);
+        const score=confidence(identity(book),identity({...x,sourceId:undefined}));
+        const choose = () => {
+          if(score===100)return link(matchingReference(x),false,x);
+          Alert.alert("Verify This Match","Compare the title, author, identifiers and edition before confirming. This creates a personal link only; uncertain matches do not merge private edition groups.",[
+            {text:"Cancel",style:"cancel"},{text:"Confirm Match",onPress:()=>link(matchingReference(x),false,x)}
+          ]);
+        };
         return (
           <Card
             key={recordKey(x)}
@@ -165,8 +177,9 @@ export function Match() {
           >
             <BookRow book={x} small action={choose} />
             <Label>{[x.format, x.isbn].filter(Boolean).join(" · ")}</Label>
+            <Label>{score===100?"100% · Exact edition":score+"% · Verification Required"}</Label>
             <Button disabled={checking || busy} onPress={choose}>
-              Link Book
+              {score===100?"Link Book":"Verify & Link"}
             </Button>
           </Card>
         );

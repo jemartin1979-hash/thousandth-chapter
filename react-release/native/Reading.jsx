@@ -203,7 +203,7 @@ export function Home() {
   const year = typeof homeEditor?.key==="number" ? homeEditor.key : choice?.base === now ? choice.year : now;
   const homeGoalProps={editor:homeEditor,setEditor:setHomeEditor};
   const open = (...args) => !blocked.current && navigate(...args);
-  const { data, t, open: navigate, route, save, account, readingDays } = useApp(),
+  const { data, t, open: navigate, route, save, account, readingDays, startupPending } = useApp(),
     { settings: s, books } = data;
   const days = readingDays ?? readingCalendar(books),
     streak = readingStreak(days, today());
@@ -218,10 +218,10 @@ export function Home() {
   while (week.length < 7) week.unshift(priorReadingDay(week[0]));
   const tiles = R.homeTileSelection(s);
   const counts = useMemo(() => homeCounts(books, s), [books, s]);
-  const suggestions = useSuggestions(data, account);
-  const shared = useSharedRows(data, account);
+  const suggestions = useSuggestions(data, startupPending?null:account);
+  const shared = useSharedRows(data, startupPending?null:account);
   return (
-    <Layout blocked={blocked} onTouchHome={()=>clock.releaseAll()} before={<><YearPrompt /><FreeOffer /></>}>
+    <Layout blocked={blocked} onTouchHome={()=>clock.releaseAll()} before={startupPending?null:<><YearPrompt /><FreeOffer /></>}>
         {(s.showReadingStreak ?? s.homeTiles?.includes("streak")) &&
           s.trackReadingLog !== false && (
             <HomeCard key="summary:streak">
@@ -315,6 +315,7 @@ export function Home() {
         {R.homeRowSelection(s).map(({ source, kind }) => {
           const recommended = kind === "recommended";
           const other = source !== "own";
+          if(startupPending&&(other||recommended))return null;
           const shelf = shared.items[source + ":" + kind];
           if(other && !shelf && shared.expired.includes(source+":"+kind)) {
             return <HomeCard key={"row:"+source+":"+kind} title={"Shared Library · "+R.homeRowLabels[kind]}>

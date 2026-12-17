@@ -49,10 +49,24 @@ export async function access(user, beta = betaCandidate, bookFeed = false) {
     if (req.status === 404) stop("unlisted", "Invitation required.");
     stop("unavailable", "Unable to confirm access.");
   }
-  if (!clearance.ok) stop("unavailable", "Unable to verify approval.");
+  if (!clearance.ok) {if([401,403].includes(clearance.status)){const e=Error("Sign in again to verify approval.");e.status="unavailable";e.accessDenied=true;throw e;}stop("unavailable", "Unable to verify approval.");}
   const enabled = (await clearance.json()).fields?.enabled?.booleanValue;
   if (enabled === false) stop("suspended", "Access disabled.");
   if (enabled !== true) stop("unavailable", "Unable to verify approval.");
+  return requestSubscription(token,beta&&bookFeed);
+}
+
+// Returning account: one server callable verifies the live Firebase identity,
+// approval, subscription and sync fence. No separate client approval read.
+export async function revalidateStartupAccess(user,bookFeed=true){
+ const identity=checkIdentity(user,{beta:true,ownerCheck:isBetaOwner});
+ if(identity){const e=Error("Sign in again to verify library access.");e.status=identity;e.accessDenied=true;throw e}
+ const token=await deadline(()=>user.getIdToken());
+ const plan=await requestSubscription(token,bookFeed);
+ if(plan.sessionVerified!==1){const e=Error("Current library access verification is unavailable.");e.accessDenied=true;throw e;}
+ return plan;
+}
+async function requestSubscription(token,bookFeed){
   count("account.subscriptionRequests");
   const response = await accountRequest(
     "https://us-central1-thousandth-chapter-dev.cloudfunctions.net/getSubscriptionAccess",
@@ -62,7 +76,7 @@ export async function access(user, beta = betaCandidate, bookFeed = false) {
         "Content-Type": "application/json",
         Authorization: "Bearer " + token,
       },
-      body: JSON.stringify({ data: beta&&bookFeed?{bookSync:1}:{} }),
+      body: JSON.stringify({ data: bookFeed?{bookSync:1}:{} }),
     },
   );
   if (!response.ok){
@@ -71,9 +85,12 @@ export async function access(user, beta = betaCandidate, bookFeed = false) {
       const message=typeof detail.message==="string"&&detail.message.trim()?detail.message.slice(0,500):"Access is temporarily blocked for database maintenance. Please try again later.";
       const error=Error(message);error.status="maintenance";error.maintenanceMessage=message;throw error;
     }
-    throw Error(
-      "Couldn't confirm your subscription. Please reconnect and retry.",
-    );
+    if(detail?.sessionDenied===true||[401,403].includes(response.status)){
+      const e=Error("Sign in again to confirm library access.");
+      e.status=["verify","suspended","unlisted","unavailable"].includes(detail?.status)?detail.status:"unavailable";e.accessDenied=true;throw e;
+    }
+    const e=Error("Couldn't confirm your subscription. Please reconnect and retry.");
+    e.transient=[408,429,500,502,503,504].includes(response.status);throw e;
   }
   const { result } = await response.json();
   if (mobileMode(result) === "locked")
@@ -111,7 +128,7 @@ export async function accountRequest(url, options, ms = 20000) {
   let timer;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => {
-      reject(new Error("Account check timed out. Reconnect and retry."));
+      const error=Error("Account check timed out. Reconnect and retry.");error.name="TimeoutError";reject(error);
       controller.abort();
     }, ms);
   });
@@ -154,6 +171,22 @@ export async function claimApproval(user,token,requestAccess=false){
  const status=(await r.json()).result?.status;
  if(!["accepted","verify","unlisted","pending","declined","closed","suspended"].includes(status))throw Error("Unable to check approval.");
  return status;
+}
+
+// Standalone beta claim: the callable validates the live Firebase identity and
+// revocation state. Its accepted result is not authoritative until the actual
+// server-managed grant can be read. Do not request a subscription or write a grant.
+export async function confirmClaimApproval(user){
+ if(!user?.uid||user.emailVerified!==true||!user.email)return "verify";
+ if(!/^[a-zA-Z0-9_-]+$/.test(user.uid))throw Error("Invalid account.");
+ const token=await deadline(()=>user.getIdToken());
+ const status=await claimApproval(user,token);
+ if(status!=="accepted")return status;
+ count("account.approvalRequests");
+ const r=await accountRequest("https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents/approvedUsers/"+user.uid,{method:"GET",headers:{Authorization:"Bearer "+token}});
+ if(!r.ok)return "unavailable";
+ const enabled=(await r.json()).fields?.enabled?.booleanValue;
+ return enabled===true?"accepted":enabled===false?"suspended":"unavailable";
 }
 
 export async function requestAccountEmail(action,userOrEmail){

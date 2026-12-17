@@ -56,6 +56,7 @@ export function setupLibrary(s, input, skip, year = new Date().getFullYear()) {
     goals: { ...s.goals, [year]: goal },
     theme,
     onboardingComplete: true,
+    librarySetupSkipped: skip === true,
   });
 }
 export function Setup({ stage, preview }) {

@@ -11,6 +11,7 @@ import { Label, Button, Field, useApp, row, fill } from "./ui";
 import { Rocker } from "./Preferences";
 import { MembershipBadge } from "./MembershipBadge";
 import { Popup } from "./Popup";
+import {AdminMemberDetails,memberEmailTemplates} from "./AdminMemberDetails";
 const sections = {
   "App Access": "members",
   "Tester Approvals": "list",
@@ -204,6 +205,7 @@ const liveActions={
  mode:"betaAdministration",approveTesterEmail:"betaAdministration",removeTesterEmail:"betaAdministration",
  approve:"betaAdministration",decline:"betaAdministration",revoke:"betaAdministration",
  setMemberPlan:"betaAdministration",suspendMember:"betaAdministration",restoreMember:"betaAdministration",
+ previewMemberEmail:"adminTesterEmail",sendMemberEmail:"adminTesterEmail",
  setFeatureAvailability:"betaAdministration",verify:"ttcCatalogReview",reject:"ttcCatalogReview"
 };
 export async function writeAdmin(account,action,values){
@@ -213,7 +215,7 @@ export async function writeAdmin(account,action,values){
  {method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({data:{...values,action}})},45000);
  let payload;try{payload=await r.json()}catch{}
  if(!r.ok||!payload?.result||payload.error)throw Error("Change not confirmed. Refresh and check the server status before trying again.");
- pageReads.invalidate(account,"admin");
+ if(action!=="previewMemberEmail")pageReads.invalidate(account,"admin");
  return payload.result;
 }
 const liveRegistrationOptions=registrationOptions.filter(([id])=>id!=="approval");
@@ -230,7 +232,8 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
  const {account,t,route,remember,scrollPositions}=useApp();
  const [after,cursor]=useState(route.adminAfter||""),[result,show]=useState(null),[error,fail]=useState(""),[notice,notify]=useState(""),[iteration,retry]=useState(0);
  const [mode,chooseMode]=useState(null),[flags,setFlags]=useState(null),[email,setEmail]=useState(""),[membership,chooseMembership]=useState(null),[decision,confirm]=useState(null),[writing,wait]=useState(false);
- const lock=React.useRef(false),alive=React.useRef(true);
+ const [emailMember,chooseEmailMember]=useState(null),[emailPreparing,setEmailPreparing]=useState(false);
+ const lock=React.useRef(false),alive=React.useRef(true),emailLock=React.useRef(false);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  const scroll=usePageScroll(scrollPositions,pageScrollKey(route),{ready:!!result});
  useEffect(()=>{
@@ -241,17 +244,30 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
   return()=>{current=false};
  },[account,section,after,iteration,read]);
  if(!isBetaOwner(account))return null;
- const busy=writing||!!decision;
+ const busy=writing||!!decision||emailPreparing;
  function refresh(){pageReads.invalidate(account,"admin");show(null);fail("");retry(n=>n+1);}
  function page(next){if(busy)return;scroll.reset();show(null);cursor(next);remember({adminAfter:next});}
  function propose(action,values,title,detail){if(!lock.current&&!decision&&result){confirm({action,values,title,detail});}}
+ async function previewEmail(template){
+  if(emailLock.current||!emailMember)return;
+  emailLock.current=true;setEmailPreparing(true);notify("");
+  const values={uid:emailMember.uid,email:emailMember.email,template};
+  try{
+    const preview=await send(account,"previewMemberEmail",values);
+    if(!alive.current)return;
+    if(preview?.email!==values.email.toLowerCase()||typeof preview.subject!=="string"||typeof preview.text!=="string")throw Error("Invalid email preview.");
+    chooseEmailMember(null);
+    propose("sendMemberEmail",values,"Send Preformatted Email?", "To: "+preview.email+"\n\nSubject: "+preview.subject+"\n\n"+preview.text);
+  }catch{if(alive.current)notify("Unable to preview the email. Refresh and try again.");}
+  finally{emailLock.current=false;if(alive.current)setEmailPreparing(false)}
+ }
  async function apply(){
   if(!decision||lock.current)return;
   lock.current=true;wait(true);notify("");
   const pending=decision;
   try{
-   await send(account,pending.action,pending.values);
-   if(alive.current){notify("Change Confirmed By Server");if(pending.action==="approveTesterEmail")setEmail("");}
+   const response=await send(account,pending.action,pending.values);
+   if(alive.current){notify(pending.action==="sendMemberEmail"?(response.status==="accepted"?(response.duplicate?"This email was already accepted today.":"Email accepted by delivery provider."):(response.status==="rejected"?"Email rejected by provider.":"Email delivery unconfirmed. Do not retry blindly.")):"Change Confirmed By Server");if(pending.action==="approveTesterEmail")setEmail("");}
   }catch(e){if(alive.current)notify("Change Not Confirmed. Review the refreshed server status before trying again.")}
   finally{
    lock.current=false;
@@ -289,7 +305,7 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
     {section==="Tester Approvals"&&<>
      <CompactGroup title="Preapprove A Tester"><Field title="Tester Email Address" value={email} set={setEmail} editable={!busy} autoCapitalize="none" keyboardType="email-address"/>
        <Label style={{fontSize:12}}>Preapprove the exact email for TTC. The existing approval-email service is triggered; platform invitations remain separate in Google Play or TestFlight.</Label>
-       <Button accessibilityLabel="Approve Tester Email" disabled={busy||!validEmail(email)} onPress={()=>propose("approveTesterEmail",{email:email.trim().toLowerCase()},"Approve Tester Email?","Approve "+email.trim()+" to register and verify their email in TTC. This does not enroll them in a mobile store.")}>Approve Tester Email</Button>
+       <Button accessibilityLabel="Approve Tester Email" disabled={busy||!validEmail(email)} onPress={()=>propose("approveTesterEmail",{email:email.trim().toLowerCase()},"Approve Tester Email?","Approve "+email.trim()+" to register and verify their email in TTC. Lifetime Premium is included after verified beta claim. This does not enroll them in a mobile store.")}>Approve Tester Email</Button>
      </CompactGroup>
      <CompactGroup title="Pending Approvals" count={items.length}>
       {!items.length&&<Label>No Pending Requests</Label>}
@@ -307,10 +323,12 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
      {!items.length&&<Label>No Accounts On This Page</Label>}
      {items.map((x,i)=>{
       const plan=planLabel(x.subscription?.plan),canEdit=!!x.subscription?.revision&&x.enabled&&!x.owner&&!x.subscription?.storeManaged&&!x.deleting;
-      return <CompactRow key={x.uid||i} first={!i}><View style={row}><View style={fill}><Label bold>{x.email||x.uid}</Label><Label>{memberStatus(x)}{Number.isSafeInteger(x.bookCount)?" · "+x.bookCount+" Books":""}</Label></View>
+      return <CompactRow key={x.uid||i} first={!i}><AdminMemberDetails member={x}/><View style={row}><View style={fill}><Label>{memberStatus(x)}{Number.isSafeInteger(x.bookCount)?" · "+x.bookCount+" Cloud Books":""}</Label></View>
        <Pressable accessibilityRole="button" accessibilityLabel={"Membership for "+x.email} disabled={busy||!canEdit} onPress={()=>chooseMembership(x)}><MembershipBadge tier={plan.toLowerCase()||"unknown"} name={plan||"Membership Unavailable"}/></Pressable>
       </View>
-      {canEdit&&<Button small tone="soft" disabled={busy} onPress={()=>chooseMembership(x)}>Edit Membership</Button>}
+      <View style={{...row,flexWrap:"wrap",gap:4}}>{canEdit&&<Button small tone="soft" disabled={busy} onPress={()=>chooseMembership(x)}>Edit Membership</Button>}
+      {!x.owner&&!x.deleting&&x.enabled&&!!x.uid&&!!x.email&&<Button small tone="soft" disabled={busy} icon="email" onPress={()=>chooseEmailMember(x)}>Send Email</Button>}
+      </View>
       {!x.owner&&!x.deleting&&x.uid&&x.email&&(x.enabled||x.restorable)&&<Button small tone={x.enabled?"danger":"soft"} disabled={busy} onPress={()=>propose(x.enabled?"suspendMember":"restoreMember",{uid:x.uid,email:x.email},x.enabled?"Suspend Member?":"Restore Member?","Change app access for "+x.email+".")}>{x.enabled?"Suspend Access":"Restore Access"}</Button>}
      </CompactRow>})}
     </CompactGroup>}
@@ -337,7 +355,12 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
    <Label bold>{membership.email}</Label><Label>Current: {planLabel(membership.subscription?.plan)}</Label>
    <Segments options={planOptions} subject={membership.email} value={planLabel(membership.subscription?.plan)} disabled={busy} set={v=>{if(v!==planLabel(membership.subscription?.plan)){chooseMembership(null);propose("setMemberPlan",{uid:membership.uid,email:membership.email,plan:v.toLowerCase(),revision:membership.subscription.revision},"Change Membership?","Assign "+v+" to "+membership.email+". Existing store purchases are protected by the server.");}}}/>
   </Popup>}
-  {decision&&<Popup title={decision.title} close={()=>{if(!writing)confirm(null)}} actions={<><Button accessibilityLabel="Cancel Admin Change" tone="soft" disabled={writing} onPress={()=>confirm(null)}>Cancel</Button><Button tone="save" disabled={writing} onPress={apply}>{writing?"Applying…":"Confirm"}</Button></>}>
+  {emailMember&&!decision&&<Popup title="Send Preformatted Email" close={()=>{if(!emailPreparing)chooseEmailMember(null)}} actions={<Button tone="soft" disabled={emailPreparing} onPress={()=>chooseEmailMember(null)}>Cancel</Button>}>
+   <Label bold>{emailMember.email}</Label>
+   {memberEmailTemplates.map(([id,label])=><Button key={id} tone="soft" disabled={emailPreparing} onPress={()=>previewEmail(id)}>{label}</Button>)}
+   {emailPreparing&&<Label>Preparing email preview…</Label>}
+  </Popup>}
+  {decision&&<Popup title={decision.title} close={()=>{if(!writing)confirm(null)}} actions={<><Button accessibilityLabel="Cancel Admin Change" tone="soft" disabled={writing} onPress={()=>confirm(null)}>Cancel</Button><Button tone="save" disabled={writing} onPress={apply}>{writing?(decision.action==="sendMemberEmail"?"Sending…":"Applying…"):(decision.action==="sendMemberEmail"?"Send Email":"Confirm")}</Button></>}>
    <Label>{decision.detail}</Label>
   </Popup>}
  </View>;

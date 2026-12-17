@@ -56,6 +56,7 @@ async function attachAppearance(repo,{files,uid,prior,changed=()=>{}}){
  }
  const wrapped={...repo,snapshot:()=>display(repo.snapshot()),edit};
  if(repo.refreshCloud)wrapped.refreshCloud=async(...args)=>display(await repo.refreshCloud(...args));
+ if(repo.syncStartup)wrapped.syncStartup=async(...args)=>display(await repo.syncStartup(...args));
  if(repo.resolvePending)wrapped.resolvePending=async(...args)=>display(await repo.resolvePending(...args));
  if(repo.readingSession)wrapped.readingSession=(options,onSaved)=>repo.readingSession(options,data=>onSaved(display(data)));
  return wrapped;

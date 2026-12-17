@@ -1,0 +1,23 @@
+const assert=require('node:assert/strict');
+const zlib=require('node:zlib');
+const {validPolygon,insertPoint,removePoint,movePoint,cutout,png,fits,MAX_POINTS,MAX_DATA_URL}=require('./freeform');
+const frame=[{x:.1,y:.1},{x:.9,y:.1},{x:.9,y:.9},{x:.1,y:.9}];
+assert(validPolygon(frame));let q=insertPoint(frame,0);assert.equal(q.length,5);assert.deepEqual(removePoint(q,1),frame);
+q=movePoint(q,1,.5,.4);assert(validPolygon(q));assert.equal(q.length,5);
+const crossing=[frame[0],frame[2],frame[1],frame[3]];assert(!validPolygon(crossing));
+assert.equal(movePoint(frame,0,.95,.5),frame);assert(!validPolygon([...frame,frame[0]]));
+const source={width:100,height:80,data:new Uint8Array(100*80*4)};
+for(let y=0;y<80;y++)for(let x=0;x<100;x++)source.data.set([x,y,130,255],(y*100+x)*4);
+const clipped=cutout(source,q);
+assert.equal(clipped.width,80);assert.equal(clipped.height,64);assert.equal(clipped.data[(1*80+40)*4+3],0);
+const index=(35*80+40)*4;assert.deepEqual([...clipped.data.slice(index,index+4)],[50,43,130,255]);
+assert(clipped.data.some((v,i)=>i%4===3&&v>0&&v<255),'antialiased boundary');
+const encoded=Buffer.from(png(clipped));assert.deepEqual([...encoded.subarray(0,8)],[137,80,78,71,13,10,26,10]);
+assert.equal(encoded.readUInt32BE(16),80);assert.equal(encoded.readUInt32BE(20),64);assert.equal(encoded[25],6);
+let cursor=8,parts=[];while(cursor<encoded.length){const n=encoded.readUInt32BE(cursor),type=encoded.toString('ascii',cursor+4,cursor+8);if(type==='IDAT')parts.push(encoded.subarray(cursor+8,cursor+8+n));cursor+=12+n}
+const rows=zlib.inflateSync(Buffer.concat(parts));assert.equal(rows.length,64*(80*4+1));assert.equal(rows[(80*4+1)+1+40*4+3],0);assert.equal(rows[35*(80*4+1)+1+40*4+3],255);
+assert(fits(encoded));assert(!fits(new Uint8Array(MAX_DATA_URL)));
+let many=frame;while(many.length<MAX_POINTS){const lengths=many.map((p,i)=>Math.hypot(p.x-many[(i+1)%many.length].x,p.y-many[(i+1)%many.length].y));many=insertPoint(many,lengths.indexOf(Math.max(...lengths)))}assert.equal(insertPoint(many,0),many);
+assert.throws(()=>cutout(source,crossing));assert.equal(cutout(source,frame,50).width,50);
+const rgba={width:2,height:2,data:Uint8Array.from([0,0,0,0,2,3,4,255,5,6,7,255,8,9,10,255])};assert.equal(cutout(rgba,[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}]).data[3],0);
+console.log('PASS freeform polygon editing, concave shape, no perspective warp, alpha, antialiasing, PNG decoding and size bound');

@@ -15,6 +15,7 @@ import { TitleLink } from "./TitleLink";
 import { deadline } from "../port/deadline";
 import { sharedSearch } from "./sharedSearch";
 import { openLimitedOwner,openLimitedBeta } from "./limitedStore";
+import {reportActivity} from "./adminActivity";
 import {readLegacyDevice,preserveLegacyDevice} from "./legacyRecovery";
 import {LegacyRecoveryScreen,recoveryRows} from "./LegacyRecoveryScreen";
 import { mobileMode } from "./plans";
@@ -40,11 +41,13 @@ import {betaCandidate} from "./releaseChannel";
 import {liveServices} from "./liveServices";
 import {liveFiles} from "./liveStorage";
 import {openLiveLibrary} from "../port/liveLibrary";
+import {readPreviewLease,writePreviewLease,clearPreviewLease,isTransientStartup} from "../port/startupCache";
 import { Providers } from "./Identity";
 import { Match } from "./Match";
 import { Shared, Loans } from "./Connected";
 import { Metadata } from "./Collection";
 import { Add, SetEditor } from "./Add";
+import {BoxedSetDetails} from "./BoxedSetDetails";
 import React, { useEffect, useRef, useState } from "react";
 import {
   View,
@@ -72,7 +75,7 @@ import {
   signOut,
 } from "firebase/auth";
 import config from "./firebase.json";
-import { access, entitled, signInAvailable, registrationMode, claimApproval, requestAccountEmail } from "./access";
+import { access, entitled, signInAvailable, registrationMode, claimApproval, confirmClaimApproval, revalidateStartupAccess, requestAccountEmail } from "./access";
 import { files, openPrivateLibrary } from "../port/private";
 import { watchReadingPrompt } from "./readingPrompt";
 import { readingCalendar } from "../port/core";
@@ -116,6 +119,8 @@ const screens = {
   Library: Library,
   "Add Book": Add,
   "Series / Boxed Set": SetEditor,
+  "Boxed Set Details": BoxedSetDetails,
+  "Edit Boxed Set": SetEditor,
   "New Book": Editor,
   "Review Scanned Book":QuickScan,
   "My Goals": Goals,
@@ -260,7 +265,7 @@ const freeScreens = {
   Manage: FreeManage,
   "My Goals": FreeGoals,
 };
-export function Reader({ repo, account, plan, font, logout, recheck, feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery }) {
+export function Reader({ repo, account, plan, font, logout, recheck, feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery, startupPending=false, startupSnapshot }) {
   const limited = !!repo.mode,
     readOnly = repo.mode === "annual-read-only";
   const root = readOnly ? "Library" : "Home";
@@ -272,6 +277,9 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     seen = useRef(""),
     live = useRef(true),
     saving = useRef(false), scrollPositions=useRef({}), navSerial=useRef(0);
+  const queuedNavigation=useRef(null);
+  useEffect(()=>{if(startupSnapshot)refresh(startupSnapshot)},[startupSnapshot]);
+  useEffect(()=>{if(!startupPending&&queuedNavigation.current){const next=queuedNavigation.current;queuedNavigation.current=null;next()}},[startupPending]);
   const [profileColors, previewProfile] = useState(null);
   const [theme, preview] = useState(null),
     stage = limited
@@ -279,6 +287,15 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
         ? "language"
         : null
       : setupStage(data.settings);
+  useEffect(()=>{
+    if(!betaCandidate||stage||startupPending||!account)return;
+    let alive=true;
+    const active=()=>alive&&(AppState.currentState==="active"||(Platform.OS==="web"&&AppState.currentState!== "background"));
+    const record=()=>{if(active())void reportActivity(account,liveFiles,active)};
+    record();const sub=AppState.addEventListener("change",state=>{if(state==="active")record()});
+    const timer=setInterval(record,3600000);
+    return()=>{alive=false;sub.remove();clearInterval(timer)};
+  },[account,stage,startupPending]);
   // Retain one short-lived inventory across Save & Next, scoped to this reader.
   const grantsKey = JSON.stringify(data.connectionDrafts || {});
   const inventorySearch = React.useMemo(
@@ -356,6 +373,12 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     );
   }
   function open(name, params = {}) {
+    if(startupPending&&(!["Home","Library","Book Details","Boxed Set Details","Cover Photo","Signature Photo","My Goals","All Genres"].includes(name)||params.shared||params.snapshot||params.filters?.source)){
+      queuedNavigation.current=()=>openAfterCheck(name,params);return;
+    }
+    queuedNavigation.current=null;return openAfterCheck(name,params);
+  }
+  function openAfterCheck(name,params={}) {
     // Route older Collection Intelligence links into the unified Manage
     // hierarchy rather than resurrecting a second section selector.
     if(name==="Collection Intelligence"){
@@ -400,6 +423,10 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     nav((s) => {const next=afterSave(s,scan,added);return [...next.slice(0,-1),{...next.at(-1),navKey:++navSerial.current}]});
   }
   function selectTab(name){
+    if(startupPending&&["Add Book","Manage"].includes(name)){queuedNavigation.current=()=>selectTabAfterCheck(name);return;}
+    queuedNavigation.current=null;return selectTabAfterCheck(name);
+  }
+  function selectTabAfterCheck(name){
     let latest=-1;
     for(let i=stack.length-1;i>=0;i--)if(stack[i].tabRoot&&stack[i].name===name){latest=i;break;}
     const active=[...stack].reverse().find(r=>titles.includes(r.name))?.name;
@@ -427,14 +454,14 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     };
   }, []);
   useEffect(()=>{
-    if(!repo.refreshCloud)return;
+    if(!repo.refreshCloud||startupPending)return;
     const sub=AppState.addEventListener("change",async state=>{
       if(state!=="active"||saving.current||guard.current)return;
       try{const next=await repo.refreshCloud();if(next&&live.current)refresh(next)}catch(e){/* keep current snapshot; next save must pass its server revision */}
     });
     return ()=>sub.remove();
-  },[repo]);
-  const pendingCloudSave=repo.pendingSave?.();
+  },[repo,startupPending]);
+  const pendingCloudSave=startupPending?null:repo.pendingSave?.();
   const localScanPending=pendingCloudSave?.kind==="local-scan";
   const legacySource=repo.legacySource?.();
   const legacyItems=legacySource?recoveryRows(legacySource,data.books):null;
@@ -480,6 +507,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
   );
   useEffect(() => {
     if (
+      startupPending ||
       thought ||
       limited ||
       yearReview ||
@@ -507,9 +535,10 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     stage,
     busy,
     readingDays,
-    thought,
+    thought,startupPending,
   ]);
   async function save(change, scanId, operation) {
+    if(startupPending){Alert.alert("Reconnect To Save","Your library is available from this device. Please reconnect to confirm access before saving.");return false;}
     if (saving.current) return false;
     saving.current = true;
     wait(true);
@@ -535,7 +564,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
   return (
     <Context.Provider
       value={{
-        repo,
+        repo,startupPending,
         feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery,
         limited,
         readOnly,
@@ -695,7 +724,7 @@ function MainApp() {
         if(epoch!==generation||!betaCandidate||!account||isBetaOwner(account)||maintenanceOff||!auth.app)return;
         try{maintenanceOff=watchMaintenance(auth,status=>{
           if(epoch!==generation||auth.currentUser!==account||!status.enabled)return;
-          clear();pageReads.invalidate(account);set({account,status:"maintenance",maintenanceMessage:status.message});
+          clear();pageReads.invalidate(account);clearPreviewLease(liveFiles,account.uid).catch(()=>{});set({account,status:"maintenance",maintenanceMessage:status.message});
         },()=>{maintenanceOff=null;});}catch{}
       };
       if (!account) {
@@ -705,6 +734,102 @@ function MainApp() {
       }
       set({ loading: true });
       try {
+        // A returning verified identity can display only its locally stored
+        // personal library before contacting any service. A fresh server
+        // session is still required for mutations, connected data and admin.
+        if(betaCandidate&&attempt===0){
+          const lease=await readPreviewLease(liveFiles,account);
+          if(epoch!==generation||auth.currentUser!==account)return;
+          if(lease&&mobileMode(lease.plan)!=="locked"&&(Platform.OS!=="web"||lease.plan.canUseWeb===true)){
+            const cachedMode=mobileMode(lease.plan);
+            const controller=new AbortController();pendingImport=controller;
+            let activePlan=lease.plan,bookGrant=null,services=null,verified=false,synced=false,lastAccessCheck=0,repo,checking=null,validationTask=null,nextStartupRetry=0,retryDelay=60000;
+            const current=()=>epoch===generation&&auth.currentUser===account&&!controller.signal.aborted;
+            const guard=()=>{if(!current())throw Error("Account changed.");};
+            const allowed=id=>current()&&id===account.uid&&account.emailVerified===true&&mobileMode(activePlan)===cachedMode&&(verified||Date.now()<lease.until);
+            const lock=error=>{
+              if(!current())return;
+              clear();pageReads.invalidate(account);clearPreviewLease(liveFiles,account.uid).catch(()=>{});
+              set({account,status:error?.status||"unavailable",maintenanceMessage:error?.maintenanceMessage});
+            };
+            const validate=()=>{
+              guard();
+              if(validationTask)return validationTask;
+              validationTask=(async()=>{
+              // Share one live authorization/fence request across startup,
+              // foreground reconciliation, and any simultaneous save check.
+              const next=await revalidateStartupAccess(account,cachedMode==="premium");guard();
+              if(mobileMode(next)!==cachedMode||JSON.stringify(next.archive||null)!==JSON.stringify(lease.plan.archive||null)||(Platform.OS==="web"&&!next.canUseWeb)){
+                // Reopen in the newly verified mode; never show the old paid library.
+                clear();clearPreviewLease(liveFiles,account.uid).catch(()=>{});set({loading:true});retry(n=>n+1);
+                throw Error("Account plan changed.");
+              }
+              activePlan=next;verified=true;lastAccessCheck=Date.now();bookGrant=next.bookSync||null;
+              return next;
+              })().finally(()=>{validationTask=null});
+              return validationTask;
+            };
+            const checkAccess=async purpose=>{
+              guard();if(purpose==="startup"&&verified)return;
+              if(verified&&purpose!=="refresh"&&Date.now()-lastAccessCheck>=0&&Date.now()-lastAccessCheck<90000)return;
+              try{await validate();}catch(e){if(current()&&!isTransientStartup(e))lock(e);throw e;}
+            };
+            try{
+              repo=cachedMode!=="premium"?await openLimitedBeta(auth,lease.plan,()=>allowed(account.uid),liveFiles,null,true):await openLiveLibrary({auth,allowed,files:liveFiles,defaults:{ownershipGoal:1000,goals:{}},prepare:prepareYear,
+                cacheOnly:true,signal:controller.signal,checkAccess,getBookGrant:()=>bookGrant,
+                checkBookChanges:(...args)=>{if(!services)throw Error("Reconnect to confirm library access.");return services.loanDelivery.checkRemoved(...args)}});
+              guard();repo=await attachAppearance(repo,{files:liveFiles,uid:account.uid,prior:repo.snapshot().settings,changed:v=>{if(current())setDeviceTheme(v)}});
+              guard();if(cachedMode==="premium"?setupStage(repo.snapshot().settings):repo.snapshot().languageSetupPending)throw Error("Initial setup requires a verified connection.");
+            }catch(e){repo?.close();repo=null;controller.abort();pendingImport=null;if(epoch!==generation||auth.currentUser!==account)return;}
+            if(repo){
+              opened=repo;set({account,repo,plan:lease.plan,startupPending:true});
+              // No progress state or loading overlay on a valid cached startup.
+              // Keep the same Reader and repository when current cloud data arrives.
+              const refreshInBackground=()=>{
+                if(checking||!current()||synced&&Date.now()-lastAccessCheck<90000||Date.now()<nextStartupRetry)return checking;
+                checking=(async()=>{
+                  try{
+                    const plan=await validate();guard();
+                    if(!services)services=cachedMode==="premium"?liveServices(auth,account):{};
+                    if(!synced){
+                      const prior=await readLegacyDevice(account.uid,plan.archive,guard);
+                      const legacy=await preserveLegacyDevice(liveFiles,account.uid,prior,guard);
+                      guard();
+                      repo.legacySource=()=>current()?legacy:null;
+                      const archive=legacy.mode?.transfer?.archive||legacy.mode?.archive||null;
+                      const record=archive?legacy.priorArchive:legacy.free;
+                      if(cachedMode==="premium"&&plan.canUseWeb===true&&record?.books?.length&&(!archive||archive.plan==="monthly"&&record.localChanges?.length))repo.freeSource=async()=>{guard();return {archive,record,token:"legacy:"+account.uid+":"+JSON.stringify(archive)+":"+record.revision}};
+                      const snapshot=await repo.syncStartup(plan);guard();synced=true;
+                      set({account,repo,plan,...services,startupPending:false,startupSnapshot:snapshot});
+                    }else set(previous=>previous.repo===repo?{...previous,plan}:previous);
+                    await writePreviewLease(liveFiles,account,plan).catch(()=>{});
+                    nextStartupRetry=0;retryDelay=60000;
+                  }catch(e){
+                    if(!current())return;
+                    // Only actual transport/transient failures retain the
+                    // personal preview. Authorization and unexpected errors lock.
+                    if(!isTransientStartup(e))lock(e);
+                    else{nextStartupRetry=Date.now()+retryDelay;retryDelay=Math.min(retryDelay*2,900000);}
+                  }finally{checking=null}
+                })();
+                return checking;
+              };
+              if(AppState.currentState==="active"||Platform.OS==="web")startMaintenanceWatch();
+              appStateOff=AppState.addEventListener("change",state=>{
+                if(state==="active"){startMaintenanceWatch();if(!synced)nextStartupRetry=0;refreshInBackground();}
+                else{maintenanceOff?.();maintenanceOff=null;}
+              });
+              timer=setInterval(()=>{
+                if(!current())return;
+                if(mobileMode(activePlan)!==cachedMode||(!synced&&Date.now()>=lease.until)){lock(Error("Local preview expired."));return;}
+                // Only foreground access revalidation, not per-page polling.
+                if(AppState.currentState==="active"&&(synced?Date.now()-lastAccessCheck>=900000:Date.now()>=nextStartupRetry))refreshInBackground();
+              },15000);
+              refreshInBackground();
+              return;
+            }
+          }
+        }
         if (attempt > 0 && (!account.emailVerified||betaCandidate)) {
           if(!account.emailVerified)await deadline(() => reload(account));
           if (epoch !== generation || auth.currentUser !== account) return;
@@ -735,7 +860,7 @@ function MainApp() {
         const checkAccess=async(purpose)=>{
           migrationGuard();
           if(purpose!=="refresh"&&entitled(activePlan)&&Date.now()>=lastAccessCheck&&Date.now()-lastAccessCheck<90000){count("account.saveLeaseHits");return;}
-          const next=await access(account,true,purpose==="refresh");
+          const next=activePlan.sessionVerified===1?await revalidateStartupAccess(account,purpose==="refresh"):await access(account,true,purpose==="refresh");
           if(epoch!==generation||auth.currentUser!==account||!entitled(next))throw Error("Premium access ended. Reopen your library.");
           activePlan=next;lastAccessCheck=Date.now();if(purpose==="refresh")bookGrant=next.bookSync||null;
         };
@@ -821,6 +946,7 @@ function MainApp() {
         pendingImport = null;
         opened = repo;
         set({ account, repo, plan, ...services });
+        if(betaCandidate)writePreviewLease(liveFiles,account,plan).catch(()=>{});
         timer = setInterval(() => {
           if (mobileMode(activePlan) !== mode) {
             clear();
@@ -828,7 +954,8 @@ function MainApp() {
           }
         }, 15000);
       } catch (e) {
-        if (epoch === generation)
+        if (epoch === generation){
+          if(e?.accessDenied||e?.status&&e.status!=="unavailable")clearPreviewLease(liveFiles,account.uid).catch(()=>{});
           set({
             error: userError(e),
             status: e.status,
@@ -836,6 +963,7 @@ function MainApp() {
             recovery: e.recovery,
             account,
           });
+        }
       }
     });
     return () => {
@@ -843,7 +971,7 @@ function MainApp() {
       off();
     };
   }, [attempt]);
-  const logout = () => signOut(auth);
+  const logout = async () => {const account=auth.currentUser;set({loading:true});if(account)await clearPreviewLease(liveFiles,account.uid).catch(()=>{});return signOut(auth);};
   const t = colors(deviceTheme||{});
   if(!deviceTheme)return <SafeAreaProvider><SafeAreaView style={{...fill,backgroundColor:t.paper}}/></SafeAreaProvider>;
   return (
@@ -932,6 +1060,9 @@ function MainApp() {
 const claimService={
  ...betaEnrollmentService,
  observe:callback=>onAuthStateChanged(auth,callback),
+ currentUser:()=>auth.currentUser,
+ claim:confirmClaimApproval,
+ openApp:()=>globalThis.location?.assign("/"),
  async signIn(email,password){
   if(!betaCandidate||!(await signInAvailable("emailPassword")))throw Error("Sign-in unavailable.");
   await signInWithEmailAndPassword(auth,email,password);

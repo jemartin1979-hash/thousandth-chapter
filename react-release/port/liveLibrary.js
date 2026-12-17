@@ -2,6 +2,7 @@
 // server update-time preconditions, single atomic commit and durable uncertain-save journal.
 const {readCloudSnapshot,fields}=require("./review");
 const {deadline}=require("./deadline");
+const {cachedLibrary}=require("./startupCache");
 const {Buffer}=require("buffer");
 const clone=x=>JSON.parse(JSON.stringify(x));
 function canonical(x){return Array.isArray(x)?x.map(canonical):x&&typeof x==="object"?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x}
@@ -236,30 +237,35 @@ function mergeAffected(data,uid,affected,docs,defaults){
 }
 const localFields=data=>Object.fromEntries(Object.entries(data||{}).filter(([k])=>!["books","settings","years","alerts","revision","privateImport"].includes(k)));
 const locks=new Set();
-async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},prepare=()=>{},signal,read=readCloudSnapshot,commit=commitFirestore,checkAccess=async()=>{},checkBookChanges=async()=>{},readAffected=readAffectedDocuments,getBookGrant=()=>null,makeRevision}){
+async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},prepare=()=>{},signal,read=readCloudSnapshot,commit=commitFirestore,checkAccess=async()=>{},checkBookChanges=async()=>{},readAffected=readAffectedDocuments,getBookGrant=()=>null,makeRevision,cacheOnly=false}){
  const user=auth.currentUser,uid=user?.uid;
  rootFor(uid);
  if(user.isAnonymous||user.emailVerified!==true||!allowed(uid))throw Error("Verified Premium sign-in required.");
  const key="ttc-live-v1-"+uid;if(locks.has(key))throw Error("Library already open.");locks.add(key);
- let closed=false,busy=false,revision=1,state,docs,local={},pending=null,loadedAt=0,cursor=null,cache=null;
+ let closed=false,busy=false,revision=1,state,docs,local={},pending=null,loadedAt=0,cursor=null,cache=null,initializing=cacheOnly;
  function guard(){if(closed||auth.currentUser!==user||!allowed(uid)||signal?.aborted)throw Error("Library access ended.");}
  function close(){closed=true;if(!busy)locks.delete(key)}
  function snapshot(){guard();const next=clone({...state,...local,settings:{...defaults,...state.settings},revision});prepare(next);return next}
  function persist(localData,receipt){return files.write(key,JSON.stringify({uid,local:localData,pending:receipt}))}
  async function saveCache(){
-  if(!cursor)return;
-  const record={uid,cursor:{...cursor,count:state.books.length},documents:[...docs.values()]};
+  const record={schema:1,uid,count:state.books.length,cursor:cursor?{...cursor,count:state.books.length}:null,documents:[...docs.values()]};
   await files.write(key+"-snapshot",JSON.stringify(record));cache=record;
  }
  async function load(force=false){
   guard();const result=await read(user,guard,report,signal,{grant:getBookGrant(),cache:force||pending?null:cache});guard();state=clone(result.data);docs=new Map(result.documents);cursor=result.cursor||null;loadedAt=Date.now();bookMap(state.books);
-  if(cursor)await saveCache();else if(cache){await files.write(key+"-snapshot","");cache=null;}
+  await saveCache();
  }
  try{
   guard();const raw=await files.read(key);guard();
   if(raw!==null){const record=JSON.parse(raw);if(record.uid!==uid||!record.local||typeof record.local!=="object")throw Error("Invalid account-specific sync record.");local=localFields(record.local);pending=record.pending||null}
   try{const saved=await files.read(key+"-snapshot");if(saved)cache=JSON.parse(saved)}catch{}
-  await load(!!pending);
+  if(cacheOnly){
+   // Pending receipts need server reconciliation first; never infer that an
+   // unacknowledged write succeeded from the old local snapshot.
+   if(pending||!cache)throw Object.assign(Error("No safe startup snapshot."),{cacheMiss:true});
+   const result=cachedLibrary(uid,cache);
+   state=clone(result.data);docs=result.documents;cursor=result.cursor;bookMap(state.books);
+  }else await load(!!pending);
   if(pending){
    const root=rootFor(uid)+"/";
    function allowedPath(w){
@@ -273,14 +279,20 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
    if(!Array.isArray(pending.writes)||!pending.writes.length||pending.writes.length>400||bytes({writes:pending.writes})>8000000||pending.writes.some(w=>!allowedPath(w)))throw Error("Invalid pending save.");
    if(receiptState(pending.writes,docs)==="applied"){local=localFields(pending.local);await persist(local,null);pending=null}
   }
-  signal=undefined;
+  if(!cacheOnly)signal=undefined;
  }catch(e){close();throw e}
+ async function syncStartup(){
+  guard();if(!initializing)return snapshot();
+  if(busy)throw Error("Library synchronization is in progress.");
+  busy=true;try{await checkAccess("startup");guard();await load(false);guard();initializing=false;signal=undefined;revision++;return snapshot()}
+  finally{busy=false;if(closed)locks.delete(key)}
+ }
  async function refreshCloud(force=false){
-  guard();if(busy||pending||(!force&&Date.now()-loadedAt<300000))return null;
+  guard();if(initializing||busy||pending||(!force&&Date.now()-loadedAt<300000))return null;
   busy=true;try{await checkAccess("refresh");await load(force);revision++;return snapshot()}finally{busy=false;if(closed)locks.delete(key)}
  }
  async function edit(expected,change,scanId,operation){
-  guard();if(busy||expected!==revision)throw Error("Library changed. Reopen and try again.");
+  guard();if(initializing)throw Error("Reconnect to finish checking library access before saving.");if(busy||expected!==revision)throw Error("Library changed. Reopen and try again.");
   if(pending)throw Error("An earlier cloud save must be reviewed before saving again.");
   // Restore/import/reset need a server-compatible backup transaction and review.
   if(operation)throw Error("Bulk restore and recovery are not enabled in this release candidate. Your cloud library is unchanged.");
@@ -334,7 +346,7 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
  }
  function pendingSave(){return pending?{status:receiptState(pending.writes,docs),count:pending.writes.length}:null}
  async function resolvePending(choice){
-  guard();if(busy||!pending)throw Error("No pending save to review.");
+  guard();if(initializing||busy||!pending)throw Error("No pending save to review.");
   busy=true;try{
    await checkAccess("refresh");await load(true);const result=receiptState(pending.writes,docs);
    if(result==="applied"){local=localFields(pending.local);await persist(local,null);pending=null}
@@ -360,6 +372,6 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
    guard();onSaved(result);
   }}
  }
- return {snapshot,edit,readingSession,refreshCloud,resolvePending,pendingSave,close};
+ return {snapshot,edit,readingSession,refreshCloud,resolvePending,pendingSave,close,...(cacheOnly?{syncStartup}:null)};
 }
 module.exports={openLiveLibrary,planWrites,receiptState,applyReceipt,rootFor,commitFirestore,readAffectedDocuments,rebaseMaskedWrites};

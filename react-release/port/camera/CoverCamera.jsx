@@ -22,7 +22,8 @@ import { useResizePlugin } from "vision-camera-resize-plugin";
 import { useRunOnJS } from "react-native-worklets-core";
 import {CameraIcon,ZoomPresets,useCameraZoom,cameraRow} from "./Controls";
 import { useRecovery } from "./recovery";
-import { load, crop, saveCopy, removeTemp, prepareOnlinePhoto } from "./photo";
+import FreeformEditor from "./FreeformEditor";
+import { load, crop, freeformCrop, saveCopy, removeTemp, prepareOnlinePhoto } from "./photo";
 import { tracker, inspect, unpack } from "./guide";
 import {
   fullPhotoFrame,
@@ -288,6 +289,7 @@ export default function CoverCamera({
   const [flash, setFlash] = useState("off");
   const [preview, review] = useState(null);
   const [editingCrop, editCrop] = useState(detectEdges || startInCrop);
+  const [freeform,setFreeform]=useState(false),[polygon,setPolygon]=useState(guide);
   // Release only generated editor files. Never delete the caller's source.
   useEffect(()=>()=>{if(image?.uri && image.uri!==original.current) removeTemp(image.uri)},[image]);
   useEffect(()=>()=>{if(preview?.uri && preview.uri!==image?.uri && preview.uri!==original.current) removeTemp(preview.uri)},[preview,image]);
@@ -399,7 +401,7 @@ export default function CoverCamera({
     run(async () => {
       await new Promise((r) => setTimeout(r, 40));
       if (!mounted.current) return;
-      const result=await crop(image,points,shadow);
+      const result=freeform?await freeformCrop(image,points):await crop(image,points,shadow);
       if (mounted.current) review(result);
       else if(result.uri!==image.uri) removeTemp(result.uri);
     });
@@ -434,6 +436,8 @@ export default function CoverCamera({
         </>
       ) : image ? (
         <>
+          {detectEdges&&<View style={row}>{button(freeform?"Switch to Standard Crop":"Freeform Crop (Angled / Irregular)",()=>{if(!freeform)setPolygon(q.map(p=>({...p})));setFreeform(!freeform)})}</View>}
+          {freeform?<><FreeformEditor image={image} points={polygon} change={setPolygon} accent={accent} disabled={busy}/><View style={row}>{button("Reset Outline",()=>setPolygon(q.map(p=>({...p})) ))}{button("Preview Cutout",()=>apply(polygon))}</View></>:<>
           {text(image.detected ? "Edges found · Drag a corner or side to adjust" : detectEdges ? "Drag the corners or sides to frame the book" : "Drag the corners or sides to crop manually")}
           <Editor image={image} q={q} change={change} />
           <View style={row}>
@@ -460,6 +464,7 @@ export default function CoverCamera({
             {button("Use Full Photo", () => apply(fullPhotoFrame()))}
             {button("Use Crop", () => apply(q))}
           </View>
+          </>}
         </>
       ) : still ? (
         <>
@@ -508,6 +513,7 @@ export default function CoverCamera({
             set(null);
             reduce(false);
             editCrop(detectEdges || startInCrop);
+            setFreeform(false);
             toggle(false);
           })}
         {(image||still||source||!hasPermission||!device||recovery.phase==="failed"||recovery.phase==="waiting")&&button("Cancel", onClose)}

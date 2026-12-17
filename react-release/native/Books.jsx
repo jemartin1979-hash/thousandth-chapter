@@ -1,3 +1,4 @@
+import {setsForBook,setDetailRoute} from "./BoxedSetDetails";
 import {matchingBoxedSets} from "./boxSearch";
 import {isbnSearchStatus,SearchISBNStatus} from "../port/ISBNStatus";
 import {pillStyle,pillText} from "../port/actionStyle";
@@ -31,6 +32,7 @@ import { Rating } from "./Rating";
 import { Evidence } from "./Collection";
 import React, { useMemo, useState } from "react";
 import { View, Alert, FlatList, Pressable, Image, Text, TextInput, useWindowDimensions } from "react-native";
+import {DetailField,DetailValue} from "./DetailField";
 import { Picker } from "@react-native-picker/picker";
 import { DateSelection } from "./DateSelection";
 import {
@@ -65,7 +67,7 @@ export function Select({ title, options, value, set, all = "All", compact=false 
       accessibilityState={{expanded}} onPress={()=>{Keyboard?.dismiss?.();toggle(true)}}
       style={{...row,minHeight:34,borderRadius:8,paddingHorizontal:8,paddingVertical:4,
         borderWidth:1,borderColor:t.border,backgroundColor:t.line}}>
-      <Label style={{flex:1,fontSize:14}}>{choices.find(x=>x.id===(value||""))?.name||value||all}</Label>
+      <DetailValue value={choices.find(x=>x.id===(value||""))?.name||value||all} fontSize={14} grow/>
       <Label bold>⌄</Label>
     </Pressable>
     {expanded&&<PopupChoice label={title} options={choices} value={value} choose={set} close={()=>toggle(false)}/>}
@@ -141,7 +143,7 @@ export function Library() {
   const {width,fontScale}=useWindowDimensions();
   const shortcutLayout=libraryShortcutLayout(width,fontScale);
   const {
-      limited,
+      limited,startupPending,
       data,
       account,
       route,
@@ -175,7 +177,7 @@ export function Library() {
     } else if (item.inScope) update({ search: item.label });
     else update({ search: item.label, source: item.source }, true);
   }
-  const connected = !limited && !!f.source;
+  const connected = !startupPending && !limited && !!f.source;
   const inventory = useInventory(inventorySearch, data, connected);
   const pageScroll=usePageScroll(scrollPositions,pageScrollKey(route),{
     list:true,initial:route.offset??0,ready:!connected||!!inventory.rows.length});
@@ -196,6 +198,7 @@ export function Library() {
     pageScroll.reset();
   }
   const update = (patch, replace = false) => {
+    if(startupPending&&patch?.source)return;
     const next = patch ? { ...(replace ? {} : f), ...patch } : {};
     change(next);
     jump(1);
@@ -247,7 +250,7 @@ export function Library() {
     const ids=new Set(result.filter(b=>!b.sourceId).map(b=>b.id));
     return matchingBoxedSets(settings,f.search).filter(set=>!filtered||set.members.some(m=>ids.has(m?.bookId)));
   },[limited,f,result,settings]);
-  function openBox(set){closeSuggestions();Keyboard?.dismiss?.();remember({offset:offset.current,page:p.page});open("Series / Boxed Set",{id:set.id});}
+  function openBox(set){closeSuggestions();Keyboard?.dismiss?.();remember({offset:offset.current,page:p.page});open(setDetailRoute(set),{id:set.id});}
   function matches(book, by) {
     remember({ offset: offset.current, page: p.page });
     open("Library", {
@@ -424,7 +427,7 @@ export function Library() {
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={limited?"Browse":"Filters"} onPress={()=>{closeSuggestions();expand(true)}} style={{width:42,height:40,borderRadius:10,backgroundColor:active.length?t.line:t.card,borderWidth:1,borderColor:t.border,alignItems:"center",justifyContent:"center"}}>{icon("filter")}</Pressable>
       </View>
-      {typing && f.search?.trim().length >= 2 && (
+      {!startupPending && typing && f.search?.trim().length >= 2 && (
         <LibrarySuggest
           text={f.search}
           account={account}
@@ -437,7 +440,7 @@ export function Library() {
         />
       )}
       <View style={{...row,gap:5,paddingVertical:4}}>
-        {!limited&&quick("Library Source","source")}{quick("Collection","mode")}{quick("Sort","sort")}
+        {!limited&&!startupPending&&quick("Library Source","source")}{quick("Collection","mode")}{quick("Sort","sort")}
       </View>
       {!!active.length&&<View style={{...wrap,gap:4,paddingBottom:3}}>{active.map(([k,l,v,all])=><Pressable accessibilityLabel={"Remove "+l+" filter"} onPress={()=>update({[k]:""})} key={k} style={{backgroundColor:t.line,borderRadius:10,paddingVertical:4,paddingHorizontal:7}}><Label style={{fontSize:12}}>{selected(optionsFor(k,v,all),f[k])} ×</Label></Pressable>)}</View>}
       {!!f.origin&&<Label bold>{origin?f.by==="author"?"By "+origin.author:"Matches for "+origin.title:inventory.message||"This match is no longer available."}</Label>}
@@ -445,7 +448,7 @@ export function Library() {
       {connected&&!!inventory.message&&<Label>{inventory.message}</Label>}
       {!!choice&&<PopupChoice label={choice==="source"?"Library Source":choice==="mode"?"Collection":"Sort"} options={choice==="source"?sourceOptions:choice==="mode"?modeOptions:sortOptions} value={choice==="source"?f.source:choice==="mode"?f.mode==="all"?"":f.mode:f.sort==="title"?"":f.sort} choose={v=>choice==="source"?switchSource(v):update({[choice]:v})} close={()=>choose("")}/>}
       {filters&&<Popup title={limited?"Browse Library":"Advanced Search"} close={()=>expand(false)} top>
-        {!limited&&<Select title="Library Source" value={f.source} all="My Library" options={sources} set={switchSource}/>}
+        {!limited&&!startupPending&&<Select title="Library Source" value={f.source} all="My Library" options={sources} set={switchSource}/>}
         {visibleFields.map(([k,l,v,all])=><Select key={k} title={l} all={all} value={k==="mode"&&f[k]==="all"||k==="sort"&&f[k]==="title"?"":f[k]} options={v||values(k)} set={x=>update({[k]:x})}/>)}
         <View style={{...row,justifyContent:"space-between"}}><Button small tone="soft" onPress={()=>update(null)}>Clear Filters</Button><Button tone="save" onPress={()=>expand(false)}>{p.total===1?"Show 1 Book":"Show "+p.total+" Books"}</Button></View>
       </Popup>}
@@ -559,14 +562,6 @@ const numeric = [
   "marketValue",
   "retailValue",
 ];
-function DetailField({title,children,wide=false}) {
-  const {t}=useApp();
-  return <View style={{borderTopWidth:1,borderTopColor:t.line,paddingTop:4,
-      ...(wide?{gap:2}:{flexDirection:"row",alignItems:"flex-start",gap:8})}}>
-    <Label bold style={{fontSize:13,...(!wide?{width:"40%"}:{})}}>{title}</Label>
-    <View style={wide?undefined:{flex:1,minWidth:0,alignItems:"flex-end"}}>{children}</View>
-  </View>;
-}
 function EditorToggle({title,on,set}) {
   return <View style={{...row,gap:4,justifyContent:"space-between"}}>
     <Label style={{flex:1,fontSize:13}}>{title}</Label>
@@ -574,7 +569,7 @@ function EditorToggle({title,on,set}) {
   </View>;
 }
 export function Details() {
-  const { route, open, data, limited, readOnly, t } = useApp(),
+  const { route, open, data, limited, readOnly, t,startupPending } = useApp(),
     b = route.snapshot || data.books.find((x) => x.id === route.id);
   const {back}=useApp();
   const closeShared=React.useRef(back);
@@ -590,11 +585,7 @@ export function Details() {
   const personal = !limited && !readOnly && !route.snapshot;
   const type = personal && editionType(b);
   const link = type && R.editionAddress(b.editionUrl);
-  const sets = personal
-    ? R.seriesState(data.settings).filter((s) =>
-        s.members.some((m) => m?.bookId === b.id),
-      )
-    : [];
+  const sets = personal ? setsForBook(data.settings,b) : [];
   const rating = quarterRating(b.rating);
   const audio = media(b) === "audio";
   return (
@@ -668,7 +659,7 @@ export function Details() {
             return null;
           if (k === "isbn" && R.isbnNotIssued(b))
             return (
-              <DetailField key={k} title="ISBN"><Label style={{fontSize:13}}>No ISBN Issued</Label></DetailField>
+              <DetailField key={k} title="ISBN"><DetailValue value="No ISBN Issued"/></DetailField>
             );
           if (
             [
@@ -710,9 +701,9 @@ export function Details() {
                 })
               : "Not Available";
           return v != null && v !== "" ? (
-            <DetailField key={k} title={l} wide={k !== "genre" && (["isbn","asin"].includes(k) || String(v).length>30 || ["notes","quotes","signatureNotes","valuationNotes"].includes(k))}>
-              {k === "isbn" ? <ISBNLine compact value={v}/> : k === "asin" ? <ASINLine compact value={v}/> : (
-                <Label style={{fontSize:13,...(k === "genre" ? {textAlign:"right",maxWidth:"100%"} : {})}}>{k === "published" ? publicationDateLabel(v) : String(v)}</Label>
+            <DetailField key={k} title={l} identifier={["isbn","asin"].includes(k)} wide={["notes","quotes","signatureNotes","valuationNotes"].includes(k)}>
+              {k === "isbn" ? <ISBNLine compact detail value={v}/> : k === "asin" ? <ASINLine compact detail value={v}/> : (
+                <DetailValue wide={["notes","quotes","signatureNotes","valuationNotes"].includes(k)} value={k === "published" ? publicationDateLabel(v) : String(v)}/>
               )}
             </DetailField>
           ) : null;
@@ -724,14 +715,14 @@ export function Details() {
             </Label>
             <Button compact
               tone="soft"
-              onPress={() => open("Series / Boxed Set", { id: s.id })}
+              onPress={() => open(setDetailRoute(s), { id: s.id })}
             >
               {s.name}
             </Button>
           </View>
         ))}
       </Card>
-      {personal && <MatchSummary book={b} />}
+      {personal && !startupPending && <MatchSummary book={b} />}
       {route.shared?(b.sharedLastRead?<Label>Last read · {b.sharedLastRead}</Label>:null):<Card compact gap={5} title={limited ? "Reading Dates" : "Reading History"}>
         {!b.readings?.length && <Label style={{fontSize:13}}>No reading dates recorded.</Label>}
         {(limited ? (b.readings || []).slice(-1) : b.readings || []).map(
@@ -1139,7 +1130,7 @@ export function Editor({checklistEntry}={}) {
             <Label bold style={{fontSize:13,marginBottom:2}}>Collections</Label>
             <View style={{ ...row, borderWidth: 1, borderColor: t.border,
               minHeight: 34, borderRadius: 8, paddingHorizontal: 8,backgroundColor:t.line }}>
-              <Label style={{flex: 1,fontSize:13}}>{selection}</Label>
+              <DetailValue value={selection} grow/>
               <Label>{collectionsOpen ? "▲" : "▼"}</Label>
             </View>
           </Pressable>

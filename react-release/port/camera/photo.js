@@ -1,3 +1,5 @@
+import { Platform } from "react-native";
+import {cutout,png,fits,MAX_DATA_URL} from "./freeform";
 import { ImageManipulator, manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import { File, Paths } from "expo-file-system";
 import jpeg from "jpeg-js";
@@ -118,7 +120,27 @@ export async function crop(image,q,shadow) {
   const result=rectifyCover(decode(image),q,shadow,1440);
   return {uri:encoded(result,92),width:result.width,height:result.height};
 }
+// Encode a transparent cutout at the normal saved-cover size when possible.
+// Use the platform PNG encoder for lossless compression; a bounded stored PNG
+// remains a portable fallback and never risks an oversized Firestore document.
+export async function freeformCrop(image,points) {
+  const raw=decode(image),result=cutout(raw,points,800),bytes=png(result);
+  const dataUrl=b=>"data:image/png;base64,"+fromByteArray(b);
+  let input,output;
+  try {
+    if(Platform.OS==="web") input=dataUrl(bytes);
+    else {const file=new File(Paths.cache,"ttc-cutout-"+Date.now()+"-"+Math.random().toString(36).slice(2)+".png");input=file.uri;file.create();file.write(bytes);}
+    output=await manipulateAsync(input,[],{format:SaveFormat.PNG,base64:true});
+    const uri=output.base64&&"data:image/png;base64,"+output.base64;
+    if(uri&&uri.length<=MAX_DATA_URL)return {uri,width:result.width,height:result.height,freeform:true};
+  }catch{}finally{removeTemp(input);if(output?.uri!==input)removeTemp(output?.uri)}
+  let fallback=result,encoded=bytes;
+  for(let max=600;!fits(encoded)&&max>=200;max-=50){fallback=cutout(raw,points,max);encoded=png(fallback)}
+  if(!fits(encoded))throw Error("The cutout is too large to save.");
+  return {uri:dataUrl(encoded),width:fallback.width,height:fallback.height,freeform:true};
+}
 export async function saveCopy(preview) {
+  if(preview.freeform){if(!/^data:image\/png;base64,/.test(preview.uri)||preview.uri.length>MAX_DATA_URL)throw Error("Invalid transparent photo");return preview.uri;}
   const axis=preview.width>preview.height?"width":"height";
   const actions=preview[axis]>800?[{resize:{[axis]:800}}]:[];
   let output;

@@ -9,22 +9,24 @@ const request={auth,data:{purpose:'view',plan:'monthly',endedAtMs:100}};
 const reject=(code,message)=>{throw Object.assign(Error(message),{code})};
 
 test('only approved verified owners of the current expired production plan reach retained books',async()=>{
- let approved=true,plan=paid;
+ let approved=true,deleting=false,plan=paid,entitlementReads=0;
  const db={
   runTransaction:async(cb,options)=>{
    assert.equal(options.readOnly,true);
-   return cb({get:async path=>{assert.equal(path,'approvedUsers/owner');return {data:()=>({enabled:approved})}}});
+   return cb({get:async path=>{assert.equal(path,'approvedUsers/owner');return {data:()=>({enabled:approved,deleting})}}});
   },
   doc:x=>x,collection:path=>{assert.equal(path,'users/owner/books');return {select(){throw Error('read attempted')}}}
  };
  const page=expiredLibrary({db,reject,readAccess:async(uid,tx)=>{
-  assert.equal(uid,'owner');assert.ok(tx);return resolveSubscriptionAccess(plan,100);
+  entitlementReads++;assert.equal(uid,'owner');assert.ok(tx);return resolveSubscriptionAccess(plan,100);
  }});
  for(const bad of [undefined,{uid:'owner',token:{email_verified:false}}])
   await assert.rejects(page({...request,auth:bad}),{code:'permission-denied'});
  for(const overrides of [{uid:'another'},{cursor:'x/y'},{purpose:'backup'},{cursor:''},{endedAtMs:null}])
   await assert.rejects(page({auth,data:{...request.data,...overrides}}),{code:'invalid-argument'});
  approved=false;await assert.rejects(page(request),{code:'permission-denied'});approved=true;
+ deleting=true;await assert.rejects(page(request),{code:'permission-denied'});deleting=false;
+ assert.equal(entitlementReads,0,'denied approval never reads entitlement or retained books');
  for(const grant of [null,{...paid,plan:'annual'},{...paid,environment:'sandbox'},{...paid,revoked:true},
     {...paid,plan:'lifetime'},{...paid,paidThroughMs:99},{...paid,paidThroughMs:101}]){
   plan=grant;

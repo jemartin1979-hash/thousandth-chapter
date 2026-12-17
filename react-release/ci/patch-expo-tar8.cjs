@@ -32,12 +32,14 @@ const newCode = `    const input = (async function* () {
         filter,
         onEntry: (0, _createFileTransform.createEntryResolver)(name),
         strip: strip ?? 1
-    }, fileList));`;
+    }, fileList);`;
 const source = fs.readFileSync(file, 'utf8');
 if (source.split(newCode).length === 2 && !source.includes(oldCode)) {
   console.log('Expo tar v8 compatibility patch already applied.');
 } else if (source.split(oldCode).length === 2 && !source.includes(newCode)) {
-  fs.writeFileSync(file, source.replace(oldCode, newCode));
+  const patched = source.replace(oldCode, newCode);
+  new (require('node:vm').Script)(patched, { filename: file });
+  fs.writeFileSync(file, patched);
   console.log('Applied pinned Expo tar v8 compatibility patch.');
 } else {
   throw new Error('Expo tar extraction implementation changed; refusing to patch blindly.');

@@ -2365,7 +2365,7 @@ async function test() {
     await tap("‹ Back");
     assert.deepEqual(calls,["list","view"]);
     await tap("The Last Page");
-    assert(button("1 Library Match"));
+    assert(button("Connected Library Match")&&button("55%")&&button("Verification Required")); // The same ISBN with conflicting title/author is no longer an exact match.
     await tap("Manage Matching Books");
     assert(button("North Library")&&button("Link Book"));
     await tap("Link Book");
@@ -2416,10 +2416,10 @@ async function test() {
       const genre=button(book.genres.join(", "));
       assert(genre,"Book Details displays the selected genres");
       assert.equal(Object.assign({},...[genre.props.style].flat()).textAlign,"right");
-      assert.equal(Object.assign({},...[genre.props.style].flat()).maxWidth,"100%");
+      assert.equal(genre.props.testID,"detail-value");
       let valueColumn=genre.parent;
-      while(valueColumn && valueColumn.props.style?.alignItems!=="flex-end")valueColumn=valueColumn.parent;
-      assert(valueColumn,"Genre uses the right-aligned value column");
+      while(valueColumn && valueColumn.props.style?.alignItems!=="stretch")valueColumn=valueColumn.parent;
+      assert(valueColumn && valueColumn.props.style.flex===1 && valueColumn.props.style.minWidth===0,"Genre uses the measured right-aligned value column");
       assert.equal(valueColumn.parent.props.style.flexDirection,"row","Genre remains beside its label even when long");
       const partial=ui.root.findByProps({testID:"rating-portion"});
       assert.equal(partial.props.style.width,44*0.75);
@@ -2434,7 +2434,7 @@ async function test() {
     await tap("Reading Order");
     assert.deepEqual(visits.pop(),["Series / Boxed Set",{id:"series"}]);
     await tap("Shelf Box");
-    assert.deepEqual(visits.pop(),["Series / Boxed Set",{id:"box"}]);
+    assert.deepEqual(visits.pop(),["Boxed Set Details",{id:"box"}]); // Read-only viewer, not editor.
   pinned("Edit", "Add Audiobook Link");
     await tap("Add Audiobook Link");
     const field="Paste the HTTPS share link for this edition";

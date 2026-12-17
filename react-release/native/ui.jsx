@@ -168,13 +168,14 @@ export function Button({children,onPress,disabled,tone,small,compact,accessibili
     <Text numberOfLines={tight?1:undefined} adjustsFontSizeToFit={tight} minimumFontScale={tight?.9:undefined} style={pillText(t,tone)}>{children}</Text>
   </Pressable>;
 }
-export function Card({ title, children, gap=9, compact=false }) {
+export function Card({ title, children, gap=9, compact=false, paddingVertical }) {
   const { t } = useApp();
   return (
     <View
       style={{
         borderRadius: compact?10:14,
         padding: compact?9:12,
+        ...(paddingVertical!==undefined?{paddingVertical}:null),
         gap,
         backgroundColor: t.card,
         borderColor: t.line,

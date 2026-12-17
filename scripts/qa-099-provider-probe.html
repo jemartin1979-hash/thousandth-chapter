@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TTC 099 QA Authentication Test</title>
+<style>body{font:16px system-ui,sans-serif;margin:0;background:#f5f3f8;color:#242036}main{max-width:680px;margin:32px auto;padding:24px;background:white;border-radius:14px}button,input,select{font:inherit;margin:6px 0;padding:10px;border:1px solid #b8b0c7;border-radius:8px}button{background:#463361;color:white;cursor:pointer}button:disabled{opacity:.5}input,select{display:block;width:100%;box-sizing:border-box}h1{font-size:26px}h2{font-size:18px;border-top:1px solid #ddd;padding-top:20px}small{color:#625c6e}#status{white-space:pre-wrap;background:#efedf4;padding:12px;border-radius:8px;min-height:32px}.notice{padding:12px;background:#fff2d9;border-radius:8px}</style></head>
+<body><main><h1>TTC Build 099 — isolated authentication test</h1><p class="notice">QA project only: <strong>thousandth-chapter</strong>. Do not enter the password of your Google, Apple, or live TTC account in this page. Use a separately created temporary QA password only.</p>
+<label>Provider<select id="provider"><option value="google.com">Google</option><option value="apple.com">Apple (requires separate QA configuration)</option></select></label>
+<h2>1. New account admission</h2><small>Choose an actual provider account that does not already exist in this QA Firebase project. Approval to sign into the provider is required. It must receive the TTC admission error, not a generic OAuth configuration error.</small><br><button id="deny" disabled>Test new provider registration</button>
+<h2>2. Existing linked account</h2><small>After the denied attempt, an authorized QA operator creates a temporary QA password identity using the selected provider's email. Use only that QA-only password below.</small>
+<label>QA fixture email<input id="email" type="email" autocomplete="off"></label><label>QA-only password<input id="password" type="password" autocomplete="new-password"></label>
+<button id="fixture" disabled>Sign into fixture</button> <button id="link" disabled>Link selected provider</button> <button id="existing" disabled>Sign out and test linked sign-in</button>
+<h2>Results</h2><div id="status" role="status" aria-live="polite">Loading QA-only Firebase SDK…</div><button id="logout" disabled>Sign out of QA</button>
+<p><small>Results contain status only. No passwords, tokens, email addresses, or user identifiers are recorded by this page. The QA operator cleans up test identities after verification.</small></p></main>
+<script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
+import {getAuth,setPersistence,inMemoryPersistence,GoogleAuthProvider,OAuthProvider,signInWithPopup,signInWithEmailAndPassword,linkWithPopup,signOut,getAdditionalUserInfo} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
+const config=__TTC_QA_CLIENT_CONFIG__;
+if(config.projectId!=='thousandth-chapter'||config.authDomain!=='thousandth-chapter.firebaseapp.com')throw Error('QA project guard failed');
+const auth=getAuth(initializeApp(config));
+await setPersistence(auth,inMemoryPersistence);
+const el=id=>document.getElementById(id);
+const ids=['deny','fixture','link','existing','logout'];
+let fixtureUid=null,linkedProvider=null;
+const log=msg=>{el('status').textContent=el('status').textContent+'\n'+msg};
+function provider(){
+ const p=el('provider').value;
+ return p==='google.com'?new GoogleAuthProvider():new OAuthProvider('apple.com');
+}
+function errorCode(e){return /^auth\/[a-z-]{2,50}$/.test(e?.code||'')?e.code:'unknown'}
+function exactDenial(e){
+ return typeof e?.message==='string'&&e.message.includes('Account creation is restricted during the TTC beta. Contact TTC support.');
+}
+function bind(id,fn){el(id).onclick=async()=>{ids.forEach(i=>el(i).disabled=true);try{await fn()}catch(e){log('FAIL: '+errorCode(e)+'; no raw provider error logged.')}finally{ids.forEach(i=>el(i).disabled=false)}}}
+bind('deny',async()=>{
+ await signOut(auth);
+ const p=el('provider').value;
+ try{const r=await signInWithPopup(auth,provider());log('FAIL: '+p+' unexpectedly signed in; '+(getAdditionalUserInfo(r)?.isNewUser===true?'new identity created':'existing identity, use an unused test account'));await signOut(auth)}
+ catch(e){log(exactDenial(e)?'PASS: '+p+' new account rejected by TTC admission hook.':'NOT PASSED: '+p+' '+errorCode(e)+' (not the exact TTC admission denial)');}
+});
+bind('fixture',async()=>{
+ const email=el('email').value.trim(),password=el('password').value;
+ el('password').value='';
+ if(!email||!password){log('Enter the temporary QA fixture email and password.');return}
+ await signOut(auth);const r=await signInWithEmailAndPassword(auth,email,password);
+ fixtureUid=r.user.uid;linkedProvider=null;
+ log('PASS: temporary QA password fixture signed in.');
+});
+bind('link',async()=>{
+ if(!auth.currentUser||auth.currentUser.uid!==fixtureUid){log('Sign into the temporary QA fixture first.');return}
+ const p=el('provider').value;
+ const r=await linkWithPopup(auth.currentUser,provider());
+ if(r.user.uid!==fixtureUid||!r.user.providerData.some(d=>d.providerId===p)){log('FAIL: link identity not confirmed.');return}
+ linkedProvider=p;log('PASS: '+p+' linked to the same QA fixture identity.');
+});
+bind('existing',async()=>{
+ const p=el('provider').value;
+ if(!fixtureUid||linkedProvider!==p){log('Link this provider to the fixture first.');return}
+ await signOut(auth);const r=await signInWithPopup(auth,provider());
+ if(r.user.uid===fixtureUid&&getAdditionalUserInfo(r)?.isNewUser!==true)log('PASS: existing linked '+p+' sign-in returned the same QA identity.');
+ else log('FAIL: linked sign-in did not return the original fixture identity.');
+ await signOut(auth);
+});
+bind('logout',async()=>{await signOut(auth);el('password').value='';el('email').value='';log('Signed out of QA.')});
+el('status').textContent='Ready — QA only. Select a provider and run test 1.';
+ids.forEach(i=>el(i).disabled=false);
+</script></body></html>

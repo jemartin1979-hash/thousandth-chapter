@@ -96,7 +96,7 @@ jobs:
           GCLOUD_PROJECT: thousandth-chapter
           GOOGLE_CLOUD_PROJECT: thousandth-chapter
         run: node "$QA_STAGE/functions/smoke-qa-099-auth.cjs" preflight
-      - name: Deploy the single QA-only auth codebase (never production)
+      - name: Deploy the single QA-only auth function (never production)
         env:
           QA_STAGE: ${{ runner.temp }}/ttc-qa-099
           GCLOUD_PROJECT: thousandth-chapter
@@ -104,8 +104,42 @@ jobs:
         run: |
           set -euo pipefail
           test "$(gcloud projects describe thousandth-chapter --format='value(projectNumber)')" = 117940933133
-          cd "$QA_STAGE"
-          npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter --config firebase.json --only functions:qa-auth-099
+          # Firebase's CLI checks actAs on the old App Engine default SA even
+          # though our explicit runtime is isolated. Use the supported Cloud
+          # Functions API route with the same SDK handler and dedicated runtime.
+          existing=$(gcloud functions list --gen2 --regions=us-central1 --project=thousandth-chapter --filter='name:beforeBetaAuthAccountCreated' --format='value(name,labels.ttc-qa-release)')
+          if [[ -n "$existing" && "$existing" != *
+      - name: Real QA password signup, denial, existing sign-in and cleanup
+        env:
+          QA_STAGE: ${{ runner.temp }}/ttc-qa-099
+          GCLOUD_PROJECT: thousandth-chapter
+          GOOGLE_CLOUD_PROJECT: thousandth-chapter
+        run: node "$QA_STAGE/functions/smoke-qa-099-auth.cjs" smoke
+      - name: State remaining gate clearly
+        if: success()
+        run: echo "Password gate passed in QA only. Real Google and Apple creation-denial and existing-linked sign-in tests remain required; no production release is authorized by this workflow."
+\t099' ]]; then
+            echo "Unknown same-name QA function; refusing to replace."
+            exit 1
+          fi
+          cat > "$QA_STAGE/functions/.gcloudignore" <<'IGNORE'
+          .gcloudignore
+          node_modules/
+          smoke-qa-099-auth.cjs
+          IGNORE
+          gcloud functions deploy beforeBetaAuthAccountCreated --gen2 \
+            --project=thousandth-chapter --region=us-central1 --runtime=nodejs22 \
+            --source="$QA_STAGE/functions" --entry-point=beforeBetaAuthAccountCreated \
+            --trigger-http --allow-unauthenticated \
+            --service-account=ttc-qa-099-runtime@thousandth-chapter.iam.gserviceaccount.com \
+            --max-instances=1 --timeout=60s --set-env-vars=GCLOUD_PROJECT=thousandth-chapter \
+            --update-labels=ttc-qa-release=099 --quiet
+      - name: Register exact QA creation-only hook and reject unsigned request
+        env:
+          QA_STAGE: ${{ runner.temp }}/ttc-qa-099
+          GCLOUD_PROJECT: thousandth-chapter
+          GOOGLE_CLOUD_PROJECT: thousandth-chapter
+        run: node "$QA_STAGE/functions/smoke-qa-099-auth.cjs" register
       - name: Real QA password signup, denial, existing sign-in and cleanup
         env:
           QA_STAGE: ${{ runner.temp }}/ttc-qa-099

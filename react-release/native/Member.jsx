@@ -13,6 +13,7 @@ export function Member({
   books,
   members,
   accept,
+  openBook,
   cancel,
   remove,
   original,
@@ -49,7 +50,9 @@ export function Member({
   }
   function chooseResult(book,source){
     const isbn=normISBN(book.isbn);
-    set(old=>normISBN(old.isbn||"")!==isbn?old:{...old,title:book.title,author:book.author||"",isbn,bookId:undefined});
+    const found={...m,title:book.title,author:book.author||"",isbn,bookId:undefined};
+    set(old=>normISBN(old.isbn||"")!==isbn?old:{...old,...found});
+    if(source!=="library"&&openBook){openBook(found,book);return;}
     setResults([]);
     setMessage(source==="library"?"Found in your library. Choose the matching copy below.":source==="catalog"?"Found in the TTC Catalog.":"Found in online book databases.");
   }
@@ -114,9 +117,9 @@ export function Member({
             <Button
               disabled={looking||!m.title?.trim()}
               tone="save"
-              onPress={() => accept(m)}
+              onPress={() => b||original||!openBook?accept(m):openBook(m)}
             >
-              Apply
+              {b||original||!openBook?"Apply":"Add Book to Library"}
             </Button>
             <Button tone="soft" onPress={cancel}>
               Cancel
@@ -191,6 +194,7 @@ export function Member({
           </>
         )}
         {!!error && <Label>{error}</Label>}
+        {!original&&!b&&openBook&&!!m.title?.trim()&&!looking&&<Button tone="soft" onPress={()=>accept(m)}>Add Missing Title Only</Button>}
         {confirm === "owned" ? (
           <>
             <Choices options={copyFormats} value={format} set={choose} />

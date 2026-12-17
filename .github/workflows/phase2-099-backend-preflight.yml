@@ -1,0 +1,56 @@
+name: Phase 2 backend regression and isolated rules verification
+on:
+  push:
+    branches: [security-phase2-099-integration]
+permissions:
+  contents: read
+jobs:
+  backend-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix functions --ignore-scripts --no-audit
+      - run: npm install --prefix functions-push --ignore-scripts --no-audit
+      - run: npm run test --prefix functions
+      - run: node scripts/test-beta.cjs
+      - run: node --test scripts/test-beta-auth-admission.cjs
+      - run: node scripts/test-beta-admin-details.cjs
+      - run: node scripts/test-private-book-matching.cjs
+      - name: Verify SDK creation-only hook manifest without contacting Firebase
+        env:
+          GCLOUD_PROJECT: demo-ttc-auth-review
+        run: |
+          node --check functions-push/index.js
+          node <<'JS'
+          const fn=require('./functions-push').beforeBetaAuthAccountCreated;
+          if(!fn || typeof fn !== 'function') throw Error('Missing hook export');
+          const manifest=fn.__endpoint;
+          if(!manifest || !manifest.blockingTrigger || !['beforeCreate','providers/cloud.auth/eventTypes/user.beforeCreate'].includes(manifest.blockingTrigger.eventType)) throw Error('Creation-only Auth trigger not recognized');
+          console.log('Validated Auth beforeCreate manifest; no cloud operations performed');
+          JS
+  firestore-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install isolated emulator test dependencies
+        run: npm install --no-save --ignore-scripts --no-audit firebase-tools@14.27.0 @firebase/rules-unit-testing@4.0.1
+      - name: Run security rules against demo project only
+        run: |
+          printf '%s\n' '{"firestore":{"rules":"firestore.subscriptions.rules"},"emulators":{"firestore":{"port":8080},"ui":{"enabled":false}}}' > firebase.phase2-emulator.json
+          npx --no-install firebase emulators:exec --project demo-ttc-subscriptions --config firebase.phase2-emulator.json --only firestore 'node scripts/test-subscription-firestore-rules.cjs'

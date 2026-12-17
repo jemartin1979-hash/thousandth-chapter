@@ -1,0 +1,35 @@
+name: Phase 1 read-only App Check baseline
+on:
+  push:
+    branches: [security-phase1-097]
+    paths: ['.github/workflows/phase1-appcheck-monitor.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  baseline:
+    if: github.ref == 'refs/heads/security-phase1-097'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm existing workload identity configuration
+        env:
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: test "$WIF_PROVIDER" = "projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github"
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Aggregate callable App Check statuses without logging individual requests
+        shell: bash
+        run: |
+          set -euo pipefail
+          gcloud logging read 'labels.firebase-log-type="callable-request-verification"' --project=thousandth-chapter-dev --freshness=24h --limit=10000 --format='json(jsonPayload.verifications.app,jsonPayload.verifications.appCheck)' |
+            python3 -c 'import sys,json,collections; rows=json.load(sys.stdin); counts=collections.Counter((r.get("jsonPayload",{}).get("verifications",{}).get("app") or r.get("jsonPayload",{}).get("verifications",{}).get("appCheck") or "UNKNOWN") for r in rows); print("Sample count:",len(rows)); print({k:counts[k] for k in ("VALID","INVALID","MISSING","UNKNOWN")}); print("No enforcement or IAM changes made. Sample capped at 10,000.")'

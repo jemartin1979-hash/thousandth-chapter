@@ -3820,6 +3820,7 @@ async function test() {
   );
   await tap("Add Series / Boxed Set");
   await tap("Boxed Set");await enter("Name","Full Editor Box");
+  await enter("Boxed Set ISBN","9780804429573");
   await tap("Add Member");
   await enter("Member Title","Full Editor Book One");
   await tap("Add Book to Library");
@@ -3838,6 +3839,29 @@ async function test() {
   assert.deepEqual(fullBox.members.map(m=>m.bookId),first.books.slice(-2).map(b=>b.id));
   assert(first.books.slice(-2).every(b=>b.owned&&b.boxedSet===fullBox.name));
   console.log("PASS full Book Editor adds library books and set links together; save next continues the scanner");
+  {
+    const {matchingBoxedSets}=load("boxSearch.js");
+    assert.deepEqual(matchingBoxedSets(first.settings,"full editor").map(s=>s.id),[fullBox.id]);
+    assert.deepEqual(matchingBoxedSets(first.settings,"0-8044-2957-X").map(s=>s.id),[fullBox.id]);
+    assert.equal(matchingBoxedSets(first.settings,"nothing like this").length,0);
+    const ids=new Set(fullBox.members.map(m=>m.bookId));
+    assert.deepEqual(new Set(model.library(first,"9780804429573").map(b=>b.id)),ids);
+    assert.deepEqual(new Set(model.library(first,"Full Editor Box").map(b=>b.id)),ids);
+    assert.equal(model.library(first,"9780804429573",{},"title",true).length,0);
+    assert.equal(model.library(first,"9780804429573",{mode:"wishlist"}).length,0);
+    const sample={settings:first.settings,books:[{...first.books.at(-1),sourceId:"remote"}]};
+    assert.equal(model.library(sample,"9780804429573").length,0);
+    await tap("Library");
+    await enter("Search books","9780804429573");
+    assert(button("Full Editor Book One")&&button("Full Editor Book Two"));
+    assert(button("Full Editor Box · Boxed Set"));
+    await act(async()=>ui.root.findAllByType("TextInput").find(n=>n.props.accessibilityLabel==="Search books").props.onSubmitEditing());
+    await tap("Full Editor Box · Boxed Set");
+    assert(ui.root.findAllByType("TextInput").some(n=>n.props.accessibilityLabel==="Boxed Set ISBN"&&n.props.value==="9780804429573"));
+    await tap("‹ Back");
+    assert(button("Full Editor Book One")&&button("Full Editor Book Two"));
+    console.log("PASS Library boxed set title and ISBN searches, linked books, source isolation, filters and set navigation");
+  }
   await act(async () => ui.unmount());
   console.log(
     "PASS 11 Library sorts, restricted search, edition and format filters, page return and reset across 52 books",

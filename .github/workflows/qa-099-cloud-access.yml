@@ -1,0 +1,47 @@
+name: Build 099 QA-only cloud deployment access preflight
+on:
+  push:
+    branches: [qa-099-auth-cloud]
+    paths: [.github/workflows/qa-099-cloud-access.yml]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  access:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify isolated target
+        run: test "${{ github.ref }}" = refs/heads/qa-099-auth-cloud
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Test only QA IAM permissions, without retrieving records or changing cloud state
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, urllib.request, urllib.error
+          project='thousandth-chapter'
+          assert project != 'thousandth-chapter-dev'
+          token=subprocess.check_output(['gcloud','auth','print-access-token'], text=True).strip()
+          permissions=['resourcemanager.projects.get','cloudfunctions.functions.get','cloudfunctions.functions.create','cloudfunctions.functions.update','cloudfunctions.functions.delete','serviceusage.services.use','serviceusage.services.enable','firebaseauth.configs.get','firebaseauth.configs.update','firebaseauth.users.create','firebaseauth.users.get','datastore.entities.get','datastore.entities.create','datastore.entities.update','datastore.entities.delete','iam.serviceAccounts.actAs','cloudbuild.builds.create','artifactregistry.repositories.get']
+          url='https://cloudresourcemanager.googleapis.com/v1/projects/'+project+':testIamPermissions'
+          body=json.dumps({'permissions':permissions}).encode()
+          try:
+              req=urllib.request.Request(url,body,{'Authorization':'Bearer '+token,'Content-Type':'application/json'})
+              with urllib.request.urlopen(req,timeout=20) as response:
+                  result=json.load(response)
+          except urllib.error.HTTPError as exc:
+              print('QA permissions check HTTP', exc.code)
+              raise SystemExit(1)
+          allowed=set(result.get('permissions',[]))
+          print('QA project permissions granted:', ', '.join(sorted(allowed)) or 'none')
+          missing=set(permissions)-allowed
+          print('QA project permissions not granted:', ', '.join(sorted(missing)) or 'none')
+          if missing: raise SystemExit(1)
+          PY

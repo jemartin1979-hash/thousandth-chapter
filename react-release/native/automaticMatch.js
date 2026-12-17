@@ -44,7 +44,7 @@ export function useAutomaticMatch(account,book,enabled){
    automaticMatch(account,book,{force:refresh}).then(value=>{if(active)set({account,id,signature,value})}).catch(()=>{if(active)set({account,id,signature,error:true})})};
   run();return()=>{active=false};
  },[account,id,signature,enabled,attempt]);
- const visible=state?.account===account&&state.id===id&&state.signature===signature?state:null;
+ const visible=enabled&&state&&state.account===account&&state.id===id&&state.signature===signature?state:null;
  return {value:visible?.value,error:visible?.error,refresh:()=>{force.current=true;retry(n=>n+1)}};
 }
 // Never treat the connected library's source ID as part of its bibliographic

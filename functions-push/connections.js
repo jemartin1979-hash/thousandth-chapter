@@ -51,8 +51,11 @@ function selectHomeSharedBooks(rows,kind,limit,shareReading=kind==='reading'){co
 function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()=>Date.now()}){
  const fail=(code,message)=>{throw new HttpsError(code,message)};
  const approved=uid=>db.doc('approvedUsers/'+uid);
- const hasConnectionAccess=async(uid,tx)=>!readSubscriptionAccess||
-  (await readSubscriptionAccess(uid,tx)).premiumFeatures.includes('connectedLibraries');
+ const hasConnectionAccess=async(uid,tx)=>{
+  // Device-only sandbox Premium is not authorization to access live books.
+  const access=await readSubscriptionAccess?.(uid,tx);
+  return access?.canUseWeb===true&&access.premiumFeatures?.includes('connectedLibraries')===true;
+ };
  const root=db.collection('libraryConnectionsV1');
  return async request=>{
   if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development project only.');

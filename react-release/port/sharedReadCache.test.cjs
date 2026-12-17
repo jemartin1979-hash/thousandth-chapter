@@ -62,5 +62,38 @@ const {createReadCache}=require("./readCache");
  const waiting=read(account,row);while(!releasePayload)await new Promise(r=>setImmediate(r));
  cache.invalidate(account,"sharedGrants");releasePayload();await assert.rejects(waiting,/sharing permissions/);
  assert.equal(peek(account,row),null);delayPayload=false;
+ // Multi-book removal probes must be batched without skipping active loan checks.
+ const loanSource=new vm.SourceTextModule(fs.readFileSync("native/loanDelivery.js","utf8"),{context});
+ const loanMocks={"./sharing":{loanDraft:()=>({})},"../port/core":{media:b=>b.format==="Paperback"?"physical":"other"},"./contributorRules":{changesFor:()=>({})}};
+ await loanSource.link(spec=>{const e=loanMocks[spec];if(!e)throw Error("Unexpected import "+spec);return new vm.SyntheticModule(Object.keys(e),function(){for(const [k,v] of Object.entries(e))this.setExport(k,v)},{context})});await loanSource.evaluate();
+ const physical=Array.from({length:20},(_,i)=>({id:"book-"+i,owned:true,format:"Paperback"}));
+ const before={books:physical},after={books:[]};let probes=[],mode="clear";
+ const loan=loanSource.namespace.createLoanDelivery(async(name,payload)=>{
+  probes.push(JSON.parse(JSON.stringify(payload)));assert.equal(name,"libraryProfileConnections");
+  if(mode==="legacy"&&payload.action==="loanBooksStatus")throw Object.assign(Error("unsupported"),{code:"invalid-argument"});
+  if(mode==="denied")throw Object.assign(Error("denied"),{code:"permission-denied"});
+  if(payload.action==="loanBookStatus")return {data:{open:false}};
+  if(mode==="incomplete")return {data:{statuses:[]}};
+  return {data:{statuses:payload.bookIds.map((bookId,i)=>({bookId,open:mode==="open"&&i===5}))}};
+ },()=>"unused");
+ await loan.checkRemoved(before,{books:physical});assert.equal(probes.length,0);
+ await loan.checkRemoved(before,after);assert.equal(probes.length,1);assert.equal(probes[0].action,"loanBooksStatus");assert.equal(probes[0].bookIds.length,20);
+ mode="open";await assert.rejects(loan.checkRemoved(before,after),/open borrow/);
+ mode="incomplete";await assert.rejects(loan.checkRemoved(before,after),/open borrow/);
+ mode="denied";probes=[];await assert.rejects(loan.checkRemoved(before,after),/denied/);assert.equal(probes.length,1);
+ mode="legacy";probes=[];await loan.checkRemoved(before,after);assert.equal(probes.length,21);assert(probes.slice(1).every(p=>p.action==="loanBookStatus"));
+ // Transport preserves only the explicit legacy invalid-argument signal.
+ let invalidations=0,httpStatus=400,callableStatus="INVALID_ARGUMENT";
+ context.fetch=async()=>({ok:httpStatus===200,status:httpStatus,json:async()=>httpStatus===200?{result:{statuses:[]}}:{error:{status:callableStatus}}});
+ const serviceSrc=new vm.SourceTextModule(fs.readFileSync("native/liveServices.js","utf8"),{context});
+ const serviceMocks={"../port/readCache":{pageReads:cache},"./sharing":{invalidateConnections:()=>invalidations++},"../port/deadline":{deadline:task=>task(new AbortController().signal)},"./feedbackDelivery":{createFeedbackDelivery:()=>{}},"./sharingDelivery":{createSharingDelivery:()=>{}},"react-native":{Platform:{OS:"web"}},"expo-crypto":{randomUUID:()=>""},"./loanDelivery":{createLoanDelivery:()=>{},createContributorDelivery:()=>{}}};
+ await serviceSrc.link(spec=>{const ex=serviceMocks[spec];if(!ex)throw Error("Unexpected import "+spec);return new vm.SyntheticModule(Object.keys(ex),function(){for(const [k,v] of Object.entries(ex))this.setExport(k,v)},{context})});await serviceSrc.evaluate();
+ const liveAccount={uid:"owner",emailVerified:true,getIdToken:async()=>"token"};
+ const remote=serviceSrc.namespace.liveCallable({currentUser:liveAccount},"owner"),payload={action:"loanBooksStatus",bookIds:["book-1","book-2"]};
+ await assert.rejects(remote("libraryProfileConnections",payload),error=>error.code==="invalid-argument");
+ httpStatus=403;callableStatus="PERMISSION_DENIED";await assert.rejects(remote("libraryProfileConnections",payload),error=>error.code===undefined);
+ httpStatus=200;assert.deepEqual(JSON.parse(JSON.stringify(await remote("libraryProfileConnections",payload))),{data:{statuses:[]}});
+ assert.equal(invalidations,0,"read-only batch must not invalidate unrelated cached connection data");
+ console.log("PASS multi-copy removal: 20 probes coalesced into one, active/invalid/denied status blocks removal, explicit legacy fallback");
  console.log("PASS Home/slider-picker grant reuse, 20 repeated shared navigations reuse one request, unchanged renewal bypasses book query, change/revoke/restored grant/second account/fresh action/legacy fallback/loan cache.");
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -4156,6 +4156,12 @@ async function test() {
       const original = require("node:fs").readFileSync("original/app.js","utf8").split("function aboutPanel(){")[1].split("function feedbackPanel(){")[0];
       const exactStory = Array.from(original.matchAll(/<(h4|p|blockquote)(?: class="about-tagline")?>([^<]+)<\/(?:h4|p|blockquote)>/g), m => m[2]);
       assert.equal(exactStory.length, 10);
+      const aboutLinks=[["User Guide","/user-guide"],["How To Guides","/how-to"],["Screen Demonstrations","/guide-demos"],["Frequently Asked Questions","/faq"],["Contact & Support","/contact"],["Website Privacy Policy","/privacy"],["Website Terms Of Use","/terms"]];
+      const assertAboutMenu=()=>{for(const label of ["Our Story","Icons & Badges","Visit Our Website",...aboutLinks.map(x=>x[0])])assert(button(label),label+" missing from About");};
+      assertAboutMenu();
+      let url;const priorLinking=stub.Linking;stub.Linking={openURL:async value=>{url=value}};
+      for(const [label,path] of aboutLinks){await tap(label);assert.equal(url,"https://thethousandthchapter.com"+path);}
+      await tap("Icons & Badges");assert(button("Icons & Badges"));await tap("‹ Back");assertAboutMenu();
       await tap("Our Story");
       for (const text of exactStory) assert(button(text), text);
       const logo = ui.root.findAllByType("Image").find(n=>n.props.accessibilityLabel==="The Thousandth Chapter app icon");
@@ -4163,11 +4169,10 @@ async function test() {
       const expo = require("../app.json").expo;
       const version = "Version "+expo.version+" · Build "+String(expo.android.versionCode).padStart(3,"0");
       pinned(version, "Visit Our Website");
-      let url;
-      stub.Linking = {openURL:async value=>{url=value}};
       await tap("Visit Our Website");
       assert.equal(url,"https://thethousandthchapter.com");
-      console.log("PASS original beta About story verbatim, app icon, fixed version and website action");
+      await tap("‹ Back");assertAboutMenu();stub.Linking=priorLinking;
+      console.log("PASS About all menu items, verified link targets, separate story and icons navigation, fixed version and website action");
     }
     if (section === "guide") {
       const groups = require("./guide.json");

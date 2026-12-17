@@ -752,12 +752,12 @@ export function Details() {
     </Body>
   );
 }
-export function Editor() {
+export function Editor({checklistEntry}={}) {
   const [publication, editPublication] = useState(false);
   const [session, setSession] = useState(null);
-  const { limited, data, account, route, save, back, busy, guard, t, nextScan } =
-      useApp(),
-    previous = data.books.find((b) => b.id === route.id);
+  const { limited, data, account, route:activeRoute, save, back, busy, guard, t, nextScan } = useApp();
+  const route=checklistEntry?{seed:checklistEntry.seed,onlineEdition:checklistEntry.onlineEdition}:activeRoute;
+  const previous = data.books.find((b) => b.id === route.id);
   const init = () => ({
     id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2),
     added: new Date().toISOString(),
@@ -803,9 +803,9 @@ export function Editor() {
           ? () => show("")
           : session
             ? () => setSession(null)
-            : dirty
-              ? "dirty"
-              : null;
+            : checklistEntry
+              ? () => dirty ? Alert.alert("Discard unsaved book?",undefined,[{text:"Cancel"},{text:"Discard",style:"destructive",onPress:checklistEntry.cancel}]) : checklistEntry.cancel()
+              : dirty ? "dirty" : null;
   const patch = (v) =>
     set((old) => {
       const next = { ...old, ...v };
@@ -860,12 +860,11 @@ export function Editor() {
       }
     // A status change is not a dated reading session; preserve existing history.
     const selectedSets =
-      limited || route.memberLink
+      limited || route.memberLink || checklistEntry
         ? {}
         : await chooseSets(data, draft, previous);
     if (!selectedSets) return;
-    const ok = await save(
-      (d) => {
+    const mutate=(d) => {
         updateBook(d, draft, previous);
         applySets(d, draft.id, selectedSets);
         if (route.memberLink) attachMember(d, route.memberLink, draft.id);
@@ -875,7 +874,9 @@ export function Editor() {
           else ids.delete(b.id);
           c.bookIds = [...ids];
         }
-      },
+      };
+    if(checklistEntry){await checklistEntry.commit(draft,mutate,again);return;}
+    const ok=await save(mutate,
       limited &&
         scanned &&
         draft.isbn &&
@@ -1060,7 +1061,7 @@ export function Editor() {
             disabled={!!session || busy || !dirty}
             onPress={() => commit(true)}
           >
-            Save & Next
+            {checklistEntry?"Save & Add Next":"Save & Next"}
           </Button>
         )}
         {previous && (

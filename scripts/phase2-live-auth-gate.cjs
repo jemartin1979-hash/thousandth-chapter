@@ -20,6 +20,7 @@ function fn(name){return JSON.parse(gc(['functions','describe',name,'--gen2','--
 function uriFor(f){check(f.name==='projects/'+P+'/locations/'+R+'/functions/'+F&&f.state==='ACTIVE','Expected active candidate hook');check(f.labels?.['ttc-phase2-release']==='099','Unexpected existing function label');const uri=f.serviceConfig?.uri;const u=new URL(uri);check(u.protocol==='https:'&&u.hostname.endsWith('.run.app')&&u.pathname==='/'&&!u.search&&!u.hash,'Unexpected Gen2 URL');return uri}
 async function preflight(){
  const c=await cfg();check(c.signIn?.email?.enabled===true&&!c.client?.permissions?.disabledUserSignup,'Password registration unavailable; stop before deployment');
+ for(const name of ['google.com','apple.com']){const provider=await req('GET','https://identitytoolkit.googleapis.com/admin/v2/projects/'+P+'/defaultSupportedIdpConfigs/'+name);check(provider.enabled===true,'Existing '+name+' provider is not enabled')}
  const h=hooks(c);
  if(h.beforeCreate){const f=fn(F);check([uriFor(f),legacy].includes(h.beforeCreate.functionUri),'Unknown beforeCreate hook');}
  const permissions=['firebaseauth.configs.get','firebaseauth.configs.update','cloudfunctions.functions.get','cloudfunctions.functions.create','cloudfunctions.functions.update','datastore.entities.get','datastore.entities.list','datastore.entities.create','datastore.entities.update','datastore.entities.delete'];

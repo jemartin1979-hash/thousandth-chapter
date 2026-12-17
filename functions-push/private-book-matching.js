@@ -1,4 +1,5 @@
 "use strict";
+const {activeApproval}=require('./live-session');
 const {createHash}=require("node:crypto");
 const {identity,workKey,editionKey,confidence}=require("./match-confidence");
 const hash=s=>createHash("sha256").update(s).digest("hex");
@@ -36,8 +37,10 @@ async function authorized(request,{db,auth,readAccess,fail}){
  const live=await auth.getUser(session.uid).catch(()=>null);
  if(!live||live.disabled||!live.emailVerified||live.email?.toLowerCase()!==session.token.email.toLowerCase()||
     !Number.isSafeInteger(session.token.auth_time)||!(session.token.auth_time*1000>=Date.parse(live.tokensValidAfterTime)))fail("permission-denied","Sign in again.");
- const [grant,access]=await Promise.all([db.doc("approvedUsers/"+session.uid).get(),readAccess(session.uid)]);
- if(grant.data()?.enabled!==true||grant.data()?.deleting||!productionPremium(access))fail("permission-denied","Premium library required.");
+ const grant=await db.doc("approvedUsers/"+session.uid).get();
+ if(!activeApproval(grant.data()))fail("permission-denied","Premium library required.");
+ const access=await readAccess(session.uid);
+ if(!productionPremium(access))fail("permission-denied","Premium library required.");
  return session.uid;
 }
 // Fixed per-account daily budget; the endpoint accepts only the caller's
@@ -55,7 +58,7 @@ async function privateScore(db,uid,own,readAccess){
  const eligible=async otherUid=>{
   if(!permissions.has(otherUid))permissions.set(otherUid,(async()=>{
    const grant=(await db.doc("approvedUsers/"+otherUid).get()).data();
-   return grant?.enabled===true&&!grant.deleting&&productionPremium(await readAccess(otherUid));
+   return activeApproval(grant)&&productionPremium(await readAccess(otherUid));
   })());
   return permissions.get(otherUid);
  };
@@ -89,9 +92,11 @@ function service({db,auth,readAccess,fail,now=Date.now}){
   const uid=await authorized(request,{db,auth,readAccess,fail});
   const {bookId}=request.data||{};
   if(!validId(bookId)||Object.keys(request.data).length!==1)fail("invalid-argument","Select a saved book.");
+  // Invalid or missing saved IDs consume the same bounded lookup budget. A
+  // stale/malicious client cannot bypass it by requesting nonexistent books.
+  await reserve(db,uid,fail,now);
   const own=identity((await db.doc("users/"+uid+"/books/"+bookId).get()).data());
   if(!own)return {catalogScore:0,otherScore:0,checkedAtMs:now(),eligible:false,ownSignature:null};
-  await reserve(db,uid,fail,now);
   const [catalog,other]=await Promise.all([catalogScore(db,own),privateScore(db,uid,own,readAccess)]);
   return {catalogScore:catalog,otherScore:other,checkedAtMs:now(),eligible:true,ownSignature:JSON.stringify(own)};
  };

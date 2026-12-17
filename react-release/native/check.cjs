@@ -3749,6 +3749,35 @@ async function test() {
   await act(async()=>boxInput().props.onFocus());assert.equal(boxLine().props.style.borderWidth,1);assert.equal(boxLine().props.style.backgroundColor,boxBg);assert.equal(boxInput().props.style.backgroundColor,"transparent");
   await act(async()=>boxInput().props.onBlur());assert.equal(boxLine().props.style.backgroundColor,boxBg);pinned("Save");
   assert(button("Look Up Boxed Set")&&button("Author"));
+  {
+    const {isbnSearchStatus}=load("../port/ISBNStatus.jsx");
+    assert.deepEqual(isbnSearchStatus("0-8044-2957-X"),{valid:true,text:"Valid ISBN-10"});
+    assert.deepEqual(isbnSearchStatus("9780593405741"),{valid:true,text:"Valid ISBN-13"});
+    assert.equal(isbnSearchStatus("9780593405742").valid,false);
+    for(const term of ["1984","Book 9780593405741","97805",""])assert.equal(isbnSearchStatus(term),null);
+    assert.equal(isbnSearchStatus("97805",{explicit:true,focused:false}).valid,false);
+    await enter("Find A Book","9780593405741");
+    assert.equal(ui.root.findByProps({testID:"search-isbn-status"}).props.accessibilityLabel,"Valid ISBN-13");
+    await enter("Find A Book","9780593405742");
+    assert.equal(ui.root.findByProps({testID:"search-isbn-status"}).props.accessibilityLabel,"Invalid ISBN");
+    await enter("Find A Book","Historical Fiction");assert(!ui.root.findAllByProps({testID:"search-isbn-status"}).length);
+    await enter("Find A Book","");
+    const {lookupMemberISBN}=load("memberLookup.js");
+    const code="9780306406157",local={id:"local",isbn:"0306406152",title:"Local copy"};
+    let calls=0;
+    const catalog=async(account,isbn,mode,author,options)=>{calls++;assert.equal(isbn,code);assert.equal(mode,"isbn");assert(options.review&&options.expand);return {candidates:[{title:"Verified Catalog Book",isbn:code}]}};
+    assert.equal((await lookupMemberISBN({},code,[local],[],undefined,catalog)).source,"library");
+    assert.equal(calls,0);
+    assert((await lookupMemberISBN({},code,[local],[{bookId:"local"}],undefined,catalog)).alreadyLinked);
+    assert.equal(calls,0);
+    assert.equal((await lookupMemberISBN({},code,[],[],undefined,catalog)).source,"catalog");
+    assert.equal(calls,1);
+    const online=async()=>({rows:[{title:"Online Match",isbn:code},{title:"Wrong Edition",isbn:"9780593405741"}]});
+    const found=await lookupMemberISBN({},code,[],[],undefined,online);
+    assert.equal(found.source,"online");assert.deepEqual(found.rows.map(b=>b.title),["Online Match"]);
+    await assert.rejects(lookupMemberISBN({}, "9780306406158",[],[],undefined,catalog),/valid individual ISBN/);
+    console.log("PASS search ISBN validation and member lookup order, exact matching and duplicate prevention");
+  }
   await tap("Add Member");
   const memberLine=()=>ui.root.findByProps({testID:"isbn-line"});
   assert(memberLine().findAllByType("Pressable").some(n=>n.props.accessibilityLabel==="Scan ISBN"));
@@ -3789,6 +3818,26 @@ async function test() {
   console.log(
     "PASS boxed set staging, Wishlist conversion, checklist removal and reconstruction from book records",
   );
+  await tap("Add Series / Boxed Set");
+  await tap("Boxed Set");await enter("Name","Full Editor Box");
+  await tap("Add Member");
+  await enter("Member Title","Full Editor Book One");
+  await tap("Add Book to Library");
+  pinned("Save & Finish","Save & Add Next");
+  await enter("Publisher","Fixture Publisher");
+  await tap("Save & Add Next");
+  assert.equal(first.books.length,55);
+  assert.equal(first.books.at(-1).publisher,"Fixture Publisher");
+  assert(first.books.at(-1).owned&&first.books.at(-1).boxedSet==="Full Editor Box");
+  await tap("Close Scanner");
+  await enter("Member Title","Full Editor Book Two");
+  await tap("Add Book to Library");
+  await tap("Save & Finish");
+  assert.equal(first.books.length,56);
+  const fullBox=first.settings.seriesSets.find(s=>s.name==="Full Editor Box");
+  assert.deepEqual(fullBox.members.map(m=>m.bookId),first.books.slice(-2).map(b=>b.id));
+  assert(first.books.slice(-2).every(b=>b.owned&&b.boxedSet===fullBox.name));
+  console.log("PASS full Book Editor adds library books and set links together; save next continues the scanner");
   await act(async () => ui.unmount());
   console.log(
     "PASS 11 Library sorts, restricted search, edition and format filters, page return and reset across 52 books",

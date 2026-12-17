@@ -1,5 +1,6 @@
 import React, {useState} from "react";
-import {View,Text,TextInput,Platform} from "react-native";
+import {View,Text,TextInput,Platform,Pressable,Keyboard} from "react-native";
+import {Glyph} from "../port/camera/Controls";
 import {cleanISBN} from "../port/core";
 import {asinStatus} from "../port/asin";
 import {checkedISBN} from "./model";
@@ -19,7 +20,7 @@ export function ASINLine(props) {
   return <IdentifierLine {...props} label={props.label || "ASIN"} kind="asin"/>;
 }
 
-function IdentifierLine({kind,value,set,label,automatic=false,boxed=false,compact=false,...input}) {
+function IdentifierLine({kind,value,set,label,automatic=false,boxed=false,compact=false,scanAction,scanDisabled=false,...input}) {
   const {t}=useApp();
   const [focused,focus]=useState(false);
   const raw=String(value??"");
@@ -29,11 +30,12 @@ function IdentifierLine({kind,value,set,label,automatic=false,boxed=false,compac
   const result=kind==="asin"?asinStatus(raw,{focused}):{valid:isbnValid,text:isbnText,accessibilityLabel:isbnText};
   const {valid,text:status,accessibilityLabel}=result;
   const color=valid?t.positive:t.negative;
-  const digits={...fill,color:t.ink,fontSize:compact?14:raw.length>14?14:16,fontVariant:["tabular-nums"]};
+  const canScan=kind==="isbn" && !!set && typeof scanAction==="function";
+  const digits={...fill,minWidth:0,color:t.ink,fontSize:compact?14:raw.length>14?14:16,fontVariant:["tabular-nums"]};
   return (
     <View testID={kind+"-line"} style={{...row,gap:4,...(set||boxed?{
       borderWidth:1,borderColor:focused?(t.accentInk||t.ink):t.border,borderRadius:8,
-      backgroundColor:set?t.paper:t.card,paddingHorizontal:8,minHeight:compact?34:44
+      backgroundColor:set?t.paper:t.card,paddingHorizontal:8,paddingRight:canScan?0:8,minHeight:canScan?44:compact?34:44
     }:{})}}>
       {set ? <TextInput {...input} accessibilityLabel={label} value={raw} onChangeText={set}
         placeholderTextColor={t.ink+"99"} autoCapitalize={automatic?"sentences":"characters"} autoCorrect={false} multiline={false}
@@ -50,6 +52,7 @@ function IdentifierLine({kind,value,set,label,automatic=false,boxed=false,compac
           <Text testID={kind+"-mark"} style={{color,fontWeight:"800",fontSize:17}}>{valid?"✓":"✕"}</Text>
         </View>
       )}
+      {canScan&&<Pressable accessibilityRole="button" accessibilityLabel="Scan ISBN" accessibilityState={{disabled:scanDisabled}} disabled={scanDisabled} onPress={()=>{Keyboard?.dismiss?.();scanAction()}} style={{width:44,minHeight:44,flexShrink:0,alignItems:"center",justifyContent:"center",opacity:scanDisabled?.5:1}}><Glyph name="scan" color={t.accentInk||t.ink}/></Pressable>}
     </View>
   );
 }

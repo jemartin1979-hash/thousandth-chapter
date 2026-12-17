@@ -1,4 +1,5 @@
 'use strict';
+const {activeApproval}=require('./live-session');
 
 // Only portable book metadata is eligible for export. Never copy attachments,
 // invitation data, matching records, settings or the raw Firestore document.
@@ -53,10 +54,10 @@ function expiredLibrary({db, FieldPath, readAccess, reject}) {
     // Re-authorize every page. The client cannot select a UID, expiry, or
     // subscription type to enlarge the result set.
     return db.runTransaction(async tx => {
-      const [approval, access] = await Promise.all([
-        tx.get(db.doc('approvedUsers/'+uid)), readAccess(uid,tx),
-      ]);
-      if (approval.data()?.enabled !== true || !access.canExportFullCollectionCsv ||
+      const approval=await tx.get(db.doc('approvedUsers/'+uid));
+      if (!activeApproval(approval.data())) reject('permission-denied','This archive is no longer available. Refresh your account.');
+      const access=await readAccess(uid,tx);
+      if (!access.canExportFullCollectionCsv ||
           access.archive?.plan !== plan || access.archive.endedAtMs !== endedAtMs)
         reject('permission-denied','This archive is no longer available. Refresh your account.');
 

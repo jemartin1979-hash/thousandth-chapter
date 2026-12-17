@@ -860,9 +860,9 @@ export function Editor({checklistEntry}={}) {
       }
     // A status change is not a dated reading session; preserve existing history.
     const selectedSets =
-      limited || route.memberLink || checklistEntry
+      limited || route.memberLink
         ? {}
-        : await chooseSets(data, draft, previous);
+        : await chooseSets(data, draft, previous,checklistEntry?(checklistEntry.field==="boxedSet"?"series":"boxedSet"):undefined);
     if (!selectedSets) return;
     const mutate=(d) => {
         updateBook(d, draft, previous);
@@ -990,6 +990,7 @@ export function Editor({checklistEntry}={}) {
         title={labels[k]}
         numeric={numeric.includes(k)}
         value={b[k]}
+        editable={checklistEntry?.field!==k}
         multiline={/notes|quotes/i.test(k)}
         set={(v) => change(k, v)}
       />
@@ -1086,6 +1087,7 @@ export function Editor({checklistEntry}={}) {
           </Button>
         )}
       </>}>
+        {checklistEntry&&<Label big>Add Book · {checklistEntry.seed[checklistEntry.field]}</Label>}
         {route.insurance && (
           <>
             <Label big literary>{b.title}</Label>

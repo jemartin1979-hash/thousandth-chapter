@@ -29,8 +29,11 @@ function projectLoan(id,r,uid,stamp){
 }
 function lendingService({db,HttpsError,project,readSubscriptionAccess,now=Date.now,documentId=()=> '__name__'}){
  const fail=(code,message)=>{throw new HttpsError(code,message)};
- const hasLendingAccess=async(uid,tx)=>!readSubscriptionAccess||
-  (await readSubscriptionAccess(uid,tx)).premiumFeatures.includes('borrowingAndLending');
+ const hasLendingAccess=async(uid,tx)=>{
+  // Device-only sandbox Premium is not authorization to access live books.
+  const access=await readSubscriptionAccess?.(uid,tx);
+  return access?.canUseWeb===true&&access.premiumFeatures?.includes('borrowingAndLending')===true;
+ };
  const loans=db.collection('libraryLoansV1'),locks=db.collection('libraryLoanLocksV1'),jobs=db.collection('libraryLoanWorkV1');
  const approval=uid=>db.doc('approvedUsers/'+uid),connection=id=>db.doc('libraryConnectionsV1/'+id),book=(uid,id)=>db.doc('users/'+uid+'/books/'+id);
  const job=(tx,id,r,kind,recipient,dueAt,expected,immediate=false)=>tx.set(jobs.doc(hash([id,kind,recipient,expected])),{loanId:id,kind,recipient,dueAt,expected,...(immediate?{immediate:true,transition:r.status}: {})});

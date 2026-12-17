@@ -1,12 +1,13 @@
 const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm");
 const {createReadCache}=require("./readCache");
 (async()=>{
- let time=1000,calls=[],head="1",grant="g",revoked=false,versioned=true;
+ let time=1000,calls=[],head="1",grant="g",revoked=false,versioned=true,delayPayload=false,releasePayload;
  const account={uid:"owner",getIdToken:async()=>"token"};
  const another={uid:"new",getIdToken:async()=>"token"};
  const id="a".repeat(64), cache=createReadCache({now:()=>time});
  const fetch=async(url,opts)=>{
   const req=JSON.parse(opts.body).data;calls.push(req);
+  if(delayPayload&&req.action==="homeRow")await new Promise(resolve=>{releasePayload=resolve});
   return {ok:true,json:async()=>({result:req.action==="list"?{
    ...(versioned&&req.sharedSync?{sharedSync:1}:{}),connections:revoked?[]:[{id,direction:"incoming",status:"accepted",collections:["recent","owned"],sync:{head,grant}}]
   }:req.action==="loanList"?{loans:[]}:{books:[{title:"Book "+head}],collections:["owned"]}})};
@@ -55,5 +56,11 @@ const {createReadCache}=require("./readCache");
  await read(account,{action:"list"});
  assert.equal(by("list"),lists+1);
  assert.equal(calls.at(-1).sharedSync,undefined); // full permissions/invitation list remains separate
+ // A local grant-only invalidation while a payload is pending must fail closed
+ // even when it does not directly invalidate the payload cache.
+ invalidate(account);delayPayload=true;
+ const waiting=read(account,row);while(!releasePayload)await new Promise(r=>setImmediate(r));
+ cache.invalidate(account,"sharedGrants");releasePayload();await assert.rejects(waiting,/sharing permissions/);
+ assert.equal(peek(account,row),null);delayPayload=false;
  console.log("PASS Home/slider-picker grant reuse, 20 repeated shared navigations reuse one request, unchanged renewal bypasses book query, change/revoke/restored grant/second account/fresh action/legacy fallback/loan cache.");
 })().catch(e=>{console.error(e);process.exitCode=1});

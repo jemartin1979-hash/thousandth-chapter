@@ -538,8 +538,8 @@ export function SetEditor() {
           />
           {draft.kind === "box" && <>
             <Field title="Author" value={draft.author} set={author=>patch({author})}/>
-            <ISBNField title="Boxed Set ISBN" value={draft.isbn} set={changeBoxISBN} onSubmitEditing={()=>findBox(draft.isbn)}/>
-            <View style={wrap}><Button tone="soft" onPress={() => scanner(true)}>Scan Box ISBN</Button><Button tone="soft" disabled={boxBusy||!validISBN(cleanISBN(draft.isbn||""))} onPress={()=>findBox(draft.isbn)}>{boxBusy?"Searching…":"Look Up Boxed Set"}</Button>{boxBusy&&<Button tone="soft" onPress={cancelBoxLookup}>Cancel Lookup</Button>}</View>
+            <ISBNField title="Boxed Set ISBN" value={draft.isbn} set={changeBoxISBN} scanAction={()=>scanner(true)} onSubmitEditing={()=>findBox(draft.isbn)}/>
+            <View style={wrap}><Button tone="soft" disabled={boxBusy||!validISBN(cleanISBN(draft.isbn||""))} onPress={()=>findBox(draft.isbn)}>{boxBusy?"Searching…":"Look Up Boxed Set"}</Button>{boxBusy&&<Button tone="soft" onPress={cancelBoxLookup}>Cancel Lookup</Button>}</View>
             {!!boxMessage&&<Label>{boxMessage}</Label>}
             {boxResult?.name&&boxResult.name!==draft.name&&<Button tone="soft" onPress={()=>patch({name:boxResult.name})}>Use Catalog Name · {boxResult.name}</Button>}
             {boxResult?.author&&boxResult.author!==draft.author&&<Button tone="soft" onPress={()=>patch({author:boxResult.author})}>Use Catalog Author · {boxResult.author}</Button>}

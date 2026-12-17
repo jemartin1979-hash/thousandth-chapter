@@ -1,0 +1,60 @@
+name: TTC 099 read-only live audit diagnostic
+on:
+  push:
+    branches: [phase2-099-live-audit-diagnostic]
+    paths: [.github/workflows/phase2-099-live-audit-diagnostic.yml]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  read-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --prefix functions-push
+      - name: Confirm workload identity configuration
+        env:
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: test "$WIF_PROVIDER" = "projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github"
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Read-only approved account diagnostic, no identity details
+        run: |
+          set -euo pipefail
+          test "$(gcloud projects describe thousandth-chapter-dev --format='value(projectNumber)')" = 409262482559
+          export NODE_PATH="$PWD/functions-push/node_modules"
+          node <<'NODE'
+          const {initializeApp,deleteApp}=require('firebase-admin/app');
+          const {getFirestore}=require('firebase-admin/firestore');
+          const {getAuth}=require('firebase-admin/auth');
+          const {audit}=require('./scripts/verify-current-beta-access.cjs');
+          const app=initializeApp({projectId:'thousandth-chapter-dev'});
+          const db=getFirestore(app),auth=getAuth(app);
+          function code(e){return typeof e.code==='number'?e.code:typeof e.code==='string'&&/^[a-zA-Z0-9_/-]{1,96}$/.test(e.code)?e.code:'unclassified';}
+          (async()=>{
+            try{
+              const approvals=await db.collection('approvedUsers').where('enabled','==',true).select('email','enabled').limit(201).get();
+              console.log('approved count',approvals.size);
+              if(approvals.size>200)throw Error('cohort bound');
+              const outcomes={};
+              for(const d of approvals.docs){
+                let result='ok';
+                try{const u=await auth.getUser(d.id);if(u.disabled)result='disabled';else if(!u.emailVerified)result='unverified';else if(!u.email)result='missing-email';else if(d.data().email&&u.email.trim().toLowerCase()!==d.data().email.trim().toLowerCase())result='mismatched-email';}
+                catch(e){result=String(code(e));}
+                outcomes[result]=(outcomes[result]||0)+1;
+              }
+              console.log('Approved identity outcomes (count only):',JSON.stringify(outcomes));
+              try{const counts=await audit(db,auth);console.log('Audit passed:',JSON.stringify(counts));}
+              catch(e){console.log('Audit error category:',code(e));if(/missing index|requires an index/i.test(e.message||''))console.log('Audit requires index');if(/credentials|credential|external account/i.test(e.message||''))console.log('Audit credential error');process.exitCode=1;}
+            }catch(e){console.log('Diagnostic error category:',code(e)); process.exitCode=1;}
+            finally{await deleteApp(app)}
+          })()
+          NODE

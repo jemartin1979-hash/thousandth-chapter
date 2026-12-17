@@ -28,11 +28,8 @@ class Rollout(unittest.TestCase):
     def test_authentication_required(self):
         def deny(req, timeout):
             self.assertEqual(req.data, b'{"data":{}}')
-            if req.full_url.endswith("/getExpiredLibraryPage"):
-                raise HTTPError(req.full_url, 403, "", {},
-                                io.BytesIO(b'{"error":{"status":"PERMISSION_DENIED"}}'))
-            raise HTTPError(req.full_url, 401, "", {},
-                            io.BytesIO(b'{"error":{"status":"UNAUTHENTICATED"}}'))
+            raise HTTPError(req.full_url, 403, "", {},
+                            io.BytesIO(b'{"error":{"status":"PERMISSION_DENIED"}}'))
         with patch.object(rules, "urlopen", side_effect=deny) as request:
             rules.check_callables()
             self.assertEqual(request.call_count, 3)
@@ -92,6 +89,16 @@ class Rollout(unittest.TestCase):
         failed = self.simulate([current, current, target], "scripts/verify-current-beta-access.cjs", stop=True)
         self.assertFalse(any("deploy" in cmd for cmd in failed))
         changed = self.simulate([current, legacy, legacy], stop=True)
+        self.assertFalse(any("deploy" in cmd for cmd in changed))
+
+    def test_phase2_upgrade_recognizes_exact_previous_rules(self):
+        current = Path(rules.PRE_PHASE2).read_text()
+        self.assertEqual(rules.classify(current), rules.PRE_PHASE2)
+        calls = self.simulate([current, current, target])
+        self.assertEqual([cmd[0] for cmd in calls], ["probe", "node", "npx", "node"])
+        self.assertEqual(calls[1], ["node", "scripts/verify-current-beta-access.cjs"])
+        self.assertEqual(calls[1], calls[-1])
+        changed = self.simulate([current, "unknown"], stop=True)
         self.assertFalse(any("deploy" in cmd for cmd in changed))
 
     def test_publish_rules_only_and_confirm(self):

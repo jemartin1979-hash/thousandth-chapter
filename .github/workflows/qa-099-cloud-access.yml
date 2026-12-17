@@ -139,7 +139,7 @@ jobs:
             --build-service-account=projects/thousandth-chapter/serviceAccounts/ttc-qa-099-build@thousandth-chapter.iam.gserviceaccount.com \
             --max-instances=1 --timeout=60s --set-env-vars=GCLOUD_PROJECT=thousandth-chapter \
             --update-labels=ttc-qa-release=099 --quiet
-      - name: Register exact QA creation-only hook and reject unsigned request
+      - name: Register exact Gen2 QA creation hook with Cloud Run audience and reject unsigned request
         env:
           QA_STAGE: ${{ runner.temp }}/ttc-qa-099
           GCLOUD_PROJECT: thousandth-chapter

@@ -5,6 +5,7 @@ import {usePageScroll,pageScrollKey} from "./pageScroll";
 import {userError} from "../port/userError";
 import {ISBNField} from "./ISBNLine";
 import {validASIN} from "../port/asin";
+import {checkedISBN} from "./model";
 import { commitChecklist } from "./checklist";
 import { lookupBoxSet, addBoxContents } from "./boxLookup";
 import { Member } from "./Member";
@@ -383,11 +384,14 @@ export function SetEditor() {
   const [q, type] = useState(""),
     [dirty, mark] = useState(!!route.seed);
   const [index, edit] = useState(null),
+    [initialISBN,setInitialISBN]=useState(""),
     [scan, scanner] = useState(false),
     [deleting, confirm] = useState(false),
     [staged, stage] = useState(new Map());
   const [boxResult,setBoxResult]=useState(null),[boxBusy,setBoxBusy]=useState(false),[boxMessage,setBoxMessage]=useState("");
   const boxRequest=useRef(null);
+  function editMember(next,isbn=""){setInitialISBN(isbn);edit(next)}
+  function openMemberISBN(isbn){if(draft.members.length>=200)return Alert.alert("Maximum 200 books per checklist.");type(isbn);editMember(draft.members.length,isbn)}
   function cancelBoxLookup(){boxRequest.current?.abort();boxRequest.current=null;setBoxBusy(false);setBoxResult(null);setBoxMessage("");}
   function changeBoxISBN(isbn){cancelBoxLookup();patch({isbn,contentsConfirmed:false});}
   async function findBox(isbn){
@@ -411,7 +415,7 @@ export function SetEditor() {
   guard.current = scan
     ? () => scanner(false)
     : index !== null
-      ? () => edit(null)
+      ? () => editMember(null)
       : deleting
         ? () => confirm(false)
         : dirty
@@ -482,7 +486,7 @@ export function SetEditor() {
       if (m) members[index] = m;
       else members.splice(index, 1);
       patch({ members });
-      edit(null);
+      editMember(null);
     }
     return (
       <Member
@@ -491,7 +495,8 @@ export function SetEditor() {
         books={books}
         original={!!existing}
         accept={apply}
-        cancel={() => edit(null)}
+        cancel={() => editMember(null)}
+        initialISBN={initialISBN}
         remove={() => apply(null)}
         scanning={scan}
         scan={scanner}
@@ -574,23 +579,21 @@ export function SetEditor() {
                         : "Missing";
                 })()}
               </Label>
-              <Button small tone="soft" onPress={() => edit(i)}>
+              <Button small tone="soft" onPress={() => editMember(i)}>
                 {"Edit Member " + (i + 1)}
               </Button>
             </View>
           ))}
           <Button
             disabled={draft.members.length >= 200}
-            onPress={() => edit(draft.members.length)}
+            onPress={() => editMember(draft.members.length)}
           >
             Add Member
           </Button>
-          <ScanSearchField title="Find A Book" value={q} set={type} />
+          <ScanSearchField title="Find A Book" value={q} set={type} onScan={openMemberISBN} onSubmitEditing={()=>{if(checkedISBN(q))openMemberISBN(q)}} />
           {!!q.trim() && (
             <>
-              <Button onPress={() => add({ title: q.trim() })}>
-                Add Missing Title
-              </Button>
+              {checkedISBN(q)?<Button onPress={()=>openMemberISBN(q)}>Look Up Book</Button>:<Button onPress={() => add({ title: q.trim() })}>Add Missing Title</Button>}
               {data.books
                 .filter(
                   (b) =>

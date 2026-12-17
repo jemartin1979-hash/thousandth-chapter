@@ -1,3 +1,4 @@
+import {isbnSearchStatus,SearchISBNStatus} from "../port/ISBNStatus";
 import {ScanSearchField} from "./ui";
 import {pillStyle,pillText} from "../port/actionStyle";
 import {usePageScroll,pageScrollKey} from "./pageScroll";
@@ -301,7 +302,7 @@ export function Add() {
       </Body>
     );
   const visibleCamera=canScan&&scan&&!focused&&!busy&&(!limited||data.used<5);
-  const valid=(mode==="auto"||mode==="isbn")&&/^[0-9Xx -]+$/.test(text.trim())&&validISBN(cleanISBN(text));
+  const isbnStatus=canScan?isbnSearchStatus(text,{explicit:mode==="isbn",focused}):null;
   const placeholders={auto:"Title, author, ISBN or ASIN",isbn:"Enter ISBN",asin:"Enter ASIN",title:"Enter title",author:"Enter author","title-author":"Enter title"};
   const searchPanel=<View style={{backgroundColor:t.card,borderColor:t.line,borderWidth:1,borderRadius:12,padding:8,gap:7}}>
    <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:2}}>
@@ -319,7 +320,7 @@ export function Add() {
       value={text} placeholder={placeholders[mode]||placeholders.auto} placeholderTextColor={t.ink+"88"} autoCorrect={false}
       autoCapitalize={["isbn","asin"].includes(mode)?"characters":"sentences"} onChangeText={v=>{type(v);revise({text:v})}}
       style={{flex:1,minWidth:0,fontSize:15,color:t.ink,padding:0,minHeight:42}}/>
-    {valid&&<Text accessibilityLabel="Valid ISBN" style={{color:t.positive,fontSize:16,fontWeight:"700"}}>✓</Text>}
+    <SearchISBNStatus status={isbnStatus} theme={t}/>
     {mode==="asin"&&validASIN(text)&&<Text accessibilityLabel="Valid ASIN format" style={{color:t.positive,fontSize:16,fontWeight:"700"}}>✓</Text>}
     {canScan&&<Pressable accessibilityRole="button" accessibilityLabel="Open Scanner" disabled={busy||(limited&&data.used>=5)} style={{width:36,minHeight:40,alignItems:"center",justifyContent:"center",opacity:busy||(limited&&data.used>=5)?.5:1}} onPress={()=>{cameraWanted.current=true;Keyboard?.dismiss?.();focus(false);remember({scan:true});scanner(true)}}><Glyph name="scan" color={t.accentInk}/></Pressable>}
    </View>

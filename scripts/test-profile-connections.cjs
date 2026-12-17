@@ -5,7 +5,7 @@ const hash=s=>createHash('sha256').update(s).digest('hex');
 class HttpsError extends Error{constructor(code,msg){super(msg);this.code=code}}
 const rows=new Map(),snap=k=>({id:k.split('/').pop(),exists:rows.has(k),data:()=>rows.get(k)}),doc=k=>({path:k,get:async()=>snap(k)});
 const db={doc,collection:p=>({doc:id=>doc(p+'/'+id),where:(k,op,v)=>({limit(){return this},get:async()=>({docs:[...rows.keys()].filter(x=>x.startsWith(p+'/')&&rows.get(x)[k]===v).map(snap)})})}),runTransaction:async f=>f({get:r=>r.get(),set:(r,v)=>rows.set(r.path,v),delete:r=>rows.delete(r.path)})};
-const now=1000000,handler=profileConnections({db,HttpsError,project:()=> 'thousandth-chapter-dev',now:()=>now});
+const now=1000000,handler=profileConnections({db,HttpsError,project:()=> 'thousandth-chapter-dev',readSubscriptionAccess:async()=>({canUseWeb:true,premiumFeatures:['connectedLibraries','borrowingAndLending']}),now:()=>now});
 const call=(uid,action,id,verified=true)=>handler({auth:{uid,token:{email:uid+'@example.com',email_verified:verified}},data:{action,id}});
 const key='a'.repeat(64),path='libraryConnectionsV1/'+key,otherKey='b'.repeat(64);
 const accepted={ownerUid:'a',ownerEmail:'a@example.com',recipientEmail:'b@example.com',recipientHash:hash('b@example.com'),recipientUid:'b',guestUid:'b',status:'accepted',collections:['owned'],libraryName:'Library A',createdAt:now-200,acceptedAt:now-100};

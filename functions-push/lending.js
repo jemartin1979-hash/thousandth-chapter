@@ -1,4 +1,5 @@
 'use strict';
+const {activeApproval}=require('./live-session');
 const {createHash}=require('node:crypto');
 const {reminderTime}=require('./borrowed-reminders');
 const {notificationText,notificationProfile}=require('./alert-channels');
@@ -46,12 +47,12 @@ function lendingService({db,HttpsError,project,readSubscriptionAccess,now=Date.n
  async function callable(request){
   if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development project only.');
   const uid=request.auth?.uid,email=String(request.auth?.token?.email||'').trim().toLowerCase(),d=request.data||{},stamp=now();
-  if(!safeId(uid)||request.auth?.token?.email_verified!==true||!email||(await approval(uid).get()).data()?.enabled!==true)fail('permission-denied','Verified approved account required.');
+  if(!safeId(uid)||request.auth?.token?.email_verified!==true||!email||!activeApproval((await approval(uid).get()).data()))fail('permission-denied','Verified approved account required.');
   if(d.action==='loanBookStatus'){
    if(!safeId(d.bookId))fail('invalid-argument','Invalid copy.');
    return db.runTransaction(async tx=>{
     const [access,lock]=await Promise.all([tx.get(approval(uid)),tx.get(locks.doc(lockId(uid,d.bookId)))]);
-    if(access.data()?.enabled!==true)fail('permission-denied','Account unavailable.');
+    if(!activeApproval(access.data()))fail('permission-denied','Account unavailable.');
     if(!lock.exists)return {open:false};
     const r=(await tx.get(loans.doc(lock.data().loanId))).data();
     if(!r||r.ownerUid!==uid||r.bookId!==d.bookId)fail('failed-precondition','Loan status unavailable.');
@@ -62,7 +63,7 @@ function lendingService({db,HttpsError,project,readSubscriptionAccess,now=Date.n
    const directions=d.direction==='both'?['borrowing','lending']:['borrowing','lending'].includes(d.direction)?[d.direction]:[];
    if(!directions.length)fail('invalid-argument','Invalid history scope.');
    const history=db.doc('libraryLoanHistoryV1/'+uid);
-   await db.runTransaction(async tx=>{const [grant,previous]=await Promise.all([tx.get(approval(uid)),tx.get(history)]);if(grant.data()?.enabled!==true||!await hasLendingAccess(uid,tx))fail('permission-denied','History requires Premium.');const row=previous.data()||{};for(const direction of directions)row[direction]=Math.max(row[direction]||0,stamp);tx.set(history,row)});return {status:'cleared'};
+   await db.runTransaction(async tx=>{const [grant,previous]=await Promise.all([tx.get(approval(uid)),tx.get(history)]);if(!activeApproval(grant.data())||!await hasLendingAccess(uid,tx))fail('permission-denied','History requires Premium.');const row=previous.data()||{};for(const direction of directions)row[direction]=Math.max(row[direction]||0,stamp);tx.set(history,row)});return {status:'cleared'};
   }
   if(d.action==='loanGet'){
    if(!hex(d.id))fail('invalid-argument','Invalid loan.');
@@ -99,14 +100,14 @@ function lendingService({db,HttpsError,project,readSubscriptionAccess,now=Date.n
    const id=hash([uid,d.requestId]),ref=loans.doc(id),conn=connection(d.connectionId);
    return db.runTransaction(async tx=>{
     const [access,prior,c]=await Promise.all([tx.get(approval(uid)),tx.get(ref),tx.get(conn)]);
-    if(access.data()?.enabled!==true)fail('permission-denied','Account unavailable.');
+    if(!activeApproval(access.data()))fail('permission-denied','Account unavailable.');
     if(prior.exists){const r=prior.data();if(r.borrowerUid!==uid||r.connectionId!==d.connectionId||r.bookId!==d.bookId)fail('invalid-argument','Request identifier already used.');return {id,status:r.status}}
     const rel=c.data(),owner=rel?.ownerUid;
     if(!safeId(owner)||owner===uid||!shared(rel,owner,uid))fail('permission-denied','This library owner has not enabled borrowing for your connection.');
     const lockRef=locks.doc(lockId(owner,d.bookId)),quota=db.doc('libraryLoanLimitsV1/'+hash([uid,new Date(stamp).toISOString().slice(0,10)]));
     const [ownerGrant,copy,lock,budget]=await Promise.all([tx.get(approval(owner)),tx.get(book(owner,d.bookId)),tx.get(lockRef),tx.get(quota)]);
     if(!await hasLendingAccess(uid,tx)||!await hasLendingAccess(owner,tx))fail('permission-denied','Borrowing and lending requires Premium for both accounts.');
-    if(ownerGrant.data()?.enabled!==true||!canLend(copy.data()))fail('failed-precondition','This physical copy is not available for lending.');
+    if(!activeApproval(ownerGrant.data())||!canLend(copy.data()))fail('failed-precondition','This physical copy is not available for lending.');
     if((budget.data()?.count||0)>=20)fail('resource-exhausted','Daily borrowing request limit reached.');
     let stale=null;
     if(lock.exists){
@@ -127,7 +128,7 @@ function lendingService({db,HttpsError,project,readSubscriptionAccess,now=Date.n
   const ref=loans.doc(d.id);
   return db.runTransaction(async tx=>{
    const [access,snap]=await Promise.all([tx.get(approval(uid)),tx.get(ref)]),r=snap.data();
-   if(access.data()?.enabled!==true||!r||![r.ownerUid,r.borrowerUid].includes(uid))fail('permission-denied','Loan unavailable.');
+   if(!activeApproval(access.data())||!r||![r.ownerUid,r.borrowerUid].includes(uid))fail('permission-denied','Loan unavailable.');
    const owner=r.ownerUid===uid,other=owner?r.borrowerUid:r.ownerUid;
    if(!Number.isInteger(d.revision)||d.revision!==r.revision)fail('aborted','This loan changed. Refresh the list.');
    if(terminal.has(r.status))fail('failed-precondition','This loan is closed.');
@@ -144,7 +145,7 @@ function lendingService({db,HttpsError,project,readSubscriptionAccess,now=Date.n
    if(d.action==='loanApprove'||d.action==='loanHandover'){
     if(!owner||r.status!==(d.action==='loanApprove'?'requested':'approved'))fail('permission-denied','Only the lender can approve or confirm handover at this stage.');
     const [rel,otherGrant,copy]=await Promise.all([tx.get(connection(r.connectionId)),tx.get(approval(r.borrowerUid)),tx.get(book(r.ownerUid,r.bookId))]);
-    if(!shared(rel.data(),r.ownerUid,r.borrowerUid)||otherGrant.data()?.enabled!==true||!(d.action==='loanApprove'?canLend(copy.data()):isPhysicalOwned(copy.data())))fail('failed-precondition','Sharing or the physical copy is no longer available. Cancel the request.');
+    if(!shared(rel.data(),r.ownerUid,r.borrowerUid)||!activeApproval(otherGrant.data())||!(d.action==='loanApprove'?canLend(copy.data()):isPhysicalOwned(copy.data())))fail('failed-precondition','Sharing or the physical copy is no longer available. Cancel the request.');
     if(d.action==='loanApprove')next={...next,status:'approved',approvedAt:stamp};
     else next={...next,status:'active',handedOverAt:stamp,...dueInfo(d,stamp,fail),dueRevision:r.dueRevision+1};
    }else if(d.action==='loanDecline'){

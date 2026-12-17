@@ -25,10 +25,10 @@ import {
   useApp,
   useBackOverlay,
 } from "./ui";
-import { Select } from "./Books";
+import { Select, Editor } from "./Books";
 import {Glyph} from "../port/camera/Controls";
 import ISBNScanner from "../port/camera/ISBNScanner";
-import { lookupPage, completeEdition } from "./search";
+import { lookupPage, completeEdition, bookSeed } from "./search";
 import { searchIdentifier } from "./catalog";
 import { normISBN, validISBN, cleanISBN, isbnSearchMatch } from "../port/core";
 import { seriesState } from "./rules";
@@ -385,6 +385,7 @@ export function SetEditor() {
     [dirty, mark] = useState(!!route.seed);
   const [index, edit] = useState(null),
     [initialISBN,setInitialISBN]=useState(""),
+    [fullEntry,setFullEntry]=useState(null),
     [scan, scanner] = useState(false),
     [deleting, confirm] = useState(false),
     [staged, stage] = useState(new Map());
@@ -411,7 +412,7 @@ export function SetEditor() {
     if(!route.id&&route.seed?.kind==="box"&&validISBN(cleanISBN(route.seed.isbn||"")))void findBox(route.seed.isbn);
     return ()=>{boxRequest.current?.abort();boxRequest.current=null;};
   },[]);
-  const prior = list.find((s) => s.id === route.id);
+  const prior = list.find((s) => s.id === draft.id);
   guard.current = scan
     ? () => scanner(false)
     : index !== null
@@ -424,6 +425,24 @@ export function SetEditor() {
   const books = data.books
     .map((b) => staged.get(b.id)?.book || b)
     .concat([...staged.values()].filter((e) => !e.original).map((e) => e.book));
+  if (fullEntry) {
+    return <Editor key={fullEntry.key} checklistEntry={{seed:fullEntry.seed,onlineEdition:fullEntry.onlineEdition,cancel:()=>{setFullEntry(null);editMember(null)},commit:async(book,mutate,again)=>{
+      if(!draft.name.trim())return Alert.alert("Enter a name for the set before saving books.");
+      const members=draft.members.slice();
+      const existing=members[fullEntry.index];
+      members[fullEntry.index]={...fullEntry.member,title:book.title.trim(),author:book.author||"",isbn:book.isbn||"",volume:book.volume||"",bookId:book.id};
+      const nextDraft={...draft,members};
+      const nextStaged=new Map(staged);
+      if(existing?.bookId&&existing.bookId!==book.id)nextStaged.delete(existing.bookId);
+      const ok=await save(d=>{
+        mutate(d);
+        commitChecklist(d,nextDraft,nextStaged);
+      });
+      if(!ok)return;
+      set(nextDraft);stage(new Map());mark(false);setFullEntry(null);type("");guard.current=null;
+      if(again&&members.length<200){editMember(members.length);scanner(true)}else editMember(null);
+    }}}/>;
+  }
   if (scan && index === null)
     return (
       <ISBNScanner
@@ -495,6 +514,11 @@ export function SetEditor() {
         books={books}
         original={!!existing}
         accept={apply}
+        openBook={(m,metadata)=>{
+          if(!draft.name.trim()){Alert.alert("Enter a name for the set before adding books.");return}
+          const seed={...bookSeed(metadata||{}),title:m.title||metadata?.title||"",author:m.author||metadata?.author||"",isbn:m.isbn||metadata?.isbn||"",owned:true,wishlist:false,borrowed:false,[draft.kind==="box"?"boxedSet":"series"]:draft.name.trim()};
+          setFullEntry({key:Date.now().toString(36),index,member:m,seed,onlineEdition:!!metadata});
+        }}
         cancel={() => editMember(null)}
         initialISBN={initialISBN}
         remove={() => apply(null)}

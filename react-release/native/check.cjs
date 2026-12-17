@@ -2397,7 +2397,16 @@ async function test() {
     }
     for (const theme of ["Lavender","Midnight"]) {
       data.settings.theme=theme;
+      book.genres=theme==="Lavender"?["Fantasy"]:["Historical Fantasy","Cozy Mystery","Science Fiction"];
       await renderDetails();
+      const genre=button(book.genres.join(", "));
+      assert(genre,"Book Details displays the selected genres");
+      assert.equal(Object.assign({},...[genre.props.style].flat()).textAlign,"right");
+      assert.equal(Object.assign({},...[genre.props.style].flat()).maxWidth,"100%");
+      let valueColumn=genre.parent;
+      while(valueColumn && valueColumn.props.style?.alignItems!=="flex-end")valueColumn=valueColumn.parent;
+      assert(valueColumn,"Genre uses the right-aligned value column");
+      assert.equal(valueColumn.parent.props.style.flexDirection,"row","Genre remains beside its label even when long");
       const partial=ui.root.findByProps({testID:"rating-portion"});
       assert.equal(partial.props.style.width,44*0.75);
       assert.equal(partial.findAllByType("Path")[0].props.fill,rules.themes[theme][theme==="Midnight"?1:0]);

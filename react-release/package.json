@@ -58,6 +58,12 @@
   },
   "overrides": {
     "@grpc/grpc-js": "1.13.6",
-    "postcss": "8.5.23"
+    "postcss": "8.5.23",
+    "metro": {
+      "image-size": "2.0.3"
+    },
+    "@expo/cli": {
+      "tar": "8.0.2"
+    }
   }
 }

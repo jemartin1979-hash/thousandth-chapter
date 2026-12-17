@@ -274,17 +274,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          prior=430930ecdfa0d927cc6c11f31e116ed6e57a7426
-          run=50171582421
+          prior=5b52786a39b1a4efb834a0799250877f889fe95d
+          run=50174466558
           git fetch --no-tags --depth=1 origin "$prior"
           if ! git diff --quiet "$prior" HEAD -- functions functions-push functions-account functions-pricing firestore.subscriptions.rules firebase.json scripts/update-invitation-source.py scripts/stage-subscription-functions.cjs; then
             echo "reuse=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg prior "$prior" '.head_sha == $prior and .head_branch == "backend-release" and .conclusion == "failure"' >/dev/null
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" | jq -e '.jobs[] | select(.name == "deploy" and .id == 154721633745) | ([.steps[] | select(.conclusion == "success") | .name] | index("Deploy subscription access, Free scan and archive callables") != null and index("Deploy affected mail functions with their existing secret bindings") != null)' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" | jq -e '.jobs[] | select(.name == "deploy" and .id == 154731551600) | ([.steps[] | select(.conclusion == "success") | .name] | contains(["Deploy subscription access, Free scan and archive callables","Deploy affected mail functions with their existing secret bindings","Deploy new owner-only member email callable without sending email","Deploy beta enrollment and notification functions","Verify public feature availability from the deployed callable","Deploy private notification worker","Deploy GitHub authenticated notification timer","Confirm access endpoints and publish reviewed subscription rules last","Populate the reviewed private matching index without changing library books"]))' >/dev/null
           echo "reuse=true" >> "$GITHUB_OUTPUT"
-          echo "Verified same source and two completed prior deployment steps; recheck their active endpoints rather than redeploying."
+          echo "Verified same source and completed prior deployment steps; recheck active endpoints rather than redeploying."
       - name: Deploy subscription access, Free scan and archive callables
         if: steps.changes.outputs.functions == 'true'
         env:
@@ -425,7 +425,17 @@ jobs:
           echo "New owner-only callable verified active with the existing secret reference; unauthenticated request denied and no email sent."
       - name: Deploy beta enrollment and notification functions
         if: steps.changes.outputs.functions-push == 'true' && steps.changes.outputs.timer-only != 'true'
+        env:
+          REUSE_PHASE2: ${{ steps.retry-prior.outputs.reuse }}
         run: |
+          if [[ "$REUSE_PHASE2" == true ]]; then
+            set -euo pipefail
+            for name in nativePush betaAdministration claimTesterApproval libraryProfileConnections getBookMatchStatus notifyLibraryConnectionPush notifySharedBookPush trackLibraryAlertPreferences notifyLoanWork notifyNewTesterRequest; do
+              test "$(gcloud functions describe "$name" --gen2 --region us-central1 --project thousandth-chapter-dev --format='value(state)')" = ACTIVE
+            done
+            echo "Prior exact endpoint deployment remains active."
+            exit 0
+          fi
           config=(--non-interactive --project thousandth-chapter-dev --config firebase.push.json)
           callables=(nativePush betaAdministration claimTesterApproval libraryProfileConnections getBookMatchStatus)
           targets=$(IFS=,; echo "${callables[*]/#/functions:native-push:}")
@@ -468,7 +478,17 @@ jobs:
           PY
       - name: Deploy private notification worker
         if: steps.changes.outputs.functions-push == 'true' && steps.changes.outputs.timer-only != 'true'
+        env:
+          REUSE_PHASE2: ${{ steps.retry-prior.outputs.reuse }}
         run: |
+          if [[ "$REUSE_PHASE2" == true ]]; then
+            set -euo pipefail
+            for name in deliverSharedBookDigests; do
+              test "$(gcloud functions describe "$name" --gen2 --region us-central1 --project thousandth-chapter-dev --format='value(state)')" = ACTIVE
+            done
+            echo "Prior exact endpoint deployment remains active."
+            exit 0
+          fi
           npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.push.json --only functions:native-push:deliverSharedBookDigests
           state=$(gcloud functions describe deliverSharedBookDigests --gen2 --region us-central1 \
             --project thousandth-chapter-dev --format='value(state)')
@@ -477,7 +497,17 @@ jobs:
             --project thousandth-chapter-dev --format='value(serviceConfig.uri)'
       - name: Deploy GitHub authenticated notification timer
         if: steps.changes.outputs.functions-push == 'true'
+        env:
+          REUSE_PHASE2: ${{ steps.retry-prior.outputs.reuse }}
         run: |
+          if [[ "$REUSE_PHASE2" == true ]]; then
+            set -euo pipefail
+            for name in githubLibraryAlertTimer; do
+              test "$(gcloud functions describe "$name" --gen2 --region us-central1 --project thousandth-chapter-dev --format='value(state)')" = ACTIVE
+            done
+            echo "Prior exact endpoint deployment remains active."
+            exit 0
+          fi
           name=githubLibraryAlertTimer
           npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev \
             --config firebase.push.json --only "functions:native-push:$name"
@@ -545,10 +575,17 @@ jobs:
           stage=$(mktemp -d)
           export PHASE2_HOOK_STAGE="$stage"
           cp functions-push/{beta-auth-admission.js,beta-owner.js,package.json} "$stage/"
-          if test -f functions-push/package-lock.json; then
+          if git cat-file -e "$candidate:functions-push/package-lock.json" 2>/dev/null; then
             git show "$candidate:functions-push/package-lock.json" | cmp - functions-push/package-lock.json
-            cp functions-push/package-lock.json "$stage/"
+          else
+            # npm install already generated a lock from the exact tracked manifest.
+            # The isolated provider QA used the same Firebase SDK versions.
+            test -f functions-push/package-lock.json
+            diff -q <(jq -S '.dependencies' functions-push/package.json) <(jq -S '.packages[""].dependencies' functions-push/package-lock.json)
+            echo "Generated install lock verified against tracked candidate manifest."
           fi
+          jq -e '.packages["node_modules/firebase-admin"].version == "13.10.0" and .packages["node_modules/firebase-functions"].version == "6.6.0"' functions-push/package-lock.json >/dev/null
+          cp functions-push/package-lock.json "$stage/"
           python3 - <<'PY'
           import os
           from pathlib import Path

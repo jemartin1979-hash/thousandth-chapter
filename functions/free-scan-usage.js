@@ -1,4 +1,5 @@
 'use strict';
+const {activeApproval}=require('./live-session');
 
 // The Free library lives on the phone. The server only needs up to five
 // random save receipts per account. Never send it the book or its barcode.
@@ -47,13 +48,12 @@ function freeScanUsage({ db, readAccess, reject }) {
       reject('invalid-argument', 'Invalid scan receipt.');
     const usage = db.doc('freeScanUsage/' + uid);
     return db.runTransaction(async tx => {
-      const [approval, plan, snapshot] = await Promise.all([
-        tx.get(db.doc('approvedUsers/' + uid)), readAccess(uid, tx), tx.get(usage),
-      ]);
-      if (approval.data()?.enabled !== true) reject('permission-denied', 'Account is not approved.');
+      const approval=await tx.get(db.doc('approvedUsers/' + uid));
+      if (!activeApproval(approval.data())) reject('permission-denied', 'Account is not approved.');
+      const plan=await readAccess(uid,tx);
       if (plan.mobileLibrary !== 'free' || !plan.canChangeBooks)
         reject('failed-precondition', 'Your plan changed. Reopen your library.');
-      const ids = receipts(snapshot);
+      const ids = receipts(await tx.get(usage));
       // A lost response or a restarted app can retry the fifth save safely.
       if (!ids.includes(id)) {
         if (ids.length >= plan.limits.savedIsbnScans)

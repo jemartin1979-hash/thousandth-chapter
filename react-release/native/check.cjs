@@ -2367,13 +2367,36 @@ async function test() {
     await tap("The Last Page");
     assert(button("Connected Library Match")&&button("55%")&&button("Verification Required")); // The same ISBN with conflicting title/author is no longer an exact match.
     await tap("Manage Matching Books");
-    assert(button("North Library")&&button("Link Book"));
-    await tap("Link Book");
-    assert.deepEqual(saved.books[0].matchingLinks,[{source:c.id,id:"book1"}]);
-    assert(!JSON.stringify(saved).includes("Remote private note"));
-    await tap("Remove Link");
-    revoked=true;
-    await tap("Link Book");
+    assert(button("North Library")&&button("Verify & Link")&&button("55% · Verification Required"));
+    // Conflicting metadata requires explicit confirmation; merely opening or
+    // cancelling the dialog must not create a link or re-query shared access.
+    const previousMatchAlert=stub.Alert.alert;
+    let matchPrompt;
+    stub.Alert.alert=(title,message,actions)=>{matchPrompt={title,message,actions}};
+    async function confirmUncertainMatch(){
+      matchPrompt=null;
+      await tap("Verify & Link");
+      assert.equal(matchPrompt?.title,"Verify This Match");
+      assert(matchPrompt.actions.some(x=>x.text==="Cancel"));
+      assert(matchPrompt.actions.some(x=>x.text==="Confirm Match"));
+      await act(async()=>{await matchPrompt.actions.find(x=>x.text==="Confirm Match").onPress()});
+    }
+    try {
+      const beforePrompt=calls.slice();
+      await tap("Verify & Link");
+      assert.equal(matchPrompt?.title,"Verify This Match");
+      const cancel=matchPrompt.actions.find(x=>x.text==="Cancel");
+      assert(cancel);
+      await act(async()=>{await cancel.onPress?.()});
+      assert.deepEqual(saved.books[0].matchingLinks||[],[]);
+      assert.deepEqual(calls,beforePrompt);
+      await confirmUncertainMatch();
+      assert.deepEqual(saved.books[0].matchingLinks,[{source:c.id,id:"book1"}]);
+      assert(!JSON.stringify(saved).includes("Remote private note"));
+      await tap("Remove Link");
+      revoked=true;
+      await confirmUncertainMatch();
+    } finally {stub.Alert.alert=previousMatchAlert;}
     assert.deepEqual(saved.books[0].matchingLinks,[]);
     assert(!button("Exact edition"));
     assert.deepEqual(calls,["list","view","list","view","list"]);

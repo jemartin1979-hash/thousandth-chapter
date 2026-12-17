@@ -1,4 +1,4 @@
-name: Build 099 QA-only cloud deployment access preflight
+name: Build 099 isolated QA auth gate (password smoke only)
 on:
   push:
     branches: [qa-099-auth-cloud]
@@ -9,7 +9,7 @@ permissions:
 jobs:
   access:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,7 +29,7 @@ jobs:
           project='thousandth-chapter'
           assert project != 'thousandth-chapter-dev'
           token=subprocess.check_output(['gcloud','auth','print-access-token'], text=True).strip()
-          permissions=['resourcemanager.projects.get','cloudfunctions.functions.get','cloudfunctions.functions.create','cloudfunctions.functions.update','cloudfunctions.functions.delete','serviceusage.services.use','firebaseauth.configs.get','firebaseauth.configs.update','firebaseauth.users.create','firebaseauth.users.get','datastore.entities.get','datastore.entities.create','datastore.entities.update','datastore.entities.delete','artifactregistry.repositories.get']
+          permissions=['firebaseauth.users.delete','resourcemanager.projects.get','cloudfunctions.functions.get','cloudfunctions.functions.create','cloudfunctions.functions.update','cloudfunctions.functions.delete','serviceusage.services.use','firebaseauth.configs.get','firebaseauth.configs.update','firebaseauth.users.create','firebaseauth.users.get','datastore.entities.get','datastore.entities.create','datastore.entities.update','datastore.entities.delete','artifactregistry.repositories.get']
           url='https://cloudresourcemanager.googleapis.com/v1/projects/'+project+':testIamPermissions'
           body=json.dumps({'permissions':permissions}).encode()
           try:
@@ -45,3 +45,73 @@ jobs:
           print('QA project permissions not granted:', ', '.join(sorted(missing)) or 'none')
           if missing: raise SystemExit(1)
           PY
+
+      - uses: actions/checkout@v4
+        with:
+          ref: 4b8ef09617b85c2fe1dbf8a063174d2498ae2664
+          path: backend-099-exact
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare the exact candidate admission source, with QA-only wrapper
+        env:
+          QA_STAGE: ${{ runner.temp }}/ttc-qa-099
+        run: |
+          set -euo pipefail
+          test "$(git -C backend-099-exact rev-parse HEAD)" = 4b8ef09617b85c2fe1dbf8a063174d2498ae2664
+          mkdir -p "$QA_STAGE/functions"
+          cp backend-099-exact/functions-push/{beta-auth-admission.js,beta-owner.js,package.json} "$QA_STAGE/functions/"
+          if test -f backend-099-exact/functions-push/package-lock.json; then
+            cp backend-099-exact/functions-push/package-lock.json "$QA_STAGE/functions/"
+          fi
+          cp scripts/smoke-qa-099-auth.cjs "$QA_STAGE/functions/"
+          python3 - <<'PY'
+          import pathlib, os, json
+          source=pathlib.Path('backend-099-exact/functions-push/index.js').read_text()
+          start=source.index('exports.beforeBetaAuthAccountCreated=beforeUserCreated(')
+          stop=source.index('\n});',start)+len('\n});')
+          wrapper=source[start:stop]
+          assert wrapper.count("'thousandth-chapter-dev'")==1
+          assert wrapper.count('maxInstances:5')==1
+          wrapper=wrapper.replace("'thousandth-chapter-dev'","'thousandth-chapter'").replace('maxInstances:5',"maxInstances:1,serviceAccount:'ttc-qa-099-runtime@thousandth-chapter.iam.gserviceaccount.com'")
+          assert 'thousandth-chapter-dev' not in wrapper
+          stage=pathlib.Path(os.environ['QA_STAGE'])
+          (stage/'functions/index.js').write_text("'use strict';\nconst {initializeApp}=require('firebase-admin/app');\nconst {getFirestore}=require('firebase-admin/firestore');\nconst {HttpsError}=require('firebase-functions/v2/https');\nconst {beforeUserCreated}=require('firebase-functions/v2/identity');\nconst {enforceBetaAuthAdmission}=require('./beta-auth-admission');\ninitializeApp();\n"+wrapper+'\n')
+          (stage/'firebase.json').write_text(json.dumps({'functions':{'codebase':'qa-auth-099','source':'functions','runtime':'nodejs22'}}))
+          PY
+          cmp backend-099-exact/functions-push/beta-auth-admission.js "$QA_STAGE/functions/beta-auth-admission.js"
+          cmp backend-099-exact/functions-push/beta-owner.js "$QA_STAGE/functions/beta-owner.js"
+          node --check "$QA_STAGE/functions/index.js"
+          node --check "$QA_STAGE/functions/smoke-qa-099-auth.cjs"
+          if test -f "$QA_STAGE/functions/package-lock.json"; then
+            npm ci --prefix "$QA_STAGE/functions" --ignore-scripts --no-audit
+          else
+            npm install --prefix "$QA_STAGE/functions" --ignore-scripts --no-audit
+          fi
+          npm ls --prefix "$QA_STAGE/functions" --depth=0 firebase-admin firebase-functions
+      - name: Confirm isolated project and check hook before any deployment
+        env:
+          QA_STAGE: ${{ runner.temp }}/ttc-qa-099
+          GCLOUD_PROJECT: thousandth-chapter
+          GOOGLE_CLOUD_PROJECT: thousandth-chapter
+        run: node "$QA_STAGE/functions/smoke-qa-099-auth.cjs" preflight
+      - name: Deploy the single QA-only auth codebase (never production)
+        env:
+          QA_STAGE: ${{ runner.temp }}/ttc-qa-099
+          GCLOUD_PROJECT: thousandth-chapter
+          GOOGLE_CLOUD_PROJECT: thousandth-chapter
+        run: |
+          set -euo pipefail
+          test "$(gcloud projects describe thousandth-chapter --format='value(projectNumber)')" = 117940933133
+          cd "$QA_STAGE"
+          npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter --config firebase.json --only functions:qa-auth-099
+      - name: Real QA password signup, denial, existing sign-in and cleanup
+        env:
+          QA_STAGE: ${{ runner.temp }}/ttc-qa-099
+          GCLOUD_PROJECT: thousandth-chapter
+          GOOGLE_CLOUD_PROJECT: thousandth-chapter
+        run: node "$QA_STAGE/functions/smoke-qa-099-auth.cjs" smoke
+      - name: State remaining gate clearly
+        if: success()
+        run: echo "Password gate passed in QA only. Real Google and Apple creation-denial and existing-linked sign-in tests remain required; no production release is authorized by this workflow."

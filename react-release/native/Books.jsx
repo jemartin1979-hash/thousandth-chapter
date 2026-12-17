@@ -1,3 +1,4 @@
+import {isbnSearchStatus,SearchISBNStatus} from "../port/ISBNStatus";
 import {pillStyle,pillText} from "../port/actionStyle";
 import {usePageScroll,pageScrollKey} from "./pageScroll";
 import {GenrePicker} from "./GenrePicker";
@@ -409,6 +410,7 @@ export function Library() {
           <TextInput accessibilityLabel="Search books" returnKeyType="search" value={f.search||""} placeholder={limited?"Search title or author":"Search books"} placeholderTextColor={t.ink+"88"} style={{...fill,color:t.ink,fontSize:15,minHeight:40,paddingVertical:3}}
             onFocus={()=>{clearTimeout(blurTimer.current);suggest(true)}} onBlur={()=>{clearTimeout(blurTimer.current);blurTimer.current=setTimeout(closeSuggestions,180)}} onSubmitEditing={()=>{closeSuggestions();resetPosition()}} onChangeText={search=>{suggest(true);update({search})}}/>
           {!!f.search&&<Pressable accessibilityLabel="Clear search" onPress={()=>update({search:""})} hitSlop={5}>{icon("close")}</Pressable>}
+          {!limited&&<SearchISBNStatus status={isbnSearchStatus(f.search)} theme={t}/>}
           {!limited&&<Pressable accessibilityRole="button" accessibilityLabel="Scan" onPress={()=>{closeSuggestions();scanner(true)}} hitSlop={5}>{icon("scan")}</Pressable>}
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={limited?"Browse":"Filters"} onPress={()=>{closeSuggestions();expand(true)}} style={{width:42,height:40,borderRadius:10,backgroundColor:active.length?t.line:t.card,borderWidth:1,borderColor:t.border,alignItems:"center",justifyContent:"center"}}>{icon("filter")}</Pressable>

@@ -6,9 +6,9 @@ class HttpsError extends Error{constructor(code,message){super(message);this.cod
 let stamp=Date.parse('2026-12-08T15:00:00Z');
 const conn='a'.repeat(64),conn2='b'.repeat(64),copy={title:'Example book',author:'Author',isbn:'9780306406157',owned:true,lendable:true,format:'Hardcover',notes:'private',signaturePhoto:'private'};
 const rel={borrowingAllowed:true,ownerUid:'owner',guestUid:'reader',ownerEmail:'owner@example.org',recipientEmail:'reader@example.org',libraryName:'Owner Library',status:'accepted',collections:['owned']};
-const state=new Map([['approvedUsers/owner',{enabled:true}],['approvedUsers/reader',{enabled:true}],['approvedUsers/other',{enabled:true}],['libraryConnectionsV1/'+conn,rel],['libraryConnectionsV1/'+conn2,{...rel,guestUid:'other'}],['users/owner/books/copy1',copy],['users/owner/books/digital',{...copy,format:'eBook'}],['users/owner/books/closed',{...copy,lendable:false}],['users/owner/books/borrowed',{...copy,borrowed:true}],['users/owner/preferences/library',{libraryName:'Owner Library'}]]);
+let statusReads=[];const state=new Map([['approvedUsers/owner',{enabled:true}],['approvedUsers/reader',{enabled:true}],['approvedUsers/other',{enabled:true}],['libraryConnectionsV1/'+conn,rel],['libraryConnectionsV1/'+conn2,{...rel,guestUid:'other'}],['users/owner/books/copy1',copy],['users/owner/books/digital',{...copy,format:'eBook'}],['users/owner/books/closed',{...copy,lendable:false}],['users/owner/books/borrowed',{...copy,borrowed:true}],['users/owner/preferences/library',{libraryName:'Owner Library'}]]);
 const clone=x=>x===undefined?undefined:structuredClone(x);
-function doc(path){return {path,id:path.split('/').at(-1),get:async()=>snap(path),delete:async()=>state.delete(path)}}
+function doc(path){return {path,id:path.split('/').at(-1),get:async()=>{statusReads.push(path);return snap(path)},delete:async()=>state.delete(path)}}
 function snap(path){const value=clone(state.get(path));return {id:path.split('/').at(-1),ref:doc(path),exists:state.has(path),data:()=>clone(value)}}
 function collection(path){
  function query(test=()=>true,limit=Infinity,after='',order='__name__'){
@@ -64,6 +64,12 @@ const notices=[];
  assert.equal((await list('owner','lending')).loans[0].otherEmail,'reader@example.org');
  assert.equal((await list('reader','borrowing')).loans[0].otherEmail,'owner@example.org');
  assert.equal((await call('owner',{action:'loanBookStatus',bookId:'copy1'})).open,true);
+ statusReads=[];assert.deepEqual(await call('owner',{action:'loanBooksStatus',bookIds:['copy1','closed','absent']}),{statuses:[{bookId:'copy1',open:true},{bookId:'closed',open:false},{bookId:'absent',open:false}]});
+ assert.equal(statusReads.filter(x=>x==='approvedUsers/owner').length,1,'three statuses share one current approval document');
+ assert.equal(statusReads.filter(x=>x.startsWith('libraryLoanLocksV1/')).length,3);
+ assert.deepEqual(await call('reader',{action:'loanBooksStatus',bookIds:['copy1','closed']}),{statuses:[{bookId:'copy1',open:false},{bookId:'closed',open:false}]});
+ for(const data of [{bookIds:['copy1'],ownerUid:'owner'},{bookIds:['copy1','copy1']},{bookIds:[]},{bookIds:Array.from({length:51},(_,i)=>'copy'+i)},{bookIds:['../bad']}])await assert.rejects(call('reader',{action:'loanBooksStatus',...data}),{code:'invalid-argument'});
+ state.set('approvedUsers/owner',{enabled:true,deleting:true});statusReads=[];await assert.rejects(call('owner',{action:'loanBooksStatus',bookIds:['copy1']}),{code:'permission-denied'});assert(!statusReads.some(x=>x.startsWith('libraryLoanLocksV1/')));state.set('approvedUsers/owner',{enabled:true});
  const requestJob=[...state.keys()].find(k=>k.startsWith('libraryLoanWorkV1/')&&state.get(k).kind==='loanRequest');
  await service.immediateEvent({data:{before:{exists:false},after:snap(requestJob)}},async x=>notices.push(x));
  assert.equal(notices[0].uid,'owner');assert.equal(notices[0].kind,'loanRequest');assert.match(notices[0].body,/Borrowing Reader requested to borrow “Example book”/);assert.deepEqual(notices[0].route,{loanId:id,direction:'lending'});

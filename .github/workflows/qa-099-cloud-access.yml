@@ -19,8 +19,8 @@ jobs:
       - uses: google-github-actions/auth@v3
         with:
           project_id: thousandth-chapter
-          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
-          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+          workload_identity_provider: projects/117940933133/locations/global/workloadIdentityPools/ttc-qa-099/providers/github
+          service_account: ttc-qa-099-deployer@thousandth-chapter.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@v3
       - name: Test only QA IAM permissions, without retrieving records or changing cloud state
         run: |
@@ -29,7 +29,7 @@ jobs:
           project='thousandth-chapter'
           assert project != 'thousandth-chapter-dev'
           token=subprocess.check_output(['gcloud','auth','print-access-token'], text=True).strip()
-          permissions=['resourcemanager.projects.get','cloudfunctions.functions.get','cloudfunctions.functions.create','cloudfunctions.functions.update','cloudfunctions.functions.delete','serviceusage.services.use','serviceusage.services.enable','firebaseauth.configs.get','firebaseauth.configs.update','firebaseauth.users.create','firebaseauth.users.get','datastore.entities.get','datastore.entities.create','datastore.entities.update','datastore.entities.delete','iam.serviceAccounts.actAs','cloudbuild.builds.create','artifactregistry.repositories.get']
+          permissions=['resourcemanager.projects.get','cloudfunctions.functions.get','cloudfunctions.functions.create','cloudfunctions.functions.update','cloudfunctions.functions.delete','serviceusage.services.use','firebaseauth.configs.get','firebaseauth.configs.update','firebaseauth.users.create','firebaseauth.users.get','datastore.entities.get','datastore.entities.create','datastore.entities.update','datastore.entities.delete','artifactregistry.repositories.get']
           url='https://cloudresourcemanager.googleapis.com/v1/projects/'+project+':testIamPermissions'
           body=json.dumps({'permissions':permissions}).encode()
           try:

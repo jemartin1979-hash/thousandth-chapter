@@ -86,7 +86,7 @@ function load(file) {
     platform: "node",
     packages: "external",
     write: false,
-    loader: { ".ttf": "empty" },
+    loader: { ".ttf": "empty", ".mp3": "empty" },
   }).outputFiles[0].text;
   const m = { exports: {} };
   new Function("module", "exports", "require", js)(

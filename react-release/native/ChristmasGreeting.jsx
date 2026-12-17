@@ -2,6 +2,7 @@ import React, {useEffect,useRef,useState} from "react";
 import {AppState,Modal,Pressable,ScrollView,StatusBar,Text,View,useWindowDimensions} from "react-native";
 import {SafeAreaView} from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import {useChristmasMusic} from "./christmasMusic";
 import {christmasGreetingKey,claimChristmasGreeting,untilNextLocalDay} from "./christmasRules";
 
 const evergreen="#15372d",gold="#e7ca8c",ivory="#fff5df";
@@ -30,7 +31,9 @@ function BookTree(){
 export function ChristmasCard({dismiss,signedIn,font}){
   const {width,height}=useWindowDimensions();
   const short=height<620;
-  return <Modal visible animationType="fade" presentationStyle="fullScreen" onRequestClose={dismiss}>
+  const music=useChristmasMusic();
+  const close=()=>{music.stop();dismiss()};
+  return <Modal visible animationType="fade" presentationStyle="fullScreen" onRequestClose={close}>
     <SafeAreaView style={{flex:1,backgroundColor:evergreen}}>
       <StatusBar barStyle="light-content" backgroundColor={evergreen}/>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{flexGrow:1,justifyContent:"center",alignItems:"center",padding:16}}>
@@ -47,7 +50,11 @@ export function ChristmasCard({dismiss,signedIn,font}){
             fontSize:Math.min(32,width*.085),color:ivory,textAlign:"center"}}>The Thousandth Chapter</Text>
           <View style={{width:82,height:1,backgroundColor:"#b49356",marginVertical:5}}/>
           <Text style={{fontFamily:"serif",color:"#e6d8b9",textAlign:"center",fontSize:14,lineHeight:20,maxWidth:258}}>Wishing you a holiday filled with warmth, joy, and wonderful stories.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={signedIn?"Continue to My Library":"Continue"} onPress={dismiss}
+          <Pressable accessibilityRole="button" accessibilityLabel={music.playing?"Mute Christmas Music":"Play Christmas Music"} onPress={music.toggle}
+            style={({pressed})=>({minHeight:44,justifyContent:"center",alignItems:"center",paddingHorizontal:14,opacity:pressed?.7:1})}>
+            <Text style={{color:gold,fontSize:13,fontWeight:"600"}}>{music.playing?"♪  Mute Music":"♪  Play Silent Night"}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={signedIn?"Continue to My Library":"Continue"} onPress={close}
             style={({pressed})=>({marginTop:12,backgroundColor:gold,borderRadius:24,minHeight:44,paddingHorizontal:24,justifyContent:"center",alignItems:"center",opacity:pressed?.8:1})}>
             <Text style={{fontWeight:"700",color:evergreen,fontSize:14}}>{signedIn?"Continue to My Library":"Continue"}</Text>
           </Pressable>

@@ -52,7 +52,15 @@
           "enableMicrophonePermission": false
         }
       ],
-      "./native/noCameraLocation.cjs"
+      "./native/noCameraLocation.cjs",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundRecording": false
+        }
+      ]
     ],
     "icon": "./native/icon.png"
   }

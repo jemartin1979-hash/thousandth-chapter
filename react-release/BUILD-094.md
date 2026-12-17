@@ -1,3 +1,5 @@
 # TTC Build 094 — candidate
 
 Version 1.25.3; intended Android version code 125012, iOS build 94 and web marker 094. Based on the cumulative approved beta fixes through the cover-only automatic cropping fix. Future virtual bookshelf, privacy review and additional database optimization work are not included. Signed candidate generation uses the established beta app IDs, signing checks, iOS 27 startup test and browser sign-in/claim startup gates. The current readiness record is not approved for distribution; no false attestations, production access changes or tester admissions are authorized. Upload artifacts only after the recorded gates and existing store/hosting checks pass. Verify actual tester availability independently.
+
+Christmas Day: bundled Silent Night sample, low volume, no recording permission, no background playback, pause on card dismissal and web play fallback when autoplay is blocked. This supersedes the earlier candidate run; require fresh regression and signed verification before distribution.

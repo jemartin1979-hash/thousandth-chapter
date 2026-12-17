@@ -892,6 +892,7 @@ export function Editor() {
     return (
       <CoverCamera
         source={document.source}
+        detectEdges={false}
         accent={t.green}
         onClose={() => photograph(null)}
         onApply={async (data) => {
@@ -944,6 +945,7 @@ export function Editor() {
       <BookCoverEditor
         source={camera.source}
         signature={camera.signature}
+        startInCrop={camera.manualCrop}
         getCachedSource={!camera.signature&&camera.source===b.cover
           ? url=>url===b.cover?existingCoverForEdit(account,data,b):null
           : undefined}

@@ -40,6 +40,8 @@ const request=(uid,collections=['tbr','wishlist'])=>({auth:{uid,token:{email:uid
  records.set(path,{...records.get(path),status:'pending'});
  await assert.rejects(handler(request('owner',['owned'])),{code:'permission-denied'});
  records.set(path,{...records.get(path),status:'accepted'});
+ records.set('approvedUsers/reader',{enabled:true,deleting:true});
+ await assert.rejects(handler(request('owner')),/Recipient access/);
  records.set('approvedUsers/reader',{enabled:false});
  await assert.rejects(handler(request('owner',['owned'])),{code:'permission-denied'});
  records.set('approvedUsers/reader',{enabled:true});

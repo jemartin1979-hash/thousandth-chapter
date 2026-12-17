@@ -43,7 +43,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
  const cleanupActions=new Set(['decline','revoke','leave']);
  const visible=(row,uid,emailHash)=>row.ownerUid===uid||(row.status==='pending'&&row.recipientHash===emailHash&&(!row.recipientUid||row.recipientUid===uid))||(row.status==='accepted'&&row.guestUid===uid);
  const publicConnection=(id,row,uid)=>({id,direction:row.ownerUid===uid?'outgoing':'incoming',status:row.status,libraryName:row.libraryName,ownerEmail:row.ownerEmail,recipientEmail:row.ownerUid===uid?row.recipientEmail:undefined,collections:row.collections,expiresAt:row.status==='pending'?row.expiresAt:0,emailStatus:row.ownerUid===uid?row.delivery?.status||'not-sent':null});
- // Reserve the shared transactional-mail budget before contacting the provider.
+ // Reserve the independent connection-mail budget before contacting the provider.
  // No email is sent inside a retryable transaction.
  async function sendEmail(ref,uid,stamp){
   if(!notify)return 'not-sent';
@@ -58,9 +58,9 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
      return {skipped:true};
     }
    }
-   const global=db.doc('invitationEmailLimits/global-'+day),actor=db.doc('libraryConnectionMailLimits/user-'+digest(uid)+'-'+day),recipient=db.doc('invitationEmailLimits/recipient-'+row.recipientHash);
+   const global=db.doc('invitationEmailLimits/connection-global-'+day),actor=db.doc('libraryConnectionMailLimits/user-'+digest(uid)+'-'+day),recipient=db.doc('libraryConnectionMailLimits/recipient-'+row.recipientHash);
    const [g,a,r]=await Promise.all([tx.get(global),tx.get(actor),tx.get(recipient)]);
-   if((g.data()?.count||0)>=80||(a.data()?.count||0)>=10||(r.data()?.lastAt||0)+600000>stamp)return null;
+   if((g.data()?.count||0)>=10||(a.data()?.count||0)>=10||(r.data()?.lastAt||0)+600000>stamp)return null;
    if(row.recipientUid&&!await canConnect(tx,row.recipientUid))return null;
    tx.set(global,{count:(g.data()?.count||0)+1,day},{merge:true});tx.set(actor,{count:(a.data()?.count||0)+1,day});tx.set(recipient,{lastAt:stamp});
    tx.update(ref,{delivery:{status:'sending',attempt,requestedAt:stamp}});

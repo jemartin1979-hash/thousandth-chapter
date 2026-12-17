@@ -155,6 +155,12 @@ jobs:
         if: success()
         run: echo "Password gate passed in QA only. Real Google and Apple creation-denial and existing-linked sign-in tests remain required; no production release is authorized by this workflow."
 
+      - name: Prepare isolated interactive provider test page after password admission passes
+        if: success()
+        env:
+          GCLOUD_PROJECT: thousandth-chapter
+          GOOGLE_CLOUD_PROJECT: thousandth-chapter
+        run: bash scripts/deploy-qa-099-provider-probe.sh
       - name: Classify QA function logs on a failure without releasing credentials or user data
         if: failure()
         run: |

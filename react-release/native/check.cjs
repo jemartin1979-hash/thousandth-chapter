@@ -3177,6 +3177,9 @@ async function test() {
   assert(button("Invalid ISBN"));
   const isbnLine=()=>ui.root.findByProps({testID:"isbn-line"});
   assert.equal(isbnLine().props.style.flexDirection,"row");
+  const editISBNScan=isbnLine().findAllByType("Pressable").find(n=>n.props.accessibilityLabel==="Scan ISBN");
+  assert(editISBNScan&&!editISBNScan.props.disabled,"Book editor scanner must be inside ISBN field");
+  assert.equal(editISBNScan.props.style.width,44);
   await act(async()=>isbnLine().findByType("TextInput").props.onFocus());
   await enter("ISBN","978");
   assert(!button("Invalid ISBN"));
@@ -3740,10 +3743,17 @@ async function test() {
   const boxInput=()=>ui.root.findAllByType("TextInput").find(n=>n.props.accessibilityLabel==="Boxed Set ISBN");
   const boxLine=()=>ui.root.findByProps({testID:"isbn-line"});
   const boxBg=boxLine().props.style.backgroundColor;
+  assert(boxLine().findAllByType("Pressable").some(n=>n.props.accessibilityLabel==="Scan ISBN"));
+  assert(!button("Scan Box ISBN"));
+  assert.equal(boxLine().findAllByType("Pressable").at(-1).props.style.width,44);
   await act(async()=>boxInput().props.onFocus());assert.equal(boxLine().props.style.borderWidth,1);assert.equal(boxLine().props.style.backgroundColor,boxBg);assert.equal(boxInput().props.style.backgroundColor,"transparent");
   await act(async()=>boxInput().props.onBlur());assert.equal(boxLine().props.style.backgroundColor,boxBg);pinned("Save");
   assert(button("Look Up Boxed Set")&&button("Author"));
   await tap("Add Member");
+  const memberLine=()=>ui.root.findByProps({testID:"isbn-line"});
+  assert(memberLine().findAllByType("Pressable").some(n=>n.props.accessibilityLabel==="Scan ISBN"));
+  await pressLabel("Scan ISBN");assert(ui.root.findByType("MockCamera"));
+  await tap("Close Scanner");assert(memberLine().findByType("TextInput").props.accessibilityLabel==="Individual ISBN");
   await enter("Member Title", "Wanted copy");
   await tap("Add to Wishlist");
   await tap("Add Member");

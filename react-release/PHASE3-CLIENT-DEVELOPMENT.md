@@ -17,3 +17,6 @@ Official guidance:
 - https://firebase.google.com/docs/app-check/web/recaptcha-enterprise-provider
 - https://firebase.google.com/docs/app-check/monitor-metrics
 - https://firebase.google.com/docs/app-check/custom-resource-backend
+
+## Third increment — batched removal validation
+Collect changed owned physical copies and probe at most 50 at a time, using a single status RPC for multi-copy batches. A 20-copy fixture issues one call instead of 20; untouched books issue none. Every returned ID and status must be present, in order, and explicitly clear. Open, incomplete, denied or network-error results stop the save. Only an explicit invalid-argument response permits the individually authorized legacy fallback. Read-only probes do not invalidate unrelated shared-library caches. Backend-first rollout and full physical-book/data-integrity verification remain mandatory before release.

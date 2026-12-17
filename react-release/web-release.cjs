@@ -7,6 +7,9 @@ const build=String(Number(expo.ios.buildNumber)).padStart(3,'0');
 const androidCode=process.env.TTC_ANDROID_VERSION_CODE,iosCode=process.env.TTC_IOS_BUILD_NUMBER;
 if(!/^\d+$/.test(androidCode||'')||!/^\d+$/.test(iosCode||'')||Number(androidCode)<=0||Number(iosCode)!==Number(build))
  throw Error("Missing or mismatched verified distribution build counters.");
+const updateClassification=process.env.TTC_UPDATE_CLASSIFICATION;
+if(!["optional","recommended"].includes(updateClassification))
+ throw Error("Set TTC_UPDATE_CLASSIFICATION to the explicitly approved optional or recommended policy. Required updates need separately verified enforcement.");
 function put(name,value){fs.writeFileSync(path.join(root,name),typeof value==='string'?value:JSON.stringify(value));}
 const indexPath=path.join(root,'index.html');
 let index=fs.readFileSync(indexPath,'utf8');
@@ -19,7 +22,7 @@ if(!index.includes('<meta name="ttc-release"')) {
 }
 fs.writeFileSync(indexPath,index);
 put('manifest.json',{"name":"The Thousandth Chapter","short_name":"My Library","start_url":"./","scope":"./","display":"standalone","background_color":"#ffffff","theme_color":"#8969b6","icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png"}]});
-put('update-policy.json',{"beta":true,"latest":version,"releaseBuild":build,"nativeBuilds":{"android":Number(process.env.TTC_ANDROID_VERSION_CODE),"ios":Number(process.env.TTC_IOS_BUILD_NUMBER)},"minimumSupported":{"web":"1.12.4","androidPlay":"1.12.4","androidDev":"1.12.4","ios":"1.12.4"}});
+put('update-policy.json',{"beta":true,"latest":version,"releaseBuild":build,"updateClassification":updateClassification,"nativeBuilds":{"android":Number(process.env.TTC_ANDROID_VERSION_CODE),"ios":Number(process.env.TTC_IOS_BUILD_NUMBER)},"minimumSupported":{"web":"1.12.4","androidPlay":"1.12.4","androidDev":"1.12.4","ios":"1.12.4"}});
 function list(dir){return fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>{const p=path.join(dir,e.name);return e.isDirectory()?list(p):[p]})}
 const items=list(root).map(p=>path.relative(root,p)).filter(p=>p!=='sw.js'&&p!=='update-policy.json'&&p!=='metadata.json').map(p=>'/'+p.split(path.sep).map(encodeURIComponent).join('/'));
 if(!items.some(p=>p.startsWith('/_expo/static/js/'))||!items.includes('/index.html'))throw Error('Missing React web bundle');

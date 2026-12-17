@@ -10,9 +10,12 @@ Backend code under test: `4b8ef09617b85c2fe1dbf8a063174d2498ae2664`.
 - **Google new account admission: PASS**, twice, user-reported real interactive Google OAuth attempts returned the precise TTC admission-denial message in the QA test page (observed screenshot). There was no raw provider credential or email in its result. 
 - **Google existing linked sign-in: PASS**. After two initial invalid-credential attempts before valid QA fixture sign-in, the interactive probe displayed `PASS: temporary QA password fixture signed in.`, `PASS: google.com linked to the same QA fixture identity.`, and `PASS: existing linked google.com sign-in returned the same QA identity.` Directly verified in the live QA test page on December 17. Signed out afterward; no secrets or user identifiers recorded here.
 
+- **Apple new account admission: PASS**. Interactive probe displayed `PASS: apple.com new account rejected by TTC admission hook.` Verified on the isolated QA project, using independent QA Services ID and primary App ID.
+- **Apple existing linked sign-in: PASS**. The interactive probe displayed `PASS: temporary QA password fixture signed in.`, `PASS: apple.com linked to the same QA fixture identity.`, and `PASS: existing linked apple.com sign-in returned the same QA identity.` Verified directly following transient provider verification errors; the successful retry returned the same identity. Signed out of QA afterward.
+- Google fixture removed; Apple fixture and QA-only key cleanup authorized.
+
 ## Not yet verified
-- Real Apple new-account denial and existing linked Apple sign-in.
-- Live deployment authorization and live configuration, historical private-index migration, post-deploy compatibility and beta distribution.
+- Live configuration, historical private-index migration, post-deploy compatibility and beta distribution.
 - Review isolated provider configuration and temporary probe/domain and synthetic identity cleanup after the gate.
 
-This is partial evidence only; it does **not** satisfy the complete production activation gate.
+All real-auth provider QA gates passed. User explicitly approved complete Phase 2 beta release following the checks. Live rollout must still verify live project/configuration and active endpoint state before tester distribution.

@@ -18,11 +18,18 @@ async function requireLiveIdentity(request,{auth,reject}){
  if(!Number.isFinite(after)||!Number.isSafeInteger(token.auth_time)||token.auth_time*1000<after)deny("unavailable");
  return uid;
 }
+// Align callable approval checks with the Phase 3 rules candidate. Old records
+// without the deletion flag remain compatible; malformed flags fail closed.
+const activeApproval=grant=>grant?.enabled===true&&(grant.deleting===undefined||grant.deleting===false);
+async function withLiveIdentity(request,services,handler){
+ await requireLiveIdentity(request,services);
+ return handler(request);
+}
 async function requireApprovedRecord(request,{auth,db,reject}){
  const uid=await requireLiveIdentity(request,{auth,reject});
  const grant=await db.doc("approvedUsers/"+uid).get();
- if(grant.data()?.enabled!==true)reject("permission-denied","Sign in again to confirm library access.",{sessionDenied:true,status:grant.exists?"suspended":"unlisted"});
+ if(!activeApproval(grant.data()))reject("permission-denied","Sign in again to confirm library access.",{sessionDenied:true,status:grant.exists?"suspended":"unlisted"});
  return {uid,grant};
 }
 async function requireApprovedSession(request,services){return (await requireApprovedRecord(request,services)).uid;}
-module.exports={requireLiveIdentity,requireApprovedSession,requireApprovedRecord};
+module.exports={requireLiveIdentity,requireApprovedSession,requireApprovedRecord,activeApproval,withLiveIdentity};

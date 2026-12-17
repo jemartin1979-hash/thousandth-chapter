@@ -1,3 +1,4 @@
+import {isbnSearchStatus,SearchISBNStatus} from "./ISBNStatus";
 import {Glyph} from "./camera/Controls";
 import ISBNScanner from "./camera/ISBNScanner";
 import React, { useState, useRef } from "react";
@@ -265,6 +266,7 @@ export default function ReadingLog({
             value={f.query}
             onChangeText={f.setQuery}
           />
+          <SearchISBNStatus status={isbnSearchStatus(f.query)} theme={theme}/>
           <Pressable accessibilityRole="button" accessibilityLabel="Scan ISBN" onPress={()=>session.scan?session.scan(f.setQuery):scan(true)} style={{width:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Glyph name="scan" color={theme.accentInk||theme.ink}/></Pressable>
         </View>
         {f.matches.map((x) => (

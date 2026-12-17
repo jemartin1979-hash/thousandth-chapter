@@ -37,8 +37,11 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
  const validEmail=email=>email.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
  const approval=uid=>db.doc('approvedUsers/'+uid);
  const isApproved=async(tx,uid)=>(await tx.get(approval(uid))).data()?.enabled===true;
- const hasPremium=async(uid,tx)=>!readSubscriptionAccess||
-  (await readSubscriptionAccess(uid,tx)).premiumFeatures.includes('connectedLibraries');
+ const hasPremium=async(uid,tx)=>{
+  // Device-only sandbox Premium is not authorization to access live books.
+  const access=await readSubscriptionAccess?.(uid,tx);
+  return access?.canUseWeb===true&&access.premiumFeatures?.includes('connectedLibraries')===true;
+ };
  const canConnect=async(tx,uid)=>await isApproved(tx,uid)&&await hasPremium(uid,tx);
  const cleanupActions=new Set(['decline','revoke','leave']);
  const visible=(row,uid,emailHash)=>row.ownerUid===uid||(row.status==='pending'&&row.recipientHash===emailHash&&(!row.recipientUid||row.recipientUid===uid))||(row.status==='accepted'&&row.guestUid===uid);

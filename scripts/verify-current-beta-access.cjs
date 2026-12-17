@@ -74,6 +74,8 @@ async function main(){
 }
 if(require.main===module)main().catch(e=>{
  const known=['Unexpected approved cohort size','Maintenance must remain off for the first rollout','Approved account identity requires review','Purchase coverage requires review','Cloud access does not match existing rules','Server grant and receipt do not match','Active receipt lacks access record','Owner cloud access is not confirmed','Unknown subscription plan','Owner account is not approved'];
- console.error('Current account audit incomplete:',known.includes(e.message)?e.message:(typeof e.code==='number'?e.code:'review required'));process.exitCode=1;
+ const category=typeof e.code==='number'?e.code:typeof e.code==='string'&&/^[a-zA-Z0-9_/-]{1,96}$/.test(e.code)?e.code:'unclassified';
+ const detail=/requires an index|missing index/i.test(e.message||'')?'index required':/credentials|credential|external account/i.test(e.message||'')?'credential check failed':'review required';
+ console.error('Current account audit incomplete:',known.includes(e.message)?e.message:category+' ('+detail+')');process.exitCode=1;
 });
 module.exports={audit,ruleAllows,receiptMatches};

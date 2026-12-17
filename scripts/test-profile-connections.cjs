@@ -22,6 +22,7 @@ const accepted={ownerUid:'a',ownerEmail:'a@example.com',recipientEmail:'b@exampl
  await assert.rejects(call('a','leave',key),{code:'permission-denied'});
  await assert.rejects(call('b','revoke',key),{code:'permission-denied'});
  await assert.rejects(call('a','list',undefined,false),{code:'permission-denied'});
+ rows.set('approvedUsers/a',{enabled:true,deleting:true});assert.equal((await call('b','list')).connections[0].profile,null);await assert.rejects(call('a','list'),{code:'permission-denied'});
  rows.set('approvedUsers/a',{enabled:false});assert.equal((await call('b','list')).connections[0].profile,null);rows.set('approvedUsers/a',{enabled:true});
  const access=(uid,status)=>handler({auth:{uid,token:{email_verified:true,email:uid+'@example.com'}},data:{action:'setAccess',status,id:key}});
  await assert.rejects(access('b','paused'),{code:'permission-denied'});

@@ -1,0 +1,54 @@
+name: Phase 1 targeted same-major dependency patches
+on:
+  push:
+    branches: [react-security-097]
+    paths: ['.github/workflows/phase1-targeted-patches.yml']
+permissions:
+  contents: write
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: react-security-097
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve same-major security patches
+        working-directory: react-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm audit --omit=dev --json > "$RUNNER_TEMP/before.json" || true
+          node -e 'const a=require(process.env.RUNNER_TEMP+"/before.json");if(!a.metadata||!a.vulnerabilities)process.exit(1)'
+          npm view @grpc/grpc-js@1.13.6 version --json
+          npm view postcss@8.5.23 version --json
+          npm pkg set 'overrides.@grpc/grpc-js=1.13.6' 'overrides.postcss=8.5.23'
+          npm install --package-lock-only --ignore-scripts --legacy-peer-deps --no-audit
+          npm ci --legacy-peer-deps --include=dev --no-audit
+          npm audit --omit=dev --json > "$RUNNER_TEMP/after.json" || true
+          node <<'NODE'
+          const fs=require('fs'),load=n=>JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/'+n+'.json'));
+          const b=load('before'),a=load('after');
+          if(!a.metadata||!a.vulnerabilities||a.error)throw Error('Audit unavailable');
+          console.log('Before',JSON.stringify(b.metadata.vulnerabilities),'After',JSON.stringify(a.metadata.vulnerabilities));
+          for(const [name,v] of Object.entries(a.vulnerabilities))if(['high','critical'].includes(v.severity))console.log('Remaining',name,v.severity);
+          if(a.metadata.vulnerabilities.critical>b.metadata.vulnerabilities.critical||a.metadata.vulnerabilities.high>=b.metadata.vulnerabilities.high)throw Error('No high severity reduction; do not commit');
+          NODE
+          npm ls @grpc/grpc-js postcss --all
+      - name: Native and web fixture regression
+        working-directory: react-release
+        run: npm test
+      - name: Verify web bundling without publishing
+        working-directory: react-release
+        run: npx expo export --platform web --output-dir /tmp/ttc-phase1-web
+      - name: Save tested changes only to isolated branch
+        run: |
+          set -euo pipefail
+          test -z "$(git diff --name-only | grep -vE '^react-release/package(-lock)?\.json$' || true)"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add react-release/package.json react-release/package-lock.json
+          git commit -m 'Phase 1: verified same-major gRPC and PostCSS security fixes'
+          git push origin HEAD:react-security-097

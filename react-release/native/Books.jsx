@@ -87,6 +87,10 @@ export function Select({ title, options, value, set, all = "All", compact=false 
   );
 }
 const statuses = ["Not started", "Reading", "Finished", "Did not finish"];
+export const signatureTypes = ["Personally signed","Personalized inscription","Signed edition","Signed bookplate","Multiple author signatures"];
+export function signatureTypeOptions(value) {
+  return typeof value === "string" && value && !signatureTypes.includes(value) ? [...signatureTypes,value] : signatureTypes;
+}
 export const formats = [
   "Hardcover",
   "Paperback",
@@ -949,7 +953,10 @@ export function Editor() {
       />
     );
   const field = (k) =>
-    k === "published" ? (
+    k === "signatureType" ? (
+      <Select compact key={k} title={labels[k]} all="Choose Signature Type"
+        options={signatureTypeOptions(b[k])} value={b[k]} set={v=>change(k,v)}/>
+    ) : k === "published" ? (
       <View key={k} style={{...row,flexWrap:"wrap",gap:4}}>
         <Label bold style={{flex:1,fontSize:13}}>Publication Date</Label>
         <Button compact tone="soft" icon="calendar" onPress={() => editPublication(true)}>

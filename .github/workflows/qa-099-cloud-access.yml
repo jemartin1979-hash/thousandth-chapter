@@ -110,6 +110,10 @@ jobs:
             echo "Unknown same-name QA function; refusing to replace."
             exit 1
           fi
+          if jq -e 'length == 1 and .[0].state == "ACTIVE" and .[0].labels["ttc-qa-release"] == "099" and .[0].serviceConfig.serviceAccountEmail == "ttc-qa-099-runtime@thousandth-chapter.iam.gserviceaccount.com" and (.[]|.buildConfig.serviceAccount|endswith("/ttc-qa-099-build@thousandth-chapter.iam.gserviceaccount.com"))' <<<"$existing" >/dev/null; then
+            echo "Exact existing QA-only candidate runtime confirmed; reuse for smoke test."
+            exit 0
+          fi
           cat > "$QA_STAGE/functions/.gcloudignore" <<'IGNORE'
           .gcloudignore
           node_modules/
@@ -138,3 +142,29 @@ jobs:
       - name: State remaining gate clearly
         if: success()
         run: echo "Password gate passed in QA only. Real Google and Apple creation-denial and existing-linked sign-in tests remain required; no production release is authorized by this workflow."
+
+      - name: Classify QA function logs on a failure without releasing credentials or user data
+        if: failure()
+        run: |
+          set -euo pipefail
+          file="$(mktemp)"
+          trap 'rm -f "$file"' EXIT
+          if ! gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="beforebetaauthaccountcreated"' --project=thousandth-chapter --freshness=60m --limit=50 --format=json > "$file" 2>/dev/null; then
+            echo "QA deployer lacks log-read permission; no logs retrieved."
+            exit 0
+          fi
+          python3 - "$file" <<'PY'
+          import json,sys,re,collections
+          entries=json.load(open(sys.argv[1]))
+          counts=collections.Counter()
+          for e in entries:
+              body=json.dumps(e.get('textPayload',''))+' '+json.dumps(e.get('jsonPayload',{}))
+              if 'ttc.beta_auth_admission' in body:
+                  for result in ['allowed','denied','unavailable']:
+                      if re.search(r'\b'+result+r'\b',body): counts['admission '+result]+=1
+              for label,pattern in [('credential or IAM','PERMISSION_DENIED|permission denied|Could not load.*credentials|default credentials'),('project or configuration','project ID|projectId|FIREBASE_CONFIG'),('timeout','DEADLINE_EXCEEDED|deadline exceeded|timed out'),('Firestore unavailable','UNAVAILABLE|Firestore.*unavailable'),('token validation','invalid token|JWT|audience|ID token')]:
+                  if re.search(pattern,body,re.I): counts[label]+=1
+              status=e.get('httpRequest',{}).get('status')
+              if isinstance(status,int): counts['http '+str(status)]+=1
+          print('QA-only log categories:',dict(counts))
+          PY

@@ -1,4 +1,5 @@
 'use strict';
+const {activeApproval}=require('./live-session');
 const {createHash,randomUUID}=require('node:crypto');
 const digest=s=>createHash('sha256').update(s).digest('hex');
 const SHARING_SCOPES=['owned','tbr','wishlist','recent','readHistory','readingStatus'];
@@ -36,7 +37,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
  const emailAddress=email=>typeof email==='string'?email.trim().toLowerCase():'';
  const validEmail=email=>email.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
  const approval=uid=>db.doc('approvedUsers/'+uid);
- const isApproved=async(tx,uid)=>(await tx.get(approval(uid))).data()?.enabled===true;
+ const isApproved=async(tx,uid)=>activeApproval((await tx.get(approval(uid))).data());
  const hasPremium=async(uid,tx)=>{
   // Device-only sandbox Premium is not authorization to access live books.
   const access=await readSubscriptionAccess?.(uid,tx);
@@ -80,7 +81,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
   if(project()!=='thousandth-chapter-dev')error('failed-precondition','Development project only.');
   const auth=request.auth,data=request.data||{},uid=auth?.uid,email=emailAddress(auth?.token?.email);
   if(!uid||auth.token.email_verified!==true||!validEmail(email))error('permission-denied','Sign in with a verified account.');
-  if((await approval(uid).get()).data()?.enabled!==true)error('permission-denied','This account cannot use Connected Libraries.');
+  if(!activeApproval((await approval(uid).get()).data()))error('permission-denied','This account cannot use Connected Libraries.');
   if(!cleanupActions.has(data.action)&&!await hasPremium(uid))error('permission-denied','Connected Libraries requires Premium.');
   const emailHash=digest(email),stamp=now();
   if(data.action==='invite'){
@@ -92,7 +93,7 @@ function connectionHandler({db,Filter,FieldPath,HttpsError,project,notify,recipi
    await db.runTransaction(async tx=>{
     const [grant,prior,budget,existing,prefs]=await Promise.all([tx.get(approval(uid)),tx.get(ref),tx.get(quota),tx.get(root.where('ownerUid','==',uid).limit(51)),tx.get(db.doc('users/'+uid+'/preferences/library'))]);
     if(recipientUid&&!await canConnect(tx,recipientUid))error('failed-precondition','The address must belong to a verified, approved member.');
-    if(grant.data()?.enabled!==true||!await hasPremium(uid,tx))error('permission-denied','Connected Libraries requires an approved Premium account.');
+    if(!activeApproval(grant.data())||!await hasPremium(uid,tx))error('permission-denied','Connected Libraries requires an approved Premium account.');
     const old=prior.data();
     if(old&&(['accepted','paused'].includes(old.status)||(old.status==='pending'&&old.expiresAt>stamp)))error('already-exists','A connection or active invitation already exists.');
     if((budget.data()?.count||0)>=10)error('resource-exhausted','Daily connection invitation limit reached.');

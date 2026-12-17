@@ -25,7 +25,7 @@ const db={
  }
 };
 class HttpsError extends Error{constructor(code,message){super(message);this.code=code}}
-const handler=connectionHandler({db,HttpsError,project:()=> 'thousandth-chapter-dev'});
+const handler=connectionHandler({db,HttpsError,project:()=> 'thousandth-chapter-dev',readSubscriptionAccess:async()=>({canUseWeb:true,premiumFeatures:['connectedLibraries','borrowingAndLending']})});
 const request=(uid,collections=['tbr','wishlist'])=>({auth:{uid,token:{email:uid+'@example.com',email_verified:true}},data:{action:'editCollections',id,collections}});
 (async()=>{
  const result=await handler(request('owner'));
@@ -49,7 +49,12 @@ const request=(uid,collections=['tbr','wishlist'])=>({auth:{uid,token:{email:uid
  await assert.rejects(premiumHandler(request('owner')),/requires Premium/);
  records.set('subscriptionEntitlements/owner',paid);
  await assert.rejects(premiumHandler(request('owner')),/Recipient access/);
+ records.set('subscriptionEntitlements/reader',{...paid,store:'app-store',environment:'sandbox'});
+ await assert.rejects(premiumHandler(request('owner')),/Recipient access/);
  records.set('subscriptionEntitlements/reader',paid);
+ records.set('subscriptionEntitlements/owner',{...paid,store:'app-store',environment:'sandbox'});
+ await assert.rejects(premiumHandler(request('owner')),/requires Premium/);
+ records.set('subscriptionEntitlements/owner',paid);
  assert.equal((await premiumHandler(request('owner'))).status,'updated');
  records.set('subscriptionEntitlements/owner',{...paid,paidThroughMs:1000});
  await assert.rejects(premiumHandler(request('owner')),/requires Premium/);
@@ -60,7 +65,7 @@ const request=(uid,collections=['tbr','wishlist'])=>({auth:{uid,token:{email:uid
  records.set(path,{ownerUid:'owner',recipientEmail:'reader@example.com',recipientHash:hash,guestUid:'',status:'pending',expiresAt:stamp+86400000});
  records.set('invitationEmailLimits/global-'+day,{count:10});
  let deliveries=0;
- const mailHandler=connectionHandler({db,HttpsError,project:()=> 'thousandth-chapter-dev',now:()=>stamp,notify:async()=>{deliveries++;return 'sent'}});
+ const mailHandler=connectionHandler({db,HttpsError,project:()=> 'thousandth-chapter-dev',readSubscriptionAccess:async()=>({canUseWeb:true,premiumFeatures:['connectedLibraries','borrowingAndLending']}),now:()=>stamp,notify:async()=>{deliveries++;return 'sent'}});
  const resend={auth:{uid:'owner',token:{email:'owner@example.com',email_verified:true}},data:{action:'resend',id}};
  assert.equal((await mailHandler(resend)).emailStatus,'sent');
  assert.equal(deliveries,1);

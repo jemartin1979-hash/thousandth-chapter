@@ -96,6 +96,26 @@ class Recovery(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'does not match'):
                 module.live()
 
+    def test_phase_one_new_targets_require_exact_trigger_and_existing_binding(self):
+        targets = {"notifyAccessRequest":"accessRequests/{uid}",
+                   "notifyInvitationResponse":"invitations/{email}",
+                   "notifyAdminEmailLimit":"invitationEmailLimits/{id}"}
+        for endpoint, path in targets.items():
+            with self.subTest(endpoint=endpoint), patch.object(module, 'FUNCTION', module.LOCATION + '/functions/' + endpoint):
+                self.fn.update(name=module.FUNCTION, eventTrigger={
+                    'eventType':'google.cloud.firestore.document.v1.written',
+                    'eventFilters':[{'attribute':'document','value':path,'operator':'match-path-pattern'}]})
+                self.fn['buildConfig']['entryPoint'] = endpoint
+                module.live()
+                self.fn['eventTrigger']['eventFilters'][0]['value'] = 'unrelated/{id}'
+                with self.assertRaisesRegex(RuntimeError, 'does not match'):
+                    module.live()
+        with patch.object(module, 'FUNCTION', module.LOCATION + '/functions/sendAccountEmail'):
+            self.fn.update(name=module.FUNCTION)
+            self.fn['buildConfig']['entryPoint'] = 'sendAccountEmail'
+            self.fn.pop('eventTrigger', None)
+            module.live()
+
     def approval_function(self):
         name = module.LOCATION + '/functions/notifyAccountApproval'
         mock = patch.object(module, 'FUNCTION', name)

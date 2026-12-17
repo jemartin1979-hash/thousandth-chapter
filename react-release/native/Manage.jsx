@@ -338,7 +338,7 @@ export function Manage(){
  const health=name=>go("health",{healthSection:name});
  const active=healthSections.includes(route.healthSection)?route.healthSection:healthSections[0];
  const adminActive=adminSections.includes(route.adminSection)?route.adminSection:null;
- const title=section==="health"?active:section==="beta"?adminActive||"Admin Panel":section==="guide"?"Icons & Badges":menuGroups.flatMap(g=>g[1]).find(r=>r[0]===section)?.[1]||"Manage";
+ const title=section==="health"?active:section==="beta"?adminActive||"Admin Panel":section==="guide"?"Icons & Badges":section==="story"?"Our Story":menuGroups.flatMap(g=>g[1]).find(r=>r[0]===section)?.[1]||"Manage";
  const tier=plan.betaTester||plan.store==="ttc-beta"||plan.plan==="lifetime"?"lifetime":plan.tier==="free"?"free":plan.plan||"premium";
  if(section==="menu")return <Body>
   <Card gap={0} paddingVertical={5}><MenuRow first label={data.settings.userProfile?.firstName||account?.displayName||"My Profile"} description={planName(plan)} press={()=>go("profile")} accessory={<MembershipBadge tier={tier} name={planName(plan).split(" · ")[0]}/>}/></Card>
@@ -366,7 +366,7 @@ export function Manage(){
   section==="beta"?(adminActive?<Admin key={adminActive} section={adminActive}/>:list(adminSections.map(name=>[name,()=>go("beta",{adminSection:name})]))):
   section==="profile"?<Profile><Card gap={4}><AccountPanel account={account} plan={plan} logout={logout}/>{Number.isSafeInteger(plan.paidThroughMs)&&<Label>Paid through {new Date(plan.paidThroughMs).toLocaleDateString()}</Label>}{!!plan.graceStore&&<Label>Review payment details in {plan.graceStore==="app-store"?"the App Store":"Google Play"}.</Label>}</Card></Profile>:
   section==="appearance"?<AppearanceLayout/>:section==="sharing"?<Connections/>:section==="feedback"?<Feedback/>:section==="account"?<Alerts/>:
-  section==="about"?<About/>:section==="backup"?<Transfer/>:<Body>{section==="insurance"?<Insurance/>:section==="guide"?<Guide/>:<Label>Section unavailable.</Label>}</Body>}
+  section==="about"||section==="story"?<About showStory={section==="story"}/>:section==="backup"?<Transfer/>:<Body>{section==="insurance"?<Insurance/>:section==="guide"?<Guide/>:<Label>Section unavailable.</Label>}</Body>}
  </View>
 }
 

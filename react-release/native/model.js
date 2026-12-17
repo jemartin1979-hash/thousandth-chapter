@@ -1,3 +1,4 @@
+import {matchingBoxedSets} from "./boxSearch";
 import { shelfLayoutState } from "./shelfRules";
 import { replacementEvidence, recordInsuranceValuation } from "./records";
 import {
@@ -193,7 +194,8 @@ export function library(
   const ids = collection && new Set(collection.bookIds);
   const search = String(query || "").trim();
   const isbn =
-    !limited && validISBN(cleanISBN(search)) ? normISBN(search) : null;
+    !limited && checkedISBN(search) ? normISBN(search) : null;
+  const boxIds=new Set(limited?[]:matchingBoxedSets(data.settings,search).flatMap(set=>set.members.map(m=>m?.bookId).filter(Boolean)));
   const f = { ...filters, search };
   const wishes=!limited&&f.mode==="wishlistMatches"?wishlistIndex(personalBooks):null;
   if(wishes)f.mode="all";
@@ -211,7 +213,7 @@ export function library(
       if (filters.rating && Number(b.rating || 0) < Number(filters.rating))
         return false;
     }
-    const match = isbn && normISBN(b.isbn || "") === isbn;
+    const match = (isbn && normISBN(b.isbn || "") === isbn)||(!b.sourceId&&boxIds.has(b.id));
     return libraryMatches(
       b,
       match ? { ...f, search: "" } : f,

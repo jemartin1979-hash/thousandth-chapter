@@ -361,7 +361,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     if(name==="Collection Intelligence"){
       const mode=params.mode;
       name="Manage";
-      params={...params,section:mode==="Notifications"?"account":"health",healthSection:mode==="Catalog Health"||!mode?"Insights":mode};
+      params={...params,section:mode==="Notifications"?"account":mode==="Catalog Health"||mode==="Field Review & Book Covers"?"catalog":mode==="Duplicates"?"duplicates":"health",healthSection:mode||"Insights"};
     }
     if (
       readOnly &&

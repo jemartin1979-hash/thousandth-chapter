@@ -328,7 +328,7 @@ const menuGroups=[
 function MenuRow({label,description,press,first=false,accessory}){
  const {t}=useApp();
  return <Pressable testID="manage-menu-row" accessibilityRole="button" accessibilityLabel={label} onPress={press} style={({pressed})=>({...row,minHeight:48,paddingVertical:6,borderTopWidth:first?0:1,borderColor:t.line,opacity:pressed?.65:1})}>
-  <View style={{...fill,gap:1}}><Label bold style={{fontSize:15}}>{label}</Label>{description&&<Label style={{fontSize:12}}>{description}</Label>}</View>{accessory&&<View testID="manage-membership-accessory" style={{flexShrink:0,marginRight:8}}>{accessory}</View>}<Label bold color={t.accentInk} style={{fontSize:21}}>›</Label>
+  <View style={{...fill,gap:1}}><Label bold style={{fontSize:15}}>{label}</Label>{description&&<Label style={{fontSize:12}}>{description}</Label>}</View>{accessory&&<View testID="manage-membership-accessory" style={{flexShrink:0,width:56,marginRight:7,alignItems:"center",justifyContent:"center"}}>{accessory}</View>}<View testID="manage-row-chevron" style={{width:16,flexShrink:0,alignItems:"center",justifyContent:"center"}}><Label bold color={t.accentInk} style={{fontSize:21}}>›</Label></View>
  </Pressable>
 }
 export function Manage(){

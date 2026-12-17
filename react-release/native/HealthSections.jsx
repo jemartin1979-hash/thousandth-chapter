@@ -13,7 +13,7 @@ import {media} from "../port/core";
 import {ownsCopy,seriesState,setProgress,genreLabels} from "./rules";
 import {frequency,authorEntries,seriesGroups} from "./records";
 
-export const healthSections=["Field Review & Book Covers","Insights","Duplicates","Series","Bookshelves","Valuation","Offline Drafts"];
+export const healthSections=["Catalog Health","Insights","Duplicates","Series","Bookshelves","Valuation","Offline Drafts"];
 function Summary({values}){
   const {t}=useApp();
   return <View style={{...wrap,alignItems:"stretch",gap:5}}>

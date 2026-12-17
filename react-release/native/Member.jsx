@@ -18,6 +18,7 @@ export function Member({
   original,
   scanning,
   scan,
+  initialISBN="",
 }) {
   const {account,t}=useApp();
   const [m, set] = useState(member),
@@ -28,6 +29,7 @@ export function Member({
   const pending=useRef(null);
   function stopLookup(){pending.current?.abort();pending.current=null;setLooking(false);}
   useEffect(()=>{
+    if(initialISBN)void findISBN(initialISBN);
     const sub=AppState.addEventListener("change",state=>{if(state!=="active")stopLookup()});
     return ()=>{pending.current?.abort();pending.current=null;sub.remove()};
   },[]);

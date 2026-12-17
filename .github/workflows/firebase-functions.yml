@@ -274,7 +274,7 @@ jobs:
           BEFORE: ${{ steps.changes.outputs.base }}
         run: |
           npm install --prefix functions
-          for name in libraryConnections submitFeedback notifyAdminIssue sendInvitation notifyAccountApproval; do
+          for name in libraryConnections submitFeedback notifyAdminIssue sendInvitation sendAccountEmail notifyAccessRequest notifyAccountApproval notifyInvitationResponse notifyAdminEmailLimit; do
             echo "Checking deployment for $name"
             if [[ -n "$BEFORE" && "${{ github.event_name }}" != workflow_dispatch ]]; then
               paths=(functions/index.js functions/package-lock.json)

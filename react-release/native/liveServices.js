@@ -14,12 +14,16 @@ export function liveCallable(auth,uid){
   const guard=()=>{if(auth.currentUser!==user)throw Error("Account changed.");};
   const request=async()=>{
   const token=await deadline(()=>user.getIdToken());guard();
-  const mutation=["libraryConnections","libraryProfileConnections"].includes(name)&&data.action!=="loanBookStatus";
+  const mutation=["libraryConnections","libraryProfileConnections"].includes(name)&&!["loanBookStatus","loanBooksStatus"].includes(data.action);
   if(mutation)invalidateConnections(user);
   try{const result=await deadline(async signal=>{
    const r=await fetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/"+name,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},signal,body:JSON.stringify({data})});
    const body=await r.json();guard();
-   if(!r.ok||body.error||!("result" in body))throw Error("Unable to confirm the request. Check your connection and refresh before retrying.");
+   if(!r.ok||body.error||!("result" in body)){
+    const error=Error("Unable to confirm the request. Check your connection and refresh before retrying.");
+    if(r.status===400&&body.error?.status==="INVALID_ARGUMENT")error.code="invalid-argument";
+    throw error;
+   }
    return {data:body.result};
   },30000);guard();return result;}finally{if(mutation)invalidateConnections(user)}
   };

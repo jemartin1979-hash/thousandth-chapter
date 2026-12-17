@@ -93,7 +93,14 @@ async function main(){
       body:JSON.stringify({email,password,returnSecureToken:true}),signal:AbortSignal.timeout(15000)});
     const result=await r.json();
     return {ok:r.ok,status:r.status,hasToken:typeof result.idToken==='string'&&result.idToken.length>0,
-      hasDenial:typeof result.error?.message==='string'&&result.error.message.includes(DENY),ms:Math.round(performance.now()-start)};
+      hasDenial:typeof result.error?.message==='string'&&result.error.message.includes(DENY),
+      hasUnavailable:typeof result.error?.message==='string'&&result.error.message.includes('Account creation is temporarily unavailable. Try again later.'),
+      errorClass:typeof result.error?.message==='string' ? (
+       /BLOCKING_FUNCTION_ERROR_RESPONSE|BLOCKING_FUNCTION/.test(result.error.message)?'blocking-function':
+       /API_KEY|INVALID_API_KEY/.test(result.error.message)?'api-key':
+       /OPERATION_NOT_ALLOWED|ADMIN_ONLY_OPERATION/.test(result.error.message)?'provider-config':
+       /DEADLINE_EXCEEDED|TIMEOUT/.test(result.error.message)?'timeout':'other'
+      ):'none',ms:Math.round(performance.now()-start)};
   }
   requireOk(!(await roster.get()).exists&&!(await db.doc('betaTesterRoster/'+denied).get()).exists&&!(await db.doc('invitations/'+denied).get()).exists,'Synthetic fixture collision');
   requireOk(!(await findUser(approved))&&!(await findUser(denied)),'Synthetic identity collision');
@@ -103,6 +110,7 @@ async function main(){
     seeded=true;
     attempted=true;
     const a=await call('signUp',approved);
+    console.log('Approved password response status='+a.status+'; category='+a.errorClass+'; admission backend unavailable='+a.hasUnavailable+'; elapsedMs='+a.ms);
     requireOk(a.ok&&a.hasToken,'Approved password signup failed (HTTP '+a.status+')');
     requireOk(!!await findUser(approved),'Approved signup identity not persisted');
     requireOk(a.ms<=7000,'Approved signup exceeded conservative 7-second wall-time threshold');

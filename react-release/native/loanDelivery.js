@@ -22,9 +22,27 @@ export function createLoanDelivery(callable,newId){
   async checkRemoved(before,after){
    const next=new Map(after.books.map(b=>[b.id,b]));
    const physical=b=>!!b?.owned&&!b.borrowed&&media(b)==="physical";
-   for(const b of before.books)if(physical(b)&&!physical(next.get(b.id))){
-    const response=await callable("libraryProfileConnections",{action:"loanBookStatus",bookId:b.id});
-    if(typeof response?.data?.open!=="boolean"||response.data.open)throw Error("This copy may have an open borrow request or loan. Finish the loan in Borrowing & Lending before removing the copy.");
+   const ids=[...new Set(before.books.filter(b=>physical(b)&&!physical(next.get(b.id))).map(b=>b.id))];
+   const blocked=()=>{throw Error("This copy may have an open borrow request or loan. Finish the loan in Borrowing & Lending before removing the copy.")};
+   const single=async bookId=>{
+    const response=await callable("libraryProfileConnections",{action:"loanBookStatus",bookId});
+    if(response?.data?.open!==false)blocked();
+   };
+   let batchSupported=true;
+   for(let i=0;i<ids.length;i+=50){
+    const bookIds=ids.slice(i,i+50);
+    if(bookIds.length===1||!batchSupported){for(const id of bookIds)await single(id);continue;}
+    let response;
+    try{response=await callable("libraryProfileConnections",{action:"loanBooksStatus",bookIds})}
+    catch(error){
+     // An older backend may not know this action. Only an explicit unsupported
+     // argument response permits the original, independently authorized checks.
+     if(error?.code!=="invalid-argument")throw error;
+     batchSupported=false;for(const id of bookIds)await single(id);continue;
+    }
+    const statuses=response?.data?.statuses;
+    if(!Array.isArray(statuses)||statuses.length!==bookIds.length||
+       statuses.some((row,index)=>row?.bookId!==bookIds[index]||row.open!==false))blocked();
    }
   }
  };

@@ -1,3 +1,4 @@
+import {isbnSearchStatus,SearchISBNStatus} from "../port/ISBNStatus";
 import {Glyph} from "../port/camera/Controls";
 import ISBNScanner from "../port/camera/ISBNScanner";
 import {actionColors,pillStyle,pillText} from "../port/actionStyle";
@@ -227,8 +228,9 @@ export function Body({ children, actions, stickyHeaderIndices, compact=false }) 
     </View>
   );
 }
-export function Field({ title, value, set, numeric, inputRef, compact=false, scanAction, ...props }) {
+export function Field({ title, value, set, numeric, inputRef, compact=false, scanAction, isbnSearch=!!scanAction, ...props }) {
   const { t } = useApp();
+  const isbnStatus=isbnSearch?isbnSearchStatus(value):null;
   return (
     <View style={{ gap: compact?2:4 }}>
       {title && <Label bold style={compact?{fontSize:13}:undefined}>{title}</Label>}
@@ -253,8 +255,9 @@ export function Field({ title, value, set, numeric, inputRef, compact=false, sca
         }}
         placeholderTextColor={t.ink + "99"}
         {...props}
-        {...(scanAction?{style:[{color:t.ink,borderWidth:1,borderColor:t.border,borderRadius:8,backgroundColor:t.paper,minHeight:44,paddingHorizontal:9,paddingVertical:9,fontSize:16},props.style,{paddingRight:48,minHeight:44}]}:{})}
+        {...((scanAction||isbnStatus)?{style:[{color:t.ink,borderWidth:1,borderColor:t.border,borderRadius:8,backgroundColor:t.paper,minHeight:44,paddingHorizontal:9,paddingVertical:9,fontSize:16},props.style,{paddingRight:(scanAction?48:9)+(isbnStatus?106:0),minHeight:44}]}:{})}
       />
+      <SearchISBNStatus status={isbnStatus} theme={t} style={{position:"absolute",right:scanAction?44:8,top:0,bottom:0,width:104}}/>
       {scanAction&&<Pressable accessibilityRole="button" accessibilityLabel="Scan ISBN" onPress={()=>{Keyboard?.dismiss?.();scanAction()}} style={{position:"absolute",right:0,top:0,bottom:0,width:44,alignItems:"center",justifyContent:"center"}}><Glyph name="scan" color={t.accentInk||t.ink}/></Pressable>}
       </View>
     </View>
@@ -266,7 +269,7 @@ export function ScanSearchField({onScan, ...props}) {
   const close=()=>scan(false);
   useBackOverlay(scanning,close);
   return <>
-    <Field {...props} scanAction={!limited&&props.editable!==false?()=>scan(true):undefined}/>
+    <Field {...props} isbnSearch={!limited} scanAction={!limited&&props.editable!==false?()=>scan(true):undefined}/>
     {scanning&&<Modal visible onRequestClose={close} animationType="none"><ISBNScanner accent={t.green} onClose={close} onScan={isbn=>{close();(onScan||props.set)(isbn)}}/></Modal>}
   </>;
 }

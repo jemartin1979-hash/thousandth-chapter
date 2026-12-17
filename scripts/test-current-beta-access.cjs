@@ -27,11 +27,11 @@ function fixture(policy,alter=()=>{}){
    throw Error('Unexpected read '+q.path);
   }});
  }};
- return {db,auth:{getUser:async uid=>users[uid]},reads:()=>reads};
+ return {db,auth:{getUser:async uid=>{const user=users[uid];if(user instanceof Error)throw user;if(!Object.hasOwn(users,uid))throw Object.assign(Error('not found'),{code:'auth/user-not-found'});return user;}},reads:()=>reads};
 }
 const run=(f,opts={})=>audit(f.db,f.auth,{ownerUid,ownerEmail,now,...opts});
 (async()=>{
- const normal=fixture(undefined);assert.deepEqual(await run(normal),{approved:7,owner:1,free:3,monthly:1,annual:1,lifetime:2,cloud:4,verifiedReceipts:5});
+ const normal=fixture(undefined);assert.deepEqual(await run(normal),{approved:7,orphanedApprovals:0,orphanedCloudGrants:0,owner:1,free:3,monthly:1,annual:1,lifetime:2,cloud:4,verifiedReceipts:5});
  assert.equal(ruleAllows(down,now),false);
  await assert.rejects(run(fixture({enabled:true})),/Maintenance must remain off/);
  assert.equal((await run(fixture({enabled:true}),{requireOff:false})).owner,1);
@@ -39,5 +39,13 @@ const run=(f,opts={})=>audit(f.db,f.auth,{ownerUid,ownerEmail,now,...opts});
  await assert.rejects(run(fixture(undefined,({users})=>{users.owner.emailVerified=false})),/identity/);
  await assert.rejects(run(fixture(undefined,({grants,rows})=>{delete grants.owner;delete rows.owner})),/Owner cloud/);
  await assert.rejects(run(fixture(undefined,({rows})=>{rows.free=[{...lifetime,uid:'free',checkedAt:now}]})),/Active receipt lacks/);
+ const orphan=await run(fixture(undefined,({users})=>{delete users.free;delete users.lifetime}));
+ assert.deepEqual(orphan,{approved:7,orphanedApprovals:2,orphanedCloudGrants:1,owner:1,free:2,monthly:1,annual:1,lifetime:1,cloud:3,verifiedReceipts:5});
+ await assert.rejects(run(fixture(undefined,({users})=>{delete users.owner})),e=>e.code==='auth/user-not-found');
+ await assert.rejects(run(fixture(undefined,({users})=>{users.free=Object.assign(Error('denied'),{code:'auth/insufficient-permission'})})),e=>e.code==='auth/insufficient-permission');
+ await assert.rejects(run(fixture(undefined,({users})=>{users.free=null})),/identity/);
+ await assert.rejects(run(fixture(undefined,({users,rows})=>{delete users.lifetime;rows.lifetime[0].plan='annual'})),/receipt do not match/);
+ await assert.rejects(run(fixture(undefined,({users,rows})=>{delete users.free;rows.free=[{...lifetime,uid:'free',checkedAt:now}]})),/Active receipt lacks/);
+ console.log('Orphaned approval audit PASS: existing identities and all receipts checked, missing owner, other auth failures, invalid identity, and orphan receipt inconsistencies blocked; no writes.');
  console.log('Current approved cohort audit PASS: seven accounts, retained Free and new Free, paid plans, owner, maintenance default, mismatched receipt, missing entitlement and no writes.');
 })().catch(e=>{console.error(e);process.exitCode=1});

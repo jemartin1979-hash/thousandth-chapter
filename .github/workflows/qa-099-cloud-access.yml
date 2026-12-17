@@ -90,6 +90,18 @@ jobs:
             npm install --prefix "$QA_STAGE/functions" --ignore-scripts --no-audit
           fi
           npm ls --prefix "$QA_STAGE/functions" --depth=0 firebase-admin firebase-functions
+          # Read only public installed SDK source around its verifier and audience options.
+          python3 - <<'PY'
+          import pathlib,os
+          root=pathlib.Path(os.environ['QA_STAGE'])/'functions/node_modules/firebase-functions/lib'
+          for f in [root/'common/providers/identity.js', root/'v2/providers/identity.js', root/'common/providers/https.js']:
+              if not f.exists(): continue
+              lines=f.read_text().splitlines()
+              for i,line in enumerate(lines):
+                  if 'verifyAuthBlockingToken(' in line or 'audience:' in line or 'audience =' in line or 'GCLOUD_PROJECT' in line and 'identity' in str(f):
+                      print('SDK',f.name,'lines',i+1)
+                      print('\n'.join(lines[max(0,i-3):i+5]))
+          PY
       - name: Confirm isolated project and check hook before any deployment
         env:
           QA_STAGE: ${{ runner.temp }}/ttc-qa-099
@@ -164,6 +176,22 @@ jobs:
                       if re.search(r'\b'+result+r'\b',body): counts['admission '+result]+=1
               for label,pattern in [('credential or IAM','PERMISSION_DENIED|permission denied|Could not load.*credentials|default credentials'),('project or configuration','project ID|projectId|FIREBASE_CONFIG'),('timeout','DEADLINE_EXCEEDED|deadline exceeded|timed out'),('Firestore unavailable','UNAVAILABLE|Firestore.*unavailable'),('token validation','invalid token|JWT|audience|ID token')]:
                   if re.search(pattern,body,re.I): counts[label]+=1
+              # Whitelist diagnostic facts; never print the raw request or log text.
+              for label,pattern in [
+                ('audience mismatch', r'incorrect.*aud.*claim|audience.*(mismatch|invalid)|invalid.*audience'),
+                ('missing project ID', r'Must initialize app with a cert credential|Could not determine.*project|GOOGLE_CLOUD_PROJECT environment variable'),
+                ('default app missing', r'default Firebase app does not exist|No Firebase App'),
+                ('token missing',r'missing.*(token|credential)|no.*token|unauthenticated'),
+                ('token decode or signature',r'Decoding.*token failed|signature.*invalid|invalid.*signature'),
+                ('SDK type error', r'TypeError|Cannot read propert'),
+                ('SDK reference error', r'ReferenceError'),
+                ('service account forbidden',r'PERMISSION_DENIED|permission denied'),
+                ('failed response processing',r'failed to process|unhandled error|Internal Server Error')
+              ]:
+                  if re.search(pattern,body,re.I): counts[label]+=1
+              for code in re.findall(r'auth/[a-z][a-z0-9-]{2,45}',body):
+                  if code in ['auth/argument-error','auth/invalid-credential','auth/invalid-id-token','auth/id-token-expired','auth/internal-error','auth/invalid-argument','auth/invalid-auth-event','auth/invalid-project-id']:
+                      counts['SDK '+code]+=1
               status=e.get('httpRequest',{}).get('status')
               if isinstance(status,int): counts['http '+str(status)]+=1
           print('QA-only log categories:',dict(counts))

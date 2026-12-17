@@ -268,11 +268,37 @@ jobs:
           if [[ -z "$BEFORE" ]] || ! git cat-file -e "$BEFORE:functions/subscription-access.js" 2>/dev/null; then
             NODE_PATH="$PWD/functions-push/node_modules" node scripts/inspect-library-coverage.cjs --require-active
           fi
+      - name: Verify exact successfully completed deploy steps from guarded prior attempt
+        id: retry-prior
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prior=430930ecdfa0d927cc6c11f31e116ed6e57a7426
+          run=50171582421
+          git fetch --no-tags --depth=1 origin "$prior"
+          if ! git diff --quiet "$prior" HEAD -- functions functions-push functions-account functions-pricing firestore.subscriptions.rules firebase.json scripts/update-invitation-source.py scripts/stage-subscription-functions.cjs; then
+            echo "reuse=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg prior "$prior" '.head_sha == $prior and .head_branch == "backend-release" and .conclusion == "failure"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" | jq -e '.jobs[] | select(.name == "deploy" and .id == 154721633745) | ([.steps[] | select(.conclusion == "success") | .name] | index("Deploy subscription access, Free scan and archive callables") != null and index("Deploy affected mail functions with their existing secret bindings") != null)' >/dev/null
+          echo "reuse=true" >> "$GITHUB_OUTPUT"
+          echo "Verified same source and two completed prior deployment steps; recheck their active endpoints rather than redeploying."
       - name: Deploy subscription access, Free scan and archive callables
         if: steps.changes.outputs.functions == 'true'
         env:
+          REUSE_PHASE2: ${{ steps.retry-prior.outputs.reuse }}
           BEFORE: ${{ steps.changes.outputs.base }}
         run: |
+          if [[ "$REUSE_PHASE2" == true ]]; then
+            set -euo pipefail
+            for name in getSubscriptionAccess claimFreeIsbnScan getExpiredLibraryPage ttcCatalogLookup ttcCatalogPropose ttcCatalogReview reportBetaAppActivity; do
+              test "$(gcloud functions describe "$name" --gen2 --region us-central1 --project thousandth-chapter-dev --format='value(state)')" = ACTIVE
+            done
+            echo "Confirmed prior successful subscription and catalog deployment remains active."
+            exit 0
+          fi
           if [[ -n "$BEFORE" ]] && git diff --quiet "$BEFORE" HEAD -- functions/index.js functions/package.json functions/subscription-access.js functions/expired-library.js functions/free-scan-usage.js functions/community-catalog.js; then
             exit 0
           fi
@@ -291,8 +317,17 @@ jobs:
       - name: Deploy affected mail functions with their existing secret bindings
         if: steps.changes.outputs.functions == 'true'
         env:
+          REUSE_PHASE2: ${{ steps.retry-prior.outputs.reuse }}
           BEFORE: ${{ steps.changes.outputs.base }}
         run: |
+          if [[ "$REUSE_PHASE2" == true ]]; then
+            set -euo pipefail
+            for name in libraryConnections submitFeedback notifyAdminIssue sendInvitation sendAccountEmail notifyAccessRequest notifyAccountApproval notifyInvitationResponse notifyAdminEmailLimit; do
+              test "$(gcloud functions describe "$name" --gen2 --region us-central1 --project thousandth-chapter-dev --format='value(state)')" = ACTIVE
+            done
+            echo "Confirmed prior successful mail deployment remains active with no new sends."
+            exit 0
+          fi
           npm install --prefix functions
           for name in libraryConnections submitFeedback notifyAdminIssue sendInvitation sendAccountEmail notifyAccessRequest notifyAccountApproval notifyInvitationResponse notifyAdminEmailLimit; do
             echo "Checking deployment for $name"
@@ -356,9 +391,38 @@ jobs:
         if: steps.changes.outputs.functions == 'true'
         run: |
           set -euo pipefail
-          npx --yes firebase-tools@14 deploy --non-interactive --project thousandth-chapter-dev --config firebase.json --only functions:adminTesterEmail
-          test "$(gcloud functions describe adminTesterEmail --gen2 --region us-central1 --project thousandth-chapter-dev --format='value(state)')" = ACTIVE
-          gcloud functions describe adminTesterEmail --gen2 --region us-central1 --project thousandth-chapter-dev --format=json | jq -e '[.serviceConfig.secretEnvironmentVariables[].key] | index("RESEND_API_KEY") != null' >/dev/null
+          project=thousandth-chapter-dev
+          candidate=4b8ef09617b85c2fe1dbf8a063174d2498ae2664
+          test "$(gcloud projects describe "$project" --format='value(projectNumber)')" = 409262482559
+          git fetch --no-tags --depth=1 origin "$candidate"
+          git diff --quiet "$candidate" HEAD -- functions
+          base="$RUNNER_TEMP/ttc099-email-baseline.json"
+          gcloud functions describe sendAccountEmail --gen2 --project="$project" --region=us-central1 --format=json > "$base"
+          jq -e '.state == "ACTIVE" and ([.serviceConfig.secretEnvironmentVariables[] | select(.key == "RESEND_API_KEY" and .secret == "RESEND_API_KEY" and ((.projectId // "") == "" or .projectId == "409262482559" or .projectId == "thousandth-chapter-dev") and (.version | test("^(latest|[0-9]+)$")))] | length == 1)' "$base" >/dev/null
+          runtime=$(jq -er '.serviceConfig.serviceAccountEmail' "$base")
+          build=$(jq -r '.buildConfig.serviceAccount // empty' "$base")
+          version=$(jq -er '.serviceConfig.secretEnvironmentVariables[] | select(.key=="RESEND_API_KEY") | .version' "$base")
+          test -n "$runtime"
+          existing=$(gcloud functions list --v2 --regions=us-central1 --project="$project" --format=json | jq '[.[] | select(.name | endswith("/adminTesterEmail"))]')
+          jq -e 'length == 0 or (length == 1 and .[0].labels["ttc-phase2-release"] == "099")' <<<"$existing" >/dev/null
+          stage=$(mktemp -d)
+          git archive "$candidate" functions | tar -x -C "$stage"
+          buildArgs=()
+          if test -n "$build"; then buildArgs+=("--build-service-account=$build"); fi
+          if ! jq -e 'length == 1 and .[0].state == "ACTIVE"' <<<"$existing" >/dev/null; then
+            gcloud functions deploy adminTesterEmail --gen2 --region=us-central1 --project="$project" --runtime=nodejs22 \
+              --source="$stage/functions" --entry-point=adminTesterEmail --trigger-http --allow-unauthenticated \
+              --service-account="$runtime" "${buildArgs[@]}" --max-instances=2 --timeout=30s --memory=256Mi \
+              --set-env-vars=GCLOUD_PROJECT=thousandth-chapter-dev --set-secrets="RESEND_API_KEY=RESEND_API_KEY:$version" \
+              --update-labels=ttc-phase2-release=099 --quiet
+          fi
+          confirmed="$RUNNER_TEMP/ttc099-member-email.json"
+          gcloud functions describe adminTesterEmail --gen2 --region=us-central1 --project="$project" --format=json > "$confirmed"
+          jq -e --arg runtime "$runtime" --arg version "$version" '.state == "ACTIVE" and .labels["ttc-phase2-release"] == "099" and .buildConfig.entryPoint == "adminTesterEmail" and .serviceConfig.serviceAccountEmail == $runtime and .serviceConfig.maxInstanceCount == 2 and (.serviceConfig.secretEnvironmentVariables | length == 1 and .[0].key == "RESEND_API_KEY" and .[0].secret == "RESEND_API_KEY" and .[0].version == $version and ((.[0].projectId // "") == "" or .[0].projectId == "thousandth-chapter-dev" or .[0].projectId == "409262482559"))' "$confirmed" >/dev/null
+          url=$(jq -er '.serviceConfig.uri | select(test("^https://[a-zA-Z0-9.-]+[.]run[.]app/?$"))' "$confirmed")
+          status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -H 'Content-Type: application/json' -d '{"data":{}}' "$url")
+          [[ "$status" == 401 || "$status" == 403 ]]
+          echo "New owner-only callable verified active with the existing secret reference; unauthenticated request denied and no email sent."
       - name: Deploy beta enrollment and notification functions
         if: steps.changes.outputs.functions-push == 'true' && steps.changes.outputs.timer-only != 'true'
         run: |

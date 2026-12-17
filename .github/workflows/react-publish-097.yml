@@ -24,7 +24,7 @@ jobs:
         with:
           script: |
             const {owner,repo}=context.repo;
-            const head='9c26a0cb1ed5f476c11d69fd3e75e31424f8143c',run_id=49973409699;
+            const head='6037987d193a26643f0cf14fcf5d8477fa4d33e3',run_id=49976325794;
             const deadline=Date.now()+65*60*1000;
             let available=[];
             for(;;){
@@ -74,7 +74,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 49973409699
+          run-id: 49976325794
           name: ttc-react-097-signed-android-candidate
           path: candidate-aab
       - uses: actions/setup-java@v4
@@ -108,7 +108,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 49973409699
+          run-id: 49976325794
           name: ttc-react-097-signed-ios-candidate
           path: candidate-ipa
       - name: Verify distribution archive and export identity
@@ -179,7 +179,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 49973409699
+          run-id: 49976325794
           name: ttc-react-097-web
           path: react-release/web-dist
       - uses: google-github-actions/auth@v2

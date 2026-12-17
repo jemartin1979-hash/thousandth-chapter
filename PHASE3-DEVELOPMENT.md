@@ -30,3 +30,5 @@ Prior expanded backend CI 50186272245 and client CI 50186204546 succeeded. Added
 
 ## Fourth increment — targeted Firestore field validation
 Candidate rules validate Boolean type for newly created or changed owned, borrowed, tbr, wishlist and lendable fields (used by sharing, saved-book and loan logic); absent flags are accepted; unchanged malformed legacy flags do not block updates to unrelated data. Valid repair and deletion remain possible. Current production rules and the release config remain untouched. Emulator fixtures cover invalid string/numeric/null/map values, ordinary edits, legacy read/repair/delete, and existing cross-account restrictions. Broader book metadata constraints still require representative serializers/legacy fixture audit before release.
+
+The raw saved-book catalog submission (legacy path) now also requires production cloud eligibility before touching a private book or its settings. Public verified catalog lookup and local bibliographic contributions retain their existing policies. Local test confirms sandbox Premium cannot trigger a private-book read.

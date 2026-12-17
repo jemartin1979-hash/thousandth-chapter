@@ -48,7 +48,7 @@ jobs:
               const matches=artifacts.filter(a=>a.name===name&&!a.expired&&a.workflow_run?.head_sha===head&&a.digest);
               if(matches.length!==1)throw Error('Missing unique verified artifact: '+name);
             }
-            const backendId=50174466558,backendHead='5b52786a39b1a4efb834a0799250877f889fe95d';
+            const backendId=50177131160,backendHead='a5d9ff9762333145ab23b113992c31b393004ffc';
             let backend,security;
             const backendDeadline=Date.now()+125*60*1000;
             for(;;){

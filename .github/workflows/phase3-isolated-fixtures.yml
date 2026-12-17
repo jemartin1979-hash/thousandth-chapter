@@ -1,0 +1,38 @@
+name: Phase 3 isolated fixtures
+on:
+  push:
+    branches: [security-phase3-100-development]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    if: github.ref == 'refs/heads/security-phase3-100-development'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Match and connected-library regressions
+        run: |
+          node scripts/test-private-book-matching.cjs
+          node scripts/test-profile-connections.cjs
+          node scripts/test-home-shared-backend.cjs
+          node functions/test-connections-122.cjs
+          node functions/test-contributor-122.cjs
+          node functions/test-shared-cover-projection.cjs
+          node scripts/test-lending-backend.cjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install emulator dependencies
+        run: npm install --prefix functions-billing --no-save firebase-tools@14 @firebase/rules-unit-testing@4 firebase@11
+      - name: Baseline and candidate rules (demo project only)
+        run: |
+          export NODE_PATH="$PWD/functions-billing/node_modules"
+          functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.phase3-candidate.json "node scripts/test-subscription-firestore-rules.cjs && node scripts/test-phase3-firestore-rules.cjs"

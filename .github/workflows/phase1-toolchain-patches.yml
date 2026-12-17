@@ -1,0 +1,45 @@
+name: Phase 1 residual Expo build-tool compatibility
+on:
+  push:
+    branches: [react-security-097]
+    paths: ['.github/workflows/phase1-toolchain-patches.yml']
+permissions:
+  contents: write
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: react-security-097
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Assess scoped patched build tooling separately
+        working-directory: react-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm view image-size@2.0.3 version --json
+          npm view tar@8.0.2 version --json
+          npm pkg set 'overrides.metro.image-size=2.0.3' 'overrides.@expo/cli.tar=8.0.2'
+          npm install --package-lock-only --ignore-scripts --legacy-peer-deps --no-audit
+          npm ci --legacy-peer-deps --include=dev --no-audit
+          npm audit --omit=dev --json > "$RUNNER_TEMP/audit.json" || true
+          node -e 'const a=require(process.env.RUNNER_TEMP+"/audit.json");if(!a.metadata||a.error)process.exit(1);console.log(JSON.stringify(a.metadata.vulnerabilities));if(a.metadata.vulnerabilities.high||a.metadata.vulnerabilities.critical)process.exit(1)'
+          npm ls image-size tar --all
+      - name: Run app regression fixtures
+        working-directory: react-release
+        run: npm test
+      - name: Verify bundling for all platforms without signing or publishing
+        working-directory: react-release
+        run: npx expo export --platform all --output-dir /tmp/ttc-phase1-all
+      - name: Preserve fully tested toolchain candidate only
+        run: |
+          set -euo pipefail
+          test -z "$(git diff --name-only | grep -vE '^react-release/package(-lock)?\.json$' || true)"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add react-release/package.json react-release/package-lock.json
+          git commit -m 'Phase 1: scoped patched build tools after all-platform bundle and fixture verification'
+          git push origin HEAD:react-security-097

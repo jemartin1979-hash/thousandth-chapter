@@ -344,6 +344,7 @@ exports.submitFeedback=onCall({region:'us-central1',secrets:[apiKey],maxInstance
 // metadata; no cross-account access to raw Firestore library documents.
 exports.libraryConnections=onCall({region:'us-central1',secrets:[apiKey],maxInstances:3,timeoutSeconds:45},async request=>{
   await guardMaintenance(request,db,HttpsError);
+ await requireLiveIdentity(request,{auth:getAuth(),reject});
  const {connectionHandler}=require('./connections');
  const {Filter,FieldPath}=require('firebase-admin/firestore');
  const recipientAccount=async email=>{try{const user=await getAuth().getUserByEmail(email);return !user.disabled&&user.emailVerified&&user.email?.toLowerCase()===email?user.uid:null}catch(e){if(e.code==='auth/user-not-found')return null;throw e}};
@@ -370,11 +371,11 @@ const communityCatalog=require('./community-catalog').service({
  db,HttpsError,project:()=>process.env.GCLOUD_PROJECT,
  ownerCheck:request=>requireOwner(request,{auth:getAuth(),db,fail:reject})
 });
-exports.ttcCatalogLookup=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:20},guarded(communityCatalog.lookup));
-exports.ttcCatalogPropose=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:20},guarded(communityCatalog.proposeOwnBook));
+exports.ttcCatalogLookup=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:20},guarded(request=>withLiveIdentity(request,{auth:getAuth(),reject},communityCatalog.lookup)));
+exports.ttcCatalogPropose=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:20},guarded(request=>withLiveIdentity(request,{auth:getAuth(),reject},communityCatalog.proposeOwnBook)));
 exports.ttcCatalogReview=onCall({region:'us-central1',maxInstances:1,timeoutSeconds:35},communityCatalog.review);
 
-const {requireLiveIdentity,requireApprovedSession,requireApprovedRecord}=require('./live-session');
+const {requireLiveIdentity,requireApprovedSession,requireApprovedRecord,withLiveIdentity}=require('./live-session');
 const {recordActivity}=require('./member-activity');
 const {memberEmail}=require('./admin-member-email');
 exports.adminTesterEmail=onCall({region:'us-central1',secrets:[apiKey],maxInstances:2,timeoutSeconds:30},async request=>{
@@ -402,4 +403,4 @@ exports.claimFreeIsbnScan = onCall({ region: 'us-central1' }, guarded(async requ
 }));
 
 exports.getExpiredLibraryPage = onCall({region:'us-central1', maxInstances:3, timeoutSeconds:60},
-  guarded(require('./expired-library').expiredLibrary({db, FieldPath, readAccess:readSubscriptionAccess, reject})));
+  guarded(request=>withLiveIdentity(request,{auth:getAuth(),reject},require('./expired-library').expiredLibrary({db, FieldPath, readAccess:readSubscriptionAccess, reject}))));

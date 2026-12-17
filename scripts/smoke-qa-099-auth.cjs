@@ -48,7 +48,30 @@ async function main(){
     console.log('QA project and existing hook configuration verified');
     return;
   }
-  requireOk(process.argv[2]==='smoke','Specify preflight or smoke');
+
+  if(process.argv[2]==='register'){
+    const fn=deployedFunction();
+    requireOk(fn.name==='projects/'+PROJECT+'/locations/'+REGION+'/functions/'+FUNC&&fn.state==='ACTIVE','QA function is not ACTIVE');
+    requireOk(fn.serviceConfig?.serviceAccountEmail==='ttc-qa-099-runtime@'+PROJECT+'.iam.gserviceaccount.com','Unexpected function runtime identity');
+    const triggers=config.blockingFunctions?.triggers||{};
+    requireOk(!triggers.beforeSignIn,'Existing beforeSignIn hook; refusing to change it');
+    if(triggers.beforeCreate){verifyHook(config,fn);console.log('Existing exact QA creation hook verified');return}
+    requireOk(Object.keys(triggers).length===0,'Unexpected existing QA triggers');
+    const uri='https://'+REGION+'-'+PROJECT+'.cloudfunctions.net/'+FUNC;
+    // The Firebase blocking SDK validates Identity Platform signed tokens.
+    // Confirm the deployed endpoint does not accept a fabricated request.
+    const probe=await fetch(uri,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:{}}),signal:AbortSignal.timeout(15000)});
+    requireOk([400,401,403].includes(probe.status),'QA unauthenticated hook probe was not rejected');
+    const token=gcloud(['auth','print-access-token']);
+    const url='https://identitytoolkit.googleapis.com/admin/v2/projects/'+PROJECT+'/config?updateMask=blockingFunctions.triggers';
+    const response=await fetch(url,{method:'PATCH',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','x-goog-user-project':PROJECT},
+      body:JSON.stringify({blockingFunctions:{triggers:{beforeCreate:{functionUri:uri}}}}),signal:AbortSignal.timeout(20000)});
+    requireOk(response.ok,'QA hook registration HTTP '+response.status);
+    verifyHook(await identityConfig(),fn);
+    console.log('QA-only beforeCreate hook registered, existing beforeSignIn unchanged');
+    return;
+  }
+  requireOk(process.argv[2]==='smoke','Specify preflight, register, or smoke');
   verifyHook(config,deployedFunction());
   const key=config.client?.apiKey;
   requireOk(typeof key==='string'&&key.length>20,'QA Identity client API key unavailable');

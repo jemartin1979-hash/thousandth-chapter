@@ -16,7 +16,7 @@ export default function CoverCamera({onApply,onClose,source,detectEdges=true,sta
    if(preview){await onApply(await saveCopy(preview));return;}
    if(!editingCrop){await onApply(await saveCopy(image));return;}
    const [l,t,r,b]=bounds;
-   setPreview(freeform?await freeformCrop(image,points):await crop(image,[{x:l,y:t},{x:r,y:t},{x:r,y:b},{x:l,y:b}],false));
+   setPreview(freeform?await freeformCrop(image,points):await crop(image,[{x:l,y:t},{x:r,y:t},{x:r,y:b},{x:l,y:b}],false,detectEdges?3:0));
  }catch{message("Unable to save this photo. Try another image.")}finally{wait(false)}}
  async function rotate(){wait(true);message("");try{
    if(preview){setPreview(await rotatePreview(preview));return;}

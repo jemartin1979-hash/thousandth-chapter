@@ -1,0 +1,54 @@
+name: TTC read-only recent email submission audit
+on:
+  push:
+    branches: [qa-100-live-appcheck-audit]
+    paths: ['.github/workflows/ttc-email-status-readonly.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          project_id: thousandth-chapter-dev
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Read only recent status metadata and aggregate counters (no recipient, messages or provider IDs)
+        run: |
+          python3 - <<'PY'
+          import datetime,json,subprocess,urllib.request,urllib.error,collections
+          token=subprocess.check_output(["gcloud","auth","print-access-token"],text=True).strip()
+          base="https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents"
+          end=datetime.datetime.now(datetime.timezone.utc)
+          start=end-datetime.timedelta(hours=2)
+          def request(path,body=None):
+              req=urllib.request.Request(base+path,data=None if body is None else json.dumps(body).encode(),headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+              try:
+                  with urllib.request.urlopen(req,timeout=20) as r:return r.status,json.load(r)
+              except urllib.error.HTTPError as e:return e.code,None
+          def value(fields,key):
+              return fields.get(key,{}).get("stringValue","unknown")
+          def field(fields,key):
+              for part in key.split(".")[:-1]:fields=fields.get(part,{}).get("mapValue",{}).get("fields",{})
+              return fields.get(key.split(".")[-1],{})
+          for coll,time,status,kind in [("statusEmailDeliveries","createdAt","status","kind"),("adminEmailDeliveries","createdAt","status","kind"),("feedbackSubmissions","createdAt","status",""),("invitations","delivery.updatedAt","delivery.status","")]:
+              projection=[time,status]+([kind] if kind else [])
+              query={"structuredQuery":{"from":[{"collectionId":coll}],"select":{"fields":[{"fieldPath":p} for p in projection]},"where":{"fieldFilter":{"field":{"fieldPath":time},"op":"GREATER_THAN_OR_EQUAL","value":{"timestampValue":start.isoformat()}}},"orderBy":[{"field":{"fieldPath":time},"direction":"DESCENDING"}],"limit":60}}
+              http,rows=request(":runQuery",query)
+              if http!=200:print(coll,"read not available",http);continue
+              counts=collections.Counter()
+              for row in rows:
+                  fields=row.get("document",{}).get("fields")
+                  if fields:
+                      state=field(fields,status).get("stringValue","unknown")
+                      category=value(fields,kind) if kind else ""
+                      counts[(category,state)]+=1
+              print(coll, [{"kind":k,"status":s,"count":n} for (k,s),n in counts.items()])
+          for day in {start.date().isoformat(),end.date().isoformat()}:
+              http,record=request("/adminEmailIssues/provider-"+day+"?mask.fieldPaths=kind&mask.fieldPaths=day")
+              if http==200:print("Provider daily issue present",day,"created",record.get("createTime"),"last updated",record.get("updateTime"))
+              else:print("Provider issue",day,"HTTP",http)
+          print("Read-only metadata check complete. Provider acceptance details and affected recipient are not logged in this output.")
+          PY

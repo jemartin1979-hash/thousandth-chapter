@@ -36,6 +36,7 @@ jobs:
           node functions/test-shared-cover-projection.cjs
           node scripts/test-lending-backend.cjs
           node scripts/test-phase3-live-rollout-proof.cjs
+          node scripts/test-phase3-maintenance-lease.cjs
       - name: Verify exact isolated subscription callable package
         run: |
           npm install --prefix functions --no-audit --no-fund

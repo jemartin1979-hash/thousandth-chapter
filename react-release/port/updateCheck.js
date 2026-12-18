@@ -31,7 +31,7 @@ function comparePolicy(installed,p){
   const local=native?installed.nativeBuild:buildNumber(installed.build);
   if(remote!==null&&local!==null)status=remote>local?"update":remote<local?"newer":"current";
  }
- return {status,version:p.latest,build:latestBuild,updateClassification:p.updateClassification==="recommended"?"recommended":p.updateClassification===undefined||p.updateClassification==="optional"?"optional":null};
+ return {status,version:p.latest,build:latestBuild,nativeBuild:latestBinary,updateClassification:p.updateClassification==="recommended"?"recommended":p.updateClassification===undefined||p.updateClassification==="optional"?"optional":null};
 }
 function updateNotice(result){
  if(result?.status!=="update")return null;

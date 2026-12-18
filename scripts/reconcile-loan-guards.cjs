@@ -1,8 +1,8 @@
 'use strict';
 // Phase 3 rollout aid. Read-only inspection is supported on the exact target
-// project, but reconciliation/ready writes are intentionally emulator-only here.
-// A separate approved release job must verify that EVERY deployed writer uses
-// the atomic index, maintenance is active, and no legacy invocation remains.
+// project, and the emulator reconciliation remains independently callable.
+// Live reconciliation is available only to the explicitly gated deployment
+// workflow after verifying every writer revision, rules and maintenance.
 const {lockId,isPhysicalOwned}=require('../functions-push/lending');
 const {guardRef,decodeGuard,encodeGuard,writeGuard,safeId,hex}=require('../functions-push/loan-guards');
 const activeStatuses=['requested','approved','active','returnPending'];
@@ -49,12 +49,41 @@ async function inspect(db){
 async function verifyCoverage(db){
  const {summary}=await inspect(db);return summary;
 }
+const writerNames=['libraryProfileConnections','notifyLoanWork','deliverSharedBookDigests','githubLibraryAlertTimer'];
+function verifyLiveProof(proof,{commit,runId,rulesHash,now=Date.now()}){
+ assert(proof?.projectId==='thousandth-chapter-dev'&&proof.version===1,'Wrong rollout project.');
+ assert(/^[a-f0-9]{40}$/.test(commit||'')&&proof.commit===commit&&/^\d+$/.test(runId||'')&&String(proof.runId)===runId,'Wrong candidate or deployment run.');
+ assert(/^[a-f0-9]{64}$/.test(rulesHash||'')&&proof.activeRulesHash===rulesHash,'Candidate rules are not verified active.');
+ assert(Number.isSafeInteger(proof.maintenanceRevision)&&proof.maintenanceRevision>0&&Number.isFinite(proof.rulesVerifiedAtMs)&&proof.rulesVerifiedAtMs<=now,'Maintenance/rules proof incomplete.');
+ assert(Array.isArray(proof.writers)&&proof.writers.length===writerNames.length,'Missing reservation writer evidence.');
+ for(const name of writerNames){
+  const row=proof.writers.find(r=>r.name===name);
+  assert(row&&row.state==='ACTIVE'&&typeof row.previousRevision==='string'&&row.previousRevision&&typeof row.activeRevision==='string'&&row.activeRevision&&row.activeRevision!==row.previousRevision&&Number.isFinite(row.updatedAtMs)&&row.updatedAtMs<=now,'Writer revision not verified: '+name);
+  const threshold=name==='libraryProfileConnections'?45:name==='notifyLoanWork'?120:300;
+  assert(Number.isSafeInteger(row.previousTimeoutSeconds)&&row.previousTimeoutSeconds>=threshold&&row.previousTimeoutSeconds<=3600,'Writer timeout not verified: '+name);
+  assert(now>=row.updatedAtMs+(row.previousTimeoutSeconds+30)*1000,'Old writer drain not verified: '+name);
+ }
+ // Candidate rules must already deny destructive operations while readiness
+ // is false. Wait for rule propagation before checking existing copies.
+ assert(now>=proof.rulesVerifiedAtMs+10*60*1000,'Rules propagation interval not complete.');
+ return proof.maintenanceRevision;
+}
 async function reconcileEmulator(db,{projectId,writerVerified}){
  assert(process.env.FIRESTORE_EMULATOR_HOST&&projectId==='demo-ttc-subscriptions','Only the isolated demo emulator can reconcile in this development script.');
  assert(writerVerified===true,'New atomic writer verification required.');
+ return reconcileIndex(db);
+}
+async function reconcileLive(db,{projectId,proof,commit,runId,rulesHash}){
+ assert(!process.env.FIRESTORE_EMULATOR_HOST&&projectId==='thousandth-chapter-dev'&&process.env.GCLOUD_PROJECT===projectId,'Production project mismatch.');
+ assert(process.env.GITHUB_ACTIONS==='true'&&process.env.GITHUB_REF==='refs/heads/backend-release'&&process.env.GITHUB_WORKFLOW_REF==='jemartin1979-hash/thousandth-chapter/.github/workflows/firebase-functions.yml@refs/heads/backend-release'&&process.env.GITHUB_RUN_ID===runId&&process.env.TTC_PHASE3_LIVE_RECONCILE==='verified','Live reconciliation is restricted to the reviewed release workflow.');
+ const revision=verifyLiveProof(proof,{commit,runId,rulesHash});
+ return reconcileIndex(db,revision);
+}
+async function reconcileIndex(db,revision){
  const checkMaintenance=async tx=>{
   const [m,c]=await Promise.all([tx.get(maintenance(db)),tx.get(cfg(db))]);
   assert(m.data()?.enabled===true,'Maintenance is required.');
+  if(revision!==undefined)assert(m.data()?.revision===revision,'Maintenance revision changed; stop migration.');
   assert(c.data()?.ready!==true,'Already enabled. No reconciliation writes permitted.');
  };
  const initial=await inspect(db);
@@ -84,7 +113,7 @@ async function reconcileEmulator(db,{projectId,writerVerified}){
  });
  return {...final,ready:true};
 }
-module.exports={verifyCoverage,reconcileEmulator};
+module.exports={verifyCoverage,reconcileEmulator,reconcileLive,verifyLiveProof};
 if(require.main===module){
  (async()=>{
   const projectId=process.argv[3];

@@ -14,7 +14,7 @@ try{
  clear();let c=configFn({config:expo});assert(!c.plugins.includes('@react-native-firebase/app'));
  for(const p of ['android','ios']){
   candidate(p);c=configFn({config:expo});
-  assert(c.plugins.includes('@react-native-firebase/app'));assert(c.plugins.includes('@react-native-firebase/app-check'));
+  if(p==='ios')assert(c.plugins.some(x=>Array.isArray(x)&&x[0]==='@react-native-firebase/app'&&x[1].ios.disableSPM===true));else assert(c.plugins.includes('@react-native-firebase/app'));assert(c.plugins.includes('@react-native-firebase/app-check'));
   assert(c[p].googleServicesFile.includes('/fixture/'));
   if(p==='ios'){assert.equal(c.ios.entitlements['com.apple.developer.devicecheck.appattest-environment'],'production');assert(c.plugins.some(x=>Array.isArray(x)&&x[0]==='expo-build-properties'))}
   process.env.EXPO_PUBLIC_TTC_APP_CHECK_NATIVE_APP_ID='1:117940933133:'+p+':abcd1234';

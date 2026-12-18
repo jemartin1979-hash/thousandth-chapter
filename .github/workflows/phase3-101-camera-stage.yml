@@ -1,4 +1,4 @@
-name: TTC Build 101 — camera and ISBN regression candidate staging
+name: TTC Build 101 — verify camera repairs and corrected release identity
 on:
   push:
     branches: [react-build101-camera-repair]

@@ -83,3 +83,9 @@ The owner subsequently selected **Use existing tester tracks for monitor-only ve
 - Publication [50227989034](https://github.com/jemartin1979-hash/thousandth-chapter/actions/runs/50227989034): all five jobs succeeded. Android Google Play existing internal track code 125020 verified 11:09:43 PM CT; iOS TestFlight Build 102 VALID, IN_BETA_TESTING, allGroupsReady 11:13:33 PM CT.
 - Native-only policy announcement verified 11:14:05 PM CT; live Hosting version `9c247d9f805eb4f1`. Native 102 on both platforms, web remains 099, recommended; original web app bytes and minimum-supported versions unchanged. No enforcement, public track or data migration.
 - Physical-device iPhone crop/Android scanner smoke test of 102 remains needed. Do not mark full Phase 3 complete yet.
+
+
+## December 18, 11:31 AM Central read-only App Check evidence
+
+- Native monitor traffic continues after the verified 102 publication. [Metrics job 155325068382](https://github.com/jemartin1979-hash/thousandth-chapter/actions/runs/50219024297/job/155325068382), query window 05:31–17:31 UTC (both native releases were confirmed before the window): Android 32 VALID/ALLOW, latest 14:31:45 UTC; iOS 1902 VALID/ALLOW, latest 17:29:23 UTC; live consumer web zero. Aggregate native metrics are app-ID specific but do not prove each installed binary or support enforcement without proportion/negative-traffic review.
+- Priority today: confirm real store-installed 102 crop/ISBN and editor alignment on both platforms, obtain native device/build-correlated test evidence, then authorize and verify live web monitor candidate separately before reviewed backend/guard reconciliation. Keep the backend/enforcement hold and recommended update policy until the gates pass. 

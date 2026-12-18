@@ -3,6 +3,8 @@ import {Glyph} from "../port/camera/Controls";
 import ISBNScanner from "../port/camera/ISBNScanner";
 import {actionColors,pillStyle,pillText} from "../port/actionStyle";
 import {usePageScroll,pageScrollKey} from "./pageScroll";
+import {KeyboardAwareScroll} from "./KeyboardAwareScroll";
+import {measureBanner} from "./headerBounds";
 import {SymbolIcon} from "./Symbols";
 import {SignInMethodIcon} from "./SignInMethodIcon";
 import {useCachedCover} from "./persistentCovers";
@@ -92,8 +94,9 @@ export function Label({ children, big, bold, color, style, numberOfLines, litera
 export function Banner() {
   const { t, data, font } = useApp(),
     w = useWindowDimensions().width;
+  const banner=React.useRef(null);
   return (
-    <View
+    <View ref={banner} testID="app-banner" onLayout={event=>measureBanner(banner.current,event.nativeEvent.layout)}
       style={{
         backgroundColor: t.green,
         alignItems: "center",
@@ -212,13 +215,13 @@ export function Body({ children, actions, stickyHeaderIndices, compact=false }) 
   const {route,scrollPositions}=useApp()||{};
   const scroll=usePageScroll(scrollPositions,pageScrollKey(route));
   const content = (
-    <ScrollView testID="page-scroll" {...scroll.props}
+    <KeyboardAwareScroll testID="page-scroll" {...scroll.props}
       stickyHeaderIndices={stickyHeaderIndices} style={actions ? fill : undefined}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: compact?8:10, gap: compact?5:10, paddingBottom: actions ? 12 : compact?24:40 }}
     >
       {children}
-    </ScrollView>
+    </KeyboardAwareScroll>
   );
   if (!actions) return content;
   return (

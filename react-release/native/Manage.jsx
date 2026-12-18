@@ -193,7 +193,9 @@ function Health() {
    <Button small tone="soft" onPress={()=>open("View Book Metadata")}>View Book Metadata</Button>
   </Card>
   {healthScore&&<Popup title="Fields Included In Your Score" close={()=>remember({healthScore:false})}><Label style={{fontSize:13}}>The score measures applicable core fields. Format determines which identifiers and details apply.</Label>{core.map(f=><View style={row} key={f.k}><Label style={fill}>{f.l}</Label><Label bold>{f.total?(f.total-f.missing.length)+" / "+f.total:"N/A"}</Label></View>)}<Label style={{fontSize:12}}>For audiobooks and Kindle eBooks, use an applicable ISBN or 10-character ASIN. Select a format to determine which details are required.</Label></Popup>}
-  {selected&&<Modal visible transparent onRequestClose={close}><View style={{flex:1,backgroundColor:"#23193566",padding:10,justifyContent:"center"}}><ScrollView style={{maxHeight:"75%",flexGrow:0}}><Card gap={4} title={selected.l+" · "+selected.missing.length+" Books"}><Button small tone="soft" onPress={close}>Close List</Button>{pager}{!rows.length&&<Label>No matching records need attention.</Label>}{rows.map(b=><BookRow small compact key={b.id} book={b} action={()=>{close();open("Edit Book",{id:b.id})}}/>)}{rows.length>10&&pager}</Card></ScrollView></View></Modal>}
+  {selected&&<Popup title={selected.l+" · "+selected.missing.length+" Books"} close={close} actions={<Button small tone="soft" onPress={close}>Close List</Button>}>
+   {pager}{!rows.length&&<Label>No matching records need attention.</Label>}{rows.map(b=><BookRow small compact key={b.id} book={b} action={()=>{close();open("Edit Book",{id:b.id})}}/>)}{rows.length>10&&pager}
+  </Popup>}
   <Card gap={3}>
    <View style={row}><Label bold style={{...fill,fontSize:18}}>Field Review</Label><Button small tone="soft" onPress={()=>issue("review")}>Review Books ({consolidated.length})</Button></View>
    <View style={{...row,paddingVertical:2}}><Label bold style={fill}>Field</Label><Label bold style={{width:66,fontSize:11,textAlign:"center"}}>Applicable</Label><Label bold style={{width:68,fontSize:11,textAlign:"center"}}>Missing</Label></View>

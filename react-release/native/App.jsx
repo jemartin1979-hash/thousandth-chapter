@@ -93,10 +93,13 @@ import {
   row,
 } from "./ui";
 import { tabs } from "./rules";
+import {configureTtcAppCheck} from "./appCheckSetup";
 import { Library, Editor, Details } from "./Books";
 import { Home, Goals, Log, Genres } from "./Reading";
 import { Manage, Organization, DEFAULT_MANAGE_SECTION } from "./Manage";
-const auth = initializeAuth(initializeApp(config, betaCandidate?"ttc-beta":"private-review"), {
+const firebaseApp=initializeApp(config,betaCandidate?"ttc-beta":"private-review");
+if(betaCandidate)configureTtcAppCheck(firebaseApp);
+const auth = initializeAuth(firebaseApp, {
   persistence: betaCandidate?(Platform.OS==="web"?browserLocalPersistence:getReactNativePersistence(require("@react-native-async-storage/async-storage").default)):inMemoryPersistence,
 });
 import { ReviewFree } from "./UpgradeScreen";

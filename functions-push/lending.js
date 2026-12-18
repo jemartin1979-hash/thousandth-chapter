@@ -1,5 +1,6 @@
 'use strict';
 const {activeApproval}=require('./live-session');
+const {guardRef,decodeGuard,encodeGuard,writeGuard}=require('./loan-guards');
 const {createHash}=require('node:crypto');
 const {reminderTime}=require('./borrowed-reminders');
 const {notificationText,notificationProfile}=require('./alert-channels');
@@ -43,7 +44,15 @@ function lendingService({db,HttpsError,project,readSubscriptionAccess,now=Date.n
    job(tx,id,r,'loanDue',uid,r.dueAt,r.dueDate+'|'+r.dueZone+'|'+r.dueRevision);
    job(tx,id,r,'loanOverdue',uid,r.overdueAt,r.dueDate+'|'+r.dueZone+'|'+r.dueRevision);
  }};
- const release=(tx,lock,id)=>{if(lock.data()?.loanId===id)tx.delete(lock.ref)};
+ // Read before beginning transaction writes; never clear a later reservation.
+ async function prepareRelease(tx,lock,row,id){
+  if(lock.data()?.loanId!==id)return ()=>{};
+  const ref=guardRef(db,row.ownerUid),entries=decodeGuard(await tx.get(ref));
+  const current=entries.get(row.bookId);
+  if(current!==undefined&&current!==id)fail('failed-precondition','Reservation index needs reconciliation.');
+  if(current===id)entries.delete(row.bookId);
+  return ()=>{tx.delete(lock.ref);if(current===id)writeGuard(tx,ref,entries)};
+ }
  async function callable(request){
   if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development project only.');
   const uid=request.auth?.uid,email=String(request.auth?.token?.email||'').trim().toLowerCase(),d=request.data||{},stamp=now();
@@ -117,10 +126,13 @@ function lendingService({db,HttpsError,project,readSubscriptionAccess,now=Date.n
     const rel=c.data(),owner=rel?.ownerUid;
     if(!safeId(owner)||owner===uid||!shared(rel,owner,uid))fail('permission-denied','This library owner has not enabled borrowing for your connection.');
     const lockRef=locks.doc(lockId(owner,d.bookId)),quota=db.doc('libraryLoanLimitsV1/'+hash([uid,new Date(stamp).toISOString().slice(0,10)]));
-    const [ownerGrant,copy,lock,budget]=await Promise.all([tx.get(approval(owner)),tx.get(book(owner,d.bookId)),tx.get(lockRef),tx.get(quota)]);
+    const guard=guardRef(db,owner);
+    const [ownerGrant,copy,lock,budget,guardSnapshot]=await Promise.all([tx.get(approval(owner)),tx.get(book(owner,d.bookId)),tx.get(lockRef),tx.get(quota),tx.get(guard)]);
     if(!await hasLendingAccess(uid,tx)||!await hasLendingAccess(owner,tx))fail('permission-denied','Borrowing and lending requires Premium for both accounts.');
     if(!activeApproval(ownerGrant.data())||!canLend(copy.data()))fail('failed-precondition','This physical copy is not available for lending.');
     if((budget.data()?.count||0)>=20)fail('resource-exhausted','Daily borrowing request limit reached.');
+    const entries=decodeGuard(guardSnapshot),current=entries.get(d.bookId);
+    if(current!==undefined&&(!lock.exists||current!==lock.data()?.loanId))fail('failed-precondition','Reservation index needs reconciliation.');
     let stale=null;
     if(lock.exists){
       const oldId=lock.data().loanId;if(!hex(oldId))fail('failed-precondition','Copy is already reserved.');
@@ -130,8 +142,9 @@ function lendingService({db,HttpsError,project,readSubscriptionAccess,now=Date.n
       else if(!terminal.has(row.status))fail('failed-precondition','This copy already has a request or an active loan.');
     }
     const r={ownerUid:owner,borrowerUid:uid,ownerEmail:copyText(rel.ownerEmail,254),borrowerEmail:email,connectionId:d.connectionId,bookId:d.bookId,book:snapshot(copy.data()),libraryName:copyText(rel.libraryName,100),status:'requested',requestedAt:stamp,updatedAt:stamp,expiresAt:stamp+7*86400000,revision:1,dueRevision:0,dueDate:'',dueZone:''};
+    entries.set(d.bookId,id);const guardRecord=encodeGuard(entries);
     if(stale)tx.set(stale.ref,{...stale.row,status:'expired',updatedAt:stamp,revision:stale.row.revision+1});
-    tx.set(ref,r);tx.set(lockRef,{loanId:id});tx.set(quota,{count:(budget.data()?.count||0)+1,updatedAt:stamp});
+    tx.set(ref,r);tx.set(lockRef,{loanId:id});tx.set(guard,guardRecord);tx.set(quota,{count:(budget.data()?.count||0)+1,updatedAt:stamp});
     alert(tx,id,r,'loanRequest',owner,stamp);job(tx,id,r,'expireRequest','',r.expiresAt,r.revision);
     return {id,status:'requested'};
    });
@@ -148,7 +161,8 @@ function lendingService({db,HttpsError,project,readSubscriptionAccess,now=Date.n
    if(lock.data()?.loanId!==d.id)fail('failed-precondition','This loan no longer reserves the copy.');
    let next={...r,updatedAt:stamp,revision:r.revision+1};
    if(r.status==='requested'&&r.expiresAt<=stamp){
-    tx.set(ref,{...next,status:'expired'});release(tx,lock,d.id);return {status:'expired'};
+    const release=await prepareRelease(tx,lock,r,d.id);
+    tx.set(ref,{...next,status:'expired'});release();return {status:'expired'};
    }
    if(['loanApprove','loanHandover','loanChangeDue'].includes(d.action)&&
     (!await hasLendingAccess(uid,tx)||!await hasLendingAccess(other,tx))){
@@ -177,8 +191,8 @@ function lendingService({db,HttpsError,project,readSubscriptionAccess,now=Date.n
     const due=dueInfo(d,stamp,fail);if(due.dueDate===r.dueDate&&due.dueZone===r.dueZone)return {status:r.status};
     next={...next,...due,dueRevision:r.dueRevision+1};
    }
-   tx.set(ref,next);
-   if(terminal.has(next.status))release(tx,lock,d.id);
+   const release=terminal.has(next.status)?await prepareRelease(tx,lock,r,d.id):()=>{};
+   tx.set(ref,next);release();
    alert(tx,d.id,next,'loanChanged',other,stamp);
    if(['loanHandover','loanChangeDue'].includes(d.action))dueJobs(tx,d.id,next);
    return {status:next.status};
@@ -192,7 +206,7 @@ function lendingService({db,HttpsError,project,readSubscriptionAccess,now=Date.n
      await db.runTransaction(async tx=>{
       const [fresh,snap]=await Promise.all([tx.get(item.ref),tx.get(ref)]),r=snap.data();
       if(!fresh.exists)return;
-      if(r?.status==='requested'&&r.expiresAt<=stamp){const lock=await tx.get(locks.doc(lockId(r.ownerUid,r.bookId)));tx.set(ref,{...r,status:'expired',updatedAt:stamp,revision:r.revision+1});release(tx,lock,j.loanId)}
+      if(r?.status==='requested'&&r.expiresAt<=stamp){const lock=await tx.get(locks.doc(lockId(r.ownerUid,r.bookId)));const release=await prepareRelease(tx,lock,r,j.loanId);tx.set(ref,{...r,status:'expired',updatedAt:stamp,revision:r.revision+1});release()}
       tx.delete(item.ref);
      });return;
     }

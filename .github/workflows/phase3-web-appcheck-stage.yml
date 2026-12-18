@@ -1,0 +1,141 @@
+name: TTC Build 100 — Web App Check monitor staging only
+on:
+  push:
+    branches: [react-phase3-100-appcheck-native]
+    paths: ['.github/workflows/phase3-web-appcheck-stage.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ttc-build100-web-monitor-stage
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: react-release
+env:
+  CI: '1'
+  NODE_ENV: production
+  EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
+  TTC_ANDROID_APPLICATION_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_ANDROID_VERSION_CODE: '125017'
+  TTC_ANDROID_VERSION_CODE: '125018'
+  TTC_IOS_BUNDLE_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_IOS_BUILD_NUMBER: '99'
+  TTC_IOS_BUILD_NUMBER: '100'
+  TTC_UPDATE_CLASSIFICATION: recommended
+jobs:
+  backend-source-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify exact Phase 3 backend source regression only (not deployment)
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const owner=context.repo.owner,repo=context.repo.repo,run_id=50191219474;
+            const {data:run}=await github.rest.actions.getWorkflowRun({owner,repo,run_id});
+            if(run.head_sha!=='e06e1678091a3c9c58f81bd97a866cea5a221a5e'||run.conclusion!=='success')throw Error('Phase 3 backend source evidence missing.');
+            const {data}=await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id,per_page:100});
+            for(const name of ['fixtures'])if(!data.jobs.some(j=>j.name===name&&j.conclusion==='success'))throw Error('Backend source gate incomplete: '+name);
+            const {data:client}=await github.rest.actions.getWorkflowRun({owner,repo,run_id:50192575129});
+            if(client.head_sha!=='bbf4508d83c1f06ca79ee627e3191a28d7a29886'||client.conclusion!=='success')throw Error('Build 100 client regression evidence missing.');
+            const {data:qa}=await github.rest.actions.getWorkflowRun({owner,repo,run_id:50201377915});
+            if(qa.conclusion!=='success')throw Error('Missing isolated web App Check probe deployment evidence.');
+            const {data:attested}=await github.rest.repos.getContent({owner,repo,path:'qa/appcheck100/WEB-QA-EVIDENCE.md',ref:'ed42e9980a7f9f8def456e0c85e609b4bbb1f476'});
+            if(!attested.sha)throw Error('Missing recorded isolated physical web attestation evidence.');
+            core.info('Source tests passed. This is verification-only signing with App Check enforcement disabled. Publishing prohibited until the actual provider and database rollout gates pass.');
+  preflight:
+    uses: ./.github/workflows/ttc-release-preflight.yml
+  regression:
+    needs: preflight
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm mandatory reusable preflight passed for this candidate
+        working-directory: .
+        run: echo 'PASS all required reusable source regression, full audit, native generation and web export jobs.'
+  web-build:
+    needs: [regression, backend-source-gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compile React 1.25.3 Build 100 web beta with approved public site key
+        working-directory: react-release
+        env:
+          NODE_ENV: production
+          EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
+          TTC_RELEASE_PLATFORM: web
+          EXPO_PUBLIC_TTC_APP_CHECK_WEB_SITE_KEY: '6LckhEouAAAAAG0uu3IxgOONrKOqsRAkbQ8ltEBE'
+        run: |
+          node - <<'JS'
+          const config=require('./native/firebase.json');
+          if(config.projectId!=='thousandth-chapter-dev'||config.appId!=='1:409262482559:web:d78c05338cdde314594b4a')throw Error('Wrong live web app registration.');
+          if(!/^6L[A-Za-z0-9_-]+$/.test(process.env.EXPO_PUBLIC_TTC_APP_CHECK_WEB_SITE_KEY||''))throw Error('Missing production public site key.');
+          JS
+          npm ci --legacy-peer-deps --include=dev
+          npx expo export --platform web --max-workers 2 --output-dir web-dist
+          python3 -m pip install --quiet Pillow
+          python3 - <<'PY'
+          from PIL import Image
+          im=Image.open('native/icon.png').convert('RGBA')
+          for n in (192,512): im.resize((n,n),Image.Resampling.LANCZOS).save(f'web-dist/icon-{n}.png')
+          PY
+          node web-release.cjs
+          grep -RFq -- "$EXPO_PUBLIC_TTC_APP_CHECK_WEB_SITE_KEY" web-dist/_expo/static/js/ || { echo 'Production public site key missing in compiled JS'; exit 1; }
+          echo 'PASS exact consumer web registration and public provider key embedded in compiled bundle; not deployed.'
+      - name: Browser startup and claim smoke test (localhost; not genuine provider attestation)
+        working-directory: react-release
+        run: |
+          cat > /tmp/ttc-smoke-server.py <<'PY'
+          from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
+          class Handler(SimpleHTTPRequestHandler):
+              def __init__(self,*args,**kwargs):super().__init__(*args,directory='web-dist',**kwargs)
+              def do_GET(self):
+                  if self.path.split('?')[0] in ('/claim','/claim/'): self.path='/index.html'
+                  super().do_GET()
+          ThreadingHTTPServer(('127.0.0.1',8374),Handler).serve_forever()
+          PY
+          python3 /tmp/ttc-smoke-server.py >/tmp/ttc-web-smoke-server.log 2>&1 &
+          trap 'kill $!' EXIT
+          for i in {1..20}; do curl -fsS http://localhost:8374/ >/dev/null && break || sleep 1; done
+          python3 -m pip install --quiet playwright==1.52.0
+          python3 - <<'PY'
+          from playwright.sync_api import sync_playwright
+          import shutil
+          with sync_playwright() as p:
+              executable=shutil.which('google-chrome') or shutil.which('chromium')
+              assert executable, 'Missing installed Chrome'
+              browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+              try:
+                  for path, expected, forbidden in [
+                      ('/', ['Welcome to Your Library','Sign In With Google','Create Account'], []),
+                      ('/claim', ['Claim Your Approved Account','Approved Email Address'], ['Welcome to Your Library'])
+                  ]:
+                      context=browser.new_context()
+                      page=context.new_page()
+                      errors=[]
+                      page.on("pageerror", lambda e: errors.append(str(e)[:160]))
+                      page.goto('http://localhost:8374'+path,wait_until='domcontentloaded',timeout=60000)
+                      try:
+                          for label in expected:
+                              page.get_by_text(label,exact=True).first.wait_for(state='visible',timeout=60000)
+                          for label in forbidden:
+                              assert not page.get_by_text(label,exact=True).is_visible(), 'Unexpected root login controls in claim page'
+                      except Exception:
+                          print('Visible page text:',page.locator('body').inner_text()[:1200])
+                          print('Browser errors:',errors[:5])
+                          raise
+                      print('Browser real-time gate PASS:',path)
+                      context.close()
+              finally:
+                  browser.close()
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-react-100-appcheck-monitor-web-candidate
+          path: react-release/web-dist/
+          if-no-files-found: error
+          retention-days: 30

@@ -1,3 +1,4 @@
+import {firebaseFetch} from "../port/firebaseTransport";
 import {pageReads} from "../port/readCache";
 const LEASE=90000, PAYLOAD_TTL=30*60*1000;
 const scopeFor={recent:"recent",finished:"readHistory",reading:"readingStatus",tbr:"tbr",wishlist:"wishlist"};
@@ -97,7 +98,7 @@ async function fetchConnection(account, request, signal) {
   if (signal?.aborted) throw Error("Search cancelled.");
   const endpoint =
     action === "view" ? "libraryConnections" : "libraryProfileConnections";
-  const r = await fetch(
+  const r = await firebaseFetch(
     "https://us-central1-thousandth-chapter-dev.cloudfunctions.net/" + endpoint,
     {
       method: "POST",

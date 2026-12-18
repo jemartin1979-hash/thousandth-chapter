@@ -1,0 +1,11 @@
+# Phase 3 read efficiency follow-up — 18 December 2026 Central
+
+Read-only Cloud Monitoring run [50369474094](https://github.com/jemartin1979-hash/thousandth-chapter/actions/runs/50369474094) returned 38,355 successful/read-result operations Dec 16, 75,089 Dec 17 and 78,236 Dec 18 through 11:00 PT (1 PM Central). This is monitoring data (not an exact bill). Dec 18 05:00–06:00 PT (07:00–08:00 CT): 69,015 total, 60,831 QUERY, 6,420 LOOKUP, 1,764 NOT_FOUND. The user reported about 30–40 books added during that interval. This is correlation only. 79 catalog lookups and 75 shared-book-trigger requests during that hour; the exact per-operation Firestore cost is not established.
+
+Source review of backend-release at 1ca66a72d44c3229e385a1fd151d085928f333eb:
+- The per-book write trigger invokes multiple jobs. The catalog lookup is bounded; it alone cannot plausibly explain 60k query-result reads. Wishlist discovery still reads the guest wishlist for each changed owned book, although owner inventory loads are targeted.
+- Goal milestone processing verified actual totals when its stored gap was zero, but a below-goal verification did not persist the corrected gap. The annual rollover was also not recorded until achievement. Both could repeatedly scan an entire collection.
+- Repair only from a consistent snapshot, and only if the state document's update time still matches; preserve concurrent opt-out or goal change. Actual award still requires a full verified total.
+- Local deterministic fixture: 800 baseline books, 40 subsequent additions, stale zero gap, target 840. Old code performed 40 full scans (32,820 returned book documents); revised code performs 2 (1,641), a 95% reduction in this fixture. Exact goal alert still delivered; prior baseline, replay, opt-out, access suspension and rollover tests pass. Added race and stale settled-work fixtures pass.
+
+This is a review-only patch, not a deployment. No rules, App Check enforcement, writer migrations, Hosting, billing, user data or tester tracks changed. Reconcile deployed source and review full downstream tests prior to rollout; then measure a comparable real-device burst. Do not claim that the milestone issue alone caused the 69k-read spike or predict exact savings. Continue investigation of repeated wishlist reads, sync fanout and notification duplication if elevated reads remain.

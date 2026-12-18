@@ -9,7 +9,10 @@ export default function ISBNScanner({onScan,onClose,continuous=false,accent="#6e
   async function start(){
    if(!navigator.mediaDevices?.getUserMedia||!window.BarcodeDetector){setMessage("Barcode scanning is not supported in this browser. Enter the ISBN manually.");return}
    try{
-    const detector=new window.BarcodeDetector({formats:["ean_13"]});
+    const supported=typeof window.BarcodeDetector.getSupportedFormats==="function"?await window.BarcodeDetector.getSupportedFormats():["ean_13"];
+    const formats=["ean_13","code_39","code_128"].filter(x=>supported.includes(x));
+    if(!formats.length)throw Error("No supported book barcodes");
+    const detector=new window.BarcodeDetector({formats});
     stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
     if(!active){stream.getTracks().forEach(t=>t.stop());return}
     video.current.srcObject=stream;await video.current.play();setMessage("Align ISBN Barcode");

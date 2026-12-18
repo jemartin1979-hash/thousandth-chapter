@@ -76,8 +76,9 @@ async function replay({dir,adds,wishes,stale,linked,pushEnabled,coldEvery=0,cont
 }
 
 function diff(after,before){return Object.fromEntries(Object.keys(after).map(k=>[k,after[k]-(before[k]||0)]));}
-async function cohort(dir,linked){
- const context=runDb(),N=50,counts=context.counts,snapshots=[];
+async function cohort(dir,linked,N=50){
+ const context=runDb(),counts=context.counts,snapshots=[];
+ const connected=linked===true?N:linked===false?0:linked;
  let arrivals=0,resolveWave;
  let gate=new Promise(resolve=>{resolveWave=resolve});
  const zero={...counts};
@@ -86,16 +87,16 @@ async function cohort(dir,linked){
   if(++arrivals===N){snapshots[i]={...counts};arrivals=0;context.advance();const finish=resolveWave;gate=new Promise(resolve=>{resolveWave=resolve});finish();}
   await wait;
  }
- const results=await Promise.all(Array.from({length:N},(_,i)=>replay({dir,adds:2,wishes:linked?100:0,stale:false,linked,pushEnabled:linked,context,ownerUid:'owner-'+i,guestUid:'guest-'+i,barrier})));
+ const results=await Promise.all(Array.from({length:N},(_,i)=>replay({dir,adds:2,wishes:i<connected?100:0,stale:false,linked:i<connected,pushEnabled:i<connected,context,ownerUid:'owner-'+i,guestUid:'guest-'+i,barrier})));
  const messages=results.reduce((a,b)=>({added:a.added+b.bookAddedPushes,match:a.match+b.wishlistPushes}),{added:0,match:0});
- assert.equal(messages.added,linked?100:0);
- assert.equal(messages.match,linked?100:0);
- return {dir,linked,users:N,cold:diff(snapshots[0],zero),warm:diff(snapshots[1],snapshots[0]),messages};
+ assert.equal(messages.added,connected*2);
+ assert.equal(messages.match,connected*2);
+ return {dir,linked,connected,users:N,cold:diff(snapshots[0],zero),warm:diff(snapshots[1],snapshots[0]),messages};
 }
 (async()=>{
  const results=[];
- for(const linked of [false,true])for(const dir of ['baseline-fixture','.','wishlist-candidate']){
-  results.push(await cohort(dir,linked));
+ for(const [N,linked] of [[50,false],[50,true],[20,false],[20,5],[20,true]])for(const dir of ['baseline-fixture','.','wishlist-candidate']){
+  results.push(await cohort(dir,linked,N));
  }
  console.log(JSON.stringify(results,null,2));
 })().catch(e=>{console.error(e);process.exitCode=1});

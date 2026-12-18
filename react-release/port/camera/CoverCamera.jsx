@@ -23,7 +23,7 @@ import { useRunOnJS } from "react-native-worklets-core";
 import {CameraIcon,ZoomPresets,useCameraZoom,cameraRow} from "./Controls";
 import { useRecovery } from "./recovery";
 import FreeformEditor from "./FreeformEditor";
-import { load, crop, freeformCrop, saveCopy, removeTemp, prepareOnlinePhoto } from "./photo";
+import { load, crop, freeformCrop, saveCopy, rotatePreview, redetectCover, removeTemp, prepareOnlinePhoto } from "./photo";
 import { tracker, inspect, unpack } from "./guide";
 import {
   fullPhotoFrame,
@@ -196,16 +196,18 @@ function Live({ busy, device, camera, auto, capture, torch, ready, active, recov
 function Editor({ image, q, change }) {
   const [box, size] = useState({ width: 1, height: 1 });
   const drag = useRef();
-  const scale = Math.min(box.width / image.width, box.height / image.height);
+  // Fit the complete captured frame inside the measured editor, including
+  // room for corner handles on narrow iPhones.
+  const scale = Math.min(Math.max(1,box.width-20) / image.width, Math.max(1,box.height-20) / image.height);
   const w = image.width * scale,
     h = image.height * scale;
   return (
     <View
-      style={{ flex: 1, alignItems: "center", justifyContent: "center" }}
+      style={{ flex:1,minWidth:0,minHeight:0,overflow:"hidden",alignItems:"center",justifyContent:"center" }}
       onLayout={(e) => size(e.nativeEvent.layout)}
     >
       <View
-        style={{ width: w, height: h }}
+        style={{ width:w,height:h,flexShrink:0 }}
         onStartShouldSetResponder={() => true}
         onResponderGrant={(e) => {
           const { locationX: x, locationY: y, pageX, pageY } = e.nativeEvent;
@@ -231,6 +233,7 @@ function Editor({ image, q, change }) {
               }
             });
         }}
+        onMoveShouldSetResponder={()=>true}
         onResponderMove={(e) => {
           const d = drag.current;
           if (d) {
@@ -381,19 +384,29 @@ export default function CoverCamera({
     <Pressable
       accessibilityRole="button"
       disabled={busy || disabled}
-      onPress={action}
+      onPress={action} hitSlop={7}
       style={({ pressed }) => ({
-        minHeight: 44,
-        justifyContent: "center",
-        paddingHorizontal: 10,
-        borderRadius: 10,
+        minHeight:26,
+        justifyContent:"center",
+        paddingHorizontal:9,paddingVertical:3,
+        borderRadius:13,
         backgroundColor: accent,
         opacity: busy || disabled || pressed ? 0.55 : 1,
       })}
     >
-      <Text style={{ color: "white", fontWeight: "600" }}>{label}</Text>
+      <Text style={{color:"white",fontWeight:"600",fontSize:13,lineHeight:16}}>{label}</Text>
     </Pressable>
   );
+  const rotateSource=()=>run(async()=>{
+    const nextOutline=rotatePhotoOutline(q);
+    const nextPolygon=polygon.map(point=>({x:1-point.y,y:point.x}));
+    await open(original.current,(image.turn+90)%360,nextOutline);
+    if(mounted.current&&freeform)setPolygon(nextPolygon);
+  });
+  const rotateResult=()=>run(async()=>{
+    const next=await rotatePreview(preview);
+    if(mounted.current){magnify(null);review(next);}
+  });
   const text = (s) => (
     <Text style={{ color: "white", textAlign: "center" }}>{s}</Text>
   );
@@ -406,7 +419,7 @@ export default function CoverCamera({
       else if(result.uri!==image.uri) removeTemp(result.uri);
     });
   return (
-    <View style={{ flex: 1, backgroundColor: "#19171c", padding: 8, gap: 6 }}>
+    <View style={{flex:1,minHeight:0,minWidth:0,backgroundColor:"#19171c",padding:8,gap:5}}>
       {preview ? (
         <>
           <Pressable accessibilityRole="button" accessibilityLabel="Zoom crop preview"
@@ -420,6 +433,7 @@ export default function CoverCamera({
           </Pressable>
           {text(zoom?"Tap to fit the photo":"Tap the photo to check detail at 2×")}
           <View style={row}>
+            {button("Rotate 90°", rotateResult)}
             {button("Adjust Crop", () => {magnify(null);review(null)})}
             {button("Use Photo", () => run(async()=>{const copy=await saveCopy(preview);if(mounted.current) await onApply(copy)}))}
           </View>
@@ -437,20 +451,13 @@ export default function CoverCamera({
       ) : image ? (
         <>
           {detectEdges&&<View style={row}>{button(freeform?"Switch to Standard Crop":"Freeform Crop (Angled / Irregular)",()=>{if(!freeform)setPolygon(q.map(p=>({...p})));setFreeform(!freeform)})}</View>}
-          {freeform?<><FreeformEditor image={image} points={polygon} change={setPolygon} accent={accent} disabled={busy}/><View style={row}>{button("Reset Outline",()=>setPolygon(q.map(p=>({...p})) ))}{button("Preview Cutout",()=>apply(polygon))}</View></>:<>
+          {freeform?<><FreeformEditor image={image} points={polygon} change={setPolygon} accent={accent} disabled={busy}/><View style={row}>{button("Rotate 90°",rotateSource)}{button("Reset Outline",()=>setPolygon(fullPhotoFrame()))}{button("Preview Cutout",()=>apply(polygon))}</View></>:<>
           {text(image.detected ? "Edges found · Drag a corner or side to adjust" : detectEdges ? "Drag the corners or sides to frame the book" : "Drag the corners or sides to crop manually")}
           <Editor image={image} q={q} change={change} />
           <View style={row}>
-            {button("Rotate 90°", () =>
-              run(() =>
-                open(
-                  original.current,
-                  (image.turn + 90) % 360,
-                  rotatePhotoOutline(q),
-                ),
-              ),
-            )}
-            {button("Reset Outline", () => change(image.points))}
+            {button("Rotate 90°",rotateSource)}
+            {detectEdges&&button("Auto Detect",()=>run(async()=>{const result=await redetectCover(image);if(mounted.current){change(result.points);if(!result.detected)Alert.alert("No reliable outline found","Adjust the full-photo frame manually.");}}))}
+            {button("Reset Outline",()=>change(fullPhotoFrame()))}
           </View>
           <View style={row}>
             <Switch

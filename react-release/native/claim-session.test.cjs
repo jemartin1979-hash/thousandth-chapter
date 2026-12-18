@@ -53,7 +53,7 @@ async function main(){
   return response(grantStatus,{fields:{enabled:{booleanValue:enabled}}});
  }});
  const mod=new vm.SourceTextModule(source("access.js"),{context});
- const stubs={"../port/usage":{count:()=>{}},"../port/deadline":{deadline:fn=>fn()},"./owner":{isBetaOwner:()=>false,matchesOwnerEmail:()=>false},"./plans":{mobileMode:()=>""},"./releaseChannel":{betaCandidate:true,checkIdentity:()=>false}};
+ const stubs={"../port/firebaseTransport":{firebaseFetch:(...args)=>context.fetch(...args)},"../port/usage":{count:()=>{}},"../port/deadline":{deadline:fn=>fn()},"./owner":{isBetaOwner:()=>false,matchesOwnerEmail:()=>false},"./plans":{mobileMode:()=>""},"./releaseChannel":{betaCandidate:true,checkIdentity:()=>false}};
  await mod.link(spec=>{const exports=stubs[spec];assert(exports,"unexpected import "+spec);return new vm.SyntheticModule(Object.keys(exports),function(){for(const key of Object.keys(exports))this.setExport(key,exports[key]);},{context});});
  await mod.evaluate();
  const confirm=mod.namespace.confirmClaimApproval;

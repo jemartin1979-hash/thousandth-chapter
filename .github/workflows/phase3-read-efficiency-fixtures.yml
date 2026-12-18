@@ -1,0 +1,26 @@
+name: TTC Phase 3 — read efficiency review fixtures (no deploy)
+on:
+  push:
+    branches: [phase3-read-efficiency-milestone-review]
+    paths: ['.github/workflows/phase3-read-efficiency-fixtures.yml']
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run goal and alert regressions without cloud credentials
+        run: |
+          node scripts/test-goal-alerts.cjs
+          node scripts/test-event-work.cjs
+          node scripts/test-borrowed-reminders.cjs
+          node scripts/test-alert-worker.cjs
+          node scripts/test-push.cjs
+          node scripts/test-home-shared-backend.cjs

@@ -256,18 +256,8 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
   guard();const result=await read(user,guard,report,signal,{grant:getBookGrant(),cache:force||pending?null:cache});guard();state=clone(result.data);docs=new Map(result.documents);cursor=result.cursor||null;loadedAt=Date.now();bookMap(state.books);
   await saveCache();
  }
- try{
-  guard();const raw=await files.read(key);guard();
-  if(raw!==null){const record=JSON.parse(raw);if(record.uid!==uid||!record.local||typeof record.local!=="object")throw Error("Invalid account-specific sync record.");local=localFields(record.local);pending=record.pending||null}
-  try{const saved=await files.read(key+"-snapshot");if(saved)cache=JSON.parse(saved)}catch{}
-  if(cacheOnly){
-   // Pending receipts need server reconciliation first; never infer that an
-   // unacknowledged write succeeded from the old local snapshot.
-   if(pending||!cache)throw Object.assign(Error("No safe startup snapshot."),{cacheMiss:true});
-   const result=cachedLibrary(uid,cache);
-   state=clone(result.data);docs=result.documents;cursor=result.cursor;bookMap(state.books);
-  }else await load(!!pending);
-  if(pending){
+ function validatePending(){
+  if(!pending)return;
    const root=rootFor(uid)+"/";
    function allowedPath(w){
      const name=w.delete||w.update?.name||"";
@@ -278,14 +268,29 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
        (parts[0]==="readingYears"&&/^\d{4}$/.test(parts[1])&&(parts.length===2||parts.length===4&&parts[2]==="pages"&&/^\d+$/.test(parts[3])));
    }
    if(!Array.isArray(pending.writes)||!pending.writes.length||pending.writes.length>400||bytes({writes:pending.writes})>8000000||pending.writes.some(w=>!allowedPath(w)))throw Error("Invalid pending save.");
-   if(receiptState(pending.writes,docs)==="applied"){local=localFields(pending.local);await persist(local,null);pending=null}
-  }
+ }
+ async function reconcilePending(){
+  if(pending&&receiptState(pending.writes,docs)==="applied"){local=localFields(pending.local);await persist(local,null);pending=null;}
+ }
+ try{
+  guard();const raw=await files.read(key);guard();
+  if(raw!==null){const record=JSON.parse(raw);if(record.uid!==uid||!record.local||typeof record.local!=="object")throw Error("Invalid account-specific sync record.");local=localFields(record.local);pending=record.pending||null}
+  try{const saved=await files.read(key+"-snapshot");if(saved)cache=JSON.parse(saved)}catch{}
+  validatePending();
+  if(cacheOnly){
+   // A valid uncertain receipt does not erase the last confirmed personal
+   // snapshot. Never reconcile against cached data or allow edits until sync.
+   if(!cache)throw Object.assign(Error("No safe startup snapshot."),{cacheMiss:true});
+   const result=cachedLibrary(uid,cache);
+   state=clone(result.data);docs=result.documents;cursor=result.cursor;bookMap(state.books);
+  }else await load(!!pending);
+  if(!cacheOnly)await reconcilePending();
   if(!cacheOnly)signal=undefined;
  }catch(e){close();throw e}
  async function syncStartup(){
   guard();if(!initializing)return snapshot();
   if(busy)throw Error("Library synchronization is in progress.");
-  busy=true;try{await checkAccess("startup");guard();await load(false);guard();initializing=false;signal=undefined;revision++;return snapshot()}
+  busy=true;try{await checkAccess("startup");guard();await load(false);guard();await reconcilePending();guard();initializing=false;signal=undefined;revision++;return snapshot()}
   finally{busy=false;if(closed)locks.delete(key)}
  }
  async function refreshCloud(force=false){
@@ -345,7 +350,7 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
    return snapshot();
   }finally{busy=false;if(closed)locks.delete(key)}
  }
- function pendingSave(){return pending?{status:receiptState(pending.writes,docs),count:pending.writes.length}:null}
+ function pendingSave(){return !initializing&&pending?{status:receiptState(pending.writes,docs),count:pending.writes.length}:null}
  async function resolvePending(choice){
   guard();if(initializing||busy||!pending)throw Error("No pending save to review.");
   busy=true;try{

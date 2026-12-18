@@ -13,7 +13,7 @@ jobs:
   client:
     if: github.ref == 'refs/heads/react-phase3-100-development'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,3 +33,9 @@ jobs:
           node port/bookFeed.test.cjs
           node port/cloudCache.test.cjs
           node port/liveLibrary.test.cjs
+      - name: Install locked client dependencies
+        working-directory: react-release
+        run: npm ci --no-audit --no-fund
+      - name: Complete client compatibility suite
+        working-directory: react-release
+        run: npm test

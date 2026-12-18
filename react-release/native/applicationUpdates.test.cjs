@@ -5,9 +5,10 @@ const {create,act}=require('react-test-renderer');
 const {transformSync}=require('esbuild');
 const updateCheck=require('../port/updateCheck');
 global.IS_REACT_ACT_ENVIRONMENT=true;
-const stub={Platform:{OS:'android'},View:'View',Pressable:'Pressable',ActivityIndicator:'ActivityIndicator',Linking:{openURL:async()=>{throw Error('unavailable fixture store')}}};
+const opened=[];
+const stub={Platform:{OS:'android'},View:'View',Pressable:'Pressable',ActivityIndicator:'ActivityIndicator',Linking:{openURL:async url=>{opened.push(url);throw Error('unavailable fixture store')}}};
 const simple=type=>({children,...props})=>React.createElement(type,props,children);
-const mockUI={Card:simple('Card'),Label:simple('Text'),Button:simple('Button'),row:{},fill:{},useApp:()=>({t:{positive:'#17694b',negative:'#a80000',green:'#17694b'}})};
+const mockUI={Card:simple('Card'),Label:simple('Text'),Button:simple('Button'),row:{flexDirection:'row',gap:7},fill:{flex:1,minWidth:0},useApp:()=>({t:{positive:'#17694b',negative:'#a80000',green:'#17694b'}})};
 let installed,classification;
 const modules={'react':React,'react-native':stub,'./ui':mockUI,'./Popup':{Popup:simple('Popup')},'./releaseChannel':{betaCandidate:true},'./releaseIdentity':{releaseIdentity:()=>installed,releaseLabel:()=>installed.version},'../port/updateCheck':updateCheck};
 const source=transformSync(fs.readFileSync(require.resolve('./ApplicationUpdates.jsx'),'utf8'),{loader:'jsx',format:'cjs'}).code;
@@ -29,16 +30,17 @@ async function main(){
   const open=()=>act(async()=>{await ui.root.findByProps({accessibilityLabel:'Check for Updates'}).props.onPress()});
   classification='recommended';await open();
   assert(text('Recommended Update'));assert(text('We recommend installing this update soon. You can continue using your current version.'));
-  assert(button('Later'));assert(!text('An update is available.'));
-  if(platform==='android'){await act(async()=>{await button('Open Google Play').props.onPress()});assert(text('Open Google Play manually to update.'))}
-  if(platform==='ios')assert(text('Open TestFlight to install the update from your existing tester invitation.'));
-  if(platform==='web'){await act(async()=>{button('Reload App').props.onPress()});assert.equal(reloads,1)}
-  await act(async()=>{button('Later').props.onPress()});
+  assert(button('Update Later'));assert(button('Update Now'));assert(!text('An update is available.'));
+  const actions=ui.root.findByProps({testID:'update-action-row'});assert.equal(actions.props.style.flexDirection,'row');assert.equal(actions.props.style.flexWrap,'nowrap');assert.deepEqual(actions.findAllByType('Button').map(b=>b.children.join('')),['Update Now','Update Later']);assert(actions.findAllByType('View').slice(1).every(v=>v.props.style.flex===1));
+  if(platform==='android'){await act(async()=>{await button('Update Now').props.onPress()});assert(text('Open Google Play manually to update.'));assert(opened.at(-1).includes('com.thethousandthchapter.app'))}
+  if(platform==='ios'){assert(text('Open TestFlight to install the update from your existing tester invitation.'));await act(async()=>{await button('Update Now').props.onPress()});assert(text('Open TestFlight manually to update.'));assert.equal(opened.at(-1),'https://apps.apple.com/app/testflight/id899247664')}
+  if(platform==='web'){await act(async()=>{button('Update Now').props.onPress()});assert.equal(reloads,1)}
+  await act(async()=>{button('Update Later').props.onPress()});
   assert.equal(ui.root.findAllByType('Popup').length,0);
   classification='optional';await open();assert(text('An update is available.'));assert(!text('Recommended Update'));
-  await act(async()=>{button('Later').props.onPress()});assert.equal(ui.root.findAllByType('Popup').length,0);
+  await act(async()=>{button('Update Later').props.onPress()});assert.equal(ui.root.findAllByType('Popup').length,0);
   await act(async()=>{ui.unmount()});
  }
- console.log('PASS actual Application Updates component: recommended vs optional, Later dismissal, store failure and platform instructions on Android, iOS, web.');
+ console.log('PASS actual Application Updates component: recommended vs optional, same-row Update Now / Update Later actions, dismissal, store failure and platform instructions on Android, iOS, web.');
 }
 main().catch(error=>{console.error(error);process.exitCode=1}).finally(()=>{global.fetch=originals.fetch;if(originals.location===undefined)delete global.location;else global.location=originals.location;});

@@ -24,7 +24,11 @@ export function ApplicationUpdates({direct=false}){
   catch{if(pending.current===controller&&!controller.signal.aborted)setResult({status:"error"});}
   finally{if(pending.current===controller){pending.current=null;wait(false);}}
  }
- async function openStore(){try{await Linking.openURL("https://play.google.com/store/apps/details?id=com.thethousandthchapter.app")}catch{setResult(v=>({...v,storeError:true}))}}
+ async function updateNow(){
+  if(Platform.OS==="web"){globalThis.location?.reload?.();return;}
+  const url=Platform.OS==="ios"?"https://apps.apple.com/app/testflight/id899247664":"https://play.google.com/store/apps/details?id=com.thethousandthchapter.app";
+  try{await Linking.openURL(url)}catch{setResult(v=>({...v,storeError:true}))}
+ }
  return <>
   {direct?<Pressable accessibilityRole="button" accessibilityLabel="Check for Updates" disabled={loading} onPress={check} style={{...row,minHeight:48,borderTopWidth:1,borderColor:t.line,paddingVertical:6}}><View style={fill}><Label bold style={{fontSize:15}}>Check for Updates</Label><Label style={{fontSize:12}}>{releaseLabel(installed)}</Label></View><Label color={t.accentInk}>↻</Label></Pressable>:<Card title="Application Updates" gap={3}><View style={row}><Label style={fill}>{releaseLabel(installed)}</Label><Button small onPress={check}>Check for Updates</Button></View></Card>}
   {visible&&<Popup title="Application Updates" close={close}>
@@ -37,14 +41,15 @@ export function ApplicationUpdates({direct=false}){
     {result.status==="version"&&<Label>You’re on the published version. The release service does not list a verified build for this channel yet.</Label>}
     {result.status==="newer"&&<Label>Your installed build is newer than the published release.</Label>}
     {notice&&<><Label color={t.positive} bold>{notice.headline}</Label>{notice.description&&<Label>{notice.description}</Label>}<Label>{distribution[Platform.OS]}</Label>
-     {Platform.OS==="android"&&<Button onPress={openStore}>Open Google Play</Button>}
-     {Platform.OS==="web"&&<Button onPress={()=>globalThis.location?.reload?.()}>Reload App</Button>}
-     {result.storeError&&<Label>Open Google Play manually to update.</Label>}
+     {result.storeError&&<Label>{Platform.OS==="ios"?"Open TestFlight manually to update.":"Open Google Play manually to update."}</Label>}
     </>}
     {result.status==="error"&&<Label color={t.negative}>Couldn’t check for updates. Please try again.</Label>}
     {result.status==="review"&&<Label>This is a private review build. Use the same channel that supplied it to install an update.</Label>}
    </>}
-   <View style={row}>{result?.status==="error"&&<Button onPress={check}>Retry</Button>}<Button onPress={close}>{notice?.dismissLabel||"Close"}</Button></View>
+   {notice?<View testID="update-action-row" style={{...row,alignItems:"stretch",flexWrap:"nowrap"}}>
+    <View style={fill}><Button onPress={updateNow}>Update Now</Button></View>
+    <View style={fill}><Button onPress={close}>{notice.dismissLabel}</Button></View>
+   </View>:<View style={row}>{result?.status==="error"&&<Button onPress={check}>Retry</Button>}<Button onPress={close}>Close</Button></View>}
   </Popup>}
  </>;
 }

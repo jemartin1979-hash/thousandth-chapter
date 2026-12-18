@@ -2854,6 +2854,7 @@ async function test() {
     const oldOS=stub.Platform.OS,oldFS=mocks["expo-file-system"],oldImage=mocks["expo-image-manipulator"],oldFetch=global.fetch;
     const existing="file:///cache/persistent-cover.img", url="https://covers.openlibrary.org/b/id/8503012-L.jpg";
     const jpg=new Uint8Array([255,216,255,224,10,20,30,255,217]);
+    const visibleJpeg=Buffer.from(require("jpeg-js").encode({width:2,height:2,data:Buffer.from([200,0,0,255,0,180,0,255,0,0,190,255,240,220,60,255])},92).data).toString("base64");
     const badJpg=new Uint8Array([255,216,255,224,0,0,0,255,217]);
     const files=new Map(),inputs=[],alerts=[],requests=[];
     const path=(...parts)=>parts.map(part=>part?.uri||part).join("/");
@@ -2877,7 +2878,7 @@ async function test() {
             assert(uri.startsWith("file:///cache/ttc-crop-")||uri.startsWith("file:///device/"),"HTTP was incorrectly passed to iOS ImageManipulator");
             if(uri.startsWith("file:///cache/")&&files.get(uri)?.[4]===0)throw Error("Corrupt file");
           }
-          return {width:300,height:450,release(){},async saveAsync(){return {uri:"file:///normalized.jpg",width:300,height:450,base64:"fixture"}}};
+          return {width:300,height:450,release(){},async saveAsync(){return {uri:"file:///normalized.jpg",width:300,height:450,base64:visibleJpeg}}};
         },release(){}};
       }},
       manipulateAsync:async(uri,actions)=>{
@@ -2904,6 +2905,18 @@ async function test() {
       await mountCrop(url,async()=>existing);
       assert(button("Use Crop"));assert.equal(requests.length,0);assert.equal(staged().length,1);
       assert.equal(inputs.at(-1),staged()[0]);assert(inputs.at(-1).endsWith(".jpg"));
+      assert.equal(ui.root.findByType("Image").props.source.uri,"data:image/jpeg;base64,"+visibleJpeg);
+      assert(!ui.root.findAllByType("Path").some(p=>p.props.fillRule==="evenodd"),"iOS crop must not obscure its image with a full canvas mask");
+      await act(async()=>ui.root.findByType("Image").props.onError());
+      assert.equal(ui.root.findByType("Image").props.source.uri,"file:///normalized.jpg","iOS preview falls back to the independent file URI");
+      await act(async()=>ui.root.findByType("Image").props.onError());
+      assert(button("Photo preview unavailable. View the original or retake the photo."));
+      await tap("View Original");
+      assert.equal(ui.root.findByType("Image").props.source.uri,staged()[0]);
+      await tap("Back to Crop");
+      assert.equal(ui.root.findByType("Image").props.source.uri,"data:image/jpeg;base64,"+visibleJpeg,"returning to crop retries the image decoder");
+      assert(button("Use Crop"));
+      console.log("PASS iOS exact encoded photo preview, file fallback, no opaque guide mask, original photo review and unchanged crop outline path");
       await tap("Rotate 90°");assert(button("Use Crop"));assert.equal(requests.length,0);assert.equal(staged().length,1);
       await tap("Use Full Photo");assert(button("Use Photo"));assert.equal(applyCount,0);
       await tap("Use Photo");assert.equal(applyCount,1);

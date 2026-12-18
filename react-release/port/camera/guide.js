@@ -89,4 +89,36 @@ function unpack(rgb, w, h, orientation) {
   }
   return { data, width: turn % 2 ? h : w, height: turn % 2 ? w : h };
 }
-module.exports = { inspect, tracker, unpack };
+
+/** Choose a moderate 4:3 still format from actual device capabilities. A
+ * full-resolution 12/48MP shot is wasteful when the crop editor normalizes
+ * the long edge to 1920 and the final cover to 800. Keep the default format
+ * if the available choices would be too small or have mismatched framing. */
+function coverCaptureFormat(formats) {
+  if (!Array.isArray(formats)) return undefined;
+  const f = formats.map(format => {
+    const {photoWidth,photoHeight,videoWidth,videoHeight}=format;
+    const long=Math.max(photoWidth,photoHeight),short=Math.min(photoWidth,photoHeight);
+    const videoLong=Math.max(videoWidth,videoHeight),videoShort=Math.min(videoWidth,videoHeight);
+    if (![long,short,videoLong,videoShort].every(Number.isFinite) ||
+        long<1600 || short<1150 || long>2560 || short>2000 ||
+        videoLong<640 || videoShort<480 ||
+        Math.abs(long/short-4/3)>.09 || Math.abs(long/short-videoLong/videoShort)>.08) return null;
+    return {format,score:Math.abs(long-1920)/1920+Math.abs(short-1440)/1440+Math.abs(videoLong-1280)/1280*.35};
+  }).filter(Boolean).sort((a,b)=>a.score-b.score);
+  return f[0]?.format;
+}
+/** Focus only when the live frame needs it; center the detected book in
+ * points in the actual contained preview. Do not hunt during green frames,
+ * glare, low light or while a manual focus request is still settling. */
+function coverFocusPoint(view, ratio, box, now, lastFocus, manualUntil) {
+  if (!box || box.width<24 || box.height<24 || !Number.isFinite(ratio)||ratio<=0 || now<manualUntil) return null;
+  const noEdges=!view.detected, soft=view.warning==="Check focus · hold still";
+  if(!noEdges&&!soft)return null;
+  if(lastFocus!==null && now-lastFocus<(noEdges?3500:1800))return null;
+  const w=box.width,h=box.height,fw=Math.min(w,h*ratio),fh=fw/ratio;
+  const center=view.detected&&view.points?.length===4?
+    {x:view.points.reduce((n,p)=>n+p.x,0)/4,y:view.points.reduce((n,p)=>n+p.y,0)/4}:{x:.5,y:.5};
+  return {x:Math.max(1,Math.min(w-1,(w-fw)/2+center.x*fw)),y:Math.max(1,Math.min(h-1,(h-fh)/2+center.y*fh))};
+}
+module.exports = { inspect, tracker, unpack, coverCaptureFormat, coverFocusPoint };

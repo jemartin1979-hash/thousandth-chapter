@@ -6,13 +6,13 @@
     "ios": {
       "bundleIdentifier": "com.saltforkdigital.ttc.migration",
       "supportsTablet": true,
-      "buildNumber": "100",
+      "buildNumber": "101",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "The Thousandth Chapter does not need your location to scan ISBNs or photograph book covers. You can decline location access."
       }
     },
     "android": {
-      "versionCode": 100,
+      "versionCode": 101,
       "package": "com.saltforkdigital.ttc.preview57",
       "allowBackup": false,
       "blockedPermissions": [

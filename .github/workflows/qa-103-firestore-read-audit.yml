@@ -31,16 +31,17 @@ jobs:
           BASE = f"https://monitoring.googleapis.com/v3/projects/{PROJECT}/timeSeries"
           pacific = ZoneInfo("America/Los_Angeles")
           now = dt.datetime.now(dt.timezone.utc)
-          # Include three Pacific quota days through the latest complete hour.
-          end = now.replace(minute=0,second=0,microsecond=0)
-          start = (end.astimezone(pacific).replace(hour=0,minute=0,second=0,microsecond=0)-dt.timedelta(days=2)).astimezone(dt.timezone.utc)
+          # Show the latest complete 15-minute windows, excluding the most recent 5 minutes for metric latency.
+          lagged=now-dt.timedelta(minutes=5)
+          end=lagged.replace(minute=(lagged.minute//15)*15,second=0,microsecond=0)
+          start=end-dt.timedelta(hours=4)
           cred,_=google.auth.default(scopes=["https://www.googleapis.com/auth/monitoring.read"])
           session=AuthorizedSession(cred)
           def stamp(d):return d.isoformat().replace("+00:00","Z")
           def fetch(metric,gauge=False,resource=None):
               query={"filter":f'metric.type="{metric}"'+(f' AND resource.type="{resource}"' if resource else ""),
                  "interval.startTime":stamp(start),"interval.endTime":stamp(end),
-                 "aggregation.alignmentPeriod":"3600s","aggregation.perSeriesAligner":"ALIGN_MAX" if gauge else "ALIGN_SUM",
+                 "aggregation.alignmentPeriod":"900s","aggregation.perSeriesAligner":"ALIGN_MAX" if gauge else "ALIGN_SUM",
                  "view":"FULL","pageSize":10000}
               series=[]
               for i in range(30):
@@ -65,13 +66,13 @@ jobs:
                   for p in row.get("points",[]):
                       d=dt.datetime.fromisoformat(p["interval"]["endTime"].replace("Z","+00:00"))-dt.timedelta(seconds=1)
                       v=p["value"];n=int(float(v.get("int64Value",v.get("doubleValue",0))))
-                      values[(d.astimezone(pacific).date().isoformat(),d.astimezone(pacific).strftime("%H:00"))][group]+=n
+                      values[(d.astimezone(pacific).date().isoformat(),d.astimezone(pacific).strftime("%H:%M"))][group]+=n
               daily=collections.defaultdict(collections.Counter)
               for (day,hour),groups in sorted(values.items()):
                   if gauge:
                       for group,n in groups.items():daily[day][group]=max(daily[day][group],n)
                   else:daily[day].update(groups)
-              print(f"METRIC {title} UTC interval {stamp(start)} through {stamp(end)}; Pacific days; {'hourly maxima' if gauge else 'summed'}")
+              print(f"METRIC {title} UTC interval {stamp(start)} through {stamp(end)}; Pacific days; {'15-minute maxima' if gauge else 'summed'}")
               for day,counts in sorted(daily.items()):
                   print(f"{title} {day} totals: {json.dumps(dict(counts.most_common(18)),sort_keys=True)}")
               if title=="reads":

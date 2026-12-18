@@ -5,7 +5,7 @@ import { File, Paths } from "expo-file-system";
 import jpeg from "jpeg-js";
 import { Buffer } from "buffer";
 import { fromByteArray, toByteArray } from "base64-js";
-import { rectifyCover, detectCoverQuad, fullPhotoFrame } from "./geometry";
+import { rectifyCover, detectCoverQuad, fullPhotoFrame, insetCoverQuad } from "./geometry";
 if (!global.Buffer) global.Buffer = Buffer;
 
 export function removeTemp(uri) {
@@ -69,7 +69,7 @@ export async function prepareOnlinePhoto(url, {getCachedSource, signal} = {}) {
   }
 }
 const options = {compress:0.97, base64:true};
-export async function load(uri, turn = 0, detectEdges = true) {
+export async function load(uri, turn = 0, detectEdges = true, onPrepared) {
   // Normalize orientation before choosing the long axis. Avoid a full-size JPEG round trip.
   const context = ImageManipulator.manipulate(uri);
   let raw, resized, image;
@@ -88,6 +88,9 @@ export async function load(uri, turn = 0, detectEdges = true) {
     context.release();
   }
   if (!detectEdges) return {...image,points:fullPhotoFrame(),detected:false,turn};
+  // Show the normalized full frame immediately; continue optional edge scan
+  // asynchronously while the editor keeps apply/drag actions disabled.
+  onPrepared?.({...image,points:fullPhotoFrame(),detected:false,turn});
   let small;
   try {
     const axis = image.width > image.height ? "width" : "height";
@@ -109,7 +112,8 @@ function decode(image) {
 function encoded(result,quality) {
   return "data:image/jpeg;base64,"+fromByteArray(jpeg.encode(result,quality).data);
 }
-export async function crop(image,q,shadow) {
+export async function crop(image,q,shadow,trimPixels=0) {
+  q=insetCoverQuad(q,image.width,image.height,trimPixels);
   const [a,b,c,d]=q;
   if (!shadow && a.x===d.x && a.y===b.y && c.x===b.x && c.y===d.y) {
     if(a.x===0 && a.y===0 && c.x===1 && c.y===1) return image;

@@ -1,0 +1,102 @@
+name: TTC read-only Firestore usage audit — aggregate metrics only
+on:
+  push:
+    branches: [qa-103-firestore-read-audit]
+    paths: ['.github/workflows/qa-103-firestore-read-audit.yml']
+permissions:
+  contents: read
+jobs:
+  usage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          create_credentials_file: true
+          export_environment_variables: true
+      - name: Read aggregate Cloud Monitoring metrics only
+        run: |
+          python3 -m pip install --quiet google-auth requests
+          python3 - <<'PY'
+          import datetime as dt, collections, json, re
+          from zoneinfo import ZoneInfo
+          import google.auth
+          from google.auth.transport.requests import AuthorizedSession
+          
+          PROJECT = "thousandth-chapter-dev"
+          BASE = f"https://monitoring.googleapis.com/v3/projects/{PROJECT}/timeSeries"
+          pacific = ZoneInfo("America/Los_Angeles")
+          now = dt.datetime.now(dt.timezone.utc)
+          # Include three Pacific quota days through the latest complete hour.
+          end = now.replace(minute=0,second=0,microsecond=0)
+          start = (end.astimezone(pacific).replace(hour=0,minute=0,second=0,microsecond=0)-dt.timedelta(days=2)).astimezone(dt.timezone.utc)
+          cred,_=google.auth.default(scopes=["https://www.googleapis.com/auth/monitoring.read"])
+          session=AuthorizedSession(cred)
+          def stamp(d):return d.isoformat().replace("+00:00","Z")
+          def fetch(metric,gauge=False,resource=None):
+              query={"filter":f'metric.type="{metric}"'+(f' AND resource.type="{resource}"' if resource else ""),
+                 "interval.startTime":stamp(start),"interval.endTime":stamp(end),
+                 "aggregation.alignmentPeriod":"3600s","aggregation.perSeriesAligner":"ALIGN_MAX" if gauge else "ALIGN_SUM",
+                 "view":"FULL","pageSize":10000}
+              series=[]
+              for i in range(30):
+                  res=session.get(BASE,params=query,timeout=35)
+                  if not res.ok:
+                      print(f"UNAVAILABLE {metric}: HTTP {res.status_code}")
+                      return None
+                  reply=res.json();series.extend(reply.get("timeSeries",[]))
+                  token=reply.get("nextPageToken")
+                  if not token:break
+                  query["pageToken"]=token
+              else:raise RuntimeError("Incomplete metric pagination")
+              return series
+          def clean(s):
+              return re.sub("[^a-zA-Z0-9_.()/-]","_",str(s))[:100]
+          def report(title,series,key,gauge=False):
+              if series is None: return
+              if not series: print(f"NO DATA {title}");return
+              values=collections.defaultdict(collections.Counter)
+              for row in series:
+                  group=clean(key(row))
+                  for p in row.get("points",[]):
+                      d=dt.datetime.fromisoformat(p["interval"]["endTime"].replace("Z","+00:00"))-dt.timedelta(seconds=1)
+                      v=p["value"];n=int(float(v.get("int64Value",v.get("doubleValue",0))))
+                      values[(d.astimezone(pacific).date().isoformat(),d.astimezone(pacific).strftime("%H:00"))][group]+=n
+              daily=collections.defaultdict(collections.Counter)
+              for (day,hour),groups in sorted(values.items()):
+                  if gauge:
+                      for group,n in groups.items():daily[day][group]=max(daily[day][group],n)
+                  else:daily[day].update(groups)
+              print(f"METRIC {title} UTC interval {stamp(start)} through {stamp(end)}; Pacific days; {'hourly maxima' if gauge else 'summed'}")
+              for day,counts in sorted(daily.items()):
+                  print(f"{title} {day} totals: {json.dumps(dict(counts.most_common(18)),sort_keys=True)}")
+              if title=="reads":
+                  for (day,hour),groups in sorted(values.items()):
+                      print(f"READS {day} {hour} PT {sum(groups.values())} {json.dumps(groups,sort_keys=True)}")
+              elif title=="run_requests":
+                  for (day,hour),groups in sorted(values.items(),key=lambda pair:sum(pair[1].values()),reverse=True)[:12]:
+                      print(f"RUN {day} {hour} PT {json.dumps(dict(groups.most_common(6)),sort_keys=True)}")
+          def label(row,key):return row.get("metric",{}).get("labels",{}).get(key,"unknown")
+          def resource(row,key):return row.get("resource",{}).get("labels",{}).get(key,"unknown")
+          def dbtype(row):return str(resource(row,"database_id"))+":"+str(label(row,"type"))
+          def typekey(row):return label(row,"type")
+          def dbmetric(metric):
+              return fetch("firestore.googleapis.com/"+metric,resource="firestore.googleapis.com/Database")
+          print("READ-ONLY monitoring API; no Firestore document reads, no mutations, no user data.")
+          reads=dbmetric("document/read_ops_count")
+          if reads:
+              report("reads",reads,dbtype)
+          else:
+              report("reads",fetch("firestore.googleapis.com/document/read_count",resource="firestore_instance"),typekey)
+          report("writes",dbmetric("document/write_ops_count"),dbtype)
+          report("firestore_requests",dbmetric("api/request_count"),lambda r:label(r,"api_method")+"|"+label(r,"response_code"))
+          for metric in ["network/active_connections","network/snapshot_listeners"]:
+              report(metric,fetch("firestore.googleapis.com/"+metric,gauge=True,resource="firestore.googleapis.com/Database"),lambda r:resource(r,"database_id"),True)
+          report("run_requests",fetch("run.googleapis.com/request_count",resource="cloud_run_revision"),lambda r:resource(r,"service_name"))
+          report("function_executions",fetch("cloudfunctions.googleapis.com/function/execution_count",resource="cloud_function"),lambda r:resource(r,"function_name"))
+          print("Counts by service/time are correlation, not per-function Firestore read attribution; no billing claim.")
+          PY

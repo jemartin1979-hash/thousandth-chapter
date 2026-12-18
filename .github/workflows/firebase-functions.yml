@@ -52,7 +52,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: ${{ !(github.event_name == 'push' && github.event.head_commit.message == 'Build 100 read-only live audit') && (github.ref == 'refs/heads/backend-release' || (github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2')) }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix')) && (github.ref == 'refs/heads/backend-release' || (github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -106,7 +106,7 @@ jobs:
           npm --prefix functions-pricing test
           node -e "require('./functions-pricing')"
   beta-migration:
-    if: ${{ !(github.event_name == 'push' && github.event.head_commit.message == 'Build 100 read-only live audit') && ((github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2') || github.ref == 'refs/heads/backend-release') }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix')) && ((github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2') || github.ref == 'refs/heads/backend-release') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -130,7 +130,7 @@ jobs:
           functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node functions-billing/migration-emulator.cjs"
   # Read-only comparison for the existing release, excluding any deployment on this push.
   check-admin-profile-read:
-    if: ${{ !(github.event_name == 'push' && github.event.head_commit.message == 'Build 100 read-only live audit') && (github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'a248b9491abd502239090f045cf404200a084147') }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix')) && (github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'a248b9491abd502239090f045cf404200a084147') }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -203,7 +203,7 @@ jobs:
               print("Cloud source comparison unavailable")
           PY
   deploy:
-    if: ${{ !(github.event_name == 'push' && github.event.head_commit.message == 'Build 100 read-only live audit') && (github.event.before != 'a248b9491abd502239090f045cf404200a084147' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true') }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix')) && (github.event.before != 'a248b9491abd502239090f045cf404200a084147' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true') }}
     needs: [verify, beta-migration]
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -705,3 +705,94 @@ jobs:
           print(json.dumps({'liveRuleset':name,'normalizedRulesSHA256':hashlib.sha256(content).hexdigest()}))
           print('PASS read-only writer revision, timeout and current rules evidence. No changes made.')
           PY
+
+  # Approved isolated hotfix; generic Phase 2/deployment and migration jobs remain skipped.
+  milestone-read-hotfix-verify:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/backend-release' && github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' && github.event.before == '762b5d8cdfadf5c4f20af4c538096b61eddae6ea'
+    env:
+      BASELINE: '1ca66a72d44c3229e385a1fd151d085928f333eb'
+      CANDIDATE: '2385de76b54210574099f7b234ff17c0af591674'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm exact reviewed patch and prior passing independent tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/backend-release
+          git fetch --no-tags --depth=1 origin "$BASELINE" "$CANDIDATE"
+          git diff --quiet "$BASELINE" HEAD -- functions-push functions functions-billing functions-account functions-pricing firebase.push.json firestore.subscriptions.rules
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50372375391" | jq -e --arg commit "$CANDIDATE" '.head_sha == $commit and .conclusion == "success"' >/dev/null
+          test "$(git diff --name-only "$BASELINE" "$CANDIDATE" -- functions-push)" = functions-push/milestones.js
+          git worktree add --detach "$RUNNER_TEMP/milestone-candidate" "$CANDIDATE"
+          python3 -B scripts/release-milestone-read-fix.py --self-test
+      - name: Run full affected notification, goal and event-worker regression suite
+        working-directory: ${{ runner.temp }}/milestone-candidate
+        run: |
+          set -euo pipefail
+          npm install --prefix functions-push --ignore-scripts --no-audit --no-fund
+          node --check functions-push/milestones.js
+          node --check functions-push/index.js
+          node scripts/test-goal-alerts.cjs
+          node scripts/test-event-work.cjs
+          node scripts/test-borrowed-reminders.cjs
+          node scripts/test-alert-worker.cjs
+          node scripts/test-push.cjs
+          node scripts/test-home-shared-backend.cjs
+          node scripts/test-required-release-alerts.cjs
+          node scripts/test-profile-connections.cjs
+          node scripts/test-lending-backend.cjs
+          node --test functions-push/test-github-alert-timer.cjs
+          node --test functions-push/test-retired-book-field.cjs
+  milestone-read-hotfix-deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/backend-release' && github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' && github.event.before == '762b5d8cdfadf5c4f20af4c538096b61eddae6ea'
+    needs: milestone-read-hotfix-verify
+    env:
+      BASELINE: '1ca66a72d44c3229e385a1fd151d085928f333eb'
+      CANDIDATE: '2385de76b54210574099f7b234ff17c0af591674'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+          fetch-depth: 1
+      - name: Confirm isolated authorized deployment and exact candidate
+        env:
+          ENABLED: ${{ vars.TTC_FUNCTIONS_DEPLOY_ENABLED }}
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/backend-release
+          test "$ENABLED" = true
+          test "$WIF_PROVIDER" = projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github
+          git fetch --no-tags --depth=1 origin "$BASELINE" "$CANDIDATE"
+          git diff --quiet "$BASELINE" HEAD -- functions-push functions functions-billing functions-account functions-pricing firebase.push.json firestore.subscriptions.rules
+          test "$(git diff --name-only "$BASELINE" "$CANDIDATE" -- functions-push)" = functions-push/milestones.js
+          git worktree add --detach "$RUNNER_TEMP/milestone-candidate" "$CANDIDATE"
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Verify and replace only the milestone module in the exact four live source archives
+        env:
+          TTC_MILESTONE_HOTFIX_APPROVED: read-efficiency-2026-12-18
+        run: |
+          set -euo pipefail
+          python3 -B scripts/release-milestone-read-fix.py --candidate-dir "$RUNNER_TEMP/milestone-candidate" --apply

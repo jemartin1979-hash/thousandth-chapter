@@ -151,5 +151,11 @@ async function advance() {time+=5*60*1000;await service.flush();}
   await book('read3',{readings:date('2027')});
   assert.equal(bookScans-scansNewYear,2);assert(deliveries.has('u/reading:2027:3'));
   console.log('PASS concurrent opt-out/target changes preserved, annual rollover repaired, exact target still verified');
+  const settledScans=bookScans;
+  write('goalMilestoneWorkV1/stale',{uid:'u',dueAt:time-1});
+  await service.flush();
+  assert.equal(bookScans,settledScans,'stale queued work for settled goals does not scan');
+  assert.equal((await db.collection('goalMilestoneWorkV1').get()).docs.length,0);
+  console.log('PASS stale queued work after target settled requires no scan');
 
 })().catch(e=>{console.error(e);process.exitCode=1});

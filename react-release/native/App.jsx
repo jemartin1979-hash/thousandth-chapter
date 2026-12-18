@@ -690,7 +690,7 @@ export function SignedOut(props) {
   );
 }
 // Returning accounts with a verified personal cache render the Reader instead.
-// For first-run, expired or invalid caches provide visible, nonverbal feedback.
+// For first-run, expired or invalid caches show the branded fallback, with actual local milestones when available.
 export function StartupShell({color="#76648b",ink="#76648b",completed,total}={}){
  const measured=Number.isFinite(completed)&&Number.isFinite(total)&&total>0&&completed>=0&&completed<=total;
  const percent=measured?Math.floor(completed/total*100):null,r=46,c=2*Math.PI*r;
@@ -714,7 +714,7 @@ function MainApp() {
   });
   const [deviceTheme,setDeviceTheme]=useState(null);
   useEffect(()=>{let active=true;readDeviceTheme(liveFiles).then(v=>{if(active)setDeviceTheme(v)}).catch(()=>{if(active)setDeviceTheme({theme:"Lavender"})});return()=>{active=false}},[]);
-  const [state, set] = useState({ loading: true }),
+  const [state, set] = useState({ loading: true,localSteps:{completed:0,total:4} }),
     [attempt, retry] = useState(0),[verificationNotice,setVerificationNotice]=useState("");
   const resendLock=useRef(false);
   async function resendVerification(user){
@@ -770,7 +770,7 @@ function MainApp() {
         set({});
         return;
       }
-      set({ loading: true });
+      set(betaCandidate&&attempt===0?{loading:true,localSteps:{completed:1,total:4}}:{loading:true});
       try {
         // A returning verified identity can display only its locally stored
         // personal library before contacting any service. A fresh server
@@ -779,7 +779,7 @@ function MainApp() {
           const lease=await readPreviewLease(liveFiles,account);
           if(epoch!==generation||auth.currentUser!==account)return;
           if(lease&&mobileMode(lease.plan)!=="locked"&&(Platform.OS!=="web"||lease.plan.canUseWeb===true)){
-            set({loading:true,localSteps:{completed:2,total:3}});
+            set({loading:true,localSteps:{completed:2,total:4}});
             const cachedMode=mobileMode(lease.plan);
             const controller=new AbortController();pendingImport=controller;
             let activePlan=lease.plan,bookGrant=null,services=null,verified=false,synced=false,lastAccessCheck=0,repo,checking=null,validationTask=null,nextStartupRetry=0,retryDelay=60000;
@@ -818,7 +818,7 @@ function MainApp() {
               repo=cachedMode!=="premium"?await openLimitedBeta(auth,lease.plan,()=>allowed(account.uid),liveFiles,null,true):await openLiveLibrary({auth,allowed,files:liveFiles,defaults:{ownershipGoal:1000,goals:{}},prepare:prepareYear,
                 cacheOnly:true,signal:controller.signal,checkAccess,getBookGrant:()=>bookGrant,
                 checkBookChanges:(...args)=>{if(!services)throw Error("Reconnect to confirm library access.");return services.loanDelivery.checkRemoved(...args)}});
-              guard();repo=await attachAppearance(repo,{files:liveFiles,uid:account.uid,prior:repo.snapshot().settings,changed:v=>{if(current())setDeviceTheme(v)}});
+              guard();set({loading:true,localSteps:{completed:3,total:4}});repo=await attachAppearance(repo,{files:liveFiles,uid:account.uid,prior:repo.snapshot().settings,changed:v=>{if(current())setDeviceTheme(v)}});
               guard();if(cachedMode==="premium"?setupStage(repo.snapshot().settings):repo.snapshot().languageSetupPending)throw Error("Initial setup requires a verified connection.");
             }catch(e){repo?.close();repo=null;controller.abort();pendingImport=null;if(epoch!==generation||auth.currentUser!==account)return;set({loading:true});}
             if(repo){
@@ -869,6 +869,7 @@ function MainApp() {
               return;
             }
           }
+          set({loading:true});
         }
         if (attempt > 0 && (!account.emailVerified||betaCandidate)) {
           if(!account.emailVerified)await deadline(() => reload(account));
@@ -1032,7 +1033,7 @@ function MainApp() {
   }, [attempt]);
   const logout = async () => {const account=auth.currentUser;set({loading:true});if(account)await clearPreviewLease(liveFiles,account.uid).catch(()=>{});return signOut(auth);};
   const t = colors(deviceTheme||{});
-  if(!deviceTheme)return <SafeAreaProvider><SafeAreaView style={{...fill,backgroundColor:t.paper}}><StartupShell color={t.accentInk||t.green} ink={t.ink}/></SafeAreaView></SafeAreaProvider>;
+  if(!deviceTheme)return <SafeAreaProvider><SafeAreaView style={{...fill,backgroundColor:t.paper}}><StartupShell color={t.accentInk||t.green} ink={t.ink} {...state.localSteps}/></SafeAreaView></SafeAreaProvider>;
   return (
     <SafeAreaProvider>
       {state.repo ? (

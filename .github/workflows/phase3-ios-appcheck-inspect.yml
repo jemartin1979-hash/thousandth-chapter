@@ -1,0 +1,60 @@
+name: Phase 3 isolated iOS native startup inspection
+on:
+  push:
+    branches: [react-phase3-100-appcheck-native]
+    paths: ['.github/workflows/phase3-ios-appcheck-inspect.yml']
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: react-release
+jobs:
+  native:
+    runs-on: avrea-macos-27-8-vcpu
+    timeout-minutes: 45
+    env:
+      TTC_RELEASE_PLATFORM: ios
+      EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
+      EXPO_PUBLIC_TTC_NATIVE_APP_CHECK_MODE: monitor
+      TTC_ANDROID_APPLICATION_ID: com.thethousandthchapter.app
+      TTC_ANDROID_VERSION_CODE: '125018'
+      TTC_PREVIOUS_ANDROID_VERSION_CODE: '125017'
+      TTC_IOS_BUNDLE_ID: com.thethousandthchapter.app
+      TTC_IOS_BUILD_NUMBER: '100'
+      TTC_PREVIOUS_IOS_BUILD_NUMBER: '99'
+      EXPO_PUBLIC_TTC_GOOGLE_IOS_ID: '123-fixture.apps.googleusercontent.com'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --legacy-peer-deps --include=dev --no-audit --no-fund
+      - name: Generate nonfunctional fixture registration; never use cloud credentials
+        run: |
+          python3 - <<'PY'
+          import os,pathlib,json,plistlib
+          p=os.environ['TTC_RELEASE_PLATFORM']; out=pathlib.Path(os.environ['RUNNER_TEMP'])
+          fake='1:409262482559:'+p+':1234abcd1234abcd1234abcd'
+          package='com.thethousandthchapter.app'; api='AIza'+'x'*35
+          with open(os.environ['GITHUB_ENV'],'a') as env:
+              env.write('EXPO_PUBLIC_TTC_APP_CHECK_NATIVE_APP_ID='+fake+'\n')
+              if p=='android':
+                  f=out/'ttc-fixture-google-services.json'
+                  f.write_text(json.dumps({'project_info':{'project_number':'409262482559','project_id':'thousandth-chapter-dev','storage_bucket':'thousandth-chapter-dev.appspot.com'},'client':[{'client_info':{'mobilesdk_app_id':fake,'android_client_info':{'package_name':package}},'api_key':[{'current_key':api}],'services':{'appinvite_service':{'other_platform_oauth_client':[]}}}],'configuration_version':'1'}))
+                  env.write('TTC_ANDROID_GOOGLE_CONFIG='+str(f)+'\n')
+              else:
+                  f=out/'ttc-fixture-GoogleService-Info.plist'
+                  f.write_bytes(plistlib.dumps({'GOOGLE_APP_ID':fake,'GCM_SENDER_ID':'409262482559','PROJECT_ID':'thousandth-chapter-dev','BUNDLE_ID':package,'API_KEY':api,'CLIENT_ID':'123-fixture.apps.googleusercontent.com','REVERSED_CLIENT_ID':'com.googleusercontent.apps.123-fixture','PLIST_VERSION':'1','IS_SIGNIN_ENABLED':True}))
+                  env.write('TTC_IOS_GOOGLE_CONFIG='+str(f)+'\n')
+          PY
+      - name: Generate actual monitor-enabled native projects (no network authentication)
+        run: |
+          set -euo pipefail
+          npx expo prebuild --no-install --platform "$TTC_RELEASE_PLATFORM"
+          if [ "$TTC_RELEASE_PLATFORM" = android ]; then test -s android/app/build.gradle; else test -s ios/Podfile; fi
+      - name: Inspect generated delegate before adapting scene lifecycle (fixture only)
+        run: |
+          cat ios/TheThousandthChapter/AppDelegate.swift
+          cat ios/Podfile.properties.json

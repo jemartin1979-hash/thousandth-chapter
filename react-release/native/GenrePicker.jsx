@@ -36,11 +36,11 @@ export function GenrePicker({value=[],books=[],change,title="Genre / Categories"
   }
   return <>
     <View style={{gap:2}}>
-      <Label bold style={{fontSize:13}}>{title}</Label>
+      <Label bold style={{fontSize:13,textAlign:"left",alignSelf:"stretch"}}>{title}</Label>
       <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{expanded:open,disabled}}
         accessibilityValue={{text:value.join(", ")||"No genres selected"}} disabled={disabled} onPress={begin}
         style={{...row,minHeight:34,borderRadius:8,borderWidth:1,borderColor:t.border,backgroundColor:t.paper,paddingHorizontal:8,paddingVertical:5}}>
-        <DetailValue value={value.join(", ")||"Select genres"} fontSize={14} grow/>
+        <DetailValue wide value={value.join(", ")||"Select genres"} fontSize={14} grow/>
         <Label bold style={{fontSize:17}}>⌄</Label>
       </Pressable>
     </View>

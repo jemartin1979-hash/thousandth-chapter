@@ -1,0 +1,45 @@
+name: Build 100 native registration and profile preflight (read only)
+on:
+  push:
+    branches: [react-phase3-100-appcheck-native]
+    paths: ['.github/workflows/phase3-native-registration-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  registration:
+    runs-on: avrea-macos-27-8-vcpu
+    timeout-minutes: 5
+    steps:
+      - name: Check previously approved signing and app configuration without logging credentials
+        env:
+          ANDROID_REGISTRATION: ${{ secrets.TTC_ANDROID_GOOGLE_SERVICES_JSON }}
+          IOS_REGISTRATION: ${{ secrets.TTC_IOS_GOOGLE_SERVICE_INFO_PLIST }}
+          PROFILE: ${{ secrets.TTC_IOS_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.TTC_APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          printf '%s' "$PROFILE" | base64 -D > "$work/profile.mobileprovision"
+          security cms -D -i "$work/profile.mobileprovision" > "$work/profile.plist"
+          python3 - "$work/profile.plist" <<'PY'
+          import json,os,plistlib,re,sys,datetime
+          android=json.loads(os.environ['ANDROID_REGISTRATION'])
+          ios=plistlib.loads(os.environ['IOS_REGISTRATION'].encode())
+          package='com.thethousandthchapter.app'
+          assert android['project_info']['project_id']=='thousandth-chapter-dev'
+          assert str(android['project_info']['project_number'])=='409262482559'
+          android_ids=[c['client_info']['mobilesdk_app_id'] for c in android['client'] if c['client_info']['android_client_info']['package_name']==package]
+          assert len(android_ids)==1 and re.fullmatch('1:409262482559:android:[a-f0-9]+',android_ids[0])
+          assert ios['PROJECT_ID']=='thousandth-chapter-dev' and ios['BUNDLE_ID']==package
+          assert re.fullmatch('1:409262482559:ios:[a-f0-9]+',ios['GOOGLE_APP_ID'])
+          p=plistlib.load(open(sys.argv[1],'rb'))
+          e=p['Entitlements']
+          assert p['ExpirationDate']>datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+          assert e['application-identifier']==os.environ['APPLE_TEAM_ID']+'.'+package
+          assert e['aps-environment']=='production' and 'Default' in e['com.apple.developer.applesignin']
+          print(json.dumps({'androidFirebaseAppId':android_ids[0],'iosFirebaseAppId':ios['GOOGLE_APP_ID'],'appAttestProfileEntitlement':e.get('com.apple.developer.devicecheck.appattest-environment','not-present'),'profileValid':True}))
+          PY
+          unset PROFILE ANDROID_REGISTRATION IOS_REGISTRATION APPLE_TEAM_ID
+          echo "Registration metadata only; no build uploads, no cloud writes."

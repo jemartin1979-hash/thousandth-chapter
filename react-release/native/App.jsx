@@ -5,6 +5,7 @@ import {count} from "../port/usage";
 import {pageReads} from "../port/readCache";
 import {userError} from "../port/userError";
 import ChristmasGreeting from "./ChristmasGreeting";
+import {ApplicationUpdates} from "./ApplicationUpdates";
 import {markReached} from "./milestones";
 import {SymbolIcon} from "./Symbols";
 import {verifiedEditions} from "./editionCache";
@@ -674,6 +675,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
             </View>
           )
         )}
+        {!stage&&!startupPending&&route.tabRoot&&betaCandidate&&Platform.OS!=="web"&&<ApplicationUpdates automatic/>}
       </SafeAreaView>
     </Context.Provider>
   );

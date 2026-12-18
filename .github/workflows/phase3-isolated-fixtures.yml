@@ -38,6 +38,7 @@ jobs:
           node scripts/test-phase3-live-rollout-proof.cjs
       - name: Verify exact isolated subscription callable package
         run: |
+          npm install --prefix functions --no-audit --no-fund
           stage="$(mktemp -d)"
           node scripts/stage-subscription-functions.cjs stage "$stage"
           npm ci --prefix "$stage/functions" --ignore-scripts --no-audit --no-fund

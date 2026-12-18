@@ -160,6 +160,7 @@ function ownsCopy(b){return b.owned===true&&!b.borrowed}
 function canValueCopy(b){return ownsCopy(b)&&!b.wishlist&&!!String(b.format||'').trim()&&media(b)==='physical'}
 function canRecordPrice(b){return !b.borrowed&&!b.wishlist}
 function applyOwnership(book,previous){
+ const explicitlyTurnedOff=book.signed===false&&previous?.signed===true;
  // Do not expose dormant data or overwrite it when an unrelated field is saved.
  function inactive(key){
   if(previous&&Object.hasOwn(previous,key))book[key]=previous[key];
@@ -169,7 +170,8 @@ function applyOwnership(book,previous){
   ownershipFields.forEach(inactive);
   if(book.lendable)book.lendable=false;
  }
- if(ownsCopy(book)&&!book.signed)clearSignatureDetails(book);
+ if(explicitlyTurnedOff){book.signed=false;clearSignatureDetails(book);}
+ else if(ownsCopy(book)&&!book.signed)clearSignatureDetails(book);
  if(!canValueCopy(book))valuationFields.forEach(inactive);
  if(!canRecordPrice(book))inactive('price');
  return book;

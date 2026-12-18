@@ -219,11 +219,21 @@ jobs:
           set -eu
           test "$(gcloud projects describe thousandth-chapter --format='value(projectNumber)')" = 117940933133
           python3 - <<'PY'
-          import json,subprocess,urllib.request
+          import json,subprocess,urllib.request,urllib.error
           p='thousandth-chapter'
           wanted=['recaptchaenterprise.keys.create','firebaseappcheck.recaptchaEnterpriseConfig.update','firebaseappcheck.playIntegrityConfig.update','firebaseappcheck.appAttestConfig.update','firebase.clients.list','firebasehosting.sites.get','firebasehosting.releases.create','cloudfunctions.functions.get','cloudfunctions.functions.create']
           token=subprocess.check_output(['gcloud','auth','print-access-token'],text=True).strip()
-          req=urllib.request.Request('https://cloudresourcemanager.googleapis.com/v1/projects/'+p+':testIamPermissions',data=json.dumps({'permissions':wanted}).encode(),headers={'Content-Type':'application/json','Authorization':'Bearer '+token})
-          with urllib.request.urlopen(req,timeout=20) as response: granted=set(json.load(response).get('permissions',[]))
-          print(json.dumps({k:k in granted for k in wanted},sort_keys=True))
+          result={}
+          for permission in wanted:
+              req=urllib.request.Request('https://cloudresourcemanager.googleapis.com/v1/projects/'+p+':testIamPermissions',data=json.dumps({'permissions':[permission]}).encode(),headers={'Content-Type':'application/json','Authorization':'Bearer '+token})
+              try:
+                  with urllib.request.urlopen(req,timeout=20) as response: result[permission]=permission in json.load(response).get('permissions',[])
+              except urllib.error.HTTPError as e: result[permission]='unsupported scope HTTP '+str(e.code)
+          print(json.dumps(result,sort_keys=True))
+          req=urllib.request.Request('https://firebase.googleapis.com/v1beta1/projects/'+p+'/webApps',headers={'Authorization':'Bearer '+token})
+          try:
+              with urllib.request.urlopen(req,timeout=20) as response:
+                  apps=json.load(response).get('apps',[])
+              print(json.dumps({'qaWebAppIds':[app['appId'] for app in apps]}))
+          except urllib.error.HTTPError as e: print('QA web app listing HTTP '+str(e.code))
           PY

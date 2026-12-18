@@ -90,7 +90,7 @@ function Live({ busy, device, camera, auto, capture, torch, ready, active, recov
   const [focusPoint,markFocus]=useState(null);
   const focusState=useRef({last:null,manualUntil:0,pending:false});
   const boxRef=useRef(box);boxRef.current=box;
-  const format=React.useMemo(()=>Platform.OS==="android"&&detectEdges?coverCaptureFormat(device.formats):undefined,[device,detectEdges]);
+  const format=React.useMemo(()=>detectEdges?coverCaptureFormat(device.formats):undefined,[device,detectEdges]);
   useEffect(()=>{
     if(!focusPoint) return;
     const timer=setTimeout(()=>markFocus(null),1100);
@@ -379,7 +379,9 @@ export default function CoverCamera({
     setViewOriginal(false);
     setFindingEdges(false);
     change(outline || next.points);
-    set(next);
+    // The iPhone original was verified visible by the QA operator. Use that
+    // exact source for the edit surface instead of the normalized preview.
+    set(Platform.OS==="ios"&&!source?{...next,displayUri:uri,displayTurn:turn}:next);
     light(false);
     ready(false);
   }

@@ -15,7 +15,7 @@ function load(filename,mocks){
 }
 const ui={Label:"Label",Card:"Card",Field:"Field",Button:"Button",fill:{},useApp:()=>({t:{ink:"black"}})};
 const enrollment=load("Enrollment.jsx",{"react":React,"./ui":ui});
-const {ClaimAccount}=load("ClaimAccount.jsx",{"react":React,"react-native":{View:"View",ScrollView:"ScrollView",ActivityIndicator:"ActivityIndicator"},"./ui":ui,"./Enrollment":enrollment,"./claimSession":load("claimSession.js",{})});
+const {ClaimAccount}=load("ClaimAccount.jsx",{"react":React,"react-native":{View:"View",ScrollView:"ScrollView",ActivityIndicator:"ActivityIndicator"},"./ui":ui,"./KeyboardAwareScroll":{KeyboardAwareScroll:"ScrollView"},"./Enrollment":enrollment,"./claimSession":load("claimSession.js",{})});
 const A={uid:"a",email:"a@example.invalid",emailVerified:true}, B={uid:"b",email:"b@example.invalid",emailVerified:true};
 async function main(){
  let tree,observer,current=null,resetCalls=[],openCalls=0,claimStatus="accepted",pending;

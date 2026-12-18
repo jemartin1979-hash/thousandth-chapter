@@ -31,9 +31,8 @@ import { History } from "./History";
 import { Rating } from "./Rating";
 import { Evidence } from "./Collection";
 import React, { useMemo, useState } from "react";
-import { View, Alert, FlatList, Pressable, Image, Text, TextInput, useWindowDimensions } from "react-native";
+import { View, Alert, FlatList, Pressable, Image, Text, TextInput, useWindowDimensions, Platform } from "react-native";
 import {DetailField,DetailValue} from "./DetailField";
-import { Picker } from "@react-native-picker/picker";
 import { DateSelection } from "./DateSelection";
 import {
   Label,
@@ -62,34 +61,17 @@ export function Select({ title, options, value, set, all = "All", compact=false 
   const { t } = useApp();
   const [expanded,toggle]=useState(false);
   const choices=[{id:"",name:all},...options.map(x=>({id:x.id||x,name:x.name||x}))];
-  if(compact) return <View style={{gap:2}}>
-    <Label bold style={{fontSize:13,textAlign:"left",alignSelf:"stretch"}}>{title}</Label>
+  return <View style={{gap:2}}>
+    <Label bold style={{fontSize:compact?13:15,textAlign:"left",alignSelf:"stretch"}}>{title}</Label>
     <Pressable accessibilityRole="button" accessibilityLabel={title}
       accessibilityState={{expanded}} onPress={()=>{Keyboard?.dismiss?.();toggle(true)}}
-      style={{...row,minHeight:34,borderRadius:8,paddingHorizontal:8,paddingVertical:4,
+      style={{...row,minHeight:compact?34:42,borderRadius:8,paddingHorizontal:8,paddingVertical:4,
         borderWidth:1,borderColor:t.border,backgroundColor:t.line}}>
       <DetailValue wide value={choices.find(x=>x.id===(value||""))?.name||value||all} fontSize={14} grow/>
       <Label bold>⌄</Label>
     </Pressable>
     {expanded&&<PopupChoice label={title} options={choices} value={value} choose={set} close={()=>toggle(false)}/>}
   </View>;
-  return (
-    <View>
-      <Label bold>{title}</Label>
-      <Picker
-        accessibilityLabel={title}
-        style={{ color: t.ink }}
-        dropdownIconColor={t.ink}
-        selectedValue={value || ""}
-        onValueChange={set}
-      >
-        <Picker.Item label={all} value="" />
-        {options.map((x) => (
-          <Picker.Item key={x.id || x} label={x.name || x} value={x.id || x} />
-        ))}
-      </Picker>
-    </View>
-  );
 }
 const statuses = ["Not started", "Reading", "Finished", "Did not finish"];
 export const signatureTypes = ["Personally signed","Personalized inscription","Signed edition","Signed bookplate","Multiple author signatures"];
@@ -1185,8 +1167,8 @@ export function Editor({checklistEntry}={}) {
           />
           <View style={{gap:4}}>
             <View style={{...row,justifyContent:"space-between"}}><Label bold style={{fontSize:13}}>ISBN</Label>
-              {!limited&&!previous&&<Button compact disabled={isbnLooking||!validISBN(cleanISBN(b.isbn||""))} onPress={findManualISBN}>{isbnLooking?"Searching…":"Search ISBN"}</Button>}</View>
-            <ISBNLine compact value={b.isbn} set={v=>change("isbn",v)} scanAction={()=>show("isbn")} scanDisabled={limited && data.used >= 5} returnKeyType="search" onSubmitEditing={!limited&&!previous?findManualISBN:undefined}/>
+              {!limited&&!previous&&Platform.OS==="web"&&<Button compact disabled={isbnLooking||!validISBN(cleanISBN(b.isbn||""))} onPress={findManualISBN}>{isbnLooking?"Searching…":"Search ISBN"}</Button>}{isbnLooking&&Platform.OS!=="web"&&<Label style={{fontSize:12}}>Searching…</Label>}</View>
+            <ISBNLine compact value={b.isbn} set={v=>change("isbn",v)} scanAction={()=>show("isbn")} scanDisabled={limited && data.used >= 5} returnKeyType={!limited&&!previous?"search":"done"} enterKeyHint={!limited&&!previous?"search":"done"} keyboardType="default" onSubmitEditing={!limited&&!previous?findManualISBN:undefined}/>
           </View>
           <EditorToggle
             title="This Edition Does Not Have An ISBN"

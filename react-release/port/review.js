@@ -1,4 +1,5 @@
 const { deadline } = require("./deadline");
+const {firebaseFetch}=require("./firebaseTransport");
 const {count}=require("./usage");
 // Private APK only. No Firestore SDK, sync worker, outbox or write endpoint.
 const project = "thousandth-chapter-dev";
@@ -57,7 +58,7 @@ async function seed(user, guard, report, parent, comparing = false, observe, opt
       try {
         const response = await deadline(
           async (signal) => {
-            const r = await fetch(
+            const r = await firebaseFetch(
               "https://firestore.googleapis.com/v1/" + root + "/" + path,
               {
                 method: "GET",

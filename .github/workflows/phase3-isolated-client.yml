@@ -23,16 +23,7 @@ jobs:
           node-version: '22'
       - name: Inventory direct Firebase request modules (filenames only)
         run: |
-          git grep -l -E 'firestore\.googleapis\.com|cloudfunctions\.net|identitytoolkit\.googleapis\.com|securetoken\.googleapis\.com' -- react-release/native react-release/port | grep -Ev '\\.(test\\.cjs|test\\.mjs)
-        working-directory: react-release
-        run: |
-          node port/readCache.test.cjs
-          node --experimental-vm-modules port/sharedReadCache.test.cjs
-          node port/startupCache.test.cjs
-          node port/bookFeed.test.cjs
-          node port/cloudCache.test.cjs
-          node port/liveLibrary.test.cjs
- || true
+          git grep -l -E 'firestore[.]googleapis[.]com|cloudfunctions[.]net|identitytoolkit[.]googleapis[.]com|securetoken[.]googleapis[.]com' -- react-release/native react-release/port || true
       - name: Cache, sharing and cloud synchronization fixtures
         working-directory: react-release
         run: |

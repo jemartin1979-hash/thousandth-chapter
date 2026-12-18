@@ -87,6 +87,7 @@ jobs:
           assert ids==[os.environ['EXPO_PUBLIC_TTC_APP_CHECK_NATIVE_APP_ID']]
           PY
           export TTC_ANDROID_GOOGLE_CONFIG="$config"
+          printf 'TTC_ANDROID_GOOGLE_CONFIG=%s\n' "$config" >> "$GITHUB_ENV"
           npx expo prebuild --no-install --platform android
           python3 - <<'PY'
           from pathlib import Path

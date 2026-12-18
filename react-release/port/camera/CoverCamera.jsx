@@ -23,6 +23,7 @@ import { useRunOnJS } from "react-native-worklets-core";
 import {CameraIcon,ZoomPresets,useCameraZoom,cameraRow} from "./Controls";
 import { useRecovery } from "./recovery";
 import FreeformEditor from "./FreeformEditor";
+import PhotoPreview from "./PhotoPreview";
 import { load, crop, freeformCrop, saveCopy, rotatePreview, redetectCover, removeTemp, prepareOnlinePhoto } from "./photo";
 import { tracker, inspect, unpack } from "./guide";
 import {
@@ -51,7 +52,7 @@ function overlay(q, w, h, ok = false, edit = false) {
       height={h}
       style={{ position: "absolute", top: 0, left: 0 }}
     >
-      {edit && <Path fill="#00000080" fillRule="evenodd"
+      {edit && Platform.OS !== "ios" && <Path fill="#00000080" fillRule="evenodd"
         d={`M0 0H${w}V${h}H0Z M`+q.map(p=>[p.x*w,p.y*h].join(" ")).join("L")+"Z"}/>}
       {edit && q.map((p,i)=>{
         const b=q[(i+1)%4];
@@ -248,12 +249,8 @@ function Editor({ image, q, change }) {
           }
         }}
       >
-        <Image
-          pointerEvents="none"
-          style={{ width: w, height: h }}
-          fadeDuration={0} resizeMethod="scale" resizeMode="contain"
-          source={{ uri: image.uri }}
-        />
+        <PhotoPreview image={image} style={{ width: w, height: h }}
+          resizeMethod={Platform.OS==="android"?"scale":undefined}/>
         {overlay(q, w, h, false, true)}
       </View>
     </View>
@@ -291,6 +288,7 @@ export default function CoverCamera({
   const recovery = useRecovery(active && !image && !source && !still);
   const [flash, setFlash] = useState("off");
   const [preview, review] = useState(null);
+  const [viewOriginal, setViewOriginal] = useState(false);
   const [editingCrop, editCrop] = useState(detectEdges || startInCrop);
   const [freeform,setFreeform]=useState(false),[polygon,setPolygon]=useState(guide);
   // Release only generated editor files. Never delete the caller's source.
@@ -360,6 +358,7 @@ export default function CoverCamera({
     if (!mounted.current) {if(next.uri!==uri) removeTemp(next.uri);return;}
     original.current = uri;
     freeze(null);
+    setViewOriginal(false);
     change(outline || next.points);
     set(next);
     light(false);
@@ -420,15 +419,20 @@ export default function CoverCamera({
     });
   return (
     <View style={{flex:1,minHeight:0,minWidth:0,backgroundColor:"#19171c",padding:8,gap:5}}>
-      {preview ? (
+      {viewOriginal && image ? (
+        <>
+          {text("Original photo · before crop or rotation")}
+          <PhotoPreview image={{uri:prepared.current?.uri || original.current}} style={{flex:1}}/>
+          <View style={row}>{button("Back to Crop",()=>setViewOriginal(false))}</View>
+        </>
+      ) : preview ? (
         <>
           <Pressable accessibilityRole="button" accessibilityLabel="Zoom crop preview"
             style={{flex:1,overflow:"hidden"}} onPress={e=>{
               const {locationX:x,locationY:y}=e.nativeEvent;
               magnify(zoom?null:{x,y});
             }}>
-            <Image pointerEvents="none" source={{uri:preview.uri}} fadeDuration={0}
-              resizeMethod="scale" resizeMode="contain"
+            <PhotoPreview image={preview} resizeMethod={Platform.OS==="android"?"scale":undefined}
               style={{flex:1,...(zoom?{transformOrigin:[zoom.x,zoom.y,0],transform:[{scale:2}]}:{})}}/>
           </Pressable>
           {text(zoom?"Tap to fit the photo":"Tap the photo to check detail at 2×")}
@@ -441,7 +445,7 @@ export default function CoverCamera({
       ) : image && !editingCrop ? (
         <>
           {text("Review full photo")}
-          <Image source={{uri:image.uri}} style={{flex:1}} fadeDuration={0} resizeMode="contain"/>
+          <PhotoPreview image={image} style={{flex:1}}/>
           <View style={row}>
             {button("Rotate 90°", () => run(() => open(original.current,(image.turn+90)%360,fullPhotoFrame())))}
             {button("Adjust Crop", () => {change(fullPhotoFrame());editCrop(true)})}
@@ -450,7 +454,7 @@ export default function CoverCamera({
         </>
       ) : image ? (
         <>
-          {detectEdges&&<View style={row}>{button(freeform?"Switch to Standard Crop":"Freeform Crop (Angled / Irregular)",()=>{if(!freeform)setPolygon(q.map(p=>({...p})));setFreeform(!freeform)})}</View>}
+          {detectEdges&&<View style={row}>{Platform.OS==="ios"&&original.current&&button("View Original",()=>setViewOriginal(true))}{button(freeform?"Switch to Standard Crop":"Freeform Crop (Angled / Irregular)",()=>{if(!freeform)setPolygon(q.map(p=>({...p})));setFreeform(!freeform)})}</View>}
           {freeform?<><FreeformEditor image={image} points={polygon} change={setPolygon} accent={accent} disabled={busy}/><View style={row}>{button("Rotate 90°",rotateSource)}{button("Reset Outline",()=>setPolygon(fullPhotoFrame()))}{button("Preview Cutout",()=>apply(polygon))}</View></>:<>
           {text(image.detected ? "Edges found · Drag a corner or side to adjust" : detectEdges ? "Drag the corners or sides to frame the book" : "Drag the corners or sides to crop manually")}
           <Editor image={image} q={q} change={change} />
@@ -515,6 +519,7 @@ export default function CoverCamera({
           !source &&
           button("Retake", () => {
             freeze(null);
+            setViewOriginal(false);
             magnify(null);
             review(null);
             set(null);

@@ -400,3 +400,5 @@ jobs:
           path: react-release/web-dist/
           if-no-files-found: error
           retention-days: 30
+
+# Rerun all candidate gates after nested dropdown correction.

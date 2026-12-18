@@ -4,12 +4,12 @@ import Svg,{Polygon,Circle,Path} from 'react-native-svg';
 import {MAX_POINTS,insertPoint,movePoint,removePoint} from './freeform';
 export default function FreeformEditor({image,points,change,accent,disabled}){
  const [box,size]=useState({width:1,height:1}),[selected,select]=useState(0),drag=useRef(null);
- const scale=Math.min(box.width/image.width,box.height/image.height),w=image.width*scale,h=image.height*scale;
+ const scale=Math.min(Math.max(1,box.width-20)/image.width,Math.max(1,box.height-20)/image.height),w=image.width*scale,h=image.height*scale;
  const point=Math.min(selected,points.length-1);
- const button=(label,action,off)=><Pressable accessibilityRole="button" onPress={action} disabled={disabled||off} style={{backgroundColor:accent,borderRadius:10,paddingHorizontal:10,minHeight:44,justifyContent:'center',opacity:disabled||off?.5:1}}><Text style={{color:'white',fontWeight:'600'}}>{label}</Text></Pressable>;
+ const button=(label,action,off)=><Pressable accessibilityRole="button" onPress={action} disabled={disabled||off} hitSlop={7} style={{backgroundColor:accent,borderRadius:13,paddingHorizontal:8,paddingVertical:3,minHeight:26,justifyContent:'center',opacity:disabled||off?.5:1}}><Text style={{color:'white',fontWeight:'600',fontSize:13,lineHeight:16}}>{label}</Text></Pressable>;
  return <View style={{flex:1,minHeight:0,gap:5}}>
   <Text style={{color:'white',textAlign:'center'}}>Tap a point to select it, drag to adjust. Add a point after the selected point.</Text>
-  <View style={{flex:1,minHeight:140,alignItems:'center',justifyContent:'center'}} onLayout={e=>size(e.nativeEvent.layout)}>
+  <View style={{flex:1,minHeight:0,minWidth:0,overflow:'hidden',alignItems:'center',justifyContent:'center'}} onLayout={e=>size(e.nativeEvent.layout)}>
    <View style={{width:w,height:h,touchAction:'none'}} onStartShouldSetResponder={()=>!disabled} onMoveShouldSetResponder={()=>!disabled}
     onResponderGrant={e=>{const {locationX:x,locationY:y,pageX,pageY}=e.nativeEvent;let best=32,index=-1;points.forEach((p,i)=>{const d=Math.hypot(p.x*w-x,p.y*h-y);if(d<best){index=i;best=d}});drag.current=null;if(index>=0){select(index);drag.current={index,pageX,pageY,x:points[index].x,y:points[index].y}}}}
     onResponderMove={e=>{if(disabled||!drag.current)return;const d=drag.current;change(movePoint(points,d.index,d.x+(e.nativeEvent.pageX-d.pageX)/w,d.y+(e.nativeEvent.pageY-d.pageY)/h))}}

@@ -190,13 +190,22 @@ async function test() {
     const {StartupShell}=load("App.jsx");
     let shell;
     await act(async()=>{shell=renderer.create(React.createElement(StartupShell))});
-    assert.equal(shell.root.findAllByType("Text").length,0);
+    const startupText=()=>shell.root.findAllByType("Text").map(n=>n.children.join(""));
+    assert(startupText().includes("Your Next Chapter Awaits"));
+    assert(startupText().includes("Opening Your Library…"));
     assert.equal(shell.root.findAllByType("Pressable").length,0);
     assert.equal(shell.root.findAllByType("ActivityIndicator").length,1);
     assert(shell.root.findByProps({testID:"startup-activity"}));
     assert(shell.root.findByProps({testID:"startup-neutral-shell"}));
+    await act(async()=>shell.update(React.createElement(StartupShell,{completed:2,total:4})));
+    assert(startupText().includes("50%"));
+    assert.equal(shell.root.findAllByType("ActivityIndicator").length,0);
     await act(async()=>{shell.unmount()});
-    console.log("PASS quiet startup indicator without routine status text or import action");
+    console.log("PASS branded startup indicator with measured progress and no routine verification text");
+    const {focusedFieldOffset}=load("KeyboardAwareScroll.jsx");
+    assert.equal(focusedFieldOffset(0,240,300,40),112);
+    assert.equal(focusedFieldOffset(0,240,100,40),null);
+    assert.equal(focusedFieldOffset(200,240,100,34),88);
     const {approvalSnapshot}=load("maintenancePolicy.js");
     const snapshot=(data,fromCache=false,hasPendingWrites=false)=>({metadata:{fromCache,hasPendingWrites},exists:()=>data!==null,data:()=>data});
     assert.equal(approvalSnapshot(snapshot(null,true)),null);
@@ -2754,7 +2763,7 @@ async function test() {
   assert.equal(preview().torch,"off");
   await act(async () => ui.unmount());
   const oldManipulator=mocks["expo-image-manipulator"];
-  let resumeImage, savedPhoto, savedActions;
+  let resumeImage, resumeEdges, savedPhoto, savedActions;
   const raw={width:3000,height:4000,release(){}};
   const resized={width:1440,height:1920,release(){},saveAsync:async()=>({uri:"file:///sharp.jpg",width:1440,height:1920,base64:"test"})};
   mocks["expo-image-manipulator"]={
@@ -2765,11 +2774,29 @@ async function test() {
       release(){}
     })},
     manipulateAsync:async(uri,actions)=>{
-      if(actions[0]?.resize?.height===360) throw Error("No edges");
+      if(actions[0]?.resize?.height===360) return new Promise((resolve,reject)=>{resumeEdges=()=>reject(Error("No edges"))});
       savedActions=actions;
       return {base64:"saved"};
     }
   };
+  {
+    const {default:PhotoPreview,photoDisplaySources}=load("../port/camera/PhotoPreview.jsx");
+    const oldOS=stub.Platform.OS;
+    stub.Platform.OS="ios";
+    const image={uri:"file:///normalized.jpg",base64:"/9j/fixture",displayUri:"file:///original.jpg",displayTurn:0};
+    assert.equal(photoDisplaySources(image)[0],image.displayUri);
+    let cropPreview;
+    await act(async()=>{cropPreview=renderer.create(React.createElement(PhotoPreview,{image,style:{width:100,height:150}}))});
+    assert.equal(cropPreview.root.findByType("Image").props.source.uri,image.displayUri);
+    await act(async()=>cropPreview.root.findByType("Image").props.onError());
+    assert.equal(cropPreview.root.findByType("Image").props.source.uri,"data:image/jpeg;base64,/9j/fixture");
+    await act(async()=>cropPreview.update(React.createElement(PhotoPreview,{image:{...image,displayTurn:90},style:{width:100,height:150}})));
+    assert.equal(cropPreview.root.findByType("Image").props.style.width,150);
+    assert.deepEqual(cropPreview.root.findByType("Image").props.style.transform,[{rotate:"90deg"}]);
+    await act(async()=>cropPreview.unmount());
+    stub.Platform.OS=oldOS;
+    console.log("PASS iOS crop editor prefers known-visible original photo and rotates its display independently");
+  }
   const CoverCamera = load("../port/camera/CoverCamera.jsx").default;
   const exposures = [];
   const fakeCamera = {takePhoto: async ({flash}) => {
@@ -2803,6 +2830,9 @@ async function test() {
   assert.equal(ui.root.findAllByType("MockCamera").length,0);
   assert.equal(ui.root.findByType("Image").props.source.uri,"file:///captured.jpg");
   await act(async()=>resumeImage());
+  assert(button("Finding cover edges…"));
+  assert.equal(ui.root.findByType("Image").props.source.uri,"file:///sharp.jpg");
+  await act(async()=>resumeEdges());
   assert(button("Drag the corners or sides to frame the book"));
   assert.equal(ui.root.findByType("Image").props.source.uri,"file:///sharp.jpg");
   await tap("Use Full Photo");
@@ -3228,12 +3258,8 @@ async function test() {
   await tap("Select publication date");
   await tap("Month and Year");
   await enter("Publication Year", "2024");
-  await act(async () =>
-    ui.root
-      .findAllByType("Picker")
-      .find((x) => x.props.accessibilityLabel === "Publication Month")
-      .props.onValueChange("02"),
-  );
+  await pressLabel("Publication Month");
+  await act(async()=>ui.root.findByProps({testID:"popup-option-02"}).props.onPress());
   await tap("Apply");
   await tap("February 2024");
   await tap("Full Date");
@@ -3484,12 +3510,8 @@ async function test() {
   await tap("View");
   await tap("‹ Back");
   assert(button("Move 2 Selected Books"));
-  await act(async () =>
-    ui.root
-      .findAllByType("Picker")
-      .find((x) => x.props.accessibilityLabel === "Move To")
-      .props.onValueChange("Window"),
-  );
+  await pressLabel("Move To");
+  await act(async()=>ui.root.findByProps({testID:"popup-option-Window"}).props.onPress());
   await tap("Move 2 Selected Books");
   assert.equal(first.books[4].shelf, "Window");
   assert.equal(first.books[5].shelf, "Window");
@@ -3698,13 +3720,11 @@ async function test() {
   await tap("‹ Back");
   assert(button("Volume 25") && !button("Volume 00"));
   await pressLabel("Filters");
-  const pickFilter = async (label, value) =>
-    act(async () =>
-      ui.root
-        .findAllByType("Picker")
-        .find((x) => x.props.accessibilityLabel === label)
-        .props.onValueChange(value),
-    );
+  const pickFilter = async (label,value)=>{
+    await pressLabel(label);
+    assert(ui.root.findByProps({testID:"popup-header-clearance"}));
+    await act(async()=>ui.root.findByProps({testID:"popup-option-"+value}).props.onPress());
+  };
   await pickFilter("Format", "audio");
   await tap("Show 1 Book");
   assert(button("Volume 51") && !button("Volume 25"));

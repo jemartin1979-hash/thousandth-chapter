@@ -1,3 +1,4 @@
+import {firebaseFetch} from "../port/firebaseTransport";
 import {liveCallable} from "./liveServices";
 import { DEFAULT_THEME } from "./palette";
 import * as Crypto from "expo-crypto";
@@ -286,7 +287,7 @@ export function openLimitedOwner(auth, plan, valid, files) {
   async function page(data) {
     const token = await account.getIdToken();
     if (!current()) throw Error("Account changed.");
-    const res = await fetch(
+    const res = await firebaseFetch(
       "https://us-central1-thousandth-chapter-dev.cloudfunctions.net/getExpiredLibraryPage",
       {
         method: "POST",

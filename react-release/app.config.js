@@ -41,7 +41,9 @@ module.exports = ({ config }) => {
     if(!new RegExp("^1:409262482559:"+target+":([a-f0-9]+)$").test(appId))throw Error("Verify the registered live Firebase app ID for this platform.");
     if(target==="android"&&!process.env.TTC_ANDROID_GOOGLE_CONFIG)throw Error("Missing verified native Firebase Android registration.");
     if(target==="ios"&&!process.env.TTC_IOS_GOOGLE_CONFIG)throw Error("Missing verified native Firebase iOS registration.");
-    plugins.push("@react-native-firebase/app","@react-native-firebase/app-check");
+    // v26.4.2 supports CocoaPods explicitly; Expo 54 uses static frameworks.
+    // The upstream SPM guard rejects static linkage, so select CocoaPods on iOS.
+    plugins.push(target==="ios"?["@react-native-firebase/app",{ios:{disableSPM:true}}]:"@react-native-firebase/app","@react-native-firebase/app-check");
     if(target==="ios"){
       plugins.push(["expo-build-properties",{ios:{useFrameworks:"static"}}]);
       config={...config,ios:{...config.ios,entitlements:{...config.ios.entitlements,"com.apple.developer.devicecheck.appattest-environment":"production"}}};

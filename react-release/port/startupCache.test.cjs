@@ -49,9 +49,15 @@ const wait=()=>{let resolve,reject;const promise=new Promise((r,j)=>{resolve=r;r
  assert.equal(fresh.books[0].title,"Updated book");assert.equal(reads,1);assert.equal(repo.snapshot().revision,2);
  assert.equal(await repo.refreshCloud(),null);assert.equal(reads,1);
  repo.close();
- // Pending uncertain-save journal is not previewed or discarded.
+ // Invalid journals do not qualify for preview.
  disk.set(key,JSON.stringify({uid:user.uid,local:{},pending:{writes:[{}]}}));
- await assert.rejects(openLiveLibrary(args),/No safe startup snapshot/);assert.equal(reads,1);disk.delete(key);
+ await assert.rejects(openLiveLibrary(args),/Invalid pending save/);assert.equal(reads,1);disk.delete(key);
+ // A valid unacknowledged delete is retained, not applied from the cache.
+ const pending={writes:[{delete:docs[0].name,currentDocument:{updateTime:timestamp}}],local:{},at:now};
+ disk.set(key+"-snapshot",JSON.stringify(cache));disk.set(key,JSON.stringify({uid:user.uid,local:{},pending}));
+ repo=await openLiveLibrary(args);assert.equal(repo.snapshot().books[0].title,"Cached book");assert.equal(repo.pendingSave(),null);
+ assert.deepEqual(JSON.parse(disk.get(key)).pending,pending);await assert.rejects(repo.edit(repo.snapshot().revision,d=>d.books=[]),/Reconnect/);
+ repo.close();disk.delete(key);
  // Account switch while the network is delayed cannot install a late result.
  gate=wait();authorized=false;repo=await openLiveLibrary(args);const switched=repo.syncStartup();
  auth.currentUser={...user,uid:"different"};authorized=true;gate.resolve();

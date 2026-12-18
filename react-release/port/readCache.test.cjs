@@ -47,5 +47,22 @@ const {createReadCache}=require("./readCache");
  assert.equal(cache.peek(account,"lease","pending"),null,"coalesced shorter lease bounds cache storage");
  cache.invalidate(account);assert.equal(cache.peek(account,"connections","list"),null);
  assert(cache.peek(other,"connections","list")===null); // its prior lease expired
+ // Genuine App Check provider transport, monitor-only, exact project/destination.
+ const {createFirebaseTransport}=require("./firebaseTransport");
+ let network=[],providerCalls=0,metrics=[];
+ const transport=createFirebaseTransport({fetcher:async(url,options)=>{network.push({url,options});return {ok:true}},metric:x=>metrics.push(x),waitMs:5,retryMs:20,now:()=>now});
+ const url="https://us-central1-thousandth-chapter-dev.cloudfunctions.net/libraryConnections",opts={headers:{Authorization:"Bearer fixture-auth"}};
+ await transport.request(url,opts);assert.equal(network.at(-1).options,opts);assert.equal(providerCalls,0);
+ let done;transport.setProvider(()=>{providerCalls++;return new Promise(r=>{done=r})});
+ const requests=[transport.request(url,opts),transport.request(url,opts),transport.request("https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents:batchGet",opts)];
+ await Promise.resolve();assert.equal(providerCalls,1);done("fixture.attestation.token");await Promise.all(requests);
+ assert(network.slice(-3).every(x=>x.options.headers["X-Firebase-AppCheck"]==="fixture.attestation.token"&&x.options.headers.Authorization===opts.headers.Authorization&&x.options.redirect==="error"));
+ assert.equal(opts.headers["X-Firebase-AppCheck"],undefined);
+ for(const out of ["https://openlibrary.org/books/fixture","https://us-central1-thousandth-chapter-dev.cloudfunctions.net.evil.example/match","https://firestore.googleapis.com/v1/projects/thousandth-chapter/databases/(default)/documents/users/a","http://us-central1-thousandth-chapter-dev.cloudfunctions.net/match","https://user@us-central1-thousandth-chapter-dev.cloudfunctions.net/match"]){await transport.request(out,opts);assert.equal(network.at(-1).options,opts);}
+ assert.equal(providerCalls,1);
+ transport.setProvider(async()=>{throw Error("provider unavailable")});await transport.request(url,opts);assert.equal(network.at(-1).options,opts);assert(metrics.includes("appCheck.tokenUnavailable"));
+ transport.setProvider(()=>new Promise(()=>{}));await transport.request(url,opts);assert.equal(network.at(-1).options,opts);
+ const stop=new AbortController();stop.abort();const beforeNetwork=network.length;await assert.rejects(transport.request(url,{signal:stop.signal}),{name:"AbortError"});assert.equal(network.length,beforeNetwork);
+ console.log("PASS App Check transport: provider coalescing, exact target scope, unchanged auth, monitor fallback and cancellation");
  console.log("PASS cache hits, clone isolation, account isolation, exact expiry, retry, invalidation, parallel consumers and late response safety");
 })().catch(e=>{console.error(e);process.exitCode=1});

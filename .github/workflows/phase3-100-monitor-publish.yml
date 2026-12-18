@@ -1,0 +1,181 @@
+name: TTC Build 100 — publish immutable verified monitor-only candidates
+on:
+  push:
+    branches: [react-build100-monitor-publish]
+    paths: ['.github/workflows/phase3-100-monitor-publish.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ttc-build100-monitor-publish
+  cancel-in-progress: false
+defaults:
+  run:
+    working-directory: .
+env:
+  CI: '1'
+  NODE_ENV: production
+  EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
+  TTC_ANDROID_APPLICATION_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_ANDROID_VERSION_CODE: '125017'
+  TTC_ANDROID_VERSION_CODE: '125018'
+  TTC_IOS_BUNDLE_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_IOS_BUILD_NUMBER: '99'
+  TTC_IOS_BUILD_NUMBER: '100'
+  TTC_UPDATE_CLASSIFICATION: recommended
+jobs:
+  monitor-distribution-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact signed candidate run and original release gate
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const {owner,repo}=context.repo,run_id=50220251116;
+            const sha='967fcf44c571d88889f0154370c907d2862e1ec6';
+            const {data:run}=await github.rest.actions.getWorkflowRun({owner,repo,run_id});
+            if(run.head_sha!==sha||run.head_branch!=='react-phase3-100-cache-first'||run.status!=='completed')throw Error('Wrong candidate identity or unfinished stage');
+            const head=(await github.rest.git.getRef({owner,repo,ref:'heads/react-phase3-100-cache-first'})).data.object.sha;
+            if(head!==sha)throw Error('Candidate branch changed');
+            const jobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id,per_page:100})).data.jobs;
+            for(const name of ['preflight / regression-and-web','preflight / native-generation (android, ubuntu-latest)','preflight / native-generation (ios, avrea-macos-27-8-vcpu)','preflight / preflight-complete','regression','android-source-gate','ios-source-gate','web-source-gate','android','ios','web-build'])if(!jobs.some(j=>j.name===name&&j.conclusion==='success'))throw Error('Required gate did not pass: '+name);
+            const prior=jobs.find(j=>j.name==='monitor-distribution-gate');
+            if(prior?.conclusion!=='failure'||!prior.steps.some(s=>s.name==='Verify exact candidates and unchanged beta predecessor before monitor-only release'&&s.conclusion==='success')||!prior.steps.some(s=>s.name==='Confirm currently published beta policy is Build 099'&&s.conclusion==='failure'))throw Error('Unexpected prior gate result; do not retry publication');
+            for(const name of ['play','apple-upload','apple-confirm'])if(!jobs.some(j=>j.name===name&&j.conclusion==='skipped'))throw Error('Unexpected prior release action: '+name);
+            const artifacts=(await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id,per_page:100})).data.artifacts;
+            const exact=[
+              ['ttc-react-100-appcheck-monitor-signed-android-candidate',17194830402,'sha256:0192e787cc53b7dc91089114e6342e2f0ddb9b6f417d03c55ae7f6b01effc0de'],
+              ['ttc-react-100-appcheck-monitor-signed-ios-candidate',17192539364,'sha256:2532d14a16e4979d1d69828e42adefdb499d6faecf0b1e0664a8000857ffcef7'],
+              ['ttc-react-100-appcheck-monitor-web-candidate',17191294982,'sha256:7b53b7a194a579fcadf3c0c23945ef4310cb4c90c41d0cd1a89eeeb7d4f46619']
+            ];
+            for(const [name,id,digest] of exact){
+              const matches=artifacts.filter(a=>a.name===name&&!a.expired&&a.id===id&&a.workflow_run?.head_sha===sha&&a.digest===digest);
+              if(matches.length!==1)throw Error('Missing exact artifact or digest: '+name);
+            }
+            core.info('Immutable native and web artifacts passed. No previous store write occurred. Owner approved existing native testers only, monitor-only. No live web, backend, rules, maintenance or data migration writes.');
+      - name: Confirm currently published beta policy is Build 099
+        working-directory: .
+        run: |
+          python3 - <<'PY'
+          import json,urllib.request
+          site='https://thousandth-chapter-dev.web.app/update-policy.json?candidate-check=100-monitor'
+          with urllib.request.urlopen(urllib.request.Request(site,headers={'Cache-Control':'no-cache'}),timeout=25) as response:
+              p=json.load(response)
+          assert p['beta'] is True and p['latest']=='1.25.3' and p['releaseBuild']=='099'
+          assert p['nativeBuilds']=={'android':125017,'ios':99} and p['updateClassification']=='recommended'
+          assert p['minimumSupported']=={'web':'1.12.4','androidPlay':'1.12.4','androidDev':'1.12.4','ios':'1.12.4'}
+          print('Confirmed published 099 policy. It will stay unchanged until full Phase 3 verification.')
+          PY
+  play:
+    runs-on: ubuntu-latest
+    needs: monitor-distribution-gate
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 967fcf44c571d88889f0154370c907d2862e1ec6
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50220251116
+          name: ttc-react-100-appcheck-monitor-signed-android-candidate
+          path: candidate-aab
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify exact signed artifact
+        working-directory: .
+        run: |
+          set -euo pipefail
+          aab=candidate-aab/TTC-React-1.25.3-125018-candidate.aab
+          echo "d117e342c10b2b2999cd8ea22546a1b5ba0739c811b016d9e2a9a6eb084ec60e  $aab" | sha256sum --check
+          python3 react-release/ci/verify-aab.py "$aab"
+          jarsigner -verify "$aab"
+          keytool -J-Duser.language=en -printcert -jarfile "$aab" | grep -F 'F4:0D:34:48:E9:BE:3C:49:0B:C2:81:52:6A:A8:B4:0E:12:AE:CA:71:0D:7B:F5:35:97:95:CB:60:B3:18:C3:37'
+      - run: pip install 'google-auth[requests]>=2.40,<3'
+        working-directory: .
+      - name: Publish exact signed bundle to existing internal testers
+        working-directory: .
+        env:
+          PLAY_SERVICE_ACCOUNT: ${{ secrets.TTC_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python3 publish-play-100-monitor.py candidate-aab/TTC-React-1.25.3-125018-candidate.aab
+  apple-upload:
+    defaults:
+      run:
+        working-directory: .
+    needs: monitor-distribution-gate
+    runs-on: avrea-macos-27-8-vcpu
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 967fcf44c571d88889f0154370c907d2862e1ec6
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50220251116
+          name: ttc-react-100-appcheck-monitor-signed-ios-candidate
+          path: candidate-ipa
+      - name: Verify distribution archive and export identity
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode_27.1.app/Contents/Developer ]; then sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer; fi
+          ipa=candidate-ipa/TTC-React-1.25.3-100-candidate.ipa
+          test -s "$ipa"
+          python3 - "$ipa" <<'PY'
+          import zipfile,plistlib,sys
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert z.testzip() is None
+              names=[n for n in z.namelist() if n.startswith('Payload/') and n.count('/')==2 and n.endswith('.app/Info.plist')]
+              assert len(names)==1
+              p=plistlib.loads(z.read(names[0]))
+              assert p['CFBundleIdentifier']=='com.thethousandthchapter.app' and p['CFBundleShortVersionString']=='1.25.3' and p['CFBundleVersion']=='100' and bool(p.get('NSLocationWhenInUseUsageDescription'))
+          PY
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          unzip -q "$ipa" -d "$work"
+          codesign --verify --deep --strict "$work"/Payload/*.app
+          shasum -a 256 "$ipa"
+      - name: Upload verified IPA to the existing TestFlight app
+        env:
+          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$API_KEY" && test -n "$API_KEY_ID" && test -n "$API_ISSUER_ID"
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          p="$HOME/.appstoreconnect/private_keys/AuthKey_$API_KEY_ID.p8"
+          test ! -e "$p"
+          trap 'rm -f "$p"' EXIT
+          printf '%s' "$API_KEY" > "$p"
+          unset API_KEY
+          xcrun altool --upload-app -f candidate-ipa/TTC-React-1.25.3-100-candidate.ipa --type ios --apiKey "$API_KEY_ID" --apiIssuer "$API_ISSUER_ID"
+  apple-confirm:
+    defaults:
+      run:
+        working-directory: .
+    runs-on: ubuntu-latest
+    needs: apple-upload
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 967fcf44c571d88889f0154370c907d2862e1ec6
+          persist-credentials: false
+      - name: Confirm exact build in existing TestFlight tester groups
+        env:
+          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
+          RELEASE_VERSION: '1.25.3'
+          IOS_BUILD_NUMBER: '100'
+        run: python3 check-testflight-062.py --wait-seconds 1800

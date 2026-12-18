@@ -25,7 +25,7 @@ import { useRecovery } from "./recovery";
 import FreeformEditor from "./FreeformEditor";
 import PhotoPreview from "./PhotoPreview";
 import { load, crop, freeformCrop, saveCopy, rotatePreview, redetectCover, removeTemp, prepareOnlinePhoto } from "./photo";
-import { tracker, inspect, unpack } from "./guide";
+import { tracker, inspect, unpack, coverCaptureFormat, coverFocusPoint } from "./guide";
 import {
   fullPhotoFrame,
   movePhotoOutline,
@@ -88,6 +88,9 @@ function Live({ busy, device, camera, auto, capture, torch, ready, active, recov
   const [box, size] = useState({ width: 1, height: 1 }),
     [result, show] = useState(null);
   const [focusPoint,markFocus]=useState(null);
+  const focusState=useRef({last:null,manualUntil:0,pending:false});
+  const boxRef=useRef(box);boxRef.current=box;
+  const format=React.useMemo(()=>Platform.OS==="android"&&detectEdges?coverCaptureFormat(device.formats):undefined,[device,detectEdges]);
   useEffect(()=>{
     if(!focusPoint) return;
     const timer=setTimeout(()=>markFocus(null),1100);
@@ -110,10 +113,19 @@ function Live({ busy, device, camera, auto, capture, torch, ready, active, recov
       if (!detectEdges || !alive.current || !active || Date.now() - at > 500) return;
       const raw = unpack(rgb, w, h, orientation),
         view = inspect(raw);
-      show({ ...view, ratio: raw.width / raw.height });
+      const ratio=raw.width/raw.height;
+      show({...view,ratio});
+      const state=focusState.current;
+      if(Platform.OS==="android"&&!busy&&device.supportsFocus&&camera.current&&!state.pending){
+        const point=coverFocusPoint(view,ratio,boxRef.current,at,state.last,state.manualUntil);
+        if(point){
+          state.last=at;state.pending=true;stable.current=tracker();
+          Promise.resolve().then(()=>camera.current?.focus(point)).catch(()=>{}).finally(()=>{state.pending=false;});
+        }
+      }
       if (auto && stable.current(view, at)) capture();
     },
-    [auto, active, capture, detectEdges],
+    [auto, active, capture, detectEdges, busy, device.supportsFocus],
   );
   const processor = useFrameProcessor(
     (frame) => {
@@ -152,6 +164,7 @@ function Live({ busy, device, camera, auto, capture, torch, ready, active, recov
         onPress={(e) => {
           if (busy || !zoomControl.canFocus()) return;
           stable.current = tracker();
+          focusState.current.last=Date.now();focusState.current.manualUntil=Date.now()+2500;
           if (device.supportsFocus) markFocus({x:e.nativeEvent.locationX,y:e.nativeEvent.locationY});
           if (device.supportsFocus)
             camera.current
@@ -166,6 +179,7 @@ function Live({ busy, device, camera, auto, capture, torch, ready, active, recov
           ref={camera}
           style={{ flex: 1 }}
           device={device}
+          format={format}
           zoom={zoomControl.zoom}
           isActive={active}
           photo
@@ -189,12 +203,12 @@ function Live({ busy, device, camera, auto, capture, torch, ready, active, recov
         {busy ? "Taking photo…" : result?.warning ||
           (auto
             ? "Hold steady for automatic capture"
-            : "Tap to focus · Take Photo when ready")}
+            : "Take Photo when ready · Tap to refocus")}
       </Text>
     </>
   );
 }
-function Editor({ image, q, change }) {
+function Editor({ image, q, change, disabled=false }) {
   const [box, size] = useState({ width: 1, height: 1 });
   const drag = useRef();
   // Fit the complete captured frame inside the measured editor, including
@@ -209,7 +223,7 @@ function Editor({ image, q, change }) {
     >
       <View
         style={{ width:w,height:h,flexShrink:0 }}
-        onStartShouldSetResponder={() => true}
+        onStartShouldSetResponder={() => !disabled}
         onResponderGrant={(e) => {
           const { locationX: x, locationY: y, pageX, pageY } = e.nativeEvent;
           let best = Infinity;
@@ -234,10 +248,10 @@ function Editor({ image, q, change }) {
               }
             });
         }}
-        onMoveShouldSetResponder={()=>true}
+        onMoveShouldSetResponder={()=>!disabled}
         onResponderMove={(e) => {
           const d = drag.current;
-          if (d) {
+          if (d && !disabled) {
             const next = movePhotoOutline(
               d.q,
               d.i,
@@ -289,11 +303,12 @@ export default function CoverCamera({
   const [flash, setFlash] = useState("off");
   const [preview, review] = useState(null);
   const [viewOriginal, setViewOriginal] = useState(false);
+  const [findingEdges,setFindingEdges]=useState(false);
   const [editingCrop, editCrop] = useState(detectEdges || startInCrop);
   const [freeform,setFreeform]=useState(false),[polygon,setPolygon]=useState(guide);
   // Release only generated editor files. Never delete the caller's source.
-  useEffect(()=>()=>{if(image?.uri && image.uri!==original.current) removeTemp(image.uri)},[image]);
-  useEffect(()=>()=>{if(preview?.uri && preview.uri!==image?.uri && preview.uri!==original.current) removeTemp(preview.uri)},[preview,image]);
+  useEffect(()=>()=>{if(image?.uri && image.uri!==original.current) removeTemp(image.uri)},[image?.uri]);
+  useEffect(()=>()=>{if(preview?.uri && preview.uri!==image?.uri && preview.uri!==original.current) removeTemp(preview.uri)},[preview?.uri,image?.uri]);
   const device = useCameraDevice("back"),
     { hasPermission, requestPermission } = useCameraPermission();
   const zoomControl=useCameraZoom(device);
@@ -326,7 +341,7 @@ export default function CoverCamera({
       if (mounted.current) wait(false);
     }
   }
-  async function open(uri, turn = 0, outline) {
+  async function open(uri, turn = 0, outline, captured=false) {
     let next;
     if(Platform.OS==="ios"&&/^https:\/\//i.test(uri)){
       const controller=new AbortController();
@@ -354,11 +369,15 @@ export default function CoverCamera({
         clearPrepared();
         throw Error("This online cover could not be opened. Try again, or choose a photo.");
       }finally{if(opening.current===controller)opening.current=null;}
-    }else next=await load(uri,turn,detectEdges);
+    }else next=await load(uri,turn,detectEdges,captured&&Platform.OS==="android"&&detectEdges?preparedImage=>{
+      if(!mounted.current){removeTemp(preparedImage.uri);return;}
+      original.current=uri;freeze(null);setFindingEdges(true);change(fullPhotoFrame());set(preparedImage);
+    }:undefined);
     if (!mounted.current) {if(next.uri!==uri) removeTemp(next.uri);return;}
     original.current = uri;
     freeze(null);
     setViewOriginal(false);
+    setFindingEdges(false);
     change(outline || next.points);
     set(next);
     light(false);
@@ -376,7 +395,7 @@ export default function CoverCamera({
       ready(false);
       freeze(uri);
       await new Promise(resolve=>setTimeout(resolve,32));
-      if(mounted.current) await open(uri);
+      if(mounted.current) await open(uri,0,undefined,true);
     });
   }, [started, device, torch, flash]);
   const button = (label, action, disabled = false) => (
@@ -413,7 +432,7 @@ export default function CoverCamera({
     run(async () => {
       await new Promise((r) => setTimeout(r, 40));
       if (!mounted.current) return;
-      const result=freeform?await freeformCrop(image,points):await crop(image,points,shadow);
+      const result=freeform?await freeformCrop(image,points):await crop(image,points,shadow,detectEdges?3:0);
       if (mounted.current) review(result);
       else if(result.uri!==image.uri) removeTemp(result.uri);
     });
@@ -456,8 +475,8 @@ export default function CoverCamera({
         <>
           {detectEdges&&<View style={row}>{Platform.OS==="ios"&&original.current&&button("View Original",()=>setViewOriginal(true))}{button(freeform?"Switch to Standard Crop":"Freeform Crop (Angled / Irregular)",()=>{if(!freeform)setPolygon(q.map(p=>({...p})));setFreeform(!freeform)})}</View>}
           {freeform?<><FreeformEditor image={image} points={polygon} change={setPolygon} accent={accent} disabled={busy}/><View style={row}>{button("Rotate 90°",rotateSource)}{button("Reset Outline",()=>setPolygon(fullPhotoFrame()))}{button("Preview Cutout",()=>apply(polygon))}</View></>:<>
-          {text(image.detected ? "Edges found · Drag a corner or side to adjust" : detectEdges ? "Drag the corners or sides to frame the book" : "Drag the corners or sides to crop manually")}
-          <Editor image={image} q={q} change={change} />
+          {text(findingEdges?"Finding cover edges…":image.detected ? "Edges found · Drag a corner or side to adjust" : detectEdges ? "Drag the corners or sides to frame the book" : "Drag the corners or sides to crop manually")}
+          <Editor image={image} q={q} change={change} disabled={busy||findingEdges} />
           <View style={row}>
             {button("Rotate 90°",rotateSource)}
             {detectEdges&&button("Auto Detect",()=>run(async()=>{const result=await redetectCover(image);if(mounted.current){change(result.points);if(!result.detected)Alert.alert("No reliable outline found","Adjust the full-photo frame manually.");}}))}
@@ -520,6 +539,7 @@ export default function CoverCamera({
           button("Retake", () => {
             freeze(null);
             setViewOriginal(false);
+            setFindingEdges(false);
             magnify(null);
             review(null);
             set(null);

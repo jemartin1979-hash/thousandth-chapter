@@ -1,5 +1,6 @@
 import React,{useRef,useState} from 'react';
-import {View,Text,Pressable,Image} from 'react-native';
+import {View,Text,Pressable,Platform} from 'react-native';
+import PhotoPreview from './PhotoPreview';
 import Svg,{Polygon,Circle,Path} from 'react-native-svg';
 import {MAX_POINTS,insertPoint,movePoint,removePoint} from './freeform';
 export default function FreeformEditor({image,points,change,accent,disabled}){
@@ -14,9 +15,9 @@ export default function FreeformEditor({image,points,change,accent,disabled}){
     onResponderGrant={e=>{const {locationX:x,locationY:y,pageX,pageY}=e.nativeEvent;let best=32,index=-1;points.forEach((p,i)=>{const d=Math.hypot(p.x*w-x,p.y*h-y);if(d<best){index=i;best=d}});drag.current=null;if(index>=0){select(index);drag.current={index,pageX,pageY,x:points[index].x,y:points[index].y}}}}
     onResponderMove={e=>{if(disabled||!drag.current)return;const d=drag.current;change(movePoint(points,d.index,d.x+(e.nativeEvent.pageX-d.pageX)/w,d.y+(e.nativeEvent.pageY-d.pageY)/h))}}
     onResponderRelease={()=>drag.current=null} onResponderTerminate={()=>drag.current=null}>
-    <Image pointerEvents="none" source={{uri:image.uri}} resizeMode="contain" fadeDuration={0} style={{width:w,height:h}}/>
+    <PhotoPreview image={image} style={{width:w,height:h}}/>
     <Svg pointerEvents="none" width={w} height={h} style={{position:'absolute',top:0,left:0}}>
-     <Path fill="#00000080" fillRule="evenodd" d={`M0 0H${w}V${h}H0Z M`+points.map(p=>[p.x*w,p.y*h].join(' ')).join('L')+'Z'}/>
+     {Platform.OS!=="ios"&&<Path fill="#00000080" fillRule="evenodd" d={`M0 0H${w}V${h}H0Z M`+points.map(p=>[p.x*w,p.y*h].join(' ')).join('L')+'Z'}/>} 
      <Polygon points={points.map(p=>[p.x*w,p.y*h].join(',')).join(' ')} stroke="#ffd478" strokeWidth={2} fill="transparent"/>
      {points.map((p,i)=><Circle key={i} cx={p.x*w} cy={p.y*h} r={i===point?9:6} fill={i===point?'#ffd478':'white'} stroke="black"/>)}
     </Svg>

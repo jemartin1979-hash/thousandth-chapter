@@ -139,6 +139,33 @@ export async function freeformCrop(image,points) {
   if(!fits(encoded))throw Error("The cutout is too large to save.");
   return {uri:dataUrl(encoded),width:fallback.width,height:fallback.height,freeform:true};
 }
+// Rotate the already-cropped pixels, without reopening or recropping the
+// original. Preserve transparent cutout alpha and its size budget.
+// A user can retry edge detection from the full-resolution, already
+// oriented image instead of relying on the first, lower-resolution outline.
+export async function redetectCover(image) {
+ let small;
+ try{
+   const axis=image.width>image.height?"width":"height";
+   small=await manipulateAsync(image.uri,[{resize:{[axis]:Math.min(image[axis],540)}}],options);
+   const scan=decode(small);return detectCoverQuad(scan.data,scan.width,scan.height);
+ }finally{if(small?.uri!==image.uri)removeTemp(small?.uri);}
+}
+export async function rotatePreview(preview) {
+  const transparent=preview.freeform===true;
+  let input=preview.uri,staged,output;
+  try{
+    if(Platform.OS!=="web"&&/^data:image\/(?:jpeg|png);base64,/.test(input)){
+      const file=new File(Paths.cache,"ttc-rotate-"+Date.now()+"-"+Math.random().toString(36).slice(2)+(transparent?".png":".jpg"));
+      staged=file.uri;file.create();file.write(toByteArray(input.split(",")[1]));input=staged;
+    }
+    output=await manipulateAsync(input,[{rotate:90}],{base64:true,format:transparent?SaveFormat.PNG:SaveFormat.JPEG,compress:transparent?1:.97});
+    if(!output.base64)throw Error("Missing rotated photo");
+    const uri="data:image/"+(transparent?"png":"jpeg")+";base64,"+output.base64;
+    if(transparent&&uri.length>MAX_DATA_URL)throw Error("The rotated cutout is too large to save.");
+    return {uri,width:output.width,height:output.height,...(transparent?{freeform:true}:null)};
+  }finally{if(output?.uri!==input)removeTemp(output?.uri);removeTemp(staged);}
+}
 export async function saveCopy(preview) {
   if(preview.freeform){if(!/^data:image\/png;base64,/.test(preview.uri)||preview.uri.length>MAX_DATA_URL)throw Error("Invalid transparent photo");return preview.uri;}
   const axis=preview.width>preview.height?"width":"height";

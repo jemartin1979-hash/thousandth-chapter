@@ -7,7 +7,7 @@ const model={today:()=>"2026-12-17",prepareYear:()=>{}};
 const rules=load("planRules.js",{"./model":model});
 const plans=load("plans.js",{"./planRules":rules});
 const key=(uid,archive)=>uid+":"+JSON.stringify(archive||null);
-const {openLimited}=load("limitedStore.js",{"./liveServices":{},"./palette":{DEFAULT_THEME:"Lavender"},"expo-crypto":{},"./model":model,
+const {openLimited}=load("limitedStore.js",{"../port/firebaseTransport":{firebaseFetch:(...args)=>global.fetch(...args)},"./liveServices":{},"./palette":{DEFAULT_THEME:"Lavender"},"expo-crypto":{},"./model":model,
  "./upgrade":{limitedKey:key},"./owner":{},"./plans":plans,"./planRules":rules,"./transfers":{libraryCsv:()=>""}});
 const account={uid:"fixture"},base={tier:"free",mobileLibrary:"free",canChangeBooks:true,canExportFullCollectionCsv:false,limits:rules.freeMobileLimits,archive:null,savedIsbnScans:0};
 const disk=new Map([[key(account.uid,null),JSON.stringify({uid:account.uid,archive:null,state:{books:[{id:"a",title:"Cached free book"}],settings:{goals:{}},used:0,revision:1,languageSetupPending:false}})]]);

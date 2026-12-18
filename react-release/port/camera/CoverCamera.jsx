@@ -369,9 +369,9 @@ export default function CoverCamera({
         clearPrepared();
         throw Error("This online cover could not be opened. Try again, or choose a photo.");
       }finally{if(opening.current===controller)opening.current=null;}
-    }else next=await load(uri,turn,detectEdges,captured&&Platform.OS==="android"&&detectEdges?preparedImage=>{
+    }else next=await load(uri,turn,detectEdges,captured&&detectEdges?preparedImage=>{
       if(!mounted.current){removeTemp(preparedImage.uri);return;}
-      original.current=uri;freeze(null);setFindingEdges(true);change(fullPhotoFrame());set(preparedImage);
+      original.current=uri;freeze(null);setFindingEdges(true);change(fullPhotoFrame());set(Platform.OS==="ios"&&!source?{...preparedImage,displayUri:uri,displayTurn:turn}:preparedImage);
     }:undefined);
     if (!mounted.current) {if(next.uri!==uri) removeTemp(next.uri);return;}
     original.current = uri;

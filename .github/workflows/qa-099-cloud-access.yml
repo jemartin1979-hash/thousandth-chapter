@@ -8,6 +8,7 @@ permissions:
   id-token: write
 jobs:
   access:
+    if: github.event.head_commit.message != 'Phase 3 QA access check only'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -201,4 +202,28 @@ jobs:
               status=e.get('httpRequest',{}).get('status')
               if isinstance(status,int): counts['http '+str(status)]+=1
           print('QA-only log categories:',dict(counts))
+          PY
+  phase3-readonly-qa-access:
+    if: github.ref == 'refs/heads/qa-099-auth-cloud' && github.event.head_commit.message == 'Phase 3 QA access check only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter
+          workload_identity_provider: projects/117940933133/locations/global/workloadIdentityPools/ttc-qa-099/providers/github
+          service_account: ttc-qa-099-deployer@thousandth-chapter.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Test existing isolated QA identity capabilities; no writes and no records
+        run: |
+          set -eu
+          test "$(gcloud projects describe thousandth-chapter --format='value(projectNumber)')" = 117940933133
+          python3 - <<'PY'
+          import json,subprocess,urllib.request
+          p='thousandth-chapter'
+          wanted=['recaptchaenterprise.keys.create','firebaseappcheck.recaptchaEnterpriseConfig.update','firebaseappcheck.playIntegrityConfig.update','firebaseappcheck.appAttestConfig.update','firebase.clients.list','firebasehosting.sites.get','firebasehosting.releases.create','cloudfunctions.functions.get','cloudfunctions.functions.create']
+          token=subprocess.check_output(['gcloud','auth','print-access-token'],text=True).strip()
+          req=urllib.request.Request('https://cloudresourcemanager.googleapis.com/v1/projects/'+p+':testIamPermissions',data=json.dumps({'permissions':wanted}).encode(),headers={'Content-Type':'application/json','Authorization':'Bearer '+token})
+          with urllib.request.urlopen(req,timeout=20) as response: granted=set(json.load(response).get('permissions',[]))
+          print(json.dumps({k:k in granted for k in wanted},sort_keys=True))
           PY

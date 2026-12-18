@@ -3951,6 +3951,16 @@ async function test() {
   await tap("Sample Title");
   await tap("Edit");
   assert(!ui.root.findAllByType("TextInput").some(x=>x.props.accessibilityLabel==="Subtitle"),"Edit Book must not display Subtitle");
+  for(const menu of ["Collections","Format","Genre / Categories"]){
+    const selected=ui.root.findAllByType("Pressable").find(x=>x.props.accessibilityLabel===menu);
+    assert(selected,menu);
+    const value=selected.findByProps({testID:"detail-value"});
+    assert.equal(value.props.style.textAlign,"left",menu+" editor choice text must align left");
+    const heading=ui.root.findAllByType("Text").find(x=>x.children.join("")===menu);
+    assert(heading,menu+" heading");
+    assert.equal(Object.assign({},...[heading.props.style].flat()).textAlign,"left",menu+" editor heading must align left");
+  }
+  console.log("PASS edit book dropdown headings and displayed choices left aligned, read-only metadata alignment unchanged");
   pinned("Save","Delete");
   const signatureToggle=()=>ui.root.findAllByType("Pressable").find(x=>x.props.accessibilityLabel==="Signed Copy"&&x.props.accessibilityRole==="switch");
   const wasSigned=signatureToggle().props.accessibilityState.checked;

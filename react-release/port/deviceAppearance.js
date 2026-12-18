@@ -19,7 +19,7 @@ async function readDeviceTheme(files){return validTheme(await read(files,themeKe
 async function attachAppearance(repo,{files,uid,prior,changed=()=>{}}){
  if(!/^[a-zA-Z0-9_-]+$/.test(uid))throw Error("Invalid appearance account.");
  const layoutKey="ttc-device-layout-v1-"+uid;
- let rawTheme=await read(files,themeKey),layout=await read(files,layoutKey);
+ let [rawTheme,layout]=await Promise.all([read(files,themeKey),read(files,layoutKey)]);
  let theme=validTheme(rawTheme||prior);
  const limited=!!repo.mode;
  if(!rawTheme){await files.write(themeKey,JSON.stringify(theme))}

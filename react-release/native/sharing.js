@@ -1,12 +1,43 @@
 import {firebaseFetch} from "../port/firebaseTransport";
 import {pageReads} from "../port/readCache";
-const LEASE=90000, PAYLOAD_TTL=30*60*1000;
+import {scheduledSharedVersion,SIX_HOURS} from "../port/activityPolicy";
+const LEASE=90000, PAYLOAD_TTL=30*60*1000, VERSIONED_PREVIEW_TTL=7*24*60*60*1000;
+const refreshSchedules=new WeakMap(),knownGrants=new WeakMap();
+const scheduled=r=>r.action==="homeRow"&&r.preview===true&&["wishlist","tbr","finished","reading"].includes(r.kind);
+function scheduleFor(account){
+ let record=refreshSchedules.get(account);
+ if(!record||record.uid!==account.uid){record={uid:account.uid,rows:new Map()};refreshSchedules.set(account,record)}
+ return record.rows;
+}
+function selectVersion(account,request,key,latest){
+ if(!latest||!scheduled(request))return latest;
+ const previous=scheduleFor(account).get(JSON.stringify(key));
+ const cached=!!previous&&!!pageReads.peek(account,"sharedPayload",[key,previous.version]);
+ return scheduledSharedVersion({previous,latest,cached,now:Date.now()});
+}
+function noteVersion(account,request,key,version){
+ if(!version||!scheduled(request))return;
+ const rows=scheduleFor(account),k=JSON.stringify(key),previous=rows.get(k),now=Date.now();
+ if(!previous||JSON.stringify(previous.version)!==JSON.stringify(version)||now<previous.checkedAt||now-previous.checkedAt>=SIX_HOURS){
+  rows.delete(k);rows.set(k,{version,checkedAt:now});
+  while(rows.size>160)rows.delete(rows.keys().next().value);
+ }
+}
 const scopeFor={recent:"recent",finished:"readHistory",reading:"readingStatus",tbr:"tbr",wishlist:"wishlist"};
 const readKey=r=>[r.action,r.id||"",r.kind||"",r.cursor||null,r.direction||"",r.after||"",r.preview===true,r.sharedSync===1];
 // Version validation is performed by the authenticated server before any
 // previously cached protected data is returned. No shared content is written
 // to disk. Older servers without a versioned grant use a bounded lease only.
+function purgeRemovedGrants(account,result){
+ const next=new Map((result?.connections||[]).filter(c=>c.direction==="incoming"&&c.status==="accepted").map(c=>[c.id,JSON.stringify([c.sync?.grant||null,c.collections,c.role,c.borrowingAllowed])]));
+ const prior=knownGrants.get(account);
+ if(prior&&[...prior].some(([id,fingerprint])=>next.get(id)!==fingerprint)){
+  pageReads.invalidate(account,"sharedPayload");refreshSchedules.delete(account);
+ }
+ knownGrants.set(account,next);
+}
 export function invalidateConnections(account){
+ refreshSchedules.delete(account);knownGrants.delete(account);
  for(const group of ["connections","sharedGrants","sharedPayload","loans"])pageReads.invalidate(account,group);
 }
 export function connectionLease(account,shared=false){
@@ -20,7 +51,8 @@ export function peekSharedShelf(account,request){
  if(!grant||!grant.collections?.includes(scopeFor[request.kind]))return null;
  const sync=cached.value.sharedSync===1&&grant.sync;
  const version=sync&&typeof sync.grant==="string"&&typeof sync.head==="string"?[sync.grant,sync.head]:null;
- const payload=pageReads.peek(account,"sharedPayload",[readKey(request),version])?.value;
+ const key=readKey(request),selected=selectVersion(account,request,key,version);
+ const payload=pageReads.peek(account,"sharedPayload",[key,selected])?.value;
  return payload?{payload,grant}:null;
 }
 export async function readConnection(account,request,signal,{fresh=false}={}){
@@ -34,13 +66,19 @@ export async function readConnection(account,request,signal,{fresh=false}={}){
  if(action==="list"){
   const group=request.sharedSync===1?"sharedGrants":"connections";
   if(fresh&&request.sharedSync!==1)pageReads.invalidate(account,"sharedGrants");
-  try{return await pageReads.read(account,group,key,load,{signal,ttl:LEASE,fresh})}
-  catch(e){if(!signal?.aborted&&request.sharedSync===1)pageReads.invalidate(account,"sharedPayload");throw e}
+  try{
+   const result=await pageReads.read(account,group,key,load,{signal,ttl:LEASE,fresh});
+   if(request.sharedSync===1)purgeRemovedGrants(account,result);
+   return result;
+  }catch(e){if(!signal?.aborted&&request.sharedSync===1){pageReads.invalidate(account,"sharedPayload");refreshSchedules.delete(account);knownGrants.delete(account)}throw e}
  }
  if(action==="loanList"||action==="loanGet")return pageReads.read(account,"loans",key,load,{signal,ttl:LEASE,fresh});
  // A fresh action recheck always reaches the server; it must never be
  // satisfied by the navigation cache (borrow, contribute, copy, matching).
- if(fresh)return load(signal);
+ if(fresh){
+  if(scheduled(request)){scheduleFor(account).delete(JSON.stringify(key));pageReads.invalidate(account,"sharedPayload");}
+  return load(signal);
+ }
  // Use the current cached grant after the awaited permission check. If a
  // simultaneous mutation removed the grant, do not reuse the earlier result.
  await readConnection(account,{action:"list",sharedSync:1},signal);
@@ -54,12 +92,16 @@ export async function readConnection(account,request,signal,{fresh=false}={}){
  const version=sync&&typeof sync.grant==="string"&&typeof sync.head==="string"?[sync.grant,sync.head]:null;
  const until=initial.until;
  if(until<=Date.now())throw Error("Refresh to confirm sharing permissions.");
- const payload=await pageReads.read(account,"sharedPayload",[key,version],load,{signal,ttl:version?PAYLOAD_TTL:LEASE,...(!version?{until}:{})});
+ const selected=selectVersion(account,request,key,version);
+ // Only a currently authorized grant can unlock these in-memory previews.
+ // Recent additions and full inventory/loan actions retain immediate freshness.
+ const payload=await pageReads.read(account,"sharedPayload",[key,selected],load,{signal,ttl:version?(scheduled(request)?VERSIONED_PREVIEW_TTL:PAYLOAD_TTL):LEASE,...(!version?{until}:{})});
  // Reconfirm the same lease and grant/version locally after any asynchronous
  // payload work. No extra network query: unchanged versioned payloads stay reusable.
  const current=grantSnapshot();
  const currentGrant=current?.value?.connections?.find(c=>c.id===request.id&&c.direction==="incoming"&&c.status==="accepted");
  if(Date.now()>=until||!currentGrant||current.until!==until||JSON.stringify(currentGrant.collections)!==JSON.stringify(grant.collections)||JSON.stringify(currentGrant.sync||null)!==JSON.stringify(grant.sync||null))throw Error("Refresh to confirm sharing permissions.");
+ noteVersion(account,request,key,selected);
  return payload;
 }
 async function fetchConnection(account, request, signal) {
@@ -374,3 +416,4 @@ export function recordLoan(
     };
   }
 }
+

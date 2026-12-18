@@ -1,3 +1,4 @@
+import {subscribeInteraction} from "../port/activityPolicy";
 import { SharedActions } from "./SharedActions";
 import React, { useState, useEffect, useMemo } from "react";
 import { AppState, View } from "react-native";
@@ -334,14 +335,15 @@ export function useSharedRows(data, account) {
   useEffect(() => {
     const config=JSON.parse(configKey);
     if (!config.length || !account?.uid) {set({});expire([]);return;}
-    let generation=0,controller,timeout,active=false;
+    let generation=0,controller,timeout,active=false,loading=false,leaseUntil=0,retryAfter=0;
     function stop(hide=true) {
-      generation++;controller?.abort();clearTimeout(timeout);
+      generation++;controller?.abort();clearTimeout(timeout);loading=false;leaseUntil=0;
       if(hide)set({});
     }
     async function refresh(){
       stop(false);
       if(!active)return;
+      loading=true;
       set(warmRows());
       const seq=generation;
       controller=new AbortController();
@@ -351,9 +353,14 @@ export function useSharedRows(data, account) {
         if(seq!==generation)return;
         const allowed=approvedRows(config,previewRows(connections,data));
         const until=connectionLease(account,true);
-        // A lease can expire while a large first download is in progress.
-        // Never keep painting expired data; renew only while Home is visible.
-        timeout=setTimeout(()=>{if(active&&seq===generation)refresh()},Math.max(0,until-Date.now()));
+        // Expire locally without performing any network work. A new grant is
+        // requested only when the user interacts, resumes, or requests refresh.
+        leaseUntil=until;
+        timeout=setTimeout(()=>{
+          if(active&&seq===generation){
+            stop();expire(config.map(x=>x.source+":"+x.kind));
+          }
+        },Math.max(0,until-Date.now()));
         const next={};
         await Promise.all(allowed.map(async({source,kind,connection})=>{
           const result=await readConnection(account,{action:"homeRow",id:source,kind,preview:true},signal).catch(()=>null);
@@ -364,18 +371,21 @@ export function useSharedRows(data, account) {
         if(seq!==generation)return;
         set(next);expire([]);
       }catch{
-        if(seq===generation){expire(config.map(x=>x.source+":"+x.kind));set({});}
-      }
+        if(seq===generation){retryAfter=Date.now()+60000;expire(config.map(x=>x.source+":"+x.kind));set({});}
+      }finally{if(seq===generation)loading=false}
     }
     function change(v){
       const next=v==="active";
       if(active===next)return;
       active=next;
-      if(active){expire([]);refresh()}else{stop();expire([])}
+      if(active){retryAfter=0;expire([]);refresh()}else{stop();expire([])}
     }
+    const offInteraction=subscribeInteraction(account,()=>{
+      if(active&&!loading&&Date.now()>=leaseUntil&&Date.now()>=retryAfter)refresh();
+    });
     const sub=AppState.addEventListener("change",change);
     change(AppState.currentState);
-    return()=>{active=false;generation++;controller?.abort();clearTimeout(timeout);sub.remove()};
+    return()=>{active=false;generation++;controller?.abort();clearTimeout(timeout);offInteraction();sub.remove()};
   }, [configKey, account, accessKey, attempt]);
   return {items,expired,refresh:()=>{invalidateConnections(account);retry(n=>n+1)}};
 }
@@ -463,3 +473,4 @@ export function SharedShelf() {
     </Body>
   );
 }
+

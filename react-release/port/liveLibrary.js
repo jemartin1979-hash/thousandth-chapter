@@ -148,6 +148,7 @@ async function commitError(response){
   "Cloud save could not be completed. Your changes have not been confirmed. Reference: TTC-SAVE-003.";
  const error=Error(message);
  error.rejected=[400,401,403,404,409,412,413].includes(response.status);
+ error.accessDenied=[401,403].includes(response.status)||["PERMISSION_DENIED","UNAUTHENTICATED"].includes(code);
  error.conflict=error.rejected&&conflict;
  error.ambiguous=ambiguous;
  error.code=code;
@@ -308,11 +309,17 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
    prepare(next);if(change(next)?.then)throw Error("Library edits must be synchronous.");
    let final=clone(next);let writes=planWrites(uid,before,final,docs,makeRevision);const newLocal=localFields(final);
    if(!writes.length){await persist(newLocal,null);guard();local=newLocal;state=final;revision++;return snapshot()}
-   await checkAccess();guard();await checkBookChanges(before,final);guard();
+   await checkAccess("own-write");guard();await checkBookChanges(before,final);guard();
    let receipt={writes,local:newLocal,at:Date.now()};
    await persist(local,receipt);pending=receipt;guard();
    const unknown=()=>Error("Cloud save could not be confirmed. Your pending changes are retained. Reopen the library to review them.");
-   const reject=async e=>{await persist(local,null);pending=null;throw e};
+   const reject=async e=>{
+    await persist(local,null);pending=null;
+    // A definite denial invalidates the client's authorization decision. Never
+    // retry the rejected operation; keep the original error and editor draft.
+    if(e.accessDenied)try{guard();await checkAccess("denied")}catch{}
+    throw e;
+   };
    try{const result=await commit(user,writes,guard);guard();applyReceipt(docs,writes,result)}
    catch(e){
     if(!e.rejected)throw unknown();
@@ -381,3 +388,4 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
  return {snapshot,edit,readingSession,refreshCloud,resolvePending,pendingSave,close,...(cacheOnly?{syncStartup}:null)};
 }
 module.exports={openLiveLibrary,planWrites,receiptState,applyReceipt,rootFor,commitFirestore,readAffectedDocuments,rebaseMaskedWrites};
+

@@ -9,7 +9,7 @@ const {createReadCache}=require("./readCache");
   const req=JSON.parse(opts.body).data;calls.push(req);
   if(delayPayload&&req.action==="homeRow")await new Promise(resolve=>{releasePayload=resolve});
   return {ok:true,json:async()=>({result:req.action==="list"?{
-   ...(versioned&&req.sharedSync?{sharedSync:1}:{}),connections:revoked?[]:[{id,direction:"incoming",status:"accepted",collections:["recent","owned"],sync:{head,grant}}]
+   ...(versioned&&req.sharedSync?{sharedSync:1}:{}),connections:revoked?[]:[{id,direction:"incoming",status:"accepted",collections:["recent","owned","wishlist","tbr","readHistory","readingStatus"],sync:{head,grant}}]
   }:req.action==="loanList"?{loans:[]}:{books:[{title:"Book "+head}],collections:["owned"]}})};
  };
  class Clock extends Date{static now(){return time}}
@@ -17,6 +17,7 @@ const {createReadCache}=require("./readCache");
  const src=new vm.SourceTextModule(fs.readFileSync("native/sharing.js","utf8"),{context});
  const mocks={
   "../port/readCache":{pageReads:cache},
+  "../port/activityPolicy":require("./activityPolicy"),
   "../port/firebaseTransport":{firebaseFetch:(...args)=>context.fetch(...args)},
   "./rules":{loanActions:()=>[],loanClosed:()=>false},
   "./connectionOptions":{shareChoices:[]},
@@ -63,6 +64,30 @@ const {createReadCache}=require("./readCache");
  const waiting=read(account,row);while(!releasePayload)await new Promise(r=>setImmediate(r));
  cache.invalidate(account,"sharedGrants");releasePayload();await assert.rejects(waiting,/sharing permissions/);
  assert.equal(peek(account,row),null);delayPayload=false;
+ // Six-hour preview scheduling is separate from LEASE. Content changes are
+ // deferred, but a permission change, expired lease, or sign-out is not.
+ versioned=true;revoked=false;grant="schedule-grant";head="10";invalidate(account);
+ const wish={...row,kind:"wishlist"},base=by("homeRow"),startAt=time;
+ assert.equal((await read(account,wish)).books[0].title,"Book 10");
+ head="11";time+=90000;
+ assert.equal(peek(account,wish),null);
+ assert.equal((await read(account,wish)).books[0].title,"Book 10");
+ assert.equal(by("homeRow"),base+1);
+ time=startAt+6*60*60*1000;
+ assert.equal((await read(account,wish)).books[0].title,"Book 11");
+ assert.equal(by("homeRow"),base+2);
+ time+=6*60*60*1000;
+ assert.equal((await read(account,wish)).books[0].title,"Book 11");
+ assert.equal(by("homeRow"),base+2,"unchanged version does not re-query books");
+ head="12";time+=90000;grant="scope-changed";
+ assert.equal((await read(account,wish)).books[0].title,"Book 12");
+ time+=90000;revoked=true;await assert.rejects(read(account,wish),/Access unavailable/);
+ assert.equal(peek(account,wish),null);
+ revoked=false;grant="restored2";time+=90000;await read(account,wish);
+ cache.invalidate(account);head="13";time+=90000;
+ assert.equal((await read(account,wish)).books[0].title,"Book 13","account cache invalidation cannot resurrect old payload");
+ assert.equal((await read(another,wish)).books[0].title,"Book 13");
+ console.log("PASS six-hour wishlist preview content reuse, unchanged marker, permission lease expiration, grant change, revocation, account isolation");
  // Multi-book removal probes must be batched without skipping active loan checks.
  const loanSource=new vm.SourceTextModule(fs.readFileSync("native/loanDelivery.js","utf8"),{context});
  const loanMocks={"./sharing":{loanDraft:()=>({})},"../port/core":{media:b=>b.format==="Paperback"?"physical":"other"},"./contributorRules":{changesFor:()=>({})}};
@@ -109,3 +134,4 @@ const {createReadCache}=require("./readCache");
  console.log("PASS multi-copy removal: 20 probes coalesced into one, active/invalid/denied status blocks removal, explicit legacy fallback");
  console.log("PASS Home/slider-picker grant reuse, 20 repeated shared navigations reuse one request, unchanged renewal bypasses book query, change/revoke/restored grant/second account/fresh action/legacy fallback/loan cache.");
 })().catch(e=>{console.error(e);process.exitCode=1});
+

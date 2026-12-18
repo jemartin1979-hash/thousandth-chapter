@@ -37,6 +37,10 @@ export function watchApproval(auth,account,receive,failed){
  const {getFirestore,doc,onSnapshot}=require("firebase/firestore");
  return onSnapshot(doc(getFirestore(auth.app),"approvedUsers",account.uid),{includeMetadataChanges:true},snapshot=>{
   const approved=approvalSnapshot(snapshot);
-  if(approved!==null)receive(approved);
+  if(approved!==null){
+   const raw=snapshot.data()?.accessRevisionV1;
+   receive(approved,typeof raw==="string"&&/^[a-f0-9]{64}$/.test(raw)?raw:null);
+  }else receive(null,null);
  },failed);
 }
+

@@ -42,6 +42,7 @@ import {betaCandidate} from "./releaseChannel";
 import {liveServices} from "./liveServices";
 import {liveFiles} from "./liveStorage";
 import {openLiveLibrary} from "../port/liveLibrary";
+import {verifiedPersonalWrite,activityRecheck,publishInteraction} from "../port/activityPolicy";
 import {readPreviewLease,writePreviewLease,clearPreviewLease,isTransientStartup} from "../port/startupCache";
 import { Providers } from "./Identity";
 import { Match } from "./Match";
@@ -271,7 +272,7 @@ const freeScreens = {
   Manage: FreeManage,
   "My Goals": FreeGoals,
 };
-export function Reader({ repo, account, plan, font, logout, recheck, feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery, startupPending=false, startupSnapshot }) {
+export function Reader({ repo, account, plan, font, logout, recheck, feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery, startupPending=false, startupSnapshot, onActivity }) {
   const limited = !!repo.mode,
     readOnly = repo.mode === "annual-read-only";
   const root = readOnly ? "Library" : "Home";
@@ -293,14 +294,15 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
         ? "language"
         : null
       : setupStage(data.settings);
+  const reportInteraction=useRef(null);
   useEffect(()=>{
     if(!betaCandidate||stage||startupPending||!account)return;
     let alive=true;
     const active=()=>alive&&(AppState.currentState==="active"||(Platform.OS==="web"&&AppState.currentState!== "background"));
     const record=()=>{if(active())void reportActivity(account,liveFiles,active)};
     record();const sub=AppState.addEventListener("change",state=>{if(state==="active")record()});
-    const timer=setInterval(record,3600000);
-    return()=>{alive=false;sub.remove();clearInterval(timer)};
+    reportInteraction.current=record;
+    return()=>{alive=false;reportInteraction.current=null;sub.remove()};
   },[account,stage,startupPending]);
   // Retain one short-lived inventory across Save & Next, scoped to this reader.
   const grantsKey = JSON.stringify(data.connectionDrafts || {});
@@ -598,7 +600,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
         addFromLog: (text) => transition([{ name: "Add Book", text }]),
       }}
     >
-      <SafeAreaView style={{ ...fill, backgroundColor: t.green }}>
+      <SafeAreaView style={{ ...fill, backgroundColor: t.green }} onStartShouldSetResponderCapture={()=>{reportInteraction.current?.();onActivity?.();publishInteraction(account);return false}}>
         <StatusBar barStyle="light-content" />
         <Banner />
         {!!pendingCloudSave&&<View style={{...row,padding:6,backgroundColor:t.card}}>
@@ -740,6 +742,12 @@ function MainApp() {
     const off = onAuthStateChanged(auth, async (account) => {
       clear();
       const epoch = generation;
+      let signalReady=false,observedSignal=null,handledSignal,handleSignal=null,foregroundActivity=null;
+      const mismatch=plan=>signalReady&&plan?.accessSignalV1===1&&plan.accessRevisionV1!==observedSignal;
+      const promptSignalCheck=(plan,run)=>{
+        if(!mismatch(plan)||handledSignal===observedSignal)return;
+        if(run()!==false)handledSignal=observedSignal;
+      };
       const startMaintenanceWatch=()=>{
         if(epoch!==generation||!betaCandidate||!account||isBetaOwner(account)||maintenanceOff||!auth.app)return;
         try{maintenanceOff=watchMaintenance(auth,status=>{
@@ -759,12 +767,16 @@ function MainApp() {
       };
       const startApprovalWatch=()=>{
         if(epoch!==generation||!betaCandidate||!account||approvalOff||!auth.app)return;
-        try{approvalOff=watchApproval(auth,account,approved=>{
-          if(!approved)revoke();
-        },()=>{approvalOff=null;});}catch{}
+        try{approvalOff=watchApproval(auth,account,(approved,revision)=>{
+          if(epoch!==generation||auth.currentUser!==account)return;
+          if(approved===null){signalReady=false;return;}
+          if(!approved){revoke();return;}
+          if(observedSignal!==revision)handledSignal=undefined;
+          signalReady=true;observedSignal=revision;handleSignal?.();
+        },()=>{approvalOff=null;signalReady=false;});}catch{}
       };
       const startWatches=()=>{startMaintenanceWatch();startApprovalWatch();};
-      const stopWatches=()=>{maintenanceOff?.();maintenanceOff=null;approvalOff?.();approvalOff=null;};
+      const stopWatches=()=>{maintenanceOff?.();maintenanceOff=null;approvalOff?.();approvalOff=null;signalReady=false;};
       if (!account) {
         setVerificationNotice("");
         set({});
@@ -811,7 +823,8 @@ function MainApp() {
             };
             const checkAccess=async purpose=>{
               guard();if(purpose==="startup"&&verified)return;
-              if(verified&&purpose!=="refresh"&&Date.now()-lastAccessCheck>=0&&Date.now()-lastAccessCheck<90000)return;
+              if(verifiedPersonalWrite({verified,plan:activePlan,mode:mobileMode(activePlan),emailVerified:account.emailVerified,purpose})){count("account.personalPreflightSkipped");return;}
+              if(verified&&purpose!=="refresh"&&purpose!=="denied"&&Date.now()-lastAccessCheck>=0&&Date.now()-lastAccessCheck<90000)return;
               try{await validate();}catch(e){if(current()&&!isTransientStartup(e))lock(e);throw e;}
             };
             try{
@@ -822,11 +835,11 @@ function MainApp() {
               guard();if(cachedMode==="premium"?setupStage(repo.snapshot().settings):repo.snapshot().languageSetupPending)throw Error("Initial setup requires a verified connection.");
             }catch(e){repo?.close();repo=null;controller.abort();pendingImport=null;if(epoch!==generation||auth.currentUser!==account)return;set({loading:true});}
             if(repo){
-              opened=repo;set({account,repo,plan:lease.plan,startupPending:true});
+              opened=repo;set({account,repo,plan:lease.plan,startupPending:true,onActivity:()=>refreshInBackground()});
               // No progress state or loading overlay on a valid cached startup.
               // Keep the same Reader and repository when current cloud data arrives.
-              const refreshInBackground=()=>{
-                if(checking||!current()||synced&&Date.now()-lastAccessCheck<90000||Date.now()<nextStartupRetry)return checking;
+              const refreshInBackground=(force=false)=>{
+                if(checking||!current()||!activityRecheck({active:AppState.currentState==="active"||Platform.OS==="web",synced,plan:activePlan,lastChecked:lastAccessCheck,signalReady,signalMismatch:force||mismatch(activePlan)&&Date.now()-lastAccessCheck>=60000})||Date.now()<nextStartupRetry)return checking;
                 checking=(async()=>{
                   try{
                     const plan=await validate();guard();
@@ -840,7 +853,7 @@ function MainApp() {
                       const record=archive?legacy.priorArchive:legacy.free;
                       if(cachedMode==="premium"&&plan.canUseWeb===true&&record?.books?.length&&(!archive||archive.plan==="monthly"&&record.localChanges?.length))repo.freeSource=async()=>{guard();return {archive,record,token:"legacy:"+account.uid+":"+JSON.stringify(archive)+":"+record.revision}};
                       const snapshot=await repo.syncStartup(plan);guard();synced=true;
-                      set({account,repo,plan,...services,startupPending:false,startupSnapshot:snapshot});
+                      set({account,repo,plan,...services,startupPending:false,startupSnapshot:snapshot,onActivity:refreshInBackground});
                     }else set(previous=>previous.repo===repo?{...previous,plan}:previous);
                     await writePreviewLease(liveFiles,account,plan).catch(()=>{});
                     nextStartupRetry=0;retryDelay=60000;
@@ -850,10 +863,14 @@ function MainApp() {
                     // personal preview. Authorization and unexpected errors lock.
                     if(!isTransientStartup(e))lock(e);
                     else{nextStartupRetry=Date.now()+retryDelay;retryDelay=Math.min(retryDelay*2,900000);}
-                  }finally{checking=null}
+                  }finally{checking=null;handleSignal?.()}
                 })();
                 return checking;
               };
+              handleSignal=()=>promptSignalCheck(activePlan,()=>{
+                if(checking||!synced||Date.now()<nextStartupRetry)return false;
+                return !!refreshInBackground(true);
+              });
               if(AppState.currentState==="active"||Platform.OS==="web")startWatches();
               appStateOff=AppState.addEventListener("change",state=>{
                 if(state==="active"){startWatches();if(!synced)nextStartupRetry=0;refreshInBackground();}
@@ -862,8 +879,7 @@ function MainApp() {
               timer=setInterval(()=>{
                 if(!current())return;
                 if(mobileMode(activePlan)!==cachedMode||(!synced&&Date.now()>=lease.until)){lock(Error("Local preview expired."));return;}
-                // Only foreground access revalidation, not per-page polling.
-                if(AppState.currentState==="active"&&(synced?Date.now()-lastAccessCheck>=900000:Date.now()>=nextStartupRetry))refreshInBackground();
+                // Local expiry only; no timer-triggered requests. Retry on interaction or activation.
               },15000);
               refreshInBackground();
               return;
@@ -882,7 +898,7 @@ function MainApp() {
         if(epoch===generation&&betaCandidate){
           if(AppState.currentState==="active"||Platform.OS==="web")startWatches();
           appStateOff=AppState.addEventListener("change",state=>{
-            if(state==="active")startWatches();
+            if(state==="active"){startWatches();foregroundActivity?.();}
             else stopWatches();
           });
         }
@@ -900,10 +916,24 @@ function MainApp() {
         }
         const checkAccess=async(purpose)=>{
           migrationGuard();
-          if(purpose!=="refresh"&&entitled(activePlan)&&Date.now()>=lastAccessCheck&&Date.now()-lastAccessCheck<90000){count("account.saveLeaseHits");return;}
-          const next=activePlan.sessionVerified===1?await revalidateStartupAccess(account,purpose==="refresh"):await access(account,true,purpose==="refresh");
-          if(epoch!==generation||auth.currentUser!==account||!entitled(next))throw Error("Premium access ended. Reopen your library.");
-          activePlan=next;lastAccessCheck=Date.now();if(purpose==="refresh")bookGrant=next.bookSync||null;
+          if(verifiedPersonalWrite({verified:activePlan.sessionVerified===1,plan:activePlan,mode:mobileMode(activePlan),emailVerified:account.emailVerified,purpose})){count("account.personalPreflightSkipped");return;}
+          if(purpose!=="refresh"&&purpose!=="denied"&&entitled(activePlan)&&Date.now()>=lastAccessCheck&&Date.now()-lastAccessCheck<90000){count("account.saveLeaseHits");return;}
+          try{
+            const next=activePlan.sessionVerified===1?await revalidateStartupAccess(account,purpose==="refresh"):await access(account,true,purpose==="refresh");
+            migrationGuard();
+            if(!entitled(next)||Platform.OS==="web"&&!next.canUseWeb){
+              clear();pageReads.invalidate(account);void clearPreviewLease(liveFiles,account.uid).catch(()=>{});set({loading:true});retry(n=>n+1);
+              throw Error("Premium access ended. Reopen your library.");
+            }
+            activePlan=next;lastAccessCheck=Date.now();if(purpose==="refresh")bookGrant=next.bookSync||null;
+            if(betaCandidate)void writePreviewLease(liveFiles,account,next).catch(()=>{});
+          }catch(e){
+            if(epoch===generation&&auth.currentUser===account&&!isTransientStartup(e)){
+              if(["suspended","unlisted"].includes(e?.status)||["auth/user-disabled","auth/user-token-expired","auth/user-not-found","auth/invalid-user-token"].includes(e?.code))revoke();
+              else{clear();pageReads.invalidate(account);void clearPreviewLease(liveFiles,account.uid).catch(()=>{});set({account,status:e?.status||"unavailable",maintenanceMessage:e?.maintenanceMessage});}
+            }
+            throw e;
+          }
         };
         const report=(progress,canCancel=true)=>{
           if(epoch===generation&&auth.currentUser===account&&pendingImport===controller)set({loading:true,progress,cancel:canCancel?()=>controller.abort():null});
@@ -986,18 +1016,18 @@ function MainApp() {
           };
         pendingImport = null;
         opened = repo;
-        set({ account, repo, plan, ...services });
+        set({ account, repo, plan, ...services, onActivity:()=>checkOnActivity() });
         if(betaCandidate)writePreviewLease(liveFiles,account,plan).catch(()=>{});
         let checkingAccess=false,lastBackgroundAttempt=0;
-        timer = setInterval(() => {
+        const checkOnActivity=(force=false)=>{
           if(epoch!==generation||auth.currentUser!==account)return;
           if (mobileMode(activePlan) !== mode) {
             clear();void clearPreviewLease(liveFiles,account.uid).catch(()=>{});
             set({loading:true});retry(n=>n+1);return;
           }
-          if(!betaCandidate||checkingAccess||AppState.currentState!=="active"||Date.now()-Math.max(lastAccessCheck,lastBackgroundAttempt)<900000)return;
+          if(!betaCandidate||checkingAccess||!activityRecheck({active:AppState.currentState==="active"||Platform.OS==="web",synced:true,plan:activePlan,lastChecked:Math.max(lastAccessCheck,lastBackgroundAttempt),signalReady,signalMismatch:force||mismatch(activePlan)&&Date.now()-Math.max(lastAccessCheck,lastBackgroundAttempt)>=60000}))return false;
           checkingAccess=true;
-          // One bounded foreground recheck, independent of page navigation.
+          // One bounded recheck, only on a real interaction.
           lastBackgroundAttempt=Date.now();
           void revalidateStartupAccess(account,false).then(next=>{
             if(epoch!==generation||auth.currentUser!==account)return;
@@ -1011,8 +1041,14 @@ function MainApp() {
             if(["suspended","unlisted"].includes(e?.status)||["auth/user-disabled","auth/user-token-expired","auth/user-not-found","auth/invalid-user-token"].includes(e?.code)){revoke();return;}
             clear();pageReads.invalidate(account);void clearPreviewLease(liveFiles,account.uid).catch(()=>{});
             set({account,status:e?.status||"unavailable",maintenanceMessage:e?.maintenanceMessage});
-          }).finally(()=>{checkingAccess=false});
-        }, 15000);
+          }).finally(()=>{checkingAccess=false;handleSignal?.()});
+          return true;
+        };
+        foregroundActivity=checkOnActivity;
+        handleSignal=()=>promptSignalCheck(activePlan,()=>checkOnActivity(true));
+        handleSignal();
+        // No polling timer. Expiration is enforced by the local guard and the
+        // server; the next foreground action reopens in the current mode.
       } catch (e) {
         if (epoch === generation){
           if(e?.accessDenied||e?.status&&e.status!=="unavailable")clearPreviewLease(liveFiles,account.uid).catch(()=>{});
@@ -1138,3 +1174,4 @@ function ClaimPage(){
 export default function App(){
  return betaCandidate&&Platform.OS==="web"&&claimRoute(globalThis.location?.pathname)?<ClaimPage/>:<MainApp/>;
 }
+

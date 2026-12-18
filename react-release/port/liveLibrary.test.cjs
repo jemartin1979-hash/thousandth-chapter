@@ -116,6 +116,7 @@ async function open(){return openLiveLibrary({auth,allowed:uid=>uid===user.uid,f
   }
   assert(url.endsWith("documents:commit"));commitsREST++;
   if(failREST==="invalid")return error(400,"INVALID_ARGUMENT");
+  if(failREST==="denied")return error(403,"PERMISSION_DENIED");
   for(const w of writes){
    const name=w.delete||w.update.name,doc=docs.get(name),p=w.currentDocument;
    if(!(p.exists===false?!doc:doc?.updateTime===p.updateTime))return error(400,"FAILED_PRECONDITION");
@@ -150,6 +151,14 @@ async function open(){return openLiveLibrary({auth,allowed:uid=>uid===user.uid,f
   assert.equal(readsREST,2);assert.equal(commitsREST,5);
   const legacy={update:{name:prefs,fields:{homeRollingChart:{booleanValue:true}}},updateMask:{fieldPaths:["`homeRollingChart`"]},currentDocument:{updateTime:time()}};
   assert.equal(receiptState([legacy],docs),"applied");repo.close();
+  const purposes=[];
+  repo=await openLiveLibrary({auth,allowed:id=>id===user.uid,files,read,commit:commitFirestore,readAffected:readAffectedDocuments,checkAccess:async purpose=>{purposes.push(purpose)}});
+  failREST="denied";const beforeDenial=clone(data());const priorCommits=commitsREST,priorReads=readsREST;
+  await assert.rejects(repo.edit(repo.snapshot().revision,d=>{d.books[0].title="Never committed"}),e=>e.accessDenied===true&&!e.message.includes("private server"));
+  assert.deepEqual(purposes,["own-write","denied"]);assert.equal(commitsREST,priorCommits+1);assert.equal(readsREST,priorReads);
+  assert.deepEqual(data(),beforeDenial);assert.equal(repo.pendingSave(),null);
+  failREST="";repo.close();
+  console.log("PASS definitive server denial: one rejected commit, authoritative recheck, no automatic retry, no cross-account or unconfirmed mutation");
   console.log("PASS REST HTTP 400 FAILED_PRECONDITION targeted safe rebase, same-field conflict protection, canonical INVALID_ARGUMENT, no success-path extra reads and old quoted-mask compatibility");
  }finally{global.fetch=priorFetch;repo?.close()}
 
@@ -183,3 +192,4 @@ async function open(){return openLiveLibrary({auth,allowed:uid=>uid===user.uid,f
  assert.equal(userError(null),"Something went wrong. Please try again. Reference: TTC-ERR-001.");
  console.log("PASS user-facing errors allow only reviewed messages; unknown provider/native errors, URLs, private paths, identifiers and tokens replaced with safe references");
 }
+

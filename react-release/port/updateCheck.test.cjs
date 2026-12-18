@@ -25,11 +25,11 @@ const old=[
 for(const installed of old){
  const result=comparePolicy(installed,p97);
  assert.equal(result.status,"update");assert.equal(result.updateClassification,"recommended");
- assert.deepEqual(updateNotice(result),{headline:"Recommended Update",description:"We recommend installing this update soon. You can continue using your current version.",dismissLabel:"Later"});
+ assert.deepEqual(updateNotice(result),{headline:"Recommended Update",description:"We recommend installing this update soon. You can continue using your current version.",dismissLabel:"Update Later"});
  for(const classification of [undefined,"optional","unknown","required",null]){
   const fallback=comparePolicy(installed,{...p97,updateClassification:classification});
   assert.equal(fallback.status,"update");assert.equal(fallback.updateClassification,classification===undefined||classification==="optional"?"optional":null);
-  assert.deepEqual(updateNotice(fallback),{headline:"An update is available.",description:null,dismissLabel:"Later"});
+  assert.deepEqual(updateNotice(fallback),{headline:"An update is available.",description:null,dismissLabel:"Update Later"});
  }
 }
 for(const [platform,build] of [["android","125015"],["ios","97"],["web",null]]){

@@ -451,6 +451,28 @@ function softenPhotoShadows(image) {
   }
 }
 
+// Shrink in rectified-cover coordinates, rather than raw image x/y.
+// This trims all four visible edges evenly, even on tilted covers. Express
+// the requested margin in pixels of the final (up to 800px) saved image.
+function insetCoverQuad(q,width,height,pixels=3,maxDimension=800){
+  if(!validQuad(q)||!Number.isFinite(width)||!Number.isFinite(height)||width<1||height<1||!Number.isFinite(pixels)||pixels<=0)return q;
+  if(q.every((p,i)=>p.x===fullPhotoFrame()[i].x&&p.y===fullPhotoFrame()[i].y))return q;
+  const [a,b,c,d]=q;
+  const dist=(p,r)=>Math.hypot((p.x-r.x)*width,(p.y-r.y)*height);
+  const w=Math.max(dist(a,b),dist(c,d)),h=Math.max(dist(a,d),dist(b,c));
+  const scale=Math.min(1,maxDimension/Math.max(w,h));
+  // Leave small details and unusual thin shapes alone rather than erasing them.
+  if(w*scale<40||h*scale<40)return q;
+  const u=Math.min(.045,pixels/(w*scale)),v=Math.min(.045,pixels/(h*scale));
+  const dx1=b.x-c.x,dx2=d.x-c.x,dy1=b.y-c.y,dy2=d.y-c.y;
+  const dx3=a.x-b.x+c.x-d.x,dy3=a.y-b.y+c.y-d.y,det=dx1*dy2-dx2*dy1;
+  const g=Math.abs(det)>1e-10?(dx3*dy2-dx2*dy3)/det:0,k=Math.abs(det)>1e-10?(dx1*dy3-dx3*dy1)/det:0;
+  const ax=b.x-a.x+g*b.x,ay=b.y-a.y+g*b.y,bx=d.x-a.x+k*d.x,by=d.y-a.y+k*d.y;
+  const inner=[[u,v],[1-u,v],[1-u,1-v],[u,1-v]].map(([x,y])=>{
+    const z=1+g*x+k*y;return {x:(a.x+ax*x+bx*y)/z,y:(a.y+ay*x+by*y)/z};
+  });
+  return validQuad(inner)?inner:q;
+}
 function rectifyCover(source, q, reduceShadows = false, maxDimension = 800) {
   if (!validQuad(q)) throw Error("Move the corners to outline the photo.");
   const dist = (a, b) =>
@@ -549,6 +571,7 @@ module.exports = {
   fullPhotoFrame,
   validQuad,
   rectifyCover,
+  insetCoverQuad,
   rotatePhotoOutline,
   movePhotoOutline,
 };

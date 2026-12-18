@@ -6,6 +6,7 @@ and Expo module paths are retained. No data or bundle identity changes.
 """
 from pathlib import Path
 import plistlib
+import re
 import sys
 
 root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("ios/TheThousandthChapter")
@@ -19,12 +20,39 @@ old = """#if os(iOS) || os(tvOS)
       in: window,
       launchOptions: launchOptions)
 #endif"""
+# RNFirebase's monitored native build injects a strictly identified App Check
+# factory block between the old UIWindow construction and React startup.
+# Preserve the exact plugin-generated initialization in didFinishLaunching,
+# before starting React in the scene. Do not accept arbitrary startup changes.
+firebase_block = re.compile(
+    r"// @generated begin @react-native-firebase/app-check - expo prebuild \(DO NOT MODIFY\) sync-[0-9a-f]{40}\n"
+    r"RNFBAppCheckModule\.sharedInstance\(\)\n"
+    r"    FirebaseApp\.configure\(\)\n"
+    r"// @generated end @react-native-firebase/app-check\n"
+)
+blocks = list(firebase_block.finditer(source))
+if blocks:
+    assert len(blocks) == 1
+    assert source.count("RNFBAppCheckModule.sharedInstance()") == 1
+    assert source.count("FirebaseApp.configure()") == 1
+    firebase_init = blocks[0].group()
+    old = old.replace("    factory.startReactNative(", firebase_init + "    factory.startReactNative(")
+else:
+    assert "FirebaseApp.configure()" not in source and "RNFBAppCheckModule" not in source, "Unexpected Firebase startup shape."
+    firebase_init = ""
 assert source.count(old) == 1, "Expo delegate no longer has the expected pre-scene startup; inspect before releasing."
 assert source.count("  var window: UIWindow?") == 1
 source = source.replace("  var window: UIWindow?", "  var window: UIWindow?\n  var initialLaunchOptions: [UIApplication.LaunchOptionsKey: Any]?")
-source = source.replace(old, """    // A UIWindow must belong to the session's UIWindowScene. Creating it
+startup = """    // A UIWindow must belong to the session's UIWindowScene. Creating it
     // here without a scene triggers UIKit's iOS 27 startup trap.
-    initialLaunchOptions = launchOptions""")
+    initialLaunchOptions = launchOptions"""
+if firebase_init:
+    startup = "#if os(iOS) || os(tvOS)\n" + firebase_init + "#endif\n" + startup
+source = source.replace(old, startup)
+if firebase_init:
+    assert source.count(firebase_init) == 1
+    assert source.index("RNFBAppCheckModule.sharedInstance()") < source.index("FirebaseApp.configure()") < source.index("return super.application(application, didFinishLaunchingWithOptions: launchOptions)")
+
 anchor = "class ReactNativeDelegate: ExpoReactNativeFactoryDelegate {"
 assert source.count(anchor) == 1
 scene = """// UIKit resolves this exact Objective-C runtime class from Info.plist.

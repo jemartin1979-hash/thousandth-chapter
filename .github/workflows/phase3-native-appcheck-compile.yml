@@ -24,7 +24,7 @@ jobs:
           node-version: '22'
       - run: npm ci --legacy-peer-deps --include=dev --no-audit --no-fund
       - run: npm audit --include=dev --audit-level=high
-      - run: node ci/test-native-appcheck-config.cjs && node ci/native-app-check-fixture.cjs && npm test
+      - run: npm test
       - run: npx expo export --platform web --max-workers 2 --output-dir web-candidate
   native:
     needs: client

@@ -33,5 +33,19 @@ module.exports = ({ config }) => {
     }
     config={...config,name:"The Thousandth Chapter",slug:"the-thousandth-chapter"};
   }
+  // Only the specifically reviewed native monitor candidate may enable native
+  // attestation; never reuse an isolated QA Firebase config in the live app.
+  if(process.env.EXPO_PUBLIC_TTC_NATIVE_APP_CHECK_MODE==="monitor"){
+    if(!beta||!["android","ios"].includes(target))throw Error("Native App Check requires a verified native beta build.");
+    const appId=process.env.EXPO_PUBLIC_TTC_APP_CHECK_NATIVE_APP_ID||"";
+    if(!new RegExp("^1:409262482559:"+target+":([a-f0-9]+)$").test(appId))throw Error("Verify the registered live Firebase app ID for this platform.");
+    if(target==="android"&&!process.env.TTC_ANDROID_GOOGLE_CONFIG)throw Error("Missing verified native Firebase Android registration.");
+    if(target==="ios"&&!process.env.TTC_IOS_GOOGLE_CONFIG)throw Error("Missing verified native Firebase iOS registration.");
+    plugins.push("@react-native-firebase/app","@react-native-firebase/app-check");
+    if(target==="ios"){
+      plugins.push(["expo-build-properties",{ios:{useFrameworks:"static"}}]);
+      config={...config,ios:{...config.ios,entitlements:{...config.ios.entitlements,"com.apple.developer.devicecheck.appattest-environment":"production"}}};
+    }
+  }
   return { ...config, plugins, ios: { ...config.ios, usesAppleSignIn: true } };
 };

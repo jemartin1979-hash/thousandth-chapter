@@ -1,0 +1,42 @@
+name: Build 100 Hosting predecessor preflight (read only)
+on:
+  push:
+    branches: [react-publish-100-prep]
+    paths: ['.github/workflows/phase3-hosting-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  hosting-review:
+    if: github.ref == 'refs/heads/react-publish-100-prep'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          create_credentials_file: true
+          export_environment_variables: true
+      - name: Verify exact predecessor without publishing
+        run: |
+          python3 -m pip install --quiet google-auth requests
+          python3 - <<'PY'
+          import google.auth, requests, json, re
+          from google.auth.transport.requests import AuthorizedSession
+          creds,_=google.auth.default(scopes=['https://www.googleapis.com/auth/firebase.hosting','https://www.googleapis.com/auth/cloud-platform'])
+          s=AuthorizedSession(creds)
+          live=s.get('https://firebasehosting.googleapis.com/v1beta1/sites/thousandth-chapter-dev/channels/live',timeout=30)
+          live.raise_for_status()
+          prior=live.json().get('release',{}).get('version',{}).get('name','')
+          assert re.fullmatch(r'sites/thousandth-chapter-dev/versions/[a-f0-9]+',prior), 'Unexpected live beta Hosting version'
+          site='https://thousandth-chapter-dev.web.app'
+          policy=requests.get(site+'/update-policy.json?preflight=100',timeout=30,headers={'Cache-Control':'no-cache'})
+          policy.raise_for_status(); p=policy.json()
+          assert p.get('beta') is True and p.get('latest')=='1.25.3' and p.get('releaseBuild')=='099' and p.get('nativeBuilds')=={'android':125017,'ios':99} and p.get('updateClassification')=='recommended'
+          assert p.get('minimumSupported')=={'web':'1.12.4','androidPlay':'1.12.4','androidDev':'1.12.4','ios':'1.12.4'}
+          html=requests.get(site+'/?preflight=100',timeout=30,headers={'Cache-Control':'no-cache'})
+          html.raise_for_status(); assert 'content="1.25.3-099"' in html.text
+          print(json.dumps({'verifiedHostingPredecessor':prior,'publishedBuild':p['releaseBuild'],'nativeBuilds':p['nativeBuilds'],'classification':p['updateClassification']}))
+          PY

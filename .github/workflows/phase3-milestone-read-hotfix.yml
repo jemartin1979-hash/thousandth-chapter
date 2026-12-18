@@ -1,0 +1,95 @@
+name: TTC urgent milestone read-efficiency hotfix — isolated source only
+on:
+  push:
+    branches: [backend-release]
+    paths: ['.github/workflows/phase3-milestone-read-hotfix.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ttc-dev-functions-deploy
+  cancel-in-progress: false
+env:
+  BASELINE: '1ca66a72d44c3229e385a1fd151d085928f333eb'
+  CANDIDATE: '2385de76b54210574099f7b234ff17c0af591674'
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm exact reviewed patch and prior passing independent tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/backend-release
+          git fetch --no-tags --depth=1 origin "$BASELINE" "$CANDIDATE"
+          git diff --quiet "$BASELINE" HEAD -- functions-push functions functions-billing functions-account functions-pricing firebase.push.json firestore.subscriptions.rules
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50372375391" | jq -e --arg commit "$CANDIDATE" '.head_sha == $commit and .conclusion == "success"' >/dev/null
+          test "$(git diff --name-only "$BASELINE" "$CANDIDATE" -- functions-push)" = functions-push/milestones.js
+          git worktree add --detach "$RUNNER_TEMP/milestone-candidate" "$CANDIDATE"
+          python3 -B scripts/release-milestone-read-fix.py --self-test
+      - name: Run full affected notification, goal and event-worker regression suite
+        working-directory: ${{ runner.temp }}/milestone-candidate
+        run: |
+          set -euo pipefail
+          npm install --prefix functions-push --ignore-scripts --no-audit --no-fund
+          node --check functions-push/milestones.js
+          node --check functions-push/index.js
+          node scripts/test-goal-alerts.cjs
+          node scripts/test-event-work.cjs
+          node scripts/test-borrowed-reminders.cjs
+          node scripts/test-alert-worker.cjs
+          node scripts/test-push.cjs
+          node scripts/test-home-shared-backend.cjs
+          node scripts/test-required-release-alerts.cjs
+          node scripts/test-profile-connections.cjs
+          node scripts/test-lending-backend.cjs
+          node --test functions-push/test-github-alert-timer.cjs
+          node --test functions-push/test-retired-book-field.cjs
+  deploy-read-fix:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+          fetch-depth: 1
+      - name: Confirm isolated authorized deployment and exact candidate
+        env:
+          ENABLED: ${{ vars.TTC_FUNCTIONS_DEPLOY_ENABLED }}
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/backend-release
+          test "$ENABLED" = true
+          test "$WIF_PROVIDER" = projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github
+          git fetch --no-tags --depth=1 origin "$BASELINE" "$CANDIDATE"
+          git diff --quiet "$BASELINE" HEAD -- functions-push functions functions-billing functions-account functions-pricing firebase.push.json firestore.subscriptions.rules
+          test "$(git diff --name-only "$BASELINE" "$CANDIDATE" -- functions-push)" = functions-push/milestones.js
+          git worktree add --detach "$RUNNER_TEMP/milestone-candidate" "$CANDIDATE"
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Verify and replace only the milestone module in the exact four live source archives
+        env:
+          TTC_MILESTONE_HOTFIX_APPROVED: read-efficiency-2026-12-18
+        run: |
+          set -euo pipefail
+          python3 -B scripts/release-milestone-read-fix.py --candidate-dir "$RUNNER_TEMP/milestone-candidate" --apply

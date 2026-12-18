@@ -1,0 +1,110 @@
+name: TTC verified native Build 101 announcement — retain web 099
+on:
+  push:
+    branches: [react-policy-101-native-only]
+    paths: ['.github/workflows/react-policy-101-native-only.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ttc-firebase-hosting-live
+  cancel-in-progress: false
+jobs:
+  policy-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 946a380baec5099449152167a6e9e025185fe1c4
+          persist-credentials: false
+      - name: Require verified 099 web and 101 native store publication
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const {owner,repo}=context.repo;
+            for(const [run_id,sha,required] of [[50177199247,'946a380baec5099449152167a6e9e025185fe1c4',['security-gate','web-release']],[50224086481,'9feda7b3898af08b90c84428e0943366fb9b5e99',['monitor-distribution-gate','play','apple-upload','apple-confirm']]]){
+              const r=(await github.rest.actions.getWorkflowRun({owner,repo,run_id})).data;
+              if(r.head_sha!==sha||r.conclusion!=='success')throw Error('Publication not verified: '+run_id);
+              const jobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id,per_page:100})).data.jobs;
+              for(const name of required)if(!jobs.some(j=>j.name===name&&j.conclusion==='success'))throw Error('Missing required publication job '+name);
+            }
+            const a=(await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id:50132851878,per_page:100})).data.artifacts.filter(a=>a.name==='ttc-react-099-web'&&!a.expired);
+            if(a.length!==1||a[0].id!==17153667732||a[0].digest!=='sha256:b24e90c9660f80a5b6a5319a4d99a1091fe318d3d484f1ca68af60a817416a8a'||a[0].workflow_run?.head_sha!=='ce2e61ef5ad1c9fde3b95b6eaa3a3520c5839843')throw Error('Unexpected original web artifact');
+      - name: Retrieve exact existing 099 artifact and verify archive digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          f=$(mktemp)
+          trap 'rm -f "$f"' EXIT
+          curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/17153667732/zip" -o "$f"
+          echo "b24e90c9660f80a5b6a5319a4d99a1091fe318d3d484f1ca68af60a817416a8a  $f" | sha256sum -c -
+          mkdir -p react-release/web-dist
+          unzip -q "$f" -d react-release/web-dist
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          create_credentials_file: true
+          export_environment_variables: true
+      - name: Verify live 099, annotate native builds only, preserve all web assets
+        run: |
+          python3 -m pip install --quiet google-auth requests
+          python3 - <<'PY'
+          import google.auth,requests,json,pathlib,hashlib
+          from google.auth.transport.requests import AuthorizedSession
+          creds,_=google.auth.default(scopes=['https://www.googleapis.com/auth/firebase.hosting','https://www.googleapis.com/auth/cloud-platform'])
+          s=AuthorizedSession(creds)
+          url='https://firebasehosting.googleapis.com/v1beta1/sites/thousandth-chapter-dev/channels/live'
+          r=s.get(url,timeout=30); r.raise_for_status()
+          version=r.json().get('release',{}).get('version',{}).get('name','')
+          assert version.endswith('/versions/e0bd51d1ef810866'), 'Live Hosting changed; refuse to overwrite.'
+          site='https://thousandth-chapter-dev.web.app'
+          resp=requests.get(site+'/update-policy.json?native-announcement=101',headers={'Cache-Control':'no-cache'},timeout=25);resp.raise_for_status()
+          root=pathlib.Path('react-release/web-dist')
+          path=root/'update-policy.json'
+          original=json.loads(path.read_text())
+          assert resp.json()==original,'Live policy differs from exact 099 artifact.'
+          assert original['beta'] is True and original['latest']=='1.25.3' and original['releaseBuild']=='099'
+          assert original['nativeBuilds']=={'android':125017,'ios':99} and original['updateClassification']=='recommended'
+          assert original['minimumSupported']=={'web':'1.12.4','androidPlay':'1.12.4','androidDev':'1.12.4','ios':'1.12.4'}
+          assert 'content="1.25.3-099"' in (root/'index.html').read_text()
+          def manifest():return {str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
+          before=manifest()
+          updated={**original,'nativeBuilds':{'android':125019,'ios':101},'nativeReleaseBuilds':{'android':'101','ios':'101'}}
+          assert {k:v for k,v in updated.items() if k not in ('nativeBuilds','nativeReleaseBuilds')}=={k:v for k,v in original.items() if k!='nativeBuilds'}
+          pathlib.Path('policy-101-rollback.json').write_text(json.dumps({'previousVersion':version,'previousPolicy':original},indent=2))
+          path.write_text(json.dumps(updated,separators=(',',':')))
+          after=manifest()
+          assert before.keys()==after.keys() and [k for k in before if before[k]!=after[k]]==['update-policy.json']
+          print('PASS only native update metadata changed. Every non-policy file byte preserved; web build stays 099 and minimum support unchanged.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-101-policy-rollback
+          path: policy-101-rollback.json
+          if-no-files-found: error
+      - name: Deploy identical existing web artifact with only native announcement metadata changed
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          projectId: thousandth-chapter-dev
+          channelId: live
+          entryPoint: react-release
+      - name: Verify live announcement and unchanged web release
+        run: |
+          python3 - <<'PY'
+          import json,pathlib,requests,time
+          expected=json.loads(pathlib.Path('react-release/web-dist/update-policy.json').read_text())
+          for i in range(20):
+              try:
+                  base='https://thousandth-chapter-dev.web.app'
+                  p=requests.get(base+'/update-policy.json?native-announcement-101='+str(i),headers={'Cache-Control':'no-cache'},timeout=20)
+                  h=requests.get(base+'/?native-announcement-101='+str(i),headers={'Cache-Control':'no-cache'},timeout=20)
+                  if p.ok and p.json()==expected and h.ok and 'content="1.25.3-099"' in h.text:
+                      print('VERIFIED native 101 recommended announcement; web stays 099, no enforcement or migration.')
+                      break
+              except (requests.RequestException,ValueError): pass
+              time.sleep(5)
+          else: raise RuntimeError('Live announcement not confirmed.')
+          PY

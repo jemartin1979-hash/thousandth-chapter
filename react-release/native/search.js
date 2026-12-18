@@ -1,3 +1,4 @@
+import {firebaseFetch} from "../port/firebaseTransport";
 import {pageReads} from "../port/readCache";
 import {verifiedEditions} from "./editionCache";
 import { validISBN, normISBN, cleanISBN } from "../port/core";
@@ -72,7 +73,7 @@ async function catalogRead(account,data,signal,fresh=false){
   return pageReads.read(account,"catalog",[data.isbn,data.title,data.author],async child=>{
     const token=await account.getIdToken();
     if(child.aborted)throw Error("Cancelled");
-    const response=await fetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcCatalogLookup",{
+    const response=await firebaseFetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcCatalogLookup",{
       signal:child,method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
       body:JSON.stringify({data}),
     });

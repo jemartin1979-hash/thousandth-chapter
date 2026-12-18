@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-for key in CERTIFICATE CERT_PASSWORD PROFILE APPLE_TEAM_ID;do test -n "${!key:-}";done
+for key in CERTIFICATE CERT_PASSWORD PROFILE APPLE_TEAM_ID TTC_IOS_BUILD_NUMBER TTC_PREVIOUS_IOS_BUILD_NUMBER;do test -n "${!key:-}";done
+[[ "$TTC_IOS_BUILD_NUMBER" =~ ^[1-9][0-9]{0,8}$ && "$TTC_PREVIOUS_IOS_BUILD_NUMBER" =~ ^[1-9][0-9]{0,8}$ ]]
+(( TTC_IOS_BUILD_NUMBER > TTC_PREVIOUS_IOS_BUILD_NUMBER ))
 WORK="$(mktemp -d)"
 KEYCHAIN="$WORK/signing.keychain-db"
 PASSWORD="$(uuidgen)"
@@ -55,11 +57,11 @@ codesign --verify --deep --strict "$app"
 codesign -d --entitlements :- "$app" > "$WORK/entitlements.plist" 2>/dev/null
 python3 - "$app" "$WORK/entitlements.plist" <<'PY'
 from pathlib import Path
-import plistlib,sys
+import plistlib,sys,os
 app=Path(sys.argv[1])
 info=plistlib.loads((app/"Info.plist").read_bytes())
 assert info["CFBundleIdentifier"]=="com.thethousandthchapter.app"
-assert info["CFBundleVersion"]=="99"
+assert info["CFBundleVersion"]==os.environ["TTC_IOS_BUILD_NUMBER"]
 assert info["CFBundleShortVersionString"]=="1.25.3"
 assert info["ITSAppUsesNonExemptEncryption"] is False
 assert info.get("NSLocationWhenInUseUsageDescription"), "Missing location purpose string"
@@ -89,20 +91,20 @@ xcodebuild -exportArchive -archivePath "$WORK/TTC.xcarchive" -exportOptionsPlist
 find "$WORK/exported" -maxdepth 1 -type f -name '*.ipa' -print
 ipa="$(find "$WORK/exported" -maxdepth 1 -type f -name '*.ipa' -print -quit)"
 test -n "$ipa"
-cp "$ipa" release-output/TTC-React-1.25.3-99-candidate.ipa
+cp "$ipa" "release-output/TTC-React-1.25.3-${TTC_IOS_BUILD_NUMBER}-candidate.ipa"
 python3 - <<'PYTHON'
 from pathlib import Path
-import zipfile,plistlib
-p=Path('release-output/TTC-React-1.25.3-99-candidate.ipa')
+import zipfile,plistlib,os
+p=Path('release-output/TTC-React-1.25.3-'+os.environ['TTC_IOS_BUILD_NUMBER']+'-candidate.ipa')
 with zipfile.ZipFile(p) as z:
     assert z.testzip() is None
     names=[n for n in z.namelist() if n.startswith('Payload/') and n.count('/')==2 and n.endswith('.app/Info.plist')]
     assert len(names)==1
     info=plistlib.loads(z.read(names[0]))
     assert info['CFBundleIdentifier']=='com.thethousandthchapter.app'
-    assert info['CFBundleShortVersionString']=='1.25.3' and info['CFBundleVersion']=='99'
+    assert info['CFBundleShortVersionString']=='1.25.3' and info['CFBundleVersion']==os.environ['TTC_IOS_BUILD_NUMBER']
     assert info['UIApplicationSceneManifest']['UISceneConfigurations']['UIWindowSceneSessionRoleApplication'][0]['UISceneDelegateClassName']=='TTCSceneDelegate'
 print('PASS exported App Store Connect IPA identity and version')
 PYTHON
-shasum -a 256 release-output/TTC-React-1.25.3-99-candidate.ipa
-printf 'TTC React 1.25.3 (99): original TestFlight profile, signed archive and exported distribution IPA verified. No TestFlight upload.\n' > release-output/ios-verification.txt
+shasum -a 256 "release-output/TTC-React-1.25.3-${TTC_IOS_BUILD_NUMBER}-candidate.ipa"
+printf 'TTC React 1.25.3 (%s): original TestFlight profile, signed archive and exported distribution IPA verified. No TestFlight upload.\n' "$TTC_IOS_BUILD_NUMBER" > release-output/ios-verification.txt

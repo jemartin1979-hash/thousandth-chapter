@@ -31,7 +31,7 @@ jobs:
           BASE = f"https://monitoring.googleapis.com/v3/projects/{PROJECT}/timeSeries"
           pacific = ZoneInfo("America/Los_Angeles")
           now = dt.datetime.now(dt.timezone.utc)
-          # Show the latest complete 15-minute windows, excluding the most recent 5 minutes for metric latency.
+          # Compare complete 15-minute usage windows after both read-efficiency hotfixes; exclude recent metric latency.
           lagged=now-dt.timedelta(minutes=5)
           end=lagged.replace(minute=(lagged.minute//15)*15,second=0,microsecond=0)
           start=end-dt.timedelta(hours=4)

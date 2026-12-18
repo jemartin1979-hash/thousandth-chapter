@@ -1,4 +1,4 @@
-name: Phase 3 isolated iOS native startup inspection
+name: Phase 3 isolated iOS scene and App Check compilation
 on:
   push:
     branches: [react-phase3-100-appcheck-native]
@@ -54,7 +54,12 @@ jobs:
           set -euo pipefail
           npx expo prebuild --no-install --platform "$TTC_RELEASE_PLATFORM"
           if [ "$TTC_RELEASE_PLATFORM" = android ]; then test -s android/app/build.gradle; else test -s ios/Podfile; fi
-      - name: Inspect generated delegate before adapting scene lifecycle (fixture only)
+      - name: Compile monitor-enabled iOS simulator candidate using fixture registration
         run: |
-          cat ios/TheThousandthChapter/AppDelegate.swift
-          cat ios/Podfile.properties.json
+          set -euo pipefail
+          if [ -d /Applications/Xcode_27.1.app/Contents/Developer ]; then sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer; fi
+          python3 ci/adopt-ios-scenes.py
+          (cd ios && pod install)
+          xcodebuild -workspace ios/TheThousandthChapter.xcworkspace -scheme TheThousandthChapter -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ttc-appcheck-sim" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/ttc-appcheck-ios-build.log" 2>&1 || { tail -140 "$RUNNER_TEMP/ttc-appcheck-ios-build.log"; exit 1; }
+          tail -5 "$RUNNER_TEMP/ttc-appcheck-ios-build.log"
+          echo "Compilation only, no genuine attestation verified."

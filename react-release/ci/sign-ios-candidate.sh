@@ -31,6 +31,10 @@ e=p["Entitlements"]
 assert e["application-identifier"]==os.environ["APPLE_TEAM_ID"]+".com.thethousandthchapter.app"
 assert e["aps-environment"]=="production"
 assert "Default" in e["com.apple.developer.applesignin"]
+if os.environ.get("EXPO_PUBLIC_TTC_NATIVE_APP_CHECK_MODE")=="monitor":
+    allowed=e.get("com.apple.developer.devicecheck.appattest-environment")
+    assert allowed=="production" or isinstance(allowed,list) and "production" in allowed, "Missing production App Attest provisioning permission"
+    print("PASS profile permits production App Attest")
 PY
 UUID="$(/usr/libexec/PlistBuddy -c 'Print UUID' "$WORK/profile.plist")"
 PROFILE_NAME="$(/usr/libexec/PlistBuddy -c 'Print Name' "$WORK/profile.plist")"
@@ -69,6 +73,9 @@ assert info["UIApplicationSceneManifest"]["UISceneConfigurations"]["UIWindowScen
 assert info["UIApplicationSceneManifest"]["UIApplicationSupportsMultipleScenes"] is False
 e=plistlib.load(open(sys.argv[2],"rb"))
 assert e["aps-environment"]=="production" and "Default" in e["com.apple.developer.applesignin"]
+if os.environ.get("EXPO_PUBLIC_TTC_NATIVE_APP_CHECK_MODE")=="monitor":
+    assert e.get("com.apple.developer.devicecheck.appattest-environment")=="production", "Missing production App Attest signed entitlement"
+    print("PASS signed iOS production App Attest entitlement")
 assert (app/"main.jsbundle").read_bytes()[:8]==bytes.fromhex("c61fbc03c103191f")
 assert list(app.rglob("*.xcprivacy"))
 print("PASS signed iOS beta application identity, entitlements, version, privacy and embedded Hermes bundle")
@@ -106,5 +113,17 @@ with zipfile.ZipFile(p) as z:
     assert info['UIApplicationSceneManifest']['UISceneConfigurations']['UIWindowSceneSessionRoleApplication'][0]['UISceneDelegateClassName']=='TTCSceneDelegate'
 print('PASS exported App Store Connect IPA identity and version')
 PYTHON
+if [[ "${EXPO_PUBLIC_TTC_NATIVE_APP_CHECK_MODE:-}" == "monitor" ]]; then
+  ditto -x -k "release-output/TTC-React-1.25.3-${TTC_IOS_BUILD_NUMBER}-candidate.ipa" "$WORK/ipa-verify"
+  codesign --verify --deep --strict "$WORK/ipa-verify/Payload/TheThousandthChapter.app"
+  codesign -d --entitlements :- "$WORK/ipa-verify/Payload/TheThousandthChapter.app" > "$WORK/ipa-entitlements.plist" 2>/dev/null
+  python3 - "$WORK/ipa-entitlements.plist" <<'PY'
+import plistlib,sys
+e=plistlib.load(open(sys.argv[1],"rb"))
+assert e.get("com.apple.developer.devicecheck.appattest-environment")=="production"
+assert e["aps-environment"]=="production" and "Default" in e["com.apple.developer.applesignin"]
+print("PASS exported IPA includes production App Attest, push and Apple Sign-In entitlements")
+PY
+fi
 shasum -a 256 "release-output/TTC-React-1.25.3-${TTC_IOS_BUILD_NUMBER}-candidate.ipa"
 printf 'TTC React 1.25.3 (%s): original TestFlight profile, signed archive and exported distribution IPA verified. No TestFlight upload.\n' "$TTC_IOS_BUILD_NUMBER" > release-output/ios-verification.txt

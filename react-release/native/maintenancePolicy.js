@@ -22,7 +22,21 @@ export async function saveMaintenance(account,draft){
 // callable guards remain authoritative when a device is offline or older.
 export function watchMaintenance(auth,receive,failed){
  const {getFirestore,doc,onSnapshot}=require("firebase/firestore");
- return onSnapshot(doc(getFirestore(auth.app),"appConfig","maintenance"),snapshot=>{
-  if(!snapshot.metadata.fromCache)receive(maintenanceStatus(snapshot.data()));
+ return onSnapshot(doc(getFirestore(auth.app),"appConfig","maintenance"),{includeMetadataChanges:true},snapshot=>{
+  if(!snapshot.metadata.fromCache&&!snapshot.metadata.hasPendingWrites)receive(maintenanceStatus(snapshot.data()));
+ },failed);
+}
+
+// A single listener on the signed-in user's own approval. A local/missing
+// offline snapshot cannot be used to revoke or grant an account.
+export function approvalSnapshot(snapshot){
+ if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)return null;
+ return snapshot.exists()&&snapshot.data()?.enabled===true&&snapshot.data()?.deleting!==true;
+}
+export function watchApproval(auth,account,receive,failed){
+ const {getFirestore,doc,onSnapshot}=require("firebase/firestore");
+ return onSnapshot(doc(getFirestore(auth.app),"approvedUsers",account.uid),{includeMetadataChanges:true},snapshot=>{
+  const approved=approvalSnapshot(snapshot);
+  if(approved!==null)receive(approved);
  },failed);
 }

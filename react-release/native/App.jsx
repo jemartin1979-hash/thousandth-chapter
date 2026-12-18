@@ -50,6 +50,7 @@ import { Metadata } from "./Collection";
 import { Add, SetEditor } from "./Add";
 import {BoxedSetDetails} from "./BoxedSetDetails";
 import React, { useEffect, useRef, useState } from "react";
+import Svg,{Circle} from "react-native-svg";
 import {
   View,
   Pressable,
@@ -58,6 +59,7 @@ import {
   AppState,
   ActivityIndicator,
   StatusBar,
+  Text as RawStartupText,
   KeyboardAvoidingView,
   Platform,
 } from "react-native";
@@ -689,11 +691,23 @@ export function SignedOut(props) {
 }
 // Returning accounts with a verified personal cache render the Reader instead.
 // For first-run, expired or invalid caches provide visible, nonverbal feedback.
-export function StartupShell({color="#76648b"}={}){
-  return <View testID="startup-neutral-shell" style={{...fill,alignItems:"center",justifyContent:"center"}}>
-    <ActivityIndicator testID="startup-activity" size="small" color={color} accessibilityLabel="Opening app"/>
-  </View>;
+export function StartupShell({color="#76648b",ink="#76648b",completed,total}={}){
+ const measured=Number.isFinite(completed)&&Number.isFinite(total)&&total>0&&completed>=0&&completed<=total;
+ const percent=measured?Math.floor(completed/total*100):null,r=46,c=2*Math.PI*r;
+ return <View testID="startup-neutral-shell" style={{...fill,alignItems:"center",justifyContent:"center",gap:12,padding:24}}>
+   <View style={{width:114,height:114,alignItems:"center",justifyContent:"center"}}>
+     <Svg width={114} height={114} style={{position:"absolute",top:0,left:0}}>
+       <Circle cx={57} cy={57} r={r} fill="none" stroke={color+"35"} strokeWidth={8}/>
+       {measured&&<Circle cx={57} cy={57} r={r} fill="none" stroke={color} strokeWidth={8} strokeLinecap="round" strokeDasharray={[c,c]} strokeDashoffset={c*(1-percent/100)} transform="rotate(-90 57 57)"/>}
+     </Svg>
+     {measured?<LabelStartup color={ink} size={24}>{percent}%</LabelStartup>:<ActivityIndicator testID="startup-activity" size="large" color={color} accessibilityLabel="Opening app"/>}
+   </View>
+   <LabelStartup color={ink} size={21}>Your Next Chapter Awaits</LabelStartup>
+   <LabelStartup color={ink} size={14}>Opening Your Library…</LabelStartup>
+ </View>;
 }
+function LabelStartup({color,size,children}){return <RawStartupText style={{color,fontSize:size,fontWeight:size>18?"700":"400",textAlign:"center"}}>{children}</RawStartupText>}
+
 function MainApp() {
   const [font] = useFonts({
     GreatVibes: require("@expo-google-fonts/great-vibes/400Regular/GreatVibes_400Regular.ttf"),
@@ -765,6 +779,7 @@ function MainApp() {
           const lease=await readPreviewLease(liveFiles,account);
           if(epoch!==generation||auth.currentUser!==account)return;
           if(lease&&mobileMode(lease.plan)!=="locked"&&(Platform.OS!=="web"||lease.plan.canUseWeb===true)){
+            set({loading:true,localSteps:{completed:2,total:3}});
             const cachedMode=mobileMode(lease.plan);
             const controller=new AbortController();pendingImport=controller;
             let activePlan=lease.plan,bookGrant=null,services=null,verified=false,synced=false,lastAccessCheck=0,repo,checking=null,validationTask=null,nextStartupRetry=0,retryDelay=60000;
@@ -805,7 +820,7 @@ function MainApp() {
                 checkBookChanges:(...args)=>{if(!services)throw Error("Reconnect to confirm library access.");return services.loanDelivery.checkRemoved(...args)}});
               guard();repo=await attachAppearance(repo,{files:liveFiles,uid:account.uid,prior:repo.snapshot().settings,changed:v=>{if(current())setDeviceTheme(v)}});
               guard();if(cachedMode==="premium"?setupStage(repo.snapshot().settings):repo.snapshot().languageSetupPending)throw Error("Initial setup requires a verified connection.");
-            }catch(e){repo?.close();repo=null;controller.abort();pendingImport=null;if(epoch!==generation||auth.currentUser!==account)return;}
+            }catch(e){repo?.close();repo=null;controller.abort();pendingImport=null;if(epoch!==generation||auth.currentUser!==account)return;set({loading:true});}
             if(repo){
               opened=repo;set({account,repo,plan:lease.plan,startupPending:true});
               // No progress state or loading overlay on a valid cached startup.
@@ -1017,7 +1032,7 @@ function MainApp() {
   }, [attempt]);
   const logout = async () => {const account=auth.currentUser;set({loading:true});if(account)await clearPreviewLease(liveFiles,account.uid).catch(()=>{});return signOut(auth);};
   const t = colors(deviceTheme||{});
-  if(!deviceTheme)return <SafeAreaProvider><SafeAreaView style={{...fill,backgroundColor:t.paper}}><StartupShell/></SafeAreaView></SafeAreaProvider>;
+  if(!deviceTheme)return <SafeAreaProvider><SafeAreaView style={{...fill,backgroundColor:t.paper}}><StartupShell color={t.accentInk||t.green} ink={t.ink}/></SafeAreaView></SafeAreaProvider>;
   return (
     <SafeAreaProvider>
       {state.repo ? (
@@ -1036,7 +1051,7 @@ function MainApp() {
           <SafeAreaView style={{ ...fill, backgroundColor: t.paper }}>
             <Banner />
             {state.loading ? (
-              <StartupShell />
+              <StartupShell color={t.accentInk||t.green} ink={t.ink} {...state.localSteps}/>
             ) : state.status==="maintenance" ? (
               <MaintenanceScreen message={state.maintenanceMessage} check={()=>retry(n=>n+1)} logout={logout}/>
             ) : state.status ? (
@@ -1091,7 +1106,7 @@ function MainApp() {
                 </Card>
               </Body>
             ) : (
-              <Login />
+              <KeyboardAvoidingView style={fill} behavior={Platform.OS==="ios"?"padding":undefined}><Login /></KeyboardAvoidingView>
             )}
           </SafeAreaView>
         </Context.Provider>

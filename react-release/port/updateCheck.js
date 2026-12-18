@@ -21,12 +21,12 @@ function installedRelease({platform,nativeVersion,nativeBuild,config}){
 function comparePolicy(installed,p){
  if(!p||p.beta!==true||!versionParts(p.latest))throw Error("Release information unavailable.");
  const comparison=compareVersion(p.latest,installed.version);
- const latestBuild=formatBuild(p.releaseBuild);
+ const native=installed.platform==="android"||installed.platform==="ios";
+ const latestBuild=native?(formatBuild(p.nativeReleaseBuilds?.[installed.platform])||formatBuild(p.releaseBuild)):formatBuild(p.releaseBuild);
  const latestBinary=buildNumber(p.nativeBuilds?.[installed.platform]);
  let status=comparison>0?"update":comparison<0?"newer":"version";
  // Compare exact distribution counters for native binaries when both are known.
  if(comparison===0){
-  const native=installed.platform==="android"||installed.platform==="ios";
   const remote=native?latestBinary:buildNumber(latestBuild);
   const local=native?installed.nativeBuild:buildNumber(installed.build);
   if(remote!==null&&local!==null)status=remote>local?"update":remote<local?"newer":"current";

@@ -678,3 +678,30 @@ jobs:
             test "$state" = ACTIVE
             echo "$name ACTIVE"
           done
+
+      - name: Inspect all four live reservation writers and exact current rules hash (no writes)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,subprocess,urllib.request
+          project='thousandth-chapter-dev'
+          expected={'libraryProfileConnections':45,'notifyLoanWork':120,'deliverSharedBookDigests':300,'githubLibraryAlertTimer':300}
+          for name,minimum in expected.items():
+              raw=subprocess.check_output(['gcloud','functions','describe',name,'--gen2','--region','us-central1','--project',project,'--format=json(state,serviceConfig.revision,serviceConfig.timeoutSeconds,serviceConfig.allTrafficOnLatestRevision,updateTime)'],text=True)
+              data=json.loads(raw);s=data.get('serviceConfig',{})
+              assert data.get('state')=='ACTIVE' and s.get('allTrafficOnLatestRevision') is True
+              assert isinstance(s.get('revision'),str) and s['revision'] and isinstance(s.get('timeoutSeconds'),int) and minimum<=s['timeoutSeconds']<=3600
+              print(json.dumps({'writer':name,'state':data['state'],'revision':s['revision'],'timeoutSeconds':s['timeoutSeconds'],'allTrafficLatest':True,'updatedAt':data.get('updateTime')}))
+          token=subprocess.check_output(['gcloud','auth','print-access-token'],text=True).strip()
+          def get(name):
+              with urllib.request.urlopen(urllib.request.Request('https://firebaserules.googleapis.com/v1/'+name,headers={'Authorization':'Bearer '+token}),timeout=25) as response:
+                  return json.load(response)
+          release=get('projects/'+project+'/releases/cloud.firestore')
+          name=release['rulesetName']
+          assert name.startswith('projects/'+project+'/rulesets/')
+          files=get(name)['source']['files']
+          assert len(files)==1 and isinstance(files[0]['content'],str)
+          content=files[0]['content'].replace('\r\n','\n').strip().encode()
+          print(json.dumps({'liveRuleset':name,'normalizedRulesSHA256':hashlib.sha256(content).hexdigest()}))
+          print('PASS read-only writer revision, timeout and current rules evidence. No changes made.')
+          PY

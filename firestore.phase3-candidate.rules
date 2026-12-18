@@ -4,6 +4,8 @@ service cloud.firestore {
   match /ttcMatchBucketsV1/{doc=**} { allow read, write: if false; }
   match /ttcMatchBookStateV1/{doc=**} { allow read, write: if false; }
   match /ttcMatchLookupLimitsV1/{doc=**} { allow read, write: if false; }
+  match /loanGuardsV1/{uid} { allow read, write: if false; }
+  match /appConfig/loanGuardsV1 { allow read, write: if false; }
   match /subscriptionEntitlements/{uid} { allow read, write: if false; }
   match /ownerPlanHistory/{id} { allow read, write: if false; }
   match /billingPurchases/{id} { allow read, write: if false; }
@@ -77,11 +79,36 @@ service cloud.firestore {
     || (request.method == 'create' && validBookFlags(request.resource.data.keys()))
     || (request.method == 'update' && validBookFlags(request.resource.data.diff(resource.data).affectedKeys()));
   }
+  // No destructive write before all pre-existing locks have been reconciled.
+  // The two paths are identical for all books in an atomic batch, so the rules
+  // engine can cache their access instead of reading a distinct lock per book.
+  function unreserved(uid,bookId) {
+   let cfg = /databases/$(database)/documents/appConfig/loanGuardsV1;
+   let guard = /databases/$(database)/documents/loanGuardsV1/$(uid);
+   return get(cfg).data.version == 1 && get(cfg).data.ready == true
+     && (!exists(guard) || (get(guard).data.version == 1 && get(guard).data.locks is map
+         && !get(guard).data.locks.keys().hasAny([bookId])));
+  }
+  function safeCopyChange(uid,bookId) {
+   return request.method == 'create'
+     || (request.method == 'update' && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owned','borrowed','format']))
+     || unreserved(uid,bookId);
+  }
   match /users/{uid} { allow read, write: if approved() && own(uid) && activePaidCloudAccess(uid); }
+  match /users/{uid}/books/{bookId} {
+   allow read: if approved() && own(uid) && activePaidCloudAccess(uid);
+   allow write: if approved() && own(uid) && activePaidCloudAccess(uid)
+     && validBookWrite() && safeCopyChange(uid,bookId);
+  }
   match /users/{uid}/{collectionId}/{document=**} {
    allow read: if approved() && own(uid) && activePaidCloudAccess(uid);
-   allow write: if collectionId != 'bookChangesV1' && approved() && own(uid) && activePaidCloudAccess(uid)
-      && (collectionId != 'books' || validBookWrite());
+   allow write: if collectionId != 'bookChangesV1' && collectionId != 'books'
+     && approved() && own(uid) && activePaidCloudAccess(uid);
+  }
+  // Retain compatibility for unrelated legacy nested documents. This matcher
+  // cannot overlap the direct saved-copy document protected above.
+  match /users/{uid}/books/{bookId}/{subcollection}/{nestedDocument}/{rest=**} {
+   allow write: if approved() && own(uid) && activePaidCloudAccess(uid) && validBookWrite();
   }
  }
 }

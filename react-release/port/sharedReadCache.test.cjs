@@ -17,6 +17,7 @@ const {createReadCache}=require("./readCache");
  const src=new vm.SourceTextModule(fs.readFileSync("native/sharing.js","utf8"),{context});
  const mocks={
   "../port/readCache":{pageReads:cache},
+  "../port/firebaseTransport":{firebaseFetch:(...args)=>context.fetch(...args)},
   "./rules":{loanActions:()=>[],loanClosed:()=>false},
   "./connectionOptions":{shareChoices:[]},
   "./model":{today:()=>""}
@@ -86,7 +87,7 @@ const {createReadCache}=require("./readCache");
  let invalidations=0,httpStatus=400,callableStatus="INVALID_ARGUMENT";
  context.fetch=async()=>({ok:httpStatus===200,status:httpStatus,json:async()=>httpStatus===200?{result:{statuses:[]}}:{error:{status:callableStatus}}});
  const serviceSrc=new vm.SourceTextModule(fs.readFileSync("native/liveServices.js","utf8"),{context});
- const serviceMocks={"../port/readCache":{pageReads:cache},"./sharing":{invalidateConnections:()=>invalidations++},"../port/deadline":{deadline:task=>task(new AbortController().signal)},"./feedbackDelivery":{createFeedbackDelivery:()=>{}},"./sharingDelivery":{createSharingDelivery:()=>{}},"react-native":{Platform:{OS:"web"}},"expo-crypto":{randomUUID:()=>""},"./loanDelivery":{createLoanDelivery:()=>{},createContributorDelivery:()=>{}}};
+ const serviceMocks={"../port/firebaseTransport":{firebaseFetch:(...args)=>context.fetch(...args)},"../port/readCache":{pageReads:cache},"./sharing":{invalidateConnections:()=>invalidations++},"../port/deadline":{deadline:task=>task(new AbortController().signal)},"./feedbackDelivery":{createFeedbackDelivery:()=>{}},"./sharingDelivery":{createSharingDelivery:()=>{}},"react-native":{Platform:{OS:"web"}},"expo-crypto":{randomUUID:()=>""},"./loanDelivery":{createLoanDelivery:()=>{},createContributorDelivery:()=>{}}};
  await serviceSrc.link(spec=>{const ex=serviceMocks[spec];if(!ex)throw Error("Unexpected import "+spec);return new vm.SyntheticModule(Object.keys(ex),function(){for(const [k,v] of Object.entries(ex))this.setExport(k,v)},{context})});await serviceSrc.evaluate();
  const liveAccount={uid:"owner",emailVerified:true,getIdToken:async()=>"token"};
  const remote=serviceSrc.namespace.liveCallable({currentUser:liveAccount},"owner"),payload={action:"loanBooksStatus",bookIds:["book-1","book-2"]};
@@ -94,6 +95,17 @@ const {createReadCache}=require("./readCache");
  httpStatus=403;callableStatus="PERMISSION_DENIED";await assert.rejects(remote("libraryProfileConnections",payload),error=>error.code===undefined);
  httpStatus=200;assert.deepEqual(JSON.parse(JSON.stringify(await remote("libraryProfileConnections",payload))),{data:{statuses:[]}});
  assert.equal(invalidations,0,"read-only batch must not invalidate unrelated cached connection data");
+ // Web SDK initialization supplies genuine provider tokens only when the
+ // registered site key is configured; no debug or synthetic token in shipped code.
+ const webContext=vm.createContext({process:{env:{EXPO_PUBLIC_TTC_APP_CHECK_WEB_SITE_KEY:"fixture-public-site-key"}}});
+ const web=new vm.SourceTextModule(fs.readFileSync("native/appCheckSetup.web.js","utf8"),{context:webContext});
+ let configured=0,tokenProvider;
+ class FixtureProvider{constructor(key){assert.equal(key,"fixture-public-site-key")}}
+ const webMocks={"firebase/app-check":{ReCaptchaEnterpriseProvider:FixtureProvider,initializeAppCheck:(app,options)=>{assert.equal(app.name,"fixture");assert.equal(options.isTokenAutoRefreshEnabled,true);configured++;return {fixture:true}},getToken:async(instance,refresh)=>{assert(instance.fixture);assert.equal(refresh,false);return {token:"fixture.provider.token"}}},"../port/firebaseTransport":{setAppCheckTokenProvider:p=>{tokenProvider=p}}};
+ await web.link(spec=>{const exports=webMocks[spec];assert(exports);return new vm.SyntheticModule(Object.keys(exports),function(){for(const [k,v] of Object.entries(exports))this.setExport(k,v)},{context:webContext})});await web.evaluate();
+ assert.equal(web.namespace.configureTtcAppCheck({name:"fixture"}),true);assert.equal(configured,1);assert.equal(await tokenProvider(),"fixture.provider.token");
+ webContext.process.env.EXPO_PUBLIC_TTC_APP_CHECK_WEB_SITE_KEY="";assert.equal(web.namespace.configureTtcAppCheck({name:"fixture"}),false);assert.equal(configured,1);
+ console.log("PASS web App Check provider initialization and no-config monitor compatibility");
  console.log("PASS multi-copy removal: 20 probes coalesced into one, active/invalid/denied status blocks removal, explicit legacy fallback");
  console.log("PASS Home/slider-picker grant reuse, 20 repeated shared navigations reuse one request, unchanged renewal bypasses book query, change/revoke/restored grant/second account/fresh action/legacy fallback/loan cache.");
 })().catch(e=>{console.error(e);process.exitCode=1});

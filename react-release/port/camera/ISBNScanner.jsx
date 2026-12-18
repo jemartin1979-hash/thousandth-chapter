@@ -73,7 +73,8 @@ export default function ISBNScanner({
     disableMeter(false);
   }
   const codeScanner = useCodeScanner({
-    codeTypes: ["ean-13"],
+    // Bookland EAN-13 is standard; some older labels encode valid ISBN-10 in Code 39/128.
+    codeTypes: ["ean-13","code-39","code-128"],
     onCodeScanned: async (codes) => {
       if (
         !alive.current ||
@@ -115,16 +116,16 @@ export default function ISBNScanner({
   const button = (label, fn) => (
     <Pressable
       accessibilityRole="button"
-      onPress={fn}
+      onPress={fn} hitSlop={8}
       style={{
         backgroundColor: accent,
         alignSelf:"center",marginTop:55,
-        minHeight: 44,
-        padding: 12,
-        borderRadius: 10,
+        minHeight:26,
+        paddingHorizontal:10,paddingVertical:3,
+        borderRadius:13,
       }}
     >
-      <Text style={{ color: "white", textAlign: "center" }}>{label}</Text>
+      <Text style={{ color:"white",textAlign:"center",fontWeight:"600",fontSize:13 }}>{label}</Text>
     </Pressable>
   );
   return (

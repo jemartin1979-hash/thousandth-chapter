@@ -108,7 +108,7 @@ function milestoneService({db, deliverAlert, project, now = Date.now}) {
   }
   async function process(item) {
     const {uid} = item.data(), year = new Date(now()).getUTCFullYear();
-    const {alerts, initial, repairs, checkedVersion} = await db.runTransaction(async tx => {
+    const {alerts, initial, repairs={}, checkedVersion} = await db.runTransaction(async tx => {
       const [saved,preferences,library,grant] = await Promise.all([
         tx.get(state(uid)),tx.get(prefs(uid)),tx.get(settings(uid)),tx.get(approval(uid))
       ]);
@@ -125,7 +125,7 @@ function milestoneService({db, deliverAlert, project, now = Date.now}) {
         if (newYear || (record.key === eventId && !record.settled))
           pending.push({kind,n,eventId,at:record.at,record});
       }
-      if (!pending.length && !missing.length) return {alerts:[],initial:{}};
+      if (!pending.length && !missing.length) return {alerts:[],initial:{},repairs:{}};
       const sum = await totals(tx,uid,year);
       // An account that already opted in before deployment gets a baseline, not historical awards.
       const initial = Object.fromEntries(missing.map(({kind,n,eventId})=>

@@ -14,7 +14,8 @@
 | Signed iOS candidate | PASS | Actions 50209592414 latest attempt / artifact 17191194943; build 100; simulator startup and export entitlements passed |
 | Genuine Android physical-device attestation | **PENDING** | Store release/access choice and actual verification required |
 | Genuine iOS physical-device attestation | **PENDING** | Store release/access choice and actual verification required |
-| Consumer production web App Check | **PENDING** | App 1:409262482559:web:d78c05338cdde314594b4a; current deploy identity does not have provider management permission (read-only audit 50217328638); project owner must create site key, then register and compile |
+| Consumer production web App Check registration | PASS (configuration only) | App 1:409262482559:web:d78c05338cdde314594b4a; owner created public site key in exact live project 409262482559 restricted to the three Hosting domains; Firebase success and Fraud Defense Registered observed. Admin web app untouched. |
+| Web monitor candidate | **BUILD IN PROGRESS** | Actions 50218820798; staging only, not deployed; live web attestation traffic unverified |
 | Production enforcement | **OFF** | Live Firestore and Authentication monitoring; no enforce action |
 | Update policy | Recommended | No required update recorded |
 

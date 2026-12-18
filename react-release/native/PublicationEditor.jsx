@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { View } from "react-native";
-import { Picker } from "@react-native-picker/picker";
+import { View,Pressable,Keyboard } from "react-native";
+import { PopupChoice } from "./Popup";
 import { DateSelection } from "./DateSelection";
 import { Button, Body, Card, Field, Label, wrap, useApp } from "./ui";
 import {
@@ -13,7 +13,7 @@ import { today } from "./model";
 export function Publication({ value, cancel, apply }) {
   const { t } = useApp();
   const [part, set] = useState(() => publicationDateParts(value)),
-    [calendar, show] = useState(false);
+    [calendar, show] = useState(false),[monthOpen,setMonthOpen]=useState(false);
   const { year, month, date, mode, custom } = part;
   const edit = (patch) => set((old) => ({ ...old, ...patch }));
   const result = publicationDateValue(mode, year, month, date, custom);
@@ -46,21 +46,11 @@ export function Publication({ value, cancel, apply }) {
         {mode === "month" && (
           <>
             <Label bold>Month</Label>
-            <Picker
-              accessibilityLabel="Publication Month"
-              style={{ color: t.ink, height:40 }} dropdownIconColor={t.ink}
-              selectedValue={month}
-              onValueChange={(month) => edit({ month })}
-            >
-              <Picker.Item label="Select Month" value="" />
-              {publicationMonths.map((name, i) => (
-                <Picker.Item
-                  key={name}
-                  label={name}
-                  value={String(i + 1).padStart(2, "0")}
-                />
-              ))}
-            </Picker>
+            <Pressable accessibilityRole="button" accessibilityLabel="Publication Month" accessibilityState={{expanded:monthOpen}} onPress={()=>{Keyboard?.dismiss?.();setMonthOpen(true)}} style={{minHeight:42,borderWidth:1,borderColor:t.border,borderRadius:8,padding:8,flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
+              <Label>{publicationMonths[Number(month)-1]||"Select Month"}</Label><Label>⌄</Label>
+            </Pressable>
+            {monthOpen&&<PopupChoice label="Publication Month" options={[{id:"",name:"Select Month"},...publicationMonths.map((name,i)=>({id:String(i+1).padStart(2,"0"),name}))]} value={month} choose={month=>edit({month})} close={()=>setMonthOpen(false)}/>}
+
           </>
         )}
         {["year", "month"].includes(mode) && (

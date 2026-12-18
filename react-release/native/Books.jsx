@@ -800,6 +800,7 @@ export function Editor({checklistEntry}={}) {
   const patch = (v) =>
     set((old) => {
       const next = { ...old, ...v };
+      if (v.signed === false) R.clearSignatureDetails(next);
       if (
         !v.replacementQuote &&
         [

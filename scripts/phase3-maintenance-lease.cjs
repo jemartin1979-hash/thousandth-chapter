@@ -31,4 +31,6 @@ async function release(db,lease,timestamp,{readyVerified=false,rollbackVerified=
   tx.set(location(db),next);return {enabled:false,revision:next.revision};
  });
 }
-module.exports={acquire,release,activeReleaseContext};
+async function acquireLive(db,context,timestamp){activeReleaseContext(context.projectId,context.runId);return acquire(db,timestamp)}
+async function releaseLive(db,context,lease,timestamp,proof){activeReleaseContext(context.projectId,context.runId);return release(db,lease,timestamp,proof)}
+module.exports={acquireLive,releaseLive,activeReleaseContext,_fixture:{acquire,release}};

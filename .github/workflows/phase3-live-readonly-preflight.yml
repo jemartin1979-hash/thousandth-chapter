@@ -1,0 +1,72 @@
+name: Build 100 live reservation preflight (read only)
+on:
+  push:
+    branches: [backend-release]
+    paths: ['.github/workflows/phase3-live-readonly-preflight.yml']
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+concurrency:
+  group: ttc-dev-functions-deploy
+  cancel-in-progress: false
+jobs:
+  review:
+    if: github.ref == 'refs/heads/backend-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact isolated candidate test outcome
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50191219474" | jq -e '.head_sha == "e06e1678091a3c9c58f81bd97a866cea5a221a5e" and .head_branch == "security-phase3-100-development" and .conclusion == "success"' >/dev/null
+      - uses: actions/checkout@v4
+        with:
+          ref: e06e1678091a3c9c58f81bd97a866cea5a221a5e
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix functions-push --no-audit --no-fund
+      - name: Verify existing production deployment identity
+        env:
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: test "$WIF_PROVIDER" = "projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github"
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Read-only active copy and reservation audit (aggregate counts only)
+        env:
+          GCLOUD_PROJECT: thousandth-chapter-dev
+          GOOGLE_CLOUD_PROJECT: thousandth-chapter-dev
+        run: |
+          set -euo pipefail
+          test -z "${FIRESTORE_EMULATOR_HOST:-}"
+          export NODE_PATH="$PWD/functions-push/node_modules"
+          node - <<'NODE'
+          const {initializeApp,deleteApp}=require('firebase-admin/app');
+          const {getFirestore}=require('firebase-admin/firestore');
+          const {verifyCoverage}=require('./scripts/reconcile-loan-guards.cjs');
+          (async()=>{
+            const app=initializeApp({projectId:'thousandth-chapter-dev'});
+            try {
+              const db=getFirestore(app);
+              const [summary,maintenance]=await Promise.all([verifyCoverage(db),db.doc('appConfig/maintenance').get()]);
+              console.log(JSON.stringify({...summary,maintenanceEnabled:maintenance.data()?.enabled===true}));
+              if(summary.invalid||summary.unexpected)throw Error('Inconsistent current reservation state; stop release.');
+            } finally {await deleteApp(app)}
+          })().catch(()=>{console.error('Read-only audit failed; no records changed.');process.exitCode=1});
+          NODE
+      - name: Confirm live callable status without invoking or changing functions
+        run: |
+          set -eu
+          for name in libraryProfileConnections notifyLoanWork; do
+            state="$(gcloud functions describe "$name" --gen2 --region us-central1 --project thousandth-chapter-dev --format='value(state)')"
+            test "$state" = ACTIVE
+            echo "$name ACTIVE"
+          done

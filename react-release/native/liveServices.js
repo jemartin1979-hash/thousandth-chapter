@@ -1,3 +1,4 @@
+import {firebaseFetch} from "../port/firebaseTransport";
 import {pageReads} from "../port/readCache";
 import {invalidateConnections} from "./sharing";
 import {deadline} from "../port/deadline";
@@ -17,7 +18,7 @@ export function liveCallable(auth,uid){
   const mutation=["libraryConnections","libraryProfileConnections"].includes(name)&&!["loanBookStatus","loanBooksStatus"].includes(data.action);
   if(mutation)invalidateConnections(user);
   try{const result=await deadline(async signal=>{
-   const r=await fetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/"+name,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},signal,body:JSON.stringify({data})});
+   const r=await firebaseFetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/"+name,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},signal,body:JSON.stringify({data})});
    const body=await r.json();guard();
    if(!r.ok||body.error||!("result" in body)){
     const error=Error("Unable to confirm the request. Check your connection and refresh before retrying.");

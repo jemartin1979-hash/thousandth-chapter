@@ -1,0 +1,20 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {verifyLiveProof,reconcileLive}=require('./reconcile-loan-guards.cjs');
+const now=1800000000000,commit='a'.repeat(40),runId='12345',rulesHash='b'.repeat(64);
+const proof={version:1,projectId:'thousandth-chapter-dev',commit,runId,activeRulesHash:rulesHash,maintenanceRevision:3,rulesVerifiedAtMs:now-600000,writers:['libraryProfileConnections','notifyLoanWork','deliverSharedBookDigests','githubLibraryAlertTimer'].map((name,i)=>({name,state:'ACTIVE',previousRevision:'old-'+i,activeRevision:'new-'+i,updatedAtMs:now-400000,previousTimeoutSeconds:[45,120,300,300][i]}))};
+const check=p=>verifyLiveProof(p,{commit,runId,rulesHash,now});
+assert.equal(check(proof),3);
+assert.throws(()=>check({...proof,activeRulesHash:'c'.repeat(64)}),/rules/);
+assert.throws(()=>check({...proof,rulesVerifiedAtMs:now-599999}),/propagation/);
+assert.throws(()=>check({...proof,commit:'c'.repeat(40)}),/candidate/);
+assert.throws(()=>check({...proof,writers:proof.writers.slice(0,3)}),/Missing/);
+let writers=proof.writers.map(x=>({...x}));writers[1].activeRevision=writers[1].previousRevision;
+assert.throws(()=>check({...proof,writers}),/revision/);
+writers=proof.writers.map(x=>({...x}));writers[3].updatedAtMs=now-200000;
+assert.throws(()=>check({...proof,writers}),/drain/);
+assert.throws(()=>check({...proof,maintenanceRevision:0}),/Maintenance/);
+(async()=>{
+ await assert.rejects(reconcileLive({}, {projectId:'demo-ttc-subscriptions',proof,commit,runId,rulesHash}),/project mismatch/);
+ console.log('PASS production reconciliation gate refuses wrong candidate/project/rules, unverified revisions, insufficient drain/propagation, missing writers and maintenance evidence.');
+})().catch(e=>{console.error(e);process.exitCode=1});

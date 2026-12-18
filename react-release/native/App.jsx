@@ -35,7 +35,7 @@ import { Enlarged } from "./Photos";
 import { Recommended, SharedShelf } from "./Discovery";
 import { afterSave } from "./batch";
 import { matchesOwnerEmail,isBetaOwner } from "./owner";
-import {watchMaintenance} from "./maintenancePolicy";
+import {watchMaintenance,watchApproval} from "./maintenancePolicy";
 import {MaintenanceScreen} from "./Maintenance";
 import {betaCandidate} from "./releaseChannel";
 import {liveServices} from "./liveServices";
@@ -685,11 +685,12 @@ export function SignedOut(props) {
     </Context.Provider>
   );
 }
-// Ordinary app startup is intentionally quiet. Keep the branded header visible
-// while access verification and repository opening run; only actionable denial,
-// maintenance and recovery states below should interrupt the user.
-export function StartupShell(){
-  return <View testID="startup-neutral-shell" style={fill} accessible={false} importantForAccessibility="no-hide-descendants"/>;
+// Returning accounts with a verified personal cache render the Reader instead.
+// For first-run, expired or invalid caches provide visible, nonverbal feedback.
+export function StartupShell({color="#76648b"}={}){
+  return <View testID="startup-neutral-shell" style={{...fill,alignItems:"center",justifyContent:"center"}}>
+    <ActivityIndicator testID="startup-activity" size="small" color={color} accessibilityLabel="Opening app"/>
+  </View>;
 }
 function MainApp() {
   const [font] = useFonts({
@@ -710,11 +711,11 @@ function MainApp() {
     let generation = 0,
       opened,
       pendingImport,
-      timer, maintenanceOff, appStateOff;
+      timer, maintenanceOff, approvalOff, appStateOff;
     const clear = () => {
       generation++;
       clearInterval(timer);
-      maintenanceOff?.();maintenanceOff=null;appStateOff?.remove();appStateOff=null;
+      maintenanceOff?.();maintenanceOff=null;approvalOff?.();approvalOff=null;appStateOff?.remove();appStateOff=null;
       pendingImport?.abort();
       pendingImport = null;
       opened?.close();
@@ -730,6 +731,24 @@ function MainApp() {
           clear();pageReads.invalidate(account);clearPreviewLease(liveFiles,account.uid).catch(()=>{});set({account,status:"maintenance",maintenanceMessage:status.message});
         },()=>{maintenanceOff=null;});}catch{}
       };
+      const revoke=()=>{
+        if(epoch!==generation||auth.currentUser!==account)return;
+        clear();pageReads.invalidate(account);
+        // Remove the Reader immediately. A delayed sign-out must never replace
+        // a different account's UI. Clear the account-specific preview lease.
+        set({account,status:"suspended"});
+        void clearPreviewLease(liveFiles,account.uid).catch(()=>{}).then(()=>{
+          if(auth.currentUser===account)return signOut(auth);
+        }).catch(()=>{});
+      };
+      const startApprovalWatch=()=>{
+        if(epoch!==generation||!betaCandidate||!account||approvalOff||!auth.app)return;
+        try{approvalOff=watchApproval(auth,account,approved=>{
+          if(!approved)revoke();
+        },()=>{approvalOff=null;});}catch{}
+      };
+      const startWatches=()=>{startMaintenanceWatch();startApprovalWatch();};
+      const stopWatches=()=>{maintenanceOff?.();maintenanceOff=null;approvalOff?.();approvalOff=null;};
       if (!account) {
         setVerificationNotice("");
         set({});
@@ -752,6 +771,7 @@ function MainApp() {
             const allowed=id=>current()&&id===account.uid&&account.emailVerified===true&&mobileMode(activePlan)===cachedMode&&(verified||Date.now()<lease.until);
             const lock=error=>{
               if(!current())return;
+              if(["suspended","unlisted"].includes(error?.status)||["auth/user-disabled","auth/user-token-expired","auth/user-not-found","auth/invalid-user-token"].includes(error?.code)){revoke();return;}
               clear();pageReads.invalidate(account);clearPreviewLease(liveFiles,account.uid).catch(()=>{});
               set({account,status:error?.status||"unavailable",maintenanceMessage:error?.maintenanceMessage});
             };
@@ -817,10 +837,10 @@ function MainApp() {
                 })();
                 return checking;
               };
-              if(AppState.currentState==="active"||Platform.OS==="web")startMaintenanceWatch();
+              if(AppState.currentState==="active"||Platform.OS==="web")startWatches();
               appStateOff=AppState.addEventListener("change",state=>{
-                if(state==="active"){startMaintenanceWatch();if(!synced)nextStartupRetry=0;refreshInBackground();}
-                else{maintenanceOff?.();maintenanceOff=null;}
+                if(state==="active"){startWatches();if(!synced)nextStartupRetry=0;refreshInBackground();}
+                else stopWatches();
               });
               timer=setInterval(()=>{
                 if(!current())return;
@@ -841,11 +861,11 @@ function MainApp() {
           if (epoch !== generation || auth.currentUser !== account) return;
         }
         const plan = await access(account,betaCandidate,betaCandidate);
-        if(epoch===generation&&betaCandidate&&!isBetaOwner(account)){
-          if(AppState.currentState==="active"||Platform.OS==="web")startMaintenanceWatch();
+        if(epoch===generation&&betaCandidate){
+          if(AppState.currentState==="active"||Platform.OS==="web")startWatches();
           appStateOff=AppState.addEventListener("change",state=>{
-            if(state==="active")startMaintenanceWatch();
-            else{maintenanceOff?.();maintenanceOff=null;}
+            if(state==="active")startWatches();
+            else stopWatches();
           });
         }
         if (epoch !== generation) return;
@@ -950,11 +970,30 @@ function MainApp() {
         opened = repo;
         set({ account, repo, plan, ...services });
         if(betaCandidate)writePreviewLease(liveFiles,account,plan).catch(()=>{});
+        let checkingAccess=false,lastBackgroundAttempt=0;
         timer = setInterval(() => {
+          if(epoch!==generation||auth.currentUser!==account)return;
           if (mobileMode(activePlan) !== mode) {
-            clear();
-            set({ error: "Please reconnect to confirm your plan." });
+            clear();void clearPreviewLease(liveFiles,account.uid).catch(()=>{});
+            set({loading:true});retry(n=>n+1);return;
           }
+          if(!betaCandidate||checkingAccess||AppState.currentState!=="active"||Date.now()-Math.max(lastAccessCheck,lastBackgroundAttempt)<900000)return;
+          checkingAccess=true;
+          // One bounded foreground recheck, independent of page navigation.
+          lastBackgroundAttempt=Date.now();
+          void revalidateStartupAccess(account,false).then(next=>{
+            if(epoch!==generation||auth.currentUser!==account)return;
+            if(mobileMode(next)!==mode||JSON.stringify(next.archive||null)!==JSON.stringify(activePlan.archive||null)||(Platform.OS==="web"&&!next.canUseWeb)){
+              clear();void clearPreviewLease(liveFiles,account.uid).catch(()=>{});set({loading:true});retry(n=>n+1);return;
+            }
+            activePlan=next;lastAccessCheck=Date.now();set(previous=>previous.repo===repo?{...previous,plan:next}:previous);
+            void writePreviewLease(liveFiles,account,next).catch(()=>{});
+          }).catch(e=>{
+            if(epoch!==generation||auth.currentUser!==account||isTransientStartup(e))return;
+            if(["suspended","unlisted"].includes(e?.status)||["auth/user-disabled","auth/user-token-expired","auth/user-not-found","auth/invalid-user-token"].includes(e?.code)){revoke();return;}
+            clear();pageReads.invalidate(account);void clearPreviewLease(liveFiles,account.uid).catch(()=>{});
+            set({account,status:e?.status||"unavailable",maintenanceMessage:e?.maintenanceMessage});
+          }).finally(()=>{checkingAccess=false});
         }, 15000);
       } catch (e) {
         if (epoch === generation){
@@ -976,7 +1015,7 @@ function MainApp() {
   }, [attempt]);
   const logout = async () => {const account=auth.currentUser;set({loading:true});if(account)await clearPreviewLease(liveFiles,account.uid).catch(()=>{});return signOut(auth);};
   const t = colors(deviceTheme||{});
-  if(!deviceTheme)return <SafeAreaProvider><SafeAreaView style={{...fill,backgroundColor:t.paper}}/></SafeAreaProvider>;
+  if(!deviceTheme)return <SafeAreaProvider><SafeAreaView style={{...fill,backgroundColor:t.paper}}><StartupShell/></SafeAreaView></SafeAreaProvider>;
   return (
     <SafeAreaProvider>
       {state.repo ? (

@@ -310,13 +310,13 @@ export function Add() {
     {["auto","isbn","asin","title","author"].map((id,i)=>{
      const selected=mode===id||mode==="title-author"&&id==="title";
      return <Pressable key={id} accessibilityRole="button" accessibilityState={{selected}} onPress={()=>{choose(id);revise({mode:id});if((id==="auto"||id==="isbn")&&cameraWanted.current&&!text.trim()){scanner(true);remember({scan:true})}}}
-        style={{backgroundColor:selected?t.action:"transparent",borderRadius:18,minHeight:34,flex:1,minWidth:0,alignItems:"center",justifyContent:"center",paddingHorizontal:2}}>
+        style={{backgroundColor:selected?t.action:"transparent",borderRadius:13,minHeight:26,flex:1,minWidth:0,alignItems:"center",justifyContent:"center",paddingHorizontal:2}}>
       <Text adjustsFontSizeToFit numberOfLines={1} style={{color:t.ink,fontSize:13,fontWeight:selected?"700":"500"}}>{["Auto","ISBN","ASIN","Title","Author"][i]}</Text>
      </Pressable>;
     })}
    </View>
    <View style={{flexDirection:"row",alignItems:"center",gap:5,borderWidth:1,borderColor:focused?t.accentFill:t.border,borderRadius:10,paddingHorizontal:7,minHeight:44}}>
-    <Pressable accessibilityRole="button" accessibilityLabel="Search Book Databases" onPress={()=>search()} disabled={busy||!text.trim()} style={{width:32,minHeight:40,alignItems:"center",justifyContent:"center"}}><Glyph name="search" color={t.accentInk}/></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel="Search Book Databases" onPress={()=>search()} disabled={busy||!text.trim()} hitSlop={5} style={({pressed})=>pillStyle(t,{pressed,disabled:busy||!text.trim(),icon:true})}><Glyph name="search" color={t.actionInk} size={13}/><Text style={pillText(t)}>Search</Text></Pressable>
     <TextInput accessibilityLabel="Search" returnKeyType="search" onSubmitEditing={()=>search()} onFocus={()=>focus(true)} onBlur={()=>focus(false)}
       value={text} placeholder={placeholders[mode]||placeholders.auto} placeholderTextColor={t.ink+"88"} autoCorrect={false}
       autoCapitalize={["isbn","asin"].includes(mode)?"characters":"sentences"} onChangeText={v=>{type(v);revise({text:v})}}

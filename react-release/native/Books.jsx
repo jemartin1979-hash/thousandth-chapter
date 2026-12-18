@@ -56,6 +56,7 @@ import { media, validISBN, cleanISBN, normISBN } from "../port/core";
 import { documentPhoto } from "./documentPhoto";
 import CoverCamera, { BookCoverEditor } from "../port/camera/CoverCamera";
 import {existingCoverForEdit} from "./persistentCovers";
+import {lookupPage,bookSeed} from "./search";
 import ISBNScanner from "../port/camera/ISBNScanner";
 export function Select({ title, options, value, set, all = "All", compact=false }) {
   const { t } = useApp();
@@ -784,6 +785,9 @@ export function Editor({checklistEntry}={}) {
         .filter((c) => c.bookIds.includes(b.id))
         .map((c) => c.id),
     );
+  const [isbnLooking,lookingISBN]=useState(false);
+  const isbnLookup=React.useRef(null);
+  React.useEffect(()=>()=>{isbnLookup.current?.abort();isbnLookup.current=null;},[]);
   const [record, editRecord] = useState(null);
   const [document, setDocument] = useState(null);
   const pendingPhoto = React.useRef(null);
@@ -832,7 +836,35 @@ export function Editor({checklistEntry}={}) {
         delete next.replacementQuote;
       return next;
     });
-  const change = (k, v) => patch({ [k]: v });
+  const change = (k, v) => {
+    if(k==="isbn"){isbnLookup.current?.abort();isbnLookup.current=null;lookingISBN(false);}
+    patch({[k]:v});
+  };
+  async function findManualISBN(){
+    const isbn=cleanISBN(b.isbn||"");
+    if(limited||isbnLooking||!validISBN(isbn))return;
+    Keyboard?.dismiss?.();
+    const controller=new AbortController();isbnLookup.current?.abort();isbnLookup.current=controller;lookingISBN(true);
+    try{
+      const canonical=normISBN(isbn);
+      const result=await lookupPage(account,canonical,"isbn","",{review:true,expand:true,signal:controller.signal});
+      if(controller.signal.aborted||isbnLookup.current!==controller)return;
+      const matches=(result.candidates||result.rows||[]).filter(x=>x.title&&x.isbn&&normISBN(x.isbn)===canonical);
+      if(!matches.length){Alert.alert("No Matching Book","Check the ISBN or search by title. Your manual entry is unchanged.");return;}
+      const apply=match=>{
+        if(controller.signal.aborted)return;
+        const seed=bookSeed(match,!!match.matchingLinks);
+        set(old=>{
+          if(normISBN(old.isbn||"")!==canonical)return old;
+          const additions=Object.fromEntries(Object.entries(seed).filter(([key,value])=>key!=="isbn"&&value!==undefined&&(old[key]===undefined||old[key]===""||old[key]===null)));
+          return {...old,...additions,isbn:canonical,noISBN:false};
+        });
+      };
+      if(matches.length===1)apply(matches[0]);
+      else Alert.alert("Choose Matching Edition","Existing draft fields will be kept.",[...matches.slice(0,2).map(x=>({text:x.title+(x.format?" · "+x.format:""),onPress:()=>apply(x)})),{text:"Cancel",style:"cancel"}]);
+    }catch{if(!controller.signal.aborted&&isbnLookup.current===controller)Alert.alert("ISBN Search Unavailable","Try again or continue entering the book manually.");}
+    finally{if(isbnLookup.current===controller){isbnLookup.current=null;lookingISBN(false);}}
+  }
   async function commit(again = false) {
     const draft = { ...b };
     if (media(draft) === "audio") {
@@ -1152,8 +1184,9 @@ export function Editor({checklistEntry}={}) {
             set={(x) => change("format", x)}
           />
           <View style={{gap:4}}>
-            <Label bold style={{fontSize:13}}>ISBN</Label>
-            <ISBNLine compact value={b.isbn} set={v=>change("isbn",v)} scanAction={()=>show("isbn")} scanDisabled={limited && data.used >= 5}/>
+            <View style={{...row,justifyContent:"space-between"}}><Label bold style={{fontSize:13}}>ISBN</Label>
+              {!limited&&!previous&&<Button compact disabled={isbnLooking||!validISBN(cleanISBN(b.isbn||""))} onPress={findManualISBN}>{isbnLooking?"Searching…":"Search ISBN"}</Button>}</View>
+            <ISBNLine compact value={b.isbn} set={v=>change("isbn",v)} scanAction={()=>show("isbn")} scanDisabled={limited && data.used >= 5} returnKeyType="search" onSubmitEditing={!limited&&!previous?findManualISBN:undefined}/>
           </View>
           <EditorToggle
             title="This Edition Does Not Have An ISBN"

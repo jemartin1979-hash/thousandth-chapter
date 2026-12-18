@@ -27,6 +27,6 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       - run: npm install --no-save --no-audit --no-fund @firebase/rules-unit-testing@4 firebase-tools
       - run: npx firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node scripts/test-subscription-firestore-rules.cjs"

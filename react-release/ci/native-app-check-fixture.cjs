@@ -1,0 +1,21 @@
+const assert=require('node:assert/strict');
+const {configureNativeAppCheck,nativeTokenExpiry}=require('../port/nativeAppCheckBridge');
+(async()=>{
+ const now=()=>1_700_000_000_000,exp=1_700_003_600;
+ const token='e30.'+Buffer.from(JSON.stringify({exp})).toString('base64url')+'.fixture';
+ let installed=null,nativeCalls=0,providerOptions;
+ const params={app:{options:{projectId:'isolated-qa'}},nativeApp:{options:{projectId:'isolated-qa',appId:'fixture-app'}},expectedProject:'isolated-qa',expectedNativeAppId:'fixture-app',now,initializeNative:(app,options)=>{nativeCalls++;providerOptions=options.provider.providerOptions;return {app}},getNativeToken:async()=>({token}),CustomProvider:class{constructor(options){this.options=options}},initializeJs:(app,options)=>options.provider,getJsToken:async p=>p.options.getToken(),setTransportProvider:p=>{installed=p}};
+ assert.equal(configureNativeAppCheck({...params,expectedProject:'different-qa'}),false);
+ assert.equal(configureNativeAppCheck({...params,expectedNativeAppId:'different-app'}),false);
+ assert.equal(nativeCalls,0);
+ assert.equal(configureNativeAppCheck(params),true);
+ assert.equal(providerOptions.android.provider,'playIntegrity');
+ assert.equal(providerOptions.apple.provider,'appAttestWithDeviceCheckFallback');
+ assert.equal(await installed(),token);
+ assert.equal(nativeTokenExpiry(token,now),exp*1000);
+ assert.throws(()=>nativeTokenExpiry(token,()=>exp*1000),/Expired/);
+ assert.throws(()=>nativeTokenExpiry('not.a.jwt',now),/Invalid/);
+ assert.equal(configureNativeAppCheck({...params,initializeJs:()=>{throw Error('Unavailable')}}),false);
+ assert.equal(installed,null);
+ console.log('PASS native App Check adapter seam: project and app identity gate, real provider configuration, refresh metadata, raw transport integration and fallback');
+})().catch(err=>{console.error(err);process.exitCode=1});

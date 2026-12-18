@@ -42,3 +42,12 @@ The owner subsequently selected **Use existing tester tracks for monitor-only ve
 - The recovery workflow [50222688500](https://github.com/jemartin1979-hash/thousandth-chapter/actions/runs/50222688500) on `react-build100-monitor-publish` pinned the original candidate commit, exact artifact IDs/digests and successful stage jobs; policy gate succeeded. It reverified the published version 099 policy and kept Hosting/backend/enforcement untouched.
 - **Google Play verified: internal track 1.25.3 code 125018 (Build 100)** as of 2026-12-18 04:12:05 UTC. The signed AAB SHA-256 was `d117e342c10b2b2999cd8ea22546a1b5ba0739c811b016d9e2a9a6eb084ec60e`. No other track changed. Android users can update when Google Play propagates the release. The Apple upload job is in progress at this record.
 - Remaining: genuine VALID/ALLOW telemetry only after approved real store-installed device use. App Check remains monitor-only and live backend rollout is not complete. Build 101's corrected identity and web smoke tests passed; native stage jobs are still running.
+
+
+## Build 100 both native tester tracks confirmed, 10:15 PM Central
+
+- Recovery workflow 50222688500 confirmed all distribution jobs success. Play internal 125018 and TestFlight 100 are the exact intended existing tester audiences.
+- TestFlight read-only result at 04:15:40 UTC: 1.25.3 Build 100, processing VALID, internalState IN_BETA_TESTING, nonexpired, allGroupsReady true, one required internal group and unused external placeholder excluded, no public release.
+- The first post-Play read-only telemetry query (50219024297 rerun; 04:14:56 UTC) showed zero VALID/ALLOW requests for both exact native app IDs and exact live web app ID. The actual device test is still required. Owner instructed to install/open both store Build 100 clients online. No inference of enforcement readiness from sign/upload success.
+- Full rollout is still on hold: App Check remains monitor-only; Hosting remains 099; rules and loan guard migration are not yet applied. Build 101 web and iOS signed stages passed; Android compilation remains pending.
+- Additional production read-only writer/rules audit run [50223303121](https://github.com/jemartin1979-hash/thousandth-chapter/actions/runs/50223303121), with deploy/verify/migration jobs skipped by the exact audit message, checks current writer revisions and all-traffic/timeout metadata plus active Firestore rule hash.

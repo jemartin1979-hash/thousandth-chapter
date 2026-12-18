@@ -1739,6 +1739,9 @@ async function test() {
     const ScanReader=load("App.jsx").Reader;
     const {resolveCodes}=load("../port/camera/feedback.js");
     assert.equal(resolveCodes([{value:"0306406152"}]).isbn,"9780306406157");
+    assert.equal(resolveCodes([{value:"0-306-40615-2"}]).isbn,"9780306406157");
+    assert.equal(resolveCodes([{value:"ISBN 0306406152"}]).isbn,"");
+    assert.equal(resolveCodes([{value:"0306406153"}]).isbn,"");
     assert.equal(resolveCodes([{value:"1111111111111"},{value:"9780306406157"}]).isbn,"9780306406157");
     global.fetch=async(url,opts)=>{
       if(url.includes("libraryProfileConnections"))return {ok:true,json:async()=>({result:{connections:[]}})};
@@ -1753,6 +1756,9 @@ async function test() {
     stub.AppState.currentState="active";
     assert.equal(ui.root.findAllByType("MockCamera").length,1);
     assert.equal(ui.root.findByType("MockCamera").props.torch,"off");
+    assert(ui.root.findByType("MockCamera").props.codeScanner.codeTypes.includes("code-39"));
+    assert(ui.root.findByType("MockCamera").props.codeScanner.codeTypes.includes("code-128"));
+    assert(button("Search Book Databases"));
     for(const kind of ["ASIN","Title","Author"]){
       await tap(kind);
       assert.equal(ui.root.findAllByType("MockCamera").length,0);
@@ -2803,6 +2809,9 @@ async function test() {
   assert.equal(ui.root.findByType("Image").props.source.uri,"file:///sharp.jpg");
   await act(async()=>ui.root.findByProps({accessibilityLabel:"Zoom crop preview"}).props.onPress({nativeEvent:{locationX:50,locationY:80}}));
   assert(button("Tap to fit the photo"));
+  await tap("Rotate 90°");
+  assert.deepEqual(savedActions,[{rotate:90}]);
+  assert.equal(ui.root.findByType("Image").props.source.uri,"data:image/jpeg;base64,saved");
   await tap("Adjust Crop");
   await tap("Use Crop");
   assert.equal(savedPhoto,undefined);

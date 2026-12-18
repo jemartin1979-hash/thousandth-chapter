@@ -1,0 +1,45 @@
+name: Phase 3 native App Check SDK dependency preparation (isolated)
+on:
+  push:
+    branches: [react-phase3-100-appcheck-native]
+    paths: ['.github/workflows/phase3-native-sdk-dependencies.yml']
+permissions:
+  contents: write
+concurrency:
+  group: ttc-appcheck-native-deps
+  cancel-in-progress: false
+jobs:
+  resolve:
+    if: github.ref == 'refs/heads/react-phase3-100-appcheck-native'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve Expo-matched build properties and exact maintained native Firebase SDK
+        working-directory: react-release
+        run: |
+          set -euo pipefail
+          npm ci --legacy-peer-deps --include=dev --ignore-scripts --no-audit --no-fund
+          expo_build_props="$(node -p "require('./node_modules/expo/bundledNativeModules.json')['expo-build-properties']")"
+          test -n "$expo_build_props" && test "$expo_build_props" != "undefined"
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --legacy-peer-deps --save-exact '@react-native-firebase/app@26.4.2' '@react-native-firebase/app-check@26.4.2' "expo-build-properties@$expo_build_props"
+          node - <<'NODE'
+          const p=require('./package.json'),lock=require('./package-lock.json');
+          for(const name of ['@react-native-firebase/app','@react-native-firebase/app-check']){
+            if(p.dependencies[name]!=='26.4.2'||lock.packages['node_modules/'+name].version!=='26.4.2')throw Error('Unexpected native Firebase SDK resolution');
+          }
+          console.log('Prepared exact native Firebase SDK pins and Expo-matched build-properties dependency.');
+          NODE
+      - name: Commit only reviewed manifest and lock changes to isolated branch
+        run: |
+          set -euo pipefail
+          test "$(git branch --show-current)" = react-phase3-100-appcheck-native
+          test "$(git diff --name-only | sort | tr '\n' ' ')" = "react-release/package-lock.json react-release/package.json "
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add react-release/package.json react-release/package-lock.json
+          git commit -m 'Prepare locked native App Check SDK dependencies (isolated, no release)'
+          git push origin HEAD:react-phase3-100-appcheck-native

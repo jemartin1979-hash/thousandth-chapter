@@ -1,3 +1,4 @@
+import {firebaseFetch} from "../port/firebaseTransport";
 import {count} from "../port/usage";
 import { deadline } from "../port/deadline";
 import { isBetaOwner, matchesOwnerEmail } from "./owner";
@@ -134,7 +135,7 @@ export async function accountRequest(url, options, ms = 20000) {
   });
   try {
     const response = await Promise.race([
-      fetch(url, { ...options, signal: controller.signal }),
+      firebaseFetch(url, { ...options, signal: controller.signal }),
       timeout,
     ]);
     if (!response.ok) return response;

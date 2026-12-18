@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TTC Build 100 — isolated App Check QA</title><style>body{font:16px system-ui;background:#f6f3f8;color:#30263b;margin:0;}main{max-width:620px;margin:45px auto;padding:24px;background:white;border:1px solid #ded6e4;border-radius:14px;}button{border:0;border-radius:8px;color:white;background:#59436f;padding:12px 16px;font:inherit;cursor:pointer;}pre{background:#f0edf3;border-radius:8px;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere;}small{display:block;color:#53465f}</style></head><body><main><h1>TTC Build 100 — App Check QA</h1><p>Isolated Firebase project only. No login or library data. Genuine reCAPTCHA Enterprise attestation is verified by Firebase Admin.</p><button type="button" id="verify">Run real App Check test</button><pre id="status" role="status">Ready.</pre><small>Results contain status only. Never share tokens, passwords or private keys.</small></main><script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
+import {initializeAppCheck,ReCaptchaEnterpriseProvider,getToken} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app-check.js';
+const config=__TTC_QA_CONFIG__;
+const button=document.getElementById('verify'), status=document.getElementById('status');
+const write=s=>status.textContent=s;
+const app=initializeApp({apiKey:config.apiKey,projectId:config.projectId,authDomain:config.authDomain,appId:config.appId});
+const approval=initializeAppCheck(app,{provider:new ReCaptchaEnterpriseProvider(config.siteKey),isTokenAutoRefreshEnabled:false});
+button.addEventListener('click',async()=>{
+ button.disabled=true;write('Checking unsigned denial…');
+ try{
+  const unsigned=await fetch(location.href,{method:'POST',cache:'no-store'});if(unsigned.status!==403)throw Error('Unsigned check did not deny.');
+  write('PASS: request without App Check token denied.\nRequesting genuine web attestation…');
+  const {token}=await getToken(approval,true);
+  const response=await fetch(location.href,{method:'POST',headers:{'X-Firebase-AppCheck':token},cache:'no-store'});
+  const result=await response.json();
+  if(!response.ok||result.status!=='PASS')throw Error('Signed request did not verify.');
+  write('PASS: unsigned request denied.\nPASS: genuine web App Check token verified by the isolated backend.');
+ }catch{write('FAIL: genuine web App Check test did not pass. No credentials or token details recorded.')}
+ finally{button.disabled=false}
+});
+</script></body></html>

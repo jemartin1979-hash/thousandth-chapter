@@ -1,0 +1,72 @@
+name: TTC Build 100 — per-app genuine attestation verification (read-only)
+on:
+  push:
+    branches: [qa-100-live-appcheck-audit]
+    paths: ['.github/workflows/phase3-appcheck-metrics-readonly.yml']
+permissions:
+  contents: read
+jobs:
+  metrics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          project_id: thousandth-chapter-dev
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Read aggregate VALID ALLOW verification counts by exact app ID, no user data
+        run: |
+          python3 - <<'PY'
+          import datetime,json,subprocess,urllib.parse,urllib.request,urllib.error
+          token=subprocess.check_output(["gcloud","auth","print-access-token"],text=True).strip()
+          project="thousandth-chapter-dev"
+          apps={
+              "Android":"1:409262482559:android:9dda6fa03adfc351594b4a",
+              "iOS":"1:409262482559:ios:15fd416793d03024594b4a",
+              "web":"1:409262482559:web:d78c05338cdde314594b4a"
+          }
+          def read(url,body=None):
+              req=urllib.request.Request(url,data=None if body is None else json.dumps(body).encode(),headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+              try:
+                  with urllib.request.urlopen(req,timeout=20) as res:
+                      return res.status,json.load(res)
+              except urllib.error.HTTPError as exc:
+                  return exc.code,{}
+          status,perm=read(f"https://cloudresourcemanager.googleapis.com/v1/projects/{project}:testIamPermissions",{"permissions":["monitoring.timeSeries.list"]})
+          print("Existing metric permission:",status,perm.get("permissions",[]))
+          if "monitoring.timeSeries.list" not in perm.get("permissions",[]):
+              print("BLOCKED — existing deployment identity cannot read monitoring time series; no IAM changes made.")
+              raise SystemExit(1)
+          end=datetime.datetime.now(datetime.timezone.utc)
+          start=end-datetime.timedelta(hours=12)
+          for platform,app in apps.items():
+              params={
+                "filter":f'metric.type="firebaseappcheck.googleapis.com/resources/verification_count" AND metric.labels.result="ALLOW" AND metric.labels.security="VALID" AND metric.labels.app_id="{app}"',
+                "interval.startTime":start.isoformat(),
+                "interval.endTime":end.isoformat(),
+                "view":"FULL",
+                "pageSize":"1000",
+              }
+              total=0; latest=None
+              while True:
+                  status,data=read(f"https://monitoring.googleapis.com/v3/projects/{project}/timeSeries?"+urllib.parse.urlencode(params))
+                  if status!=200:
+                      print(platform,"metric query blocked",status)
+                      raise SystemExit(1)
+                  for series in data.get("timeSeries",[]):
+                      labels=series.get("metric",{}).get("labels",{})
+                      assert labels.get("app_id")==app and labels.get("security")=="VALID" and labels.get("result")=="ALLOW"
+                      for pt in series.get("points",[]):
+                          value=int(pt["value"]["int64Value"])
+                          total+=value
+                          if value:
+                              timestamp=pt["interval"]["endTime"]
+                              latest=max(latest or timestamp,timestamp)
+                  next_page=data.get("nextPageToken")
+                  if not next_page:break
+                  params["pageToken"]=next_page
+              print(json.dumps({"platform":platform,"appId":app,"validAllowedVerifiedRequests":total,"latestVerifiedAt":latest,"windowStart":start.isoformat(),"windowEnd":end.isoformat()}))
+          print("Read-only telemetry evidence; positive counts need correlation to approved physical device test and exact candidate. Zero is not a passing attestation gate.")
+          PY

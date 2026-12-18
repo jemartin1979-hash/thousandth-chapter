@@ -1,0 +1,50 @@
+name: TTC Phase 3 — live web App Check provider read-only audit
+on:
+  push:
+    branches: [qa-100-live-appcheck-audit]
+    paths: ['.github/workflows/phase3-live-appcheck-readonly.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          project_id: thousandth-chapter-dev
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Inspect precise existing production app config and current credential permissions (no writes)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,subprocess,urllib.request,urllib.error
+          token=subprocess.check_output(["gcloud","auth","print-access-token"],text=True).strip()
+          project="thousandth-chapter-dev"
+          number="409262482559"
+          app="1:409262482559:web:d78c05338cdde314594b4a"
+          source=json.load(open("react-release/native/firebase.json"))
+          assert source["projectId"]==project and source["appId"]==app
+          def req(url, body=None):
+              request=urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+              try:
+                  with urllib.request.urlopen(request,timeout=20) as response:
+                      return response.status,json.load(response)
+              except urllib.error.HTTPError as exc:
+                  return exc.code,{}
+          perms=["recaptchaenterprise.keys.create","recaptchaenterprise.keys.list","firebaseappcheck.recaptchaEnterpriseConfig.get","firebaseappcheck.recaptchaEnterpriseConfig.update","serviceusage.services.enable"]
+          code,data=req(f"https://cloudresourcemanager.googleapis.com/v1/projects/{project}:testIamPermissions",{"permissions":perms})
+          print("Permission check:",code,data.get("permissions",[]))
+          config_url=f"https://firebaseappcheck.googleapis.com/v1/projects/{number}/apps/{app}/recaptchaEnterpriseConfig"
+          code,data=req(config_url)
+          print("Exact web App Check config:",code,{"siteKey":data.get("siteKey"),"tokenTtl":data.get("tokenTtl")})
+          service_url=f"https://firebaseappcheck.googleapis.com/v1/projects/{number}/services"
+          code,data=req(service_url)
+          print("App Check services:",code,[{"service":s.get("name"),"enforcementMode":s.get("enforcementMode")} for s in data.get("services",[])])
+          code,data=req(f"https://recaptchaenterprise.googleapis.com/v1/projects/{project}/keys")
+          candidates=[{"name":k.get("name"),"displayName":k.get("displayName"),"webSettings":k.get("webSettings")} for k in data.get("keys",[]) if k.get("displayName")=="TTC live web App Check"]
+          print("Live web key candidates:",code,candidates)
+          print("PASS read-only check complete; no IAM grants, key creation, App Check updates or data access.")
+          PY

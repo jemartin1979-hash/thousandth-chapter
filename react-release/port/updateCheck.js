@@ -36,7 +36,7 @@ function comparePolicy(installed,p){
 function updateNotice(result){
  if(result?.status!=="update")return null;
  const recommended=result.updateClassification==="recommended";
- return {headline:recommended?"Recommended Update":"An update is available.",description:recommended?"We recommend installing this update soon. You can continue using your current version.":null,dismissLabel:"Later"};
+ return {headline:recommended?"Recommended Update":"An update is available.",description:recommended?"We recommend installing this update soon. You can continue using your current version.":null,dismissLabel:"Update Later"};
 }
 async function checkPublishedRelease(installed,{signal,fetcher=globalThis.fetch,timeoutMs=10000,now=Date.now}={}){
  if(signal?.aborted)throw Error("Check cancelled.");

@@ -8,8 +8,8 @@ export function Glyph({name,color="white",size=21}){
 }
 export function CameraIcon({name,label,onPress,active,disabled,badge}){
  return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}
-  style={{width:44,height:44,borderRadius:22,backgroundColor:"#16131baa",alignItems:"center",justifyContent:"center",opacity:disabled?.5:1}}>
-  <Glyph name={name} color={active?"#ffd478":"white"}/>{badge&&<Text style={{position:"absolute",right:5,bottom:3,color:"white",fontSize:9,fontWeight:"700"}}>{badge}</Text>}
+  hitSlop={9} style={{width:32,height:32,borderRadius:16,backgroundColor:"#16131baa",alignItems:"center",justifyContent:"center",opacity:disabled?.5:1}}>
+  <Glyph name={name} size={18} color={active?"#ffd478":"white"}/>{badge&&<Text style={{position:"absolute",right:5,bottom:3,color:"white",fontSize:9,fontWeight:"700"}}>{badge}</Text>}
  </Pressable>;
 }
 export function useCameraZoom(device){
@@ -19,11 +19,11 @@ export function useCameraZoom(device){
  React.useEffect(()=>set(clamp(neutral)),[device?.id,neutral,min,max]);
  const distance=ts=>ts?.length===2?Math.hypot(ts[0].pageX-ts[1].pageX,ts[0].pageY-ts[1].pageY):0;
  const move=e=>{const d=distance(e.nativeEvent.touches);if(!d){gesture.current=null;return;}last.current=Date.now();if(!gesture.current)gesture.current={d,zoom};else set(clamp(gesture.current.zoom*d/gesture.current.d));};
- return {zoom:clamp(zoom),neutral,max,choose:n=>set(clamp(n*neutral)),gestures:{onTouchStart:move,onTouchMove:move,onTouchEnd:()=>{if(gesture.current)last.current=Date.now();gesture.current=null},onTouchCancel:()=>{gesture.current=null;last.current=Date.now()}},canFocus:()=>Date.now()-last.current>250};
+ return {zoom:clamp(zoom),neutral,min,max,choose:n=>set(clamp(n*neutral)),gestures:{onTouchStart:move,onTouchMove:move,onTouchEnd:()=>{if(gesture.current)last.current=Date.now();gesture.current=null},onTouchCancel:()=>{gesture.current=null;last.current=Date.now()}},canFocus:()=>Date.now()-last.current>250};
 }
 export function ZoomPresets({control}){
- const {zoom,neutral,max,choose}=control,presets=[1,2,3].filter(n=>n*neutral<=max+.001);
+ const {zoom,neutral,min=neutral,max,choose}=control,presets=[.5,1,2,3].filter(n=>n*neutral>=min-.001&&n*neutral<=max+.001);
  return <View style={{...cameraRow,justifyContent:"center"}}>
- {presets.map(n=><Pressable key={n} accessibilityRole="button" accessibilityLabel={n+"× zoom"} onPress={()=>choose(n)} style={{minWidth:36,minHeight:36,borderRadius:18,justifyContent:"center",alignItems:"center",backgroundColor:Math.abs(zoom/neutral-n)<.08?"#ffffffdc":"#16131baa"}}><Text style={{fontSize:12,fontWeight:"700",color:Math.abs(zoom/neutral-n)<.08?"#242126":"white"}}>{n}×</Text></Pressable>)}
+ {presets.map(n=><Pressable key={n} accessibilityRole="button" accessibilityLabel={n+"× zoom"} onPress={()=>choose(n)} hitSlop={7} style={{minWidth:34,minHeight:26,borderRadius:13,justifyContent:"center",alignItems:"center",backgroundColor:Math.abs(zoom/neutral-n)<.08?"#ffffffdc":"#16131baa"}}><Text style={{fontSize:12,fontWeight:"700",color:Math.abs(zoom/neutral-n)<.08?"#242126":"white"}}>{n}×</Text></Pressable>)}
  </View>;
 }

@@ -35,7 +35,10 @@ jobs:
           node port/liveLibrary.test.cjs
       - name: Install locked client dependencies
         working-directory: react-release
-        run: npm ci --no-audit --no-fund
+        run: npm ci --legacy-peer-deps --include=dev --no-audit --no-fund
       - name: Complete client compatibility suite
         working-directory: react-release
         run: npm test
+      - name: Compile web candidate without deploying
+        working-directory: react-release
+        run: npx expo export --platform web --max-workers 2 --output-dir web-candidate

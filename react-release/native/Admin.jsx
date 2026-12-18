@@ -1,3 +1,4 @@
+import {firebaseFetch} from "../port/firebaseTransport";
 import {accountRequest} from "./access";
 import {MaintenanceControl} from "./Maintenance";
 import {betaCandidate} from "./releaseChannel";
@@ -31,7 +32,7 @@ export async function readAdmin(account, section, after = "", fresh=false) {
     (catalog ? "ttcCatalogReview" : "betaAdministration");
   return pageReads.read(account,"admin",[url,action,after],async signal=>{
   const token=await account.getIdToken();
-  const r = await fetch(url, {
+  const r = await firebaseFetch(url, {
     signal,
     method: "POST",
     headers: {

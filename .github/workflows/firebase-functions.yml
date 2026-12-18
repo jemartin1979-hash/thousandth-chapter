@@ -52,7 +52,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: github.ref == 'refs/heads/backend-release' || (github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2')
+    if: ${{ !(github.event_name == 'push' && github.event.head_commit.message == 'Build 100 read-only live audit') && (github.ref == 'refs/heads/backend-release' || (github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -106,7 +106,7 @@ jobs:
           npm --prefix functions-pricing test
           node -e "require('./functions-pricing')"
   beta-migration:
-    if: (github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2') || github.ref == 'refs/heads/backend-release'
+    if: ${{ !(github.event_name == 'push' && github.event.head_commit.message == 'Build 100 read-only live audit') && ((github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2') || github.ref == 'refs/heads/backend-release') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -130,7 +130,7 @@ jobs:
           functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node functions-billing/migration-emulator.cjs"
   # Read-only comparison for the existing release, excluding any deployment on this push.
   check-admin-profile-read:
-    if: github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'a248b9491abd502239090f045cf404200a084147'
+    if: ${{ !(github.event_name == 'push' && github.event.head_commit.message == 'Build 100 read-only live audit') && (github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'a248b9491abd502239090f045cf404200a084147') }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -203,7 +203,7 @@ jobs:
               print("Cloud source comparison unavailable")
           PY
   deploy:
-    if: github.event.before != 'a248b9491abd502239090f045cf404200a084147' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true'
+    if: ${{ !(github.event_name == 'push' && github.event.head_commit.message == 'Build 100 read-only live audit') && (github.event.before != 'a248b9491abd502239090f045cf404200a084147' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true') }}
     needs: [verify, beta-migration]
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -615,3 +615,66 @@ jobs:
         run: |
           node scripts/phase2-live-auth-gate.cjs register
           NODE_PATH="$PWD/functions-push/node_modules" node scripts/verify-current-beta-access.cjs
+  phase3-readonly-audit:
+    if: github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.head_commit.message == 'Build 100 read-only live audit'
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact isolated candidate test outcome
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50191219474" | jq -e '.head_sha == "e06e1678091a3c9c58f81bd97a866cea5a221a5e" and .head_branch == "security-phase3-100-development" and .conclusion == "success"' >/dev/null
+      - uses: actions/checkout@v4
+        with:
+          ref: e06e1678091a3c9c58f81bd97a866cea5a221a5e
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix functions-push --no-audit --no-fund
+      - name: Verify existing production deployment identity
+        env:
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: test "$WIF_PROVIDER" = "projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github"
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Read-only active copy and reservation audit (aggregate counts only)
+        env:
+          GCLOUD_PROJECT: thousandth-chapter-dev
+          GOOGLE_CLOUD_PROJECT: thousandth-chapter-dev
+        run: |
+          set -euo pipefail
+          test -z "${FIRESTORE_EMULATOR_HOST:-}"
+          export NODE_PATH="$PWD/functions-push/node_modules"
+          node - <<'NODE'
+          const {initializeApp,deleteApp}=require('firebase-admin/app');
+          const {getFirestore}=require('firebase-admin/firestore');
+          const {verifyCoverage}=require('./scripts/reconcile-loan-guards.cjs');
+          (async()=>{
+            const app=initializeApp({projectId:'thousandth-chapter-dev'});
+            try {
+              const db=getFirestore(app);
+              const [summary,maintenance]=await Promise.all([verifyCoverage(db),db.doc('appConfig/maintenance').get()]);
+              console.log(JSON.stringify({...summary,maintenanceEnabled:maintenance.data()?.enabled===true}));
+              if(summary.invalid||summary.unexpected)throw Error('Inconsistent current reservation state; stop release.');
+            } finally {await deleteApp(app)}
+          })().catch(()=>{console.error('Read-only audit failed; no records changed.');process.exitCode=1});
+          NODE
+      - name: Confirm live callable status without invoking or changing functions
+        run: |
+          set -eu
+          for name in libraryProfileConnections notifyLoanWork; do
+            state="$(gcloud functions describe "$name" --gen2 --region us-central1 --project thousandth-chapter-dev --format='value(state)')"
+            test "$state" = ACTIVE
+            echo "$name ACTIVE"
+          done

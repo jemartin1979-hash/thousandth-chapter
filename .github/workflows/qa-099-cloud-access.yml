@@ -2,13 +2,13 @@ name: Build 099 isolated QA auth gate (password smoke only)
 on:
   push:
     branches: [qa-099-auth-cloud]
-    paths: [.github/workflows/qa-099-cloud-access.yml]
+    paths: [.github/workflows/qa-099-cloud-access.yml, qa/appcheck100/probe-config.json]
 permissions:
   contents: read
   id-token: write
 jobs:
   access:
-    if: github.event.head_commit.message != 'Phase 3 QA access check only'
+    if: ${{ !startsWith(github.event.head_commit.message, 'Phase 3 QA ') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -237,3 +237,59 @@ jobs:
               print(json.dumps({'qaWebAppIds':[app['appId'] for app in apps]}))
           except urllib.error.HTTPError as e: print('QA web app listing HTTP '+str(e.code))
           PY
+  phase3-web-probe:
+    if: github.ref == 'refs/heads/qa-099-auth-cloud' && github.event.head_commit.message == 'Phase 3 QA deploy verified web probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test packaged isolated verifier before authenticating
+        working-directory: qa/appcheck100
+        run: |
+          node --check index.js
+          npm install --package-lock-only --ignore-scripts --no-fund --no-audit
+          npm ci --ignore-scripts --no-fund --no-audit
+          npm audit --audit-level=high
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter
+          workload_identity_provider: projects/117940933133/locations/global/workloadIdentityPools/ttc-qa-099/providers/github
+          service_account: ttc-qa-099-deployer@thousandth-chapter.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Verify registered QA site key and public web app configuration
+        run: |
+          set -eu
+          test "$(gcloud projects describe thousandth-chapter --format='value(projectNumber)')" = 117940933133
+          python3 - <<'PY'
+          import json,os,pathlib,urllib.request,urllib.error,subprocess,re
+          p='thousandth-chapter'; n='117940933133'; app='1:117940933133:web:6dbb473bcc14b3242cfb44'
+          evidence=json.loads(pathlib.Path('qa/appcheck100/probe-config.json').read_text())
+          assert evidence.get('projectId')==p and evidence.get('appId')==app
+          key=evidence.get('siteKey',''); assert re.fullmatch('[A-Za-z0-9_-]{20,120}',key)
+          token=subprocess.check_output(['gcloud','auth','print-access-token'],text=True).strip()
+          def get(url):
+              with urllib.request.urlopen(urllib.request.Request(url,headers={'Authorization':'Bearer '+token,'x-goog-user-project':p}),timeout=25) as r: return json.load(r)
+          registration=get('https://firebaseappcheck.googleapis.com/v1/projects/'+n+'/apps/'+app+'/recaptchaEnterpriseConfig')
+          assert registration.get('siteKey')==key,'QA web key is not registered to the exact QA app.'
+          cfg=get('https://firebase.googleapis.com/v1beta1/projects/'+p+'/webApps/'+app+'/config')
+          assert cfg.get('appId')==app and cfg.get('projectId')==p
+          public={k:cfg[k] for k in ('apiKey','appId','projectId','authDomain')}
+          assert public['authDomain']==p+'.firebaseapp.com'
+          env={'GCLOUD_PROJECT':p,'TTC_QA_WEB_CONFIG':json.dumps(public,separators=(',',':')),'TTC_QA_APP_CHECK_SITE_KEY':key}
+          pathlib.Path(os.environ['RUNNER_TEMP'],'qa100-probe-env.json').write_text(json.dumps(env))
+          print('Verified exact isolated web app and registered public attestation key (no secrets or app records).')
+          PY
+      - name: Deploy only dedicated isolated test endpoint
+        run: |
+          set -eu
+          gcloud functions deploy ttcQa100AppCheckProbe --gen2 --project=thousandth-chapter --region=us-central1 --runtime=nodejs22 --source=qa/appcheck100 --entry-point=ttcQa100AppCheckProbe --trigger-http --allow-unauthenticated --service-account=ttc-qa-099-runtime@thousandth-chapter.iam.gserviceaccount.com --build-service-account=projects/thousandth-chapter/serviceAccounts/ttc-qa-099-build@thousandth-chapter.iam.gserviceaccount.com --max-instances=1 --timeout=20s --env-vars-file="$RUNNER_TEMP/qa100-probe-env.json" --update-labels=ttc-qa-release=100-appcheck --quiet
+          url=https://us-central1-thousandth-chapter.cloudfunctions.net/ttcQa100AppCheckProbe
+          curl --fail --silent --show-error "$url" | grep -q 'TTC Build 100'
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST "$url")" = 403
+          echo "Verified isolated probe page and unsigned denial: $url"
+          echo "Genuine provider token verification still requires successful browser interaction. No live changes."

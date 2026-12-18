@@ -171,7 +171,7 @@ function applyOwnership(book,previous){
   if(book.lendable)book.lendable=false;
  }
  if(explicitlyTurnedOff){book.signed=false;clearSignatureDetails(book);}
- else if(ownsCopy(book)&&!book.signed)clearSignatureDetails(book);
+ else if(ownsCopy(book)&&!book.signed){book.signed=false;clearSignatureDetails(book);}
  if(!canValueCopy(book))valuationFields.forEach(inactive);
  if(!canRecordPrice(book))inactive('price');
  return book;

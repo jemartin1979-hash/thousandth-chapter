@@ -1,5 +1,5 @@
 'use strict';
-const fs=require('node:fs');
+const fs=require('node:fs'),assert=require('node:assert/strict');
 const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
 const {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,writeBatch,runTransaction}=require('firebase/firestore');
 (async()=>{

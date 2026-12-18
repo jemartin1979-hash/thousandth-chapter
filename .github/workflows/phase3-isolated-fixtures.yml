@@ -36,6 +36,12 @@ jobs:
           node functions/test-shared-cover-projection.cjs
           node scripts/test-lending-backend.cjs
           node scripts/test-phase3-live-rollout-proof.cjs
+      - name: Verify exact isolated subscription callable package
+        run: |
+          stage="$(mktemp -d)"
+          node scripts/stage-subscription-functions.cjs stage "$stage"
+          npm ci --prefix "$stage/functions" --ignore-scripts --no-audit --no-fund
+          node scripts/stage-subscription-functions.cjs verify "$stage"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

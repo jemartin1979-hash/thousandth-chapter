@@ -60,7 +60,12 @@ const stub=(exports)=>new vm.SyntheticModule(Object.keys(exports),function(){for
  const turnedOffThenUnowned=applyOwnership({...previous,signed:false,owned:false},previous);
  assert.equal(turnedOffThenUnowned.signed,false);
  for(const k in signatures)assert(!Object.hasOwn(turnedOffThenUnowned,k));
+ const untouched={books:[base],settings:{}};
+ updateBook(untouched,{...base},base);
+ assert.equal(untouched.books[0].signed,false,"untouched OFF switch is saved as explicit false");
+ assert(!Object.hasOwn(base,"signed"),"original record is not mutated");
  const legacy=applyOwnership({...previous,signed:undefined},previous);
+ assert.equal(legacy.signed,false);
  for(const k in signatures)assert(!Object.hasOwn(legacy,k));
  console.log("PASS signed and optional flags match OFF defaults; signature fields apply only to signed copies; saved unsigned edits remove all six signature fields without touching other data.");
 })().catch(error=>{console.error(error);process.exitCode=1});

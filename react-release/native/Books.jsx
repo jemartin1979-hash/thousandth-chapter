@@ -63,12 +63,12 @@ export function Select({ title, options, value, set, all = "All", compact=false 
   const [expanded,toggle]=useState(false);
   const choices=[{id:"",name:all},...options.map(x=>({id:x.id||x,name:x.name||x}))];
   if(compact) return <View style={{gap:2}}>
-    <Label bold style={{fontSize:13}}>{title}</Label>
+    <Label bold style={{fontSize:13,textAlign:"left",alignSelf:"stretch"}}>{title}</Label>
     <Pressable accessibilityRole="button" accessibilityLabel={title}
       accessibilityState={{expanded}} onPress={()=>{Keyboard?.dismiss?.();toggle(true)}}
       style={{...row,minHeight:34,borderRadius:8,paddingHorizontal:8,paddingVertical:4,
         borderWidth:1,borderColor:t.border,backgroundColor:t.line}}>
-      <DetailValue value={choices.find(x=>x.id===(value||""))?.name||value||all} fontSize={14} grow/>
+      <DetailValue wide value={choices.find(x=>x.id===(value||""))?.name||value||all} fontSize={14} grow/>
       <Label bold>⌄</Label>
     </Pressable>
     {expanded&&<PopupChoice label={title} options={choices} value={value} choose={set} close={()=>toggle(false)}/>}
@@ -1159,10 +1159,10 @@ export function Editor({checklistEntry}={}) {
           <Pressable accessibilityRole="button" accessibilityLabel="Collections"
             accessibilityState={{ expanded: collectionsOpen }}
             onPress={() => setCollectionsOpen(open => !open)}>
-            <Label bold style={{fontSize:13,marginBottom:2}}>Collections</Label>
+            <Label bold style={{fontSize:13,marginBottom:2,textAlign:"left",alignSelf:"stretch"}}>Collections</Label>
             <View style={{ ...row, borderWidth: 1, borderColor: t.border,
               minHeight: 34, borderRadius: 8, paddingHorizontal: 8,backgroundColor:t.line }}>
-              <DetailValue value={selection} grow/>
+              <DetailValue wide value={selection} grow/>
               <Label>{collectionsOpen ? "▲" : "▼"}</Label>
             </View>
           </Pressable>

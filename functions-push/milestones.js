@@ -108,11 +108,11 @@ function milestoneService({db, deliverAlert, project, now = Date.now}) {
   }
   async function process(item) {
     const {uid} = item.data(), year = new Date(now()).getUTCFullYear();
-    const {alerts, initial} = await db.runTransaction(async tx => {
+    const {alerts, initial, repairs, checkedVersion} = await db.runTransaction(async tx => {
       const [saved,preferences,library,grant] = await Promise.all([
         tx.get(state(uid)),tx.get(prefs(uid)),tx.get(settings(uid)),tx.get(approval(uid))
       ]);
-      if (grant.data()?.enabled !== true) return {alerts:[],initial:{}};
+      if (grant.data()?.enabled !== true) return {alerts:[],initial:{},repairs:{}};
       const pending = [], missing = [];
       for (const kind of kinds) {
         const record = saved.data()?.[kind], n = target(library.data(),kind,year);
@@ -123,18 +123,24 @@ function milestoneService({db, deliverAlert, project, now = Date.now}) {
         // A new calendar year's counter starts at zero; an existing opt-in carries forward.
         const newYear = kind === 'readingGoal' && record.year < year;
         if (newYear || (record.key === eventId && !record.settled))
-          pending.push({kind,n,eventId,at:record.at});
+          pending.push({kind,n,eventId,at:record.at,record});
       }
       if (!pending.length && !missing.length) return {alerts:[],initial:{}};
       const sum = await totals(tx,uid,year);
       // An account that already opted in before deployment gets a baseline, not historical awards.
       const initial = Object.fromEntries(missing.map(({kind,n,eventId})=>
         [kind,{at:-1,key:eventId,year,enabled:true,gap:Math.max(0,n-sum[kind]),settled:sum[kind]>=n}]));
-      return {alerts:pending.filter(alert=>sum[alert.kind] >= alert.n),initial};
+      // A premature gap (e.g. a replay or a removed book) must not remain at zero.
+      // Record the verified remaining distance, including on year rollover.
+      const repairs=Object.fromEntries(pending.filter(r=>sum[r.kind]<r.n).map(r=>[r.kind,{...r.record,key:r.eventId,year,gap:r.n-sum[r.kind],settled:false}]));
+      return {alerts:pending.filter(alert=>sum[alert.kind] >= alert.n),initial,repairs,checkedVersion:saved.updateTime};
     }, {readOnly:true});
-    if (Object.keys(initial).length) await db.runTransaction(async tx=>{
-      const existing = (await tx.get(state(uid))).data() || {};
+    if (Object.keys(initial).length || Object.keys(repairs).length) await db.runTransaction(async tx=>{
+      const current = await tx.get(state(uid)), existing=current.data() || {};
       const entries = Object.fromEntries(Object.entries(initial).filter(([k])=>!existing[k]));
+      // Do not overwrite a concurrent book-event decrement, new target, opt-out,
+      // or another repair. The later worker will verify if still necessary.
+      if(checkedVersion&&current.updateTime&&checkedVersion.isEqual(current.updateTime))Object.assign(entries,repairs);
       if (Object.keys(entries).length) tx.set(state(uid),entries,{merge:true});
     });
     for (const {kind,eventId,at} of alerts) {

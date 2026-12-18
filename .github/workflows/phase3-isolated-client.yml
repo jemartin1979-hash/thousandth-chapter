@@ -33,6 +33,7 @@ jobs:
           node port/bookFeed.test.cjs
           node port/cloudCache.test.cjs
           node port/liveLibrary.test.cjs
+          node ci/native-app-check-fixture.cjs
       - name: Install locked client dependencies
         working-directory: react-release
         run: npm ci --legacy-peer-deps --include=dev --no-audit --no-fund

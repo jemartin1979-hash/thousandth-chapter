@@ -1,3 +1,4 @@
+import {KeyboardAwareScroll} from "./KeyboardAwareScroll";
 import React,{useEffect,useRef,useState} from "react";
 import {View,ScrollView,ActivityIndicator} from "react-native";
 import {Label,Card,Field,Button,fill,useApp} from "./ui";
@@ -85,7 +86,7 @@ export function ClaimAccount({service}){
   if(live.current&&sessionRef.current===session&&!service.currentUser()){setResult("");setForm("signin");setEmail("");setPassword("");setConfirmation("");}
  }
  const status=result&&outcomes[result];
- return <ScrollView keyboardShouldPersistTaps="handled" style={fill} contentContainerStyle={{padding:16,paddingBottom:30,alignItems:"center"}}>
+ return <KeyboardAwareScroll keyboardShouldPersistTaps="handled" style={fill} contentContainerStyle={{padding:16,paddingBottom:30,alignItems:"center"}}>
   <View style={{width:"100%",maxWidth:480,gap:12}}>
    <Card title="Claim Your Approved Account">
     <Label>Use the email address approved for your TTC beta invitation.</Label>
@@ -109,5 +110,5 @@ export function ClaimAccount({service}){
     {!!notice&&<Label>{notice}</Label>}
    </Card>
   </View>
- </ScrollView>;
+ </KeyboardAwareScroll>;
 }

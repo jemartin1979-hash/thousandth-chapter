@@ -36,6 +36,13 @@ for(const [platform,build] of [["android","125015"],["ios","97"],["web",null]]){
  const installed=installedRelease({platform,nativeVersion:"1.25.3",nativeBuild:build,config:{version:"1.25.3",ios:{buildNumber:"97"}}});
  assert.equal(comparePolicy(installed,p97).status,"current");assert.equal(updateNotice(comparePolicy(installed,p97)),null);
 }
+const split={...p97,releaseBuild:"099",nativeBuilds:{android:125019,ios:101},nativeReleaseBuilds:{android:"101",ios:"101"}};
+for(const [platform,binary] of [["android","125018"],["ios","100"]]){
+ const installed=installedRelease({platform,nativeVersion:"1.25.3",nativeBuild:binary,config:{version:"1.25.3",ios:{buildNumber:"100"}}});
+ assert.equal(comparePolicy(installed,split).status,"update");assert.equal(comparePolicy(installed,split).build,"101");
+}
+const unchangedWeb=installedRelease({platform:"web",config:{version:"1.25.3",ios:{buildNumber:"99"}}});
+assert.equal(comparePolicy(unchangedWeb,split).status,"current");assert.equal(comparePolicy(unchangedWeb,split).build,"099");
 assert.equal(updateNotice({status:"newer",updateClassification:"recommended"}),null);
 assert.equal(updateNotice({status:"error"}),null);
 assert.equal(updateNotice(null),null);

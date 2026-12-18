@@ -1,4 +1,5 @@
 // REST equivalent of the existing beta's version-1 marker feed.
+const {firebaseFetch}=require("./firebaseTransport");
 // Use only an explicitly server-issued grant, never a client-invented epoch.
 const {deadline}=require("./deadline");
 const {count}=require("./usage");
@@ -39,7 +40,7 @@ function markers(root,cursor,rows){
 async function post(user,guard,path,body,signal){
  guard();const token=await deadline(()=>user.getIdToken(),20000,signal);guard();
  return deadline(async requestSignal=>{
-  const r=await fetch("https://firestore.googleapis.com/v1/"+path,{method:"POST",signal:requestSignal,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const r=await firebaseFetch("https://firestore.googleapis.com/v1/"+path,{method:"POST",signal:requestSignal,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body)});
   if(!r.ok)throw Error("Incremental cloud read failed ("+r.status+").");
   const response=await r.json();guard();
   if(!Array.isArray(response)||!response.length||response.some(row=>row.error))throw Error("Incomplete incremental cloud response.");

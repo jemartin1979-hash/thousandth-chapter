@@ -184,19 +184,28 @@ const plan = transfers.externalImportPlan(
 );
 assert.equal(plan.stats.added, 1);
 async function test() {
-  // Verify the ordinary startup presentation has no progress text, spinner,
-  // import button or other interactive elements. The separate MainApp error,
-  // maintenance and recovery branches still render only after verification.
+  // Quiet feedback only when there is no safe cached library to display.
+  // The fallback must not appear frozen or show routine verification text.
   {
     const {StartupShell}=load("App.jsx");
     let shell;
     await act(async()=>{shell=renderer.create(React.createElement(StartupShell))});
     assert.equal(shell.root.findAllByType("Text").length,0);
     assert.equal(shell.root.findAllByType("Pressable").length,0);
-    assert.equal(shell.root.findAllByType("ActivityIndicator").length,0);
+    assert.equal(shell.root.findAllByType("ActivityIndicator").length,1);
+    assert(shell.root.findByProps({testID:"startup-activity"}));
     assert(shell.root.findByProps({testID:"startup-neutral-shell"}));
     await act(async()=>{shell.unmount()});
-    console.log("PASS neutral startup shell; no routine progress text, spinner or import action");
+    console.log("PASS quiet startup indicator without routine status text or import action");
+    const {approvalSnapshot}=load("maintenancePolicy.js");
+    const snapshot=(data,fromCache=false,hasPendingWrites=false)=>({metadata:{fromCache,hasPendingWrites},exists:()=>data!==null,data:()=>data});
+    assert.equal(approvalSnapshot(snapshot(null,true)),null);
+    assert.equal(approvalSnapshot(snapshot({enabled:false},false,true)),null);
+    assert.equal(approvalSnapshot(snapshot({enabled:true})),true);
+    assert.equal(approvalSnapshot(snapshot({enabled:false})),false);
+    assert.equal(approvalSnapshot(snapshot(null)),false);
+    assert.equal(approvalSnapshot(snapshot({enabled:true,deleting:true})),false);
+    console.log("PASS approval revocation requires a server-confirmed snapshot, not local/cache-only events");
   }
   {
     const {ClaimFixture,claimRoute}=load("claimFixture.jsx");

@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from "react";
-import {View,Platform,Linking,ActivityIndicator,Pressable} from "react-native";
+import {View,Platform,Linking,ActivityIndicator,Pressable,AppState} from "react-native";
 import {Card,Label,Button,row,fill,useApp} from "./ui";
 import {Popup} from "./Popup";
 import {betaCandidate} from "./releaseChannel";
@@ -10,11 +10,39 @@ const distribution={
  ios:"Open TestFlight to install the update from your existing tester invitation.",
  web:"Reload this page to load the latest web release."
 };
-export function ApplicationUpdates({direct=false}){
+// Device-session only: never re-prompt for the same available native build.
+const announcedNative=new Set(), lastNativeCheck=new Map();
+export function ApplicationUpdates({direct=false,automatic=false}){
  const {t}=useApp(),[visible,show]=useState(false),[result,setResult]=useState(null),[loading,wait]=useState(false);
  const pending=useRef(null),installed=releaseIdentity(),notice=updateNotice(result);
  const close=()=>{pending.current?.abort();pending.current=null;show(false);wait(false);};
  useEffect(()=>()=>pending.current?.abort(),[]);
+ useEffect(()=>{
+  if(!automatic||!betaCandidate||!["android","ios"].includes(installed.platform))return;
+  let alive=true,timer,controller;
+  const key=[installed.platform,installed.version,installed.nativeBuild].join(":");
+  function schedule(){
+   clearTimeout(timer);
+   timer=setTimeout(async()=>{
+    if(!alive||controller||(AppState?.currentState&&AppState.currentState!=="active"))return;
+    const now=Date.now();
+    if(now-(lastNativeCheck.get(key)||0)<60000)return;
+    lastNativeCheck.set(key,now);
+    const request=new AbortController();controller=request;
+    try{
+     const next=await checkPublishedRelease(installed,{signal:request.signal});
+     const id=key+":"+next.version+":"+next.build+":"+next.nativeBuild;
+     if(alive&&!request.signal.aborted&&updateNotice(next)&&!announcedNative.has(id)&&(!AppState?.currentState||AppState.currentState==="active")){
+      announcedNative.add(id);setResult(next);show(true);
+     }
+    }catch{/* Silent check: never obstruct the library on network failure. */}
+    finally{if(controller===request)controller=null;}
+   },1200);
+  }
+  schedule();
+  const sub=AppState?.addEventListener?.("change",status=>{if(status==="active")schedule();else{clearTimeout(timer);controller?.abort();}});
+  return ()=>{alive=false;clearTimeout(timer);controller?.abort();sub?.remove();};
+ },[automatic,installed.platform,installed.version,installed.nativeBuild]);
  async function check(){
   show(true);setResult(null);
   if(!betaCandidate){setResult({status:"review"});return;}
@@ -30,7 +58,7 @@ export function ApplicationUpdates({direct=false}){
   try{await Linking.openURL(url)}catch{setResult(v=>({...v,storeError:true}))}
  }
  return <>
-  {direct?<Pressable accessibilityRole="button" accessibilityLabel="Check for Updates" disabled={loading} onPress={check} style={{...row,minHeight:48,borderTopWidth:1,borderColor:t.line,paddingVertical:6}}><View style={fill}><Label bold style={{fontSize:15}}>Check for Updates</Label><Label style={{fontSize:12}}>{releaseLabel(installed)}</Label></View><Label color={t.accentInk}>↻</Label></Pressable>:<Card title="Application Updates" gap={3}><View style={row}><Label style={fill}>{releaseLabel(installed)}</Label><Button small onPress={check}>Check for Updates</Button></View></Card>}
+  {!automatic&&(direct?<Pressable accessibilityRole="button" accessibilityLabel="Check for Updates" disabled={loading} onPress={check} style={{...row,minHeight:48,borderTopWidth:1,borderColor:t.line,paddingVertical:6}}><View style={fill}><Label bold style={{fontSize:15}}>Check for Updates</Label><Label style={{fontSize:12}}>{releaseLabel(installed)}</Label></View><Label color={t.accentInk}>↻</Label></Pressable>:<Card title="Application Updates" gap={3}><View style={row}><Label style={fill}>{releaseLabel(installed)}</Label><Button small onPress={check}>Check for Updates</Button></View></Card>)}
   {visible&&<Popup title="Application Updates" close={close}>
    <Label>Installed version: {installed.version}</Label>
    <Label>Installed TTC build: {installed.build||"Unavailable"}</Label>

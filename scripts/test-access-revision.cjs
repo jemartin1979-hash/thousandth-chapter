@@ -1,0 +1,35 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {invalidateEntitlement}=require('../functions-push/access-revision');
+const {requireApprovedSession}=require('../functions/live-session');
+const {subscriptionAccessReader}=require('../functions/subscription-access');
+const now=Date.UTC(2026,11,18),uid='fixture-lifetime',path='approvedUsers/'+uid,other='approvedUsers/fixture-other',ent='subscriptionEntitlements/'+uid;
+const records=new Map([[path,{enabled:true,privateExisting:'preserve'}],[other,{enabled:true,privateExisting:'other'}]]);
+let writes=0;
+const doc=p=>({path:p,get:async()=>({exists:records.has(p),data:()=>records.get(p)})});
+const db={doc,collection:p=>({doc:id=>doc(p+'/'+id)}),runTransaction:async cb=>cb({get:r=>r.get(),update:(r,v)=>{assert(records.has(r.path));writes++;records.set(r.path,{...records.get(r.path),...v})}})};
+const lifetime={plan:'lifetime',store:'ttc-beta',source:'billing',environment:'production',revoked:false};
+const event=(id,before,after,who=uid)=>({id,params:{uid:who},data:{before:{data:()=>before},after:{data:()=>after}}});
+const access=subscriptionAccessReader(db,()=>now);
+const request={auth:{uid,token:{email_verified:true,email:'fixture@example.test',auth_time:Math.floor(now/1000)}}};
+const services={db,auth:{getUser:async()=>({email:'fixture@example.test',emailVerified:true,disabled:false,tokensValidAfterTime:new Date(now-1000).toISOString()})},reject:(code,reason)=>{throw Object.assign(Error(reason),{code})}};
+(async()=>{
+ records.set(ent,lifetime);await requireApprovedSession(request,services);assert.equal((await access(uid)).plan,'lifetime');
+ assert.equal(await invalidateEntitlement(db,event('no-op',lifetime,{...lifetime,checkedAt:123})),false);
+ const revoked={...lifetime,revoked:true};records.set(ent,revoked);
+ assert.equal((await access(uid)).tier,'free','authoritative access ends BEFORE trigger executes');
+ assert(await invalidateEntitlement(db,event('revoke',lifetime,revoked)));
+ const signal=records.get(path).accessRevisionV1;assert.match(signal,/^[a-f0-9]{64}$/);assert.deepEqual(Object.keys(records.get(path)).sort(),['accessRevisionV1','enabled','privateExisting']);
+ assert.deepEqual(records.get(other),{enabled:true,privateExisting:'other'});
+ assert.equal(await invalidateEntitlement(db,event('revoke',lifetime,revoked)),false);
+ // Late or reordered events may recheck, but cannot restore Premium.
+ assert(await invalidateEntitlement(db,event('older',undefined,lifetime)));
+ assert.notEqual(records.get(path).accessRevisionV1,signal);assert.equal((await access(uid)).tier,'free');
+ records.set(path,{enabled:false});assert.equal(await invalidateEntitlement(db,event('disabled',revoked,lifetime)),false);
+ await assert.rejects(requireApprovedSession(request,services),{code:'permission-denied'});
+ records.set(path,{enabled:true,deleting:true});assert.equal(await invalidateEntitlement(db,event('deleting',revoked,lifetime)),false);
+ records.delete(path);assert.equal(await invalidateEntitlement(db,event('deleted',revoked,lifetime)),false);assert(!records.has(path));
+ assert.equal(await invalidateEntitlement(db,event('other',revoked,lifetime,'../private')),false);
+ assert.equal(writes,2);
+ console.log('PASS entitlement-only lifetime revocation immediately denies premium; opaque account-local signal, duplicate/late events, suspended/deleting/missing approvals cannot be recreated or elevated');
+})().catch(e=>{console.error(e);process.exitCode=1});

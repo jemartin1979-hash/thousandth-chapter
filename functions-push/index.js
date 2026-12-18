@@ -7,6 +7,10 @@ const {getFirestore}=require('firebase-admin/firestore');
 const {getMessaging}=require('firebase-admin/messaging');
 const {pushService}=require('./push');
 initializeApp();
+exports.invalidateSubscriptionAccess=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:60,retry:true,document:'subscriptionEntitlements/{uid}'},event=>{
+ if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
+ return require('./access-revision').invalidateEntitlement(getFirestore(),event);
+});
 const maintenanceGuard=require('./maintenance').guarded;
 const guarded=handler=>maintenanceGuard(getFirestore,HttpsError,handler);
 const service=()=>pushService({db:getFirestore(),messaging:getMessaging(),HttpsError,project:()=>process.env.GCLOUD_PROJECT});

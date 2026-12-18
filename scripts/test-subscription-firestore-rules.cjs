@@ -68,6 +68,27 @@ const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc, serverTi
       await assertFails(setDoc(doc(database,'users',uid,'bookChangesV1','fake'),{changedAt:serverTimestamp(),lastSavedAt:serverTimestamp()}));
       await assertFails(getDoc(doc(database, 'users', uid==='monthly'?'annual':'monthly', 'books', 'new')));
     }
+    // The opaque entitlement signal is own-readable, never client-writable,
+    // and cannot expose other users' approval or private wishlist markers.
+    const lifetimeDb=env.authenticatedContext('lifetime',{email_verified:true,email:'lifetime@example.test'}).firestore();
+    const ownApproval=doc(lifetimeDb,'approvedUsers','lifetime');
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const database=ctx.firestore();
+      await updateDoc(doc(database,'approvedUsers','lifetime'),{accessRevisionV1:'a'.repeat(64)});
+      await setDoc(doc(database,'wishlistDiscoveryVersionsV1','private'),{version:'00000000-0000-0000-0000-000000000001'});
+    });
+    const approved=await assertSucceeds(getDoc(ownApproval));
+    if(approved.data().accessRevisionV1!=='a'.repeat(64))throw Error('Missing own revision');
+    await assertFails(updateDoc(ownApproval,{accessRevisionV1:'b'.repeat(64)}));
+    await assertFails(getDoc(doc(lifetimeDb,'approvedUsers','monthly')));
+    await assertFails(getDoc(doc(lifetimeDb,'wishlistDiscoveryVersionsV1','private')));
+    await assertFails(setDoc(doc(lifetimeDb,'wishlistDiscoveryVersionsV1','private'),{version:'forged'}));
+    await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'subscriptionEntitlements','lifetime'),{revoked:true}));
+    await assertFails(getDoc(doc(lifetimeDb,'users','lifetime','books','saved')));
+    await assertFails(setDoc(doc(lifetimeDb,'users','lifetime','books','revoked'),{title:'Blocked'}));
+    await assertFails(deleteDoc(doc(lifetimeDb,'users','lifetime','books','saved')));
+    await assertSucceeds(getDoc(ownApproval)); // Recovery UX, not a cloud grant.
+    console.log('PASS: own opaque revision readable; forged revision and cross-account/private marker reads denied; lifetime revocation blocks cloud data before notification');
     // An existing paid/approved grant is insufficient without a verified token.
     // Keep self-approval reads available for access/recovery UX; deny library data.
     for(const token of [
@@ -130,3 +151,4 @@ const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc, serverTi
     await env.cleanup();
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
+

@@ -23,11 +23,11 @@ function sharedEvents({db,serverTimestamp}){
   for(const uid of guests)hint(batch,uid,'access');
   await batch.commit();
  }
- async function mark(owner,bookId,relevant){
+ async function mark(owner,bookId,relevant,readOwnerLinks){
   if(!owner||!bookId)return;
   const store=db(),batch=store.batch(),guests=new Set();
-  const links=await store.collection('libraryConnectionsV1').where('ownerUid','==',owner).limit(51).get();
-  for(const snap of links.docs){
+  const links=readOwnerLinks?await readOwnerLinks():await store.collection('libraryConnectionsV1').where('ownerUid','==',owner).limit(51).get();
+  for(const snap of links.docs.slice(0,51)){
    const link=snap.data();
    if(link.status!=='accepted'||!link.guestUid||!relevant(link))continue;
    const index=store.collection('sharedChangesV1/'+grantFor(snap)+'/books');
@@ -37,7 +37,7 @@ function sharedEvents({db,serverTimestamp}){
   for(const uid of guests)hint(batch,uid,'books');
   if(guests.size)await batch.commit();
  }
- function book(event){
+ function book(event,readOwnerLinks){
   const before=event.data?.before?.data(),after=event.data?.after?.data();
   function visible(b,k){
    if(!b)return false;
@@ -46,7 +46,8 @@ function sharedEvents({db,serverTimestamp}){
    if(k==='readHistory')return Array.isArray(b.readings)&&b.readings.some(x=>x?.finished);
    return ['owned','tbr','wishlist'].includes(k)&&b[k]===true;
   }
-  return mark(event.params.uid,event.params.bookId,r=>r.collections?.some(k=>visible(before,k)||visible(after,k)));
+  if(!['recent','readingStatus','readHistory','owned','tbr','wishlist'].some(k=>visible(before,k)||visible(after,k)))return;
+  return mark(event.params.uid,event.params.bookId,r=>r.collections?.some(k=>visible(before,k)||visible(after,k)),readOwnerLinks);
  }
  async function loan(event){
   const after=event.data?.after?.data(),before=event.data?.before?.data();

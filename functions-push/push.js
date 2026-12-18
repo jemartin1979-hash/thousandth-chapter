@@ -122,7 +122,7 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
   const body=name?({invitation:name+' invited you to connect'+(library?' to '+library:'')+'.',accepted:name+' accepted your library invitation.',revoked:name+' revoked your access'+(library?' to '+library:'')+'.',disconnected:name+' disconnected from your shared library.'})[kind]:undefined;
   await deliverAlert({uid,kind,eventId,body,triggerAt:stamp,route:{connectionId:event.params.id}});
  }
- async function bookEvent(event){
+ async function bookEvent(event,readOwnerLinks){
   if(project()!=='thousandth-chapter-dev')return;
   const {uid,bookId}=event.params||{},before=event.data?.before.data(),after=event.data?.after.data();
   const stamp=event.data?.after.updateTime?.toMillis();
@@ -131,22 +131,22 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
   if(!uid||!bookId||before!==undefined||event.data?.before.exists===true||!after||!Number.isFinite(stamp)||typeof event.id!=='string')return;
   const added=['owned','tbr','wishlist'].filter(k=>after[k]===true);
   if(!added.length||!await approved(uid))return;
-  const connections=await db.collection('libraryConnectionsV1').where('ownerUid','==',uid).limit(51).get();
+  const connections=readOwnerLinks?await readOwnerLinks():await db.collection('libraryConnectionsV1').where('ownerUid','==',uid).limit(51).get();
   const book=db.doc('users/'+uid+'/books/'+bookId);
   // Only accepted connections covering a newly added list qualify. Check live access and
   // list membership in the reservation transaction, including the original acceptance time.
-  for(const snapshot of connections.docs){
-   const guest=snapshot.data()?.guestUid;
-   if(!guest||guest===uid||snapshot.data()?.status!=='accepted'||!await approved(guest))continue;
+  for(const snapshot of connections.docs.slice(0,51)){
+   const link=snapshot.data(),guest=link?.guestUid;
+   if(!guest||guest===uid||link.status!=='accepted'||!Number.isFinite(link.acceptedAt)||link.acceptedAt>stamp||!Array.isArray(link.collections)||!added.some(k=>link.collections.includes(k)))continue;
    const log=db.doc('pushEventDeliveriesV1/'+hash('book:'+event.id+':'+guest));
    const identity=db.doc('pushEventDeliveriesV1/'+hash(JSON.stringify(['book-created',uid,bookId,guest])));
    const immediate=await db.runTransaction(async tx=>{
     const bucket=Math.floor(now()/DIGEST_WINDOW);
     const digest=db.doc('sharedBookDigestsV1/'+hash(JSON.stringify([snapshot.id,guest,snapshot.data().acceptedAt,bucket])));
     const bookReceipt=digest.collection('books').doc(hash(bookId));
-    const [saved,original,current,currentBook,ownerGrant,guestGrant,preferences,group,item]=await Promise.all([
+    const [saved,original,current,currentBook,ownerGrant,guestGrant,preferences]=await Promise.all([
      tx.get(log),tx.get(identity),tx.get(snapshot.ref),tx.get(book),tx.get(db.doc('approvedUsers/'+uid)),
-     tx.get(db.doc('approvedUsers/'+guest)),tx.get(preferenceRef(guest)),tx.get(digest),tx.get(bookReceipt)
+     tx.get(db.doc('approvedUsers/'+guest)),tx.get(preferenceRef(guest))
     ]);
     const connection=current.data(),record=currentBook.data();
     if(ownerGrant.data()?.enabled!==true||guestGrant.data()?.enabled!==true||connection?.status!=='accepted'||connection.ownerUid!==uid||connection.guestUid!==guest||!Number.isFinite(connection.acceptedAt)||connection.acceptedAt>stamp||!Array.isArray(connection.collections)||!added.some(k=>connection.collections.includes(k)&&record?.[k]===true))return;
@@ -155,11 +155,14 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
     if(original.exists&&original.data()?.eventId!==event.id)return false;
     if(saved.exists){if(!original.exists)tx.set(identity,{eventId:event.id,createdAt:now()});return {push:saved.data()?.immediatePush===true,email:saved.data()?.immediateEmail===true}}
     const channels=channelChoices(preferences.data(),'bookAdded');
-    tx.set(identity,{eventId:event.id,createdAt:now()});
     const digestEmail=preferences.data()?.bookAddedDigest===true;
     const direct={push:channels.push,email:channels.email&&!digestEmail};
+    // Digest documents are unnecessary for direct or disabled delivery.
+    // Keep receipts and all authorization checks, and finish reads before writes.
+    const [group,item]=digestEmail&&channels.email?await Promise.all([tx.get(digest),tx.get(bookReceipt)]):[];
+    tx.set(identity,{eventId:event.id,createdAt:now()});
     tx.set(log,{kind:'bookAdded',createdAt:now(),immediatePush:direct.push,immediateEmail:direct.email});
-    if(!digestEmail||item.exists||!channels.email||group.data()?.closed)return direct;
+    if(!group||item.exists||group.data()?.closed)return direct;
     const counts=group.data()?.counts||{push:0,email:0};
     tx.set(bookReceipt,{createdAt:now()});
     tx.set(digest,{uid:guest,ownerUid:uid,connectionId:snapshot.id,acceptedAt:connection.acceptedAt,

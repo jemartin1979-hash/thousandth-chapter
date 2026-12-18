@@ -35,11 +35,11 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now}){
   const ownerBookIds=ownerBookId?[ownerBookId]:null;
   await liveWork(db,ref,{id,guest:r.guestUid,owner:r.ownerUid,acceptedAt:r.acceptedAt,ownerBookIds},scan,now,combine);
  }
- async function byUser(uid,direction,ownerBookId=null){
-  const rows=await root.where(direction,'==',uid).limit(200).get();
+ async function byUser(uid,direction,ownerBookId=null,readOwnerLinks){
+  const rows=direction==='ownerUid'&&readOwnerLinks?await readOwnerLinks():await root.where(direction,'==',uid).limit(200).get();
   await Promise.all(rows.docs.map(d=>enqueue(d.id,d.data(),ownerBookId)));
  }
- async function bookEvent(event){
+ async function bookEvent(event,readOwnerLinks){
   if(!enabled())return;
   const {uid}=event.params,before=event.data.before.data(),after=event.data.after.data();
   if(!after)return;
@@ -47,7 +47,7 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now}){
   const changed=old.isbn!==next.isbn||old.work!==next.work;
   if(!next.isbn&&!next.work)return;
   if(after.wishlist===true&&(before?.wishlist!==true||changed)&&await opted(uid))await byUser(uid,'guestUid');
-  if(after.owned===true&&!after.borrowed&&(before?.owned!==true||before?.borrowed||changed))await byUser(uid,'ownerUid',event.params.bookId);
+  if(after.owned===true&&!after.borrowed&&(before?.owned!==true||before?.borrowed||changed))await byUser(uid,'ownerUid',event.params.bookId,readOwnerLinks);
  }
  async function connectionEvent(event){
   if(!enabled())return;

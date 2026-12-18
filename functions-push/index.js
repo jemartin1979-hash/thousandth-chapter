@@ -12,7 +12,7 @@ const guarded=handler=>maintenanceGuard(getFirestore,HttpsError,handler);
 const service=()=>pushService({db:getFirestore(),messaging:getMessaging(),HttpsError,project:()=>process.env.GCLOUD_PROJECT});
 exports.nativePush=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:30},guarded(request=>service().callable(request)));
 const sharedEvents=require('./shared-changes').sharedEvents({db:getFirestore,serverTimestamp:()=>FieldValue.serverTimestamp()});
-const betaSync=(kind,event)=>process.env.GCLOUD_PROJECT==='thousandth-chapter-dev'?sharedEvents[kind](event):undefined;
+const betaSync=(kind,event,readOwnerLinks)=>process.env.GCLOUD_PROJECT==='thousandth-chapter-dev'?sharedEvents[kind](event,readOwnerLinks):undefined;
 exports.notifyLibraryConnectionPush=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:60,retry:true,document:'libraryConnectionsV1/{id}'},async event=>{await finishJobs([service().event(event),alertJobs().discovery.connectionEvent(event),betaSync('connection',event)])});
 const {borrowedReminders} = require('./borrowed-reminders');
 const {releaseAlerts} = require('./release-alerts');
@@ -51,7 +51,11 @@ exports.notifySharedBookPush=onDocumentWritten({region:'us-central1',maxInstance
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
  if(await retiredFieldsOnlyChange(event,()=>FieldValue.delete()))return;
  const {alerts,loans,goals,discovery}=alertJobs();
- await finishJobs([recordBookChange(event),indexBookMatch(event),alerts.bookEvent(event),loans.bookEvent(event),goals.bookEvent(event),discovery.bookEvent(event),betaSync('book',event)]);
+ // One lazy read per event shared by independent handlers. Never retain
+ // connection/permission snapshots across events or bypass their live checks.
+ let ownerLinks;
+ const readOwnerLinks=()=>ownerLinks??=getFirestore().collection('libraryConnectionsV1').where('ownerUid','==',event.params.uid).limit(200).get();
+ await finishJobs([recordBookChange(event),indexBookMatch(event),alerts.bookEvent(event,readOwnerLinks),loans.bookEvent(event),goals.bookEvent(event),discovery.bookEvent(event,readOwnerLinks),betaSync('book',event,readOwnerLinks)]);
 });
 exports.trackLibraryAlertPreferences=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:120,retry:true,document:'users/{uid}/preferences/{preferenceId}'},async event=>{
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;

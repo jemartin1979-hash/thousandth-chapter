@@ -55,6 +55,7 @@ export const KeyboardAwareScroll=React.forwardRef(function KeyboardAwareScroll({
     const focused=TextInput.State?.currentlyFocusedInput?.();
     if(focused&&focused!==lastField.current){lastField.current=focused;schedule()}
   },200);
+  interval.unref?.();
   const visual=Platform.OS==="web"?globalThis.visualViewport:null;
   visual?.addEventListener?.("resize",schedule);
   return()=>{live.current=false;clearInterval(interval);clearTimeout(timer.current);subscriptions.forEach(s=>s?.remove?.());visual?.removeEventListener?.("resize",schedule)};

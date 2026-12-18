@@ -1,0 +1,27 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {acquireLive,releaseLive,_fixture:{acquire,release}}=require('./phase3-maintenance-lease.cjs');
+const doc='appConfig/maintenance',guard='appConfig/loanGuardsV1';
+const store=new Map([[doc,{enabled:false,message:'Prior message',revision:4}]]);
+const db={doc:p=>p,runTransaction:async f=>{const pending=new Map(),out=await f({get:async p=>({data:()=>store.get(p)}),set:(p,d)=>pending.set(p,d)});for(const [p,d] of pending)store.set(p,d);return out}};
+(async()=>{
+ const clock=()=>123;
+ await assert.rejects(acquireLive(db,{projectId:'demo-ttc-subscriptions',runId:'1'},clock),/mismatch/);
+ const lease=await acquire(db,clock);
+ assert.equal(lease.revision,5);
+ assert.equal(store.get(doc).enabled,true);
+ await assert.rejects(acquire(db,clock),/already active/);
+ await assert.rejects(release(db,lease,clock),/No verified/);
+ assert.equal(store.get(doc).enabled,true);
+ await assert.rejects(release(db,lease,clock,{readyVerified:true}),/Readiness/);
+ store.set(doc,{enabled:true,revision:6,message:'Owner change'});
+ await assert.rejects(release(db,lease,clock,{rollbackVerified:true}),/Maintenance changed/);
+ assert.equal(store.get(doc).message,'Owner change');
+ store.set(doc,{enabled:true,revision:5});
+ store.set(guard,{version:1,ready:true});
+ await assert.rejects(release(db,lease,clock,{rollbackVerified:true}),/Readiness/);
+ await release(db,lease,clock,{readyVerified:true});
+ assert.deepEqual(store.get(doc),{enabled:false,message:'Prior message',revision:6,updatedAt:123});
+ await assert.rejects(acquire(db,clock),/already enabled/);
+ console.log('PASS revision-fenced maintenance lease refuses independent owner edits, early unlock, incorrect readiness and replay.');
+})().catch(e=>{console.error(e);process.exitCode=1});

@@ -106,3 +106,27 @@ console.log("PASS draft cover change leaves saved book intact");
   assert(!detectCoverQuad(new Uint8ClampedArray(width*height*4),width,height).detected);
   console.log("PASS tilted cover edge refinement and blank frame fallback");
 }
+
+{
+ const {coverCaptureFormat,coverFocusPoint}=require("./guide");
+ const {insetCoverQuad}=require("./geometry");
+ const moderate={photoWidth:1920,photoHeight:1440,videoWidth:1280,videoHeight:960};
+ const huge={...moderate,photoWidth:4000,photoHeight:3000};
+ const widescreen={...moderate,videoHeight:720};
+ assert.equal(coverCaptureFormat([huge,widescreen,moderate]),moderate);
+ assert.equal(coverCaptureFormat([huge,widescreen]),undefined);
+ const box={width:300,height:400};
+ assert.deepEqual(coverFocusPoint({detected:false},.75,box,10000,null,0),{x:150,y:200});
+ assert.equal(coverFocusPoint({detected:false},.75,box,11000,10000,0),null);
+ assert.equal(coverFocusPoint(good,.75,box,15000,10000,0),null);
+ assert.equal(coverFocusPoint({detected:false},.75,box,15000,10000,16000),null);
+ assert(coverFocusPoint({...good,warning:"Check focus · hold still"},.75,box,15000,10000,0));
+ const frame=[{x:.1,y:.1},{x:.9,y:.1},{x:.9,y:.9},{x:.1,y:.9}];
+ const inset=insetCoverQuad(frame,1000,1000,3);
+ assert(Math.abs(inset[0].x-.103)<1e-8&&Math.abs(inset[0].y-.103)<1e-8);
+ assert(Math.abs(inset[2].x-.897)<1e-8&&Math.abs(inset[2].y-.897)<1e-8);
+ assert.equal(frame[0].x,.1);
+ const full=fullPhotoFrame();
+ assert.equal(insetCoverQuad(full,1000,1000),full);
+ console.log("PASS supported smaller cover capture, throttled automatic focus and three-output-pixel inward crop");
+}

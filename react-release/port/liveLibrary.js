@@ -1,4 +1,5 @@
 // Beta candidate only. Existing beta Firestore schema, no migrations, write masks,
+const {firebaseFetch}=require("./firebaseTransport");
 // server update-time preconditions, single atomic commit and durable uncertain-save journal.
 const {readCloudSnapshot,fields}=require("./review");
 const {deadline}=require("./deadline");
@@ -156,7 +157,7 @@ async function commitFirestore(user,writes,guard){
  guard();const token=await deadline(()=>user.getIdToken());guard();
  return deadline(async signal=>{
   guard();
-  const response=await fetch("https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents:commit",{
+  const response=await firebaseFetch("https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents:commit",{
    method:"POST",signal,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json; charset=utf-8"},body:JSON.stringify({writes})
   });
   if(!response.ok)throw await commitError(response);
@@ -174,7 +175,7 @@ async function readAffectedDocuments(user,writes,guard){
   const documents=names.slice(i,i+30),expected=new Set(documents);
   const rows=await deadline(async signal=>{
    guard();
-   const r=await fetch("https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents:batchGet",{
+   const r=await firebaseFetch("https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents:batchGet",{
     method:"POST",signal,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json; charset=utf-8"},body:JSON.stringify({documents})});
    if(!r.ok)throw Error("Unable to check the affected cloud records.");
    return r.json();

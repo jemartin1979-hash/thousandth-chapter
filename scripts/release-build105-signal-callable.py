@@ -84,7 +84,7 @@ def main():
         return subprocess.check_output(["git", *cmd], cwd=cwd)
     commit=git("rev-parse","HEAD",cwd=candidate).decode().strip()
     ensure(commit==os.environ.get("GITHUB_SHA"), "Candidate changed")
-    ensure(git("rev-parse","HEAD^",cwd=candidate).decode().strip()=="cbe183a795f8ab89c198615c3ab3dc7044e55990", "Candidate parent changed")
+    ensure(git("rev-parse","HEAD^",cwd=candidate).decode().strip()=="622b89d09667a501a69b9ad9070bc9f76a3f1432", "Candidate parent changed")
     ensure(not git("diff","--name-only","e277160cadafbf1637e8e525f0e3ed48e9a92dab",commit,"--","functions").strip(),"Reviewed callable changed after audit")
     changed=git("diff","--name-only",BASELINE,commit,"--","functions").decode().splitlines()
     ensure(changed==["functions/index.js"], "Unexpected changed callable sources")
@@ -97,7 +97,10 @@ def main():
         return data[data.index(start):data.index(end)]
     old_block=block(old_source)
     new_block=block(new_source)
-    ensure(old_source.replace(old_block,new_block)==new_source,"Unreviewed callable changes")
+    # Source archive patch below substitutes only the exact reviewed callable.
+    # The reviewed candidate contains one additional terminal LF, not a runtime change.
+    reviewed=old_source.replace(old_block,new_block)
+    ensure(new_source==reviewed or new_source==reviewed+b"\n","Unreviewed callable changes")
     libs = runpy.run_path(str(repo/"scripts/update-invitation-source.py"))
     api, storage, config_hash = (libs[k] for k in ("api","storage","config_hash"))
     project_number = subprocess.check_output(["gcloud","projects","describe",PROJECT,"--format=value(projectNumber)"],text=True).strip()

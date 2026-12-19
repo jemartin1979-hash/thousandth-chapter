@@ -1,9 +1,12 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
-const {initializeApp}=require('../functions-push/node_modules/firebase-admin/app');
-const {getFirestore}=require('../functions-push/node_modules/firebase-admin/firestore');
-const {getAuth}=require('../functions-push/node_modules/firebase-admin/auth');
+const {createRequire}=require('node:module');
+const {resolve}=require('node:path');
+const requirePush=createRequire(resolve(__dirname,'../functions-push/package.json'));
+const {initializeApp}=requirePush('firebase-admin/app');
+const {getFirestore}=requirePush('firebase-admin/firestore');
+const {getAuth}=requirePush('firebase-admin/auth');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
  assert.equal(process.env.TTC_BUILD105_LIVE_CANARY,'approved-synthetic-only');

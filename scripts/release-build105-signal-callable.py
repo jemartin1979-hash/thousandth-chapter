@@ -84,7 +84,8 @@ def main():
         return subprocess.check_output(["git", *cmd], cwd=cwd)
     commit=git("rev-parse","HEAD",cwd=candidate).decode().strip()
     ensure(commit==os.environ.get("GITHUB_SHA"), "Candidate changed")
-    ensure(git("rev-parse","HEAD^",cwd=candidate).decode().strip()==BASELINE, "Candidate parent changed")
+    ensure(git("rev-parse","HEAD^",cwd=candidate).decode().strip()=="17d54bb9b46465fae5ca0307cc50336804ca2370", "Candidate parent changed")
+    ensure(not git("diff","--name-only","e277160cadafbf1637e8e525f0e3ed48e9a92dab",commit,"--","functions").strip(),"Reviewed callable changed after audit")
     changed=git("diff","--name-only",BASELINE,commit,"--","functions").decode().splitlines()
     ensure(changed==["functions/index.js"], "Unexpected changed callable sources")
     old_source=git("show",BASELINE+":functions/index.js")
@@ -131,6 +132,7 @@ def main():
     saved={}
     for name in TARGETS:
         fn=live(name)
+        ensure(fn["serviceConfig"]["revision"]=="getsubscriptionaccess-00014-kot","Live callable changed after read-only audit")
         raw=source(name)
         items=unpack(raw)
         index=items["index.js"]

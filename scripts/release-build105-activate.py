@@ -93,7 +93,8 @@ def main():
         return subprocess.check_output(["git", *cmd], cwd=cwd)
     commit=git("rev-parse","HEAD",cwd=candidate).decode().strip()
     ensure(commit==os.environ.get("GITHUB_SHA"), "Candidate changed")
-    ensure(git("rev-parse","HEAD^",cwd=candidate).decode().strip()==BASELINE, "Candidate parent changed")
+    ensure(git("rev-parse","HEAD^",cwd=candidate).decode().strip()=="17d54bb9b46465fae5ca0307cc50336804ca2370", "Candidate parent changed")
+    ensure(not git("diff","--name-only","e277160cadafbf1637e8e525f0e3ed48e9a92dab",commit,"--","functions-push").strip(),"Reviewed source changed after audit")
     changed=git("diff","--name-only",BASELINE,commit,"--","functions-push").decode().splitlines()
     ensure(set(changed)=={"functions-push/"+n for n in SOURCES if n!="shared-changes.js"}, "Unexpected changed function sources")
     new={n:(candidate/"functions-push"/n).read_bytes() for n in SOURCES}
@@ -134,6 +135,20 @@ def main():
         return upload["storageSource"]
     saved={}
     dependencies=("live-work.js","alert-channels.js","milestones.js","run-alert-work.js")
+    # The live read-only audit matched the one older worker dependency to this
+    # exact historical source. Roll forward its already reviewed milestone fix
+    # only in the one stale function archive, preserving all other files.
+    audited_revisions = {
+        "notifySharedBookPush": "notifysharedbookpush-00032-duv",
+        "notifyLibraryConnectionPush": "notifylibraryconnectionpush-00030-hed",
+        "trackLibraryAlertPreferences": "tracklibraryalertpreferences-00027-dam",
+        "deliverSharedBookDigests": "deliversharedbookdigests-00026-cug",
+        "githubLibraryAlertTimer": "githublibraryalerttimer-00026-lom",
+    }
+    audited_milestone = known("bcedb7015007bf47e4962d1cf3b16bc34f5e04a9","milestones.js")
+    ensure(audited_milestone is not None and hashlib.sha256(audited_milestone).hexdigest()=="7a0ce9ccc179ba2bd36f7e0ea950ca17bf26acdd35fcdb53cc14127e96c53883","Audited historical milestone source not verified")
+    milestone = (candidate/"functions-push/milestones.js").read_bytes()
+    ensure(hashlib.sha256(milestone).hexdigest()=="783dd91270b70521126acf3bb4466c630b8e8edf37805bd93451a137e82323dc","Approved milestone source changed")
     # Match every affected live source file to a known exact deployed git snapshot.
     # Do not accept arbitrary live changes or overwrite unknown dependencies.
     for name in TARGETS:
@@ -141,15 +156,22 @@ def main():
         raw=source(name)
         items=unpack(raw)
         ensure(TARGETS[name][1].encode() in items.get("index.js",b"") and b"exports."+name.encode()+b"=" in items.get("index.js",b""),"Unexpected source entry: "+name)
-        if all(items.get(n)==v for n,v in new.items()):
+        ensure(fn["serviceConfig"]["revision"]==audited_revisions[name],"Live function revision changed since reconciliation: "+name)
+        target_new={**new,**({"milestones.js":milestone} if name=="notifyLibraryConnectionPush" else {})}
+        if all(items.get(n)==v for n,v in target_new.items()):
             patched=raw
             already=True
         else:
             matches=[ref for ref in KNOWN if all(items.get(n)==known(ref,n) for n in SOURCES)]
             ensure(matches, "Live source not an exact reviewed baseline: "+name)
-            ensure(all(items.get(n)==(candidate/"functions-push"/n).read_bytes() for n in dependencies),"Reviewed worker dependency differs: "+name)
-            old={n:items.get(n) for n in SOURCES}
-            patched=rewrite(raw,old,new)
+            for n in dependencies:
+                expected=(candidate/"functions-push"/n).read_bytes()
+                if name=="notifyLibraryConnectionPush" and n=="milestones.js":
+                    ensure(items.get(n)==audited_milestone,"Live stale milestone no longer matches audited source")
+                else:
+                    ensure(items.get(n)==expected,"Reviewed worker dependency differs: "+name+" "+n)
+            old={n:items.get(n) for n in target_new}
+            patched=rewrite(raw,old,target_new)
             already=False
         ensure(identity(live(name))==identity(fn),"Live function changed during preflight: "+name)
         saved[name]={"fn":fn,"original":raw,"patched":patched,"already":already}

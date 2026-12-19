@@ -54,7 +54,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only')) && (github.ref == 'refs/heads/backend-release' || (github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2')) }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow')) && (github.ref == 'refs/heads/backend-release' || (github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -109,7 +109,7 @@ jobs:
           npm --prefix functions-pricing test
           node -e "require('./functions-pricing')"
   beta-migration:
-    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only')) && ((github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2') || github.ref == 'refs/heads/backend-release') }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow')) && ((github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2') || github.ref == 'refs/heads/backend-release') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -133,7 +133,7 @@ jobs:
           functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node functions-billing/migration-emulator.cjs"
   # Read-only comparison for the existing release, excluding any deployment on this push.
   check-admin-profile-read:
-    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only')) && (github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'a248b9491abd502239090f045cf404200a084147') }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow')) && (github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'a248b9491abd502239090f045cf404200a084147') }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -206,7 +206,7 @@ jobs:
               print("Cloud source comparison unavailable")
           PY
   deploy:
-    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only')) && (github.event.before != 'a248b9491abd502239090f045cf404200a084147' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true') }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow')) && (github.event.before != 'a248b9491abd502239090f045cf404200a084147' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true') }}
     needs: [verify, beta-migration]
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -890,3 +890,72 @@ jobs:
         env:
           TTC_FANOUT_HOTFIX_APPROVED: event-fanout-2026-12-18
         run: python3 -B scripts/release-event-fanout-hotfix.py --candidate-dir "$GITHUB_WORKSPACE" --apply
+
+
+  build105-marker-verify:
+    if: github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow' && github.event.before == 'f6c0a52dbddcf78efdcc68d53693a8f5de3614f7'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 'f6c0a52dbddcf78efdcc68d53693a8f5de3614f7'
+          test "$(git diff --name-only e974b477dfc714aeef7de2cf056c8854a6d47101 HEAD -- functions-push)" = functions-push/discovery.js
+          git diff --quiet e974b477dfc714aeef7de2cf056c8854a6d47101 HEAD -- functions functions-account functions-billing functions-pricing firestore.subscriptions.rules firebase.push.json
+          grep -F 'cacheDeltas=false' functions-push/discovery.js
+          python3 -B scripts/release-build105-marker.py --self-test
+          npm install --prefix functions-push --ignore-scripts --no-audit --no-fund
+          node --check functions-push/discovery.js
+          node scripts/test-wishlist-version-cache.cjs
+          node scripts/test-read-fanout.cjs
+          node scripts/test-push.cjs
+          node scripts/test-event-work.cjs
+          node scripts/test-profile-connections.cjs
+          node scripts/test-home-shared-backend.cjs
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const owner=context.repo.owner,repo=context.repo.repo;
+            for(const [id,sha] of [[50408319756,'40633d7e19f9b840313efd08744d18200312845f'],[50416456710,'109a5ce79ae292e401ff83ab9a112654300529f4']]) {
+              const {data:r}=await github.rest.actions.getWorkflowRun({owner,repo,run_id:id});
+              if(r.head_sha!==sha||r.conclusion!=='success')throw Error('Missing exact regression evidence '+id);
+            }
+  build105-marker-deploy:
+    needs: build105-marker-verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+      - name: Confirm exact authorized deployment
+        env:
+          ENABLED: ${{ vars.TTC_FUNCTIONS_DEPLOY_ENABLED }}
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/backend-release
+          test "$ENABLED" = true
+          test "$WIF_PROVIDER" = projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github
+          test "$(git rev-parse HEAD^)" = 'f6c0a52dbddcf78efdcc68d53693a8f5de3614f7'
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Deploy exact marker-only source to existing book-event function
+        env:
+          TTC_MARKER_ONLY_APPROVED: wishlist-marker-2026-12-18
+        run: python3 -B scripts/release-build105-marker.py --candidate-dir "$GITHUB_WORKSPACE" --apply
+      - name: Wait for previous event revision to finish
+        run: sleep 250

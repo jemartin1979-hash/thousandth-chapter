@@ -84,7 +84,7 @@ def main():
         return subprocess.check_output(["git", *cmd], cwd=cwd)
     commit=git("rev-parse","HEAD",cwd=candidate).decode().strip()
     ensure(commit==os.environ.get("GITHUB_SHA"), "Candidate changed")
-    ensure(git("rev-parse","HEAD^",cwd=candidate).decode().strip()==BASELINE, "Candidate parent changed")
+    ensure(git("rev-parse","HEAD^",cwd=candidate).decode().strip()=="f6c0a52dbddcf78efdcc68d53693a8f5de3614f7", "Candidate parent changed")
     changed=git("diff","--name-only",BASELINE,commit,"--","functions-push").decode().splitlines()
     ensure(set(changed)=={"functions-push/"+n for n in SOURCES}, "Unexpected changed function sources")
     old={n:git("show",BASELINE+":functions-push/"+n) for n in SOURCES}

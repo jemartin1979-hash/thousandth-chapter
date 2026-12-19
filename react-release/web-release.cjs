@@ -20,6 +20,15 @@ if(!index.includes('<meta name="ttc-release"')) {
 }else{
  index=index.replace(/<meta name="ttc-release" content="[^"]*">/,'<meta name="ttc-release" content="'+version+'-'+build+'">');
 }
+// Expo stores bundled fonts inside assets/node_modules. Hosting must include
+// those output assets; preload the exact locally bundled Great Vibes font.
+const fonts=list(root).filter(p=>/GreatVibes_400Regular(?:\.[a-f0-9]+)?\.ttf$/i.test(p));
+if(fonts.length>1)throw Error('Ambiguous TTC brand font asset');
+if(fonts.length===1){
+ const url='/'+path.relative(root,fonts[0]).split(path.sep).map(encodeURIComponent).join('/');
+ index=index.replace(/<link[^>]*data-ttc-brand-font[^>]*>/g,'');
+ index=index.replace('</head>','<link rel="preload" as="font" type="font/ttf" crossorigin="anonymous" data-ttc-brand-font href="'+url+'"></head>');
+}
 fs.writeFileSync(indexPath,index);
 put('manifest.json',{"name":"The Thousandth Chapter","short_name":"My Library","start_url":"./","scope":"./","display":"standalone","background_color":"#ffffff","theme_color":"#8969b6","icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png"}]});
 put('update-policy.json',{"beta":true,"latest":version,"releaseBuild":build,"updateClassification":updateClassification,"nativeBuilds":{"android":Number(process.env.TTC_ANDROID_VERSION_CODE),"ios":Number(process.env.TTC_IOS_BUILD_NUMBER)},"minimumSupported":{"web":"1.12.4","androidPlay":"1.12.4","androidDev":"1.12.4","ios":"1.12.4"}});

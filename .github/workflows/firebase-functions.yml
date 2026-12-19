@@ -54,7 +54,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix')) && (github.ref == 'refs/heads/backend-release' || (github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2')) }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only')) && (github.ref == 'refs/heads/backend-release' || (github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -109,7 +109,7 @@ jobs:
           npm --prefix functions-pricing test
           node -e "require('./functions-pricing')"
   beta-migration:
-    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix')) && ((github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2') || github.ref == 'refs/heads/backend-release') }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only')) && ((github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2') || github.ref == 'refs/heads/backend-release') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -133,7 +133,7 @@ jobs:
           functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node functions-billing/migration-emulator.cjs"
   # Read-only comparison for the existing release, excluding any deployment on this push.
   check-admin-profile-read:
-    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix')) && (github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'a248b9491abd502239090f045cf404200a084147') }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only')) && (github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'a248b9491abd502239090f045cf404200a084147') }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -206,7 +206,7 @@ jobs:
               print("Cloud source comparison unavailable")
           PY
   deploy:
-    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix')) && (github.event.before != 'a248b9491abd502239090f045cf404200a084147' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true') }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only')) && (github.event.before != 'a248b9491abd502239090f045cf404200a084147' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true') }}
     needs: [verify, beta-migration]
     runs-on: ubuntu-latest
     timeout-minutes: 120

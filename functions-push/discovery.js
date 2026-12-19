@@ -1,6 +1,6 @@
 'use strict';
 const {liveWork}=require('./live-work');
-const {createHash}=require('node:crypto');
+const {createHash,randomUUID}=require('node:crypto');
 const {channelChoices}=require('./alert-channels');
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const cleanISBN=s=>String(s).replace(/[^0-9X]/gi,'').toUpperCase();
@@ -14,13 +14,84 @@ function discoveryIdentity(b){
  return {isbn,work:title&&author?title+'|'+author:'',format:media(b||{})};
 }
 function discoveryMatch(a,b){const x=discoveryIdentity(a),y=discoveryIdentity(b);if(x.isbn&&x.isbn===y.isbn)return 'edition';return x.work&&x.work===y.work?'title':''}
-function discoveryAlerts({db,deliverAlert,project,now=Date.now}){
+// Derived wishlist projections stay in memory, never in a public collection or
+// persistent book index. Each Firestore client has an isolated bounded cache.
+// Its revision is read from a private server-owned marker on EVERY delta scan.
+const guestCaches=new WeakMap(), maxGuests=64, maxWishes=1000, maxBytes=96*1024, maxAge=6*60*60*1000;
+const versionPattern=/^[0-9a-f-]{36}$/;
+function cacheFor(db){
+ let cache=guestCaches.get(db);
+ if(!cache){cache=new Map();guestCaches.set(db,cache)}
+ return cache;
+}
+function discoveryAlerts({db,deliverAlert,project,now=Date.now,cacheDeltas=false}){
  const enabled=()=>project()==='thousandth-chapter-dev';
  const grant=uid=>db.doc('approvedUsers/'+uid);
  const prefs=uid=>db.doc('users/'+uid+'/preferences/notifications');
  const root=db.collection('libraryConnectionsV1'), work=db.collection('wishlistDiscoveryWorkV1');
  const opted=async uid=>{const [p,g]=await Promise.all([prefs(uid).get(),grant(uid).get()]);const c=channelChoices(p.data(),'wishlistMatch');return g.data()?.enabled===true&&(c.email||c.push)};
  const books=uid=>db.collection('users/'+uid+'/books');
+ const guestCache=cacheFor(db);
+ // The separate server-only marker stores ONLY a random revision, not a UID,
+ // title, ISBN, date, cover, or other personal book content. A stable hashed
+ // path is needed to share invalidation across all warm function instances.
+ const revisionRef=uid=>db.doc('wishlistDiscoveryVersionsV1/'+hash(['guest-wishlist-v1',uid]));
+ async function invalidateWishes(uid){
+  guestCache.delete(uid);
+  await revisionRef(uid).set({version:randomUUID()});
+ }
+ async function revision(uid){
+  const ref=revisionRef(uid);
+  try{
+   let snap=await ref.get();
+   if(!snap.exists){
+    const version=randomUUID();
+    try{await ref.create({version});return version}
+    catch(error){
+     if(error.code!==6&&error.code!=='already-exists')throw error;
+     snap=await ref.get();
+    }
+   }
+   const v=snap.data()?.version;
+   return typeof v==='string'&&versionPattern.test(v)?v:null;
+  }catch{
+   // A failed marker read can only fall back to authoritative full matching,
+   // never to a stale projection or a silent successful no-match.
+   return null;
+  }
+ }
+ async function freshWishes(guest){
+  const rows=await books(guest).where('wishlist','==',true).select('title','author','isbn').limit(10000).get();
+  return rows.docs.map(d=>({id:d.id,identity:discoveryIdentity(d.data())}));
+ }
+ function promote(uid,entry){
+  guestCache.delete(uid);guestCache.set(uid,entry);
+  while(guestCache.size>maxGuests)guestCache.delete(guestCache.keys().next().value);
+ }
+ async function deltaWishes(guest){
+  if(!cacheDeltas)return freshWishes(guest);
+  const version=await revision(guest);
+  if(!version)return freshWishes(guest);
+  const prior=guestCache.get(guest);
+  if(prior?.version===version&&now()>=prior.at&&now()-prior.at<maxAge){
+   promote(guest,prior);return prior.promise;
+  }
+  // Tag the read with the revision observed BEFORE reading the collection.
+  // A concurrent wishlist change invalidates that tag. A newly added wish also
+  // triggers a fresh baseline against all connected inventory. Thus it cannot
+  // be lost if an owner delta sees the older revision before the guest event.
+  const entry={version,at:now()};
+  entry.promise=freshWishes(guest).then(rows=>{
+   if(rows.length>maxWishes||Buffer.byteLength(JSON.stringify(rows),'utf8')>maxBytes){
+    if(guestCache.get(guest)===entry)guestCache.delete(guest);
+   }
+   return rows;
+  }).catch(error=>{
+   if(guestCache.get(guest)===entry)guestCache.delete(guest);
+   throw error;
+  });
+  promote(guest,entry);return entry.promise;
+ }
  const eligible=r=>r?.status==='accepted'&&r.guestUid&&r.ownerUid&&r.ownerUid!==r.guestUid&&r.collections?.includes('owned');
  // Keep one serialized worker per connection so parallel ISBN scans cannot
  // race each other for a wishlist receipt. A baseline always wins over a delta.
@@ -42,9 +113,13 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now}){
  async function bookEvent(event,readOwnerLinks){
   if(!enabled())return;
   const {uid}=event.params,before=event.data.before.data(),after=event.data.after.data();
-  if(!after)return;
   const old=discoveryIdentity(before),next=discoveryIdentity(after);
   const changed=old.isbn!==next.isbn||old.work!==next.work;
+  const wasWish=before?.wishlist===true,isWish=after?.wishlist===true;
+  // Invalidate even when notifications are off, the wish is deleted, or
+  // its last valid identifier is removed. Await the write BEFORE the baseline.
+  if(wasWish!==isWish||isWish&&changed)await invalidateWishes(uid);
+  if(!after)return;
   if(!next.isbn&&!next.work)return;
   if(after.wishlist===true&&(before?.wishlist!==true||changed)&&await opted(uid))await byUser(uid,'guestUid');
   if(after.owned===true&&!after.borrowed&&(before?.owned!==true||before?.borrowed||changed))await byUser(uid,'ownerUid',event.params.bookId,readOwnerLinks);
@@ -62,10 +137,12 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now}){
  async function scan(item){
   const {id,guest,owner,acceptedAt}=item.data(),ref=root.doc(id);
   const valid=r=>eligible(r)&&r.guestUid===guest&&r.ownerUid===owner&&r.acceptedAt===acceptedAt;
-  if(!await opted(guest)||!(await grant(owner).get()).data()?.enabled||!valid((await ref.get()).data())){if(!item.data().pass)await item.ref.delete();return}
-  const wishes=await books(guest).where('wishlist','==',true).select('title','author','isbn').limit(10000).get();
-  if(!wishes.docs.length){if(!item.data().pass)await item.ref.delete();return}
+  if(!await opted(guest)||!(await grant(owner).get()).data()?.enabled||!valid((await ref.get()).data())){guestCache.delete(guest);if(!item.data().pass)await item.ref.delete();return}
   const {ownerBookIds}=item.data(),fields=['title','author','isbn','owned','borrowed'];
+  // Baselines always use a fresh wishlist: enrollment, new wishes, opt-in,
+  // recovery and permission changes do not depend on a warm cache.
+  const wishes=ownerBookIds?.length?await deltaWishes(guest):await freshWishes(guest);
+  if(!wishes.length){if(!item.data().pass)await item.ref.delete();return}
   let inventory;
   if(ownerBookIds?.length){
    // Only IDs are queued. Resolve current state so late events, deletion and
@@ -80,10 +157,10 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now}){
   const editions=new Map(),works=new Map();
   for(const d of inventory.docs){if(d.data().borrowed)continue;const x=discoveryIdentity(d.data());if(x.isbn&&!editions.has(x.isbn))editions.set(x.isbn,d);if(x.work&&!works.has(x.work))works.set(x.work,d)}
   const candidates=[];
-  for(const w of wishes.docs){
-   const x=discoveryIdentity(w.data()),d=editions.get(x.isbn)||works.get(x.work);
+  for(const w of wishes){
+   const x=w.identity,d=editions.get(x.isbn)||works.get(x.work);
    if(!d)continue;
-   candidates.push({w,d,receipt:db.doc('wishlistMatchReceiptsV1/'+hash([guest,id,acceptedAt,w.id,x.isbn||x.work]))});
+   candidates.push({w:books(guest).doc(w.id),d,key:x.isbn||x.work,receipt:db.doc('wishlistMatchReceiptsV1/'+hash([guest,id,acceptedAt,w.id,x.isbn||x.work]))});
   }
   const fresh=[];
   // No private book data is included in the notification. Before sending, verify
@@ -92,8 +169,9 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now}){
    const batch=candidates.slice(i,i+40);
    const results=await Promise.all(batch.map(async a=>{
     if((await a.receipt.get()).exists)return null;
-    const [w,b]=await Promise.all([a.w.ref.get(),a.d.ref.get()]);
-    return w.data()?.wishlist===true&&b.data()?.owned===true&&!b.data().borrowed&&discoveryMatch(w.data(),b.data())?a.receipt:null;
+    const [w,b]=await Promise.all([a.w.get(),a.d.ref.get()]);
+    const current=discoveryIdentity(w.data());
+    return w.data()?.wishlist===true&&(current.isbn||current.work)===a.key&&b.data()?.owned===true&&!b.data().borrowed&&discoveryMatch(w.data(),b.data())?a.receipt:null;
    }));
    fresh.push(...results.filter(Boolean));
   }

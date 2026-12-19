@@ -1,0 +1,78 @@
+name: TTC Build 105 — stage 1 wishlist invalidation marker (cache disabled)
+on:
+  push:
+    branches: [backend-release]
+    paths: ['.github/workflows/build105-marker-stage.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ttc-backend-release
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' && github.event.before == 'e974b477dfc714aeef7de2cf056c8854a6d47101'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 'e974b477dfc714aeef7de2cf056c8854a6d47101'
+          test "$(git diff --name-only HEAD^ HEAD -- functions-push)" = functions-push/discovery.js
+          git diff --quiet HEAD^ HEAD -- functions functions-account functions-billing functions-pricing firestore.subscriptions.rules firebase.push.json
+          grep -F 'cacheDeltas=false' functions-push/discovery.js
+          python3 -B scripts/release-build105-marker.py --self-test
+          npm install --prefix functions-push --ignore-scripts --no-audit --no-fund
+          node --check functions-push/discovery.js
+          node scripts/test-wishlist-version-cache.cjs
+          node scripts/test-read-fanout.cjs
+          node scripts/test-push.cjs
+          node scripts/test-event-work.cjs
+          node scripts/test-profile-connections.cjs
+          node scripts/test-home-shared-backend.cjs
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const owner=context.repo.owner,repo=context.repo.repo;
+            for(const [id,sha] of [[50408319756,'40633d7e19f9b840313efd08744d18200312845f'],[50416456710,'109a5ce79ae292e401ff83ab9a112654300529f4']]) {
+              const {data:r}=await github.rest.actions.getWorkflowRun({owner,repo,run_id:id});
+              if(r.head_sha!==sha||r.conclusion!=='success')throw Error('Missing exact regression evidence '+id);
+            }
+  marker-deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Confirm exact authorized deployment
+        env:
+          ENABLED: ${{ vars.TTC_FUNCTIONS_DEPLOY_ENABLED }}
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/backend-release
+          test "$ENABLED" = true
+          test "$WIF_PROVIDER" = projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github
+          test "$(git rev-parse HEAD^)" = 'e974b477dfc714aeef7de2cf056c8854a6d47101'
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Deploy exact marker-only source to existing book-event function
+        env:
+          TTC_MARKER_ONLY_APPROVED: wishlist-marker-2026-12-18
+        run: python3 -B scripts/release-build105-marker.py --candidate-dir "$GITHUB_WORKSPACE" --apply
+      - name: Wait for previous event revision to finish
+        run: sleep 250

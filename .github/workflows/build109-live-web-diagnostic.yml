@@ -1,0 +1,84 @@
+name: TTC Build 109 — read-only live Hosting predecessor diagnosis
+on:
+  push:
+    branches: [review/build109-live-web-predecessor]
+    paths: ['.github/workflows/build109-live-web-diagnostic.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download exact 107 and 099 previous web artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch_archive() {
+            local id="$1" hash="$2" dest="$3" f
+            f=$(mktemp)
+            curl --fail --silent --show-error --location --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$f"
+            printf '%s  %s\n' "$hash" "$f" | sha256sum -c -
+            mkdir -p "$dest"
+            unzip -q "$f" -d "$dest"
+            rm -f "$f"
+          }
+          fetch_archive 17290368027 f4306a0cc4b10fb559eefaf6a7923d474bea89c99cfecce93f4d3d98abbac682 web107
+          fetch_archive 17153667732 b24e90c9660f80a5b6a5319a4d99a1091fe318d3d484f1ca68af60a817416a8a web099
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          create_credentials_file: true
+          export_environment_variables: true
+      - name: Report sanitized live Hosting identity and public static content comparisons
+        run: |
+          python3 -m pip install --quiet google-auth requests
+          python3 - <<'PY'
+          import google.auth,requests,json,pathlib,hashlib,re,difflib,html
+          from google.auth.transport.requests import AuthorizedSession
+          from urllib.parse import quote
+          from concurrent.futures import ThreadPoolExecutor
+          creds,_=google.auth.default(scopes=['https://www.googleapis.com/auth/firebase.hosting','https://www.googleapis.com/auth/cloud-platform'])
+          auth=AuthorizedSession(creds)
+          api='https://firebasehosting.googleapis.com/v1beta1/sites/thousandth-chapter-dev'
+          r=auth.get(api+'/channels/live',timeout=30);r.raise_for_status()
+          release=r.json().get('release',{})
+          version=release.get('version',{})
+          print('LIVE HOSTING:',json.dumps({'releaseName':release.get('name'),'releaseTime':release.get('releaseTime'),'versionName':version.get('name'),'versionStatus':version.get('status'),'fileCount':version.get('fileCount')}))
+          history=auth.get(api+'/releases',params={'pageSize':10},timeout=30)
+          if history.ok:
+              print('RECENT HOSTING RELEASES:',json.dumps([{'name':x.get('name'),'releaseTime':x.get('releaseTime'),'version':x.get('version',{}).get('name'),'type':x.get('type')} for x in history.json().get('releases',[])]))
+          site='https://thousandth-chapter-dev.web.app'
+          def read(rel):
+              p=requests.get(site+'/'+quote(rel,safe='/')+'?109diagnostic=1',headers={'Cache-Control':'no-cache'},timeout=45)
+              p.raise_for_status();return p.content
+          def sha(v):return hashlib.sha256(v).hexdigest()
+          def summary(d):
+              t=d.decode('utf-8',errors='replace')
+              return {'sha256':sha(d),'size':len(d),'marker':re.findall(r'<meta[^>]+name="ttc-release"[^>]+content="([^"]+)"',t),'scripts':re.findall(r'<script[^>]+src="([^"]+)"',t),'fontPreload':re.findall(r'<link[^>]+data-ttc-brand-font[^>]+href="([^"]+)"',t)}
+          live=read('index.html')
+          root=read('')
+          print('LIVE INDEX:',json.dumps(summary(live)))
+          print('LIVE ROOT:',json.dumps(summary(root)))
+          print('LIVE POLICY:',read('update-policy.json').decode()[:1800])
+          for old in [107,99]:
+              loc=pathlib.Path(f'web{old:03d}')
+              index=(loc/'index.html').read_bytes()
+              print(f'ARCHIVED {old} INDEX:',json.dumps(summary(index)))
+              # Public HTML only, compare limited structural markup and no private data.
+              for line in list(difflib.unified_diff(index.decode().replace('><','>\n<').splitlines(),live.decode().replace('><','>\n<').splitlines(),n=1))[:40]:
+                  print(f'HTML {old} diff:',line[:340])
+              paths=[p for p in loc.rglob('*') if p.is_file() and p.relative_to(loc).as_posix() not in ('update-policy.json','metadata.json') and not any(k.startswith('.') for k in p.relative_to(loc).parts)]
+              def cmp(p):
+                  rel=p.relative_to(loc).as_posix()
+                  try:return (rel,sha(read(rel))==sha(p.read_bytes()))
+                  except Exception as e:return(rel,False)
+              with ThreadPoolExecutor(max_workers=4) as pool: results=list(pool.map(cmp,paths))
+              print(f'ARCHIVED {old} COMPARISON:',json.dumps({'total':len(results),'matching':sum(v for _,v in results),'mismatches':[p for p,v in results if not v][:80]}))
+          print('READ-ONLY diagnosis complete. No publication, user records, database, rules or policy changes.')
+          PY

@@ -1,0 +1,33 @@
+name: TTC Build 108 targeted workload replay (no deploy)
+on:
+  push:
+    branches: ['review/backend-108-workload-evidence']
+permissions:
+  contents: read
+jobs:
+  synthetic-source-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '2ec2737a9f1a7b312a2ed96b77693ce68210f181'
+          path: prior
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '8d3e56cf9d286027b0b8b6c2a838f882bf5182d8'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Replay exact prior and candidate modules (in-memory only)
+        run: |
+          test "$(git -C prior rev-parse HEAD)" = '2ec2737a9f1a7b312a2ed96b77693ce68210f181'
+          test "$(git -C candidate rev-parse HEAD)" = '8d3e56cf9d286027b0b8b6c2a838f882bf5182d8'
+          node scripts/replay-build108.cjs prior candidate | tee /tmp/ttc-build108-replay.jsonl
+          diff -u qa/BUILD108-WORKLOAD-RESULTS.jsonl /tmp/ttc-build108-replay.jsonl

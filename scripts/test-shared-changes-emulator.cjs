@@ -52,6 +52,28 @@ async function change(bookId,book){
  await events.loan({data:{after:{data:()=>({kind:'loanRequest',loanId:'test'})}}});
  assert.notEqual((await list()).head,loanBefore.head);
  await measureTraffic();
+ // Real emulator transaction: cold and warm preview, live current books,
+ // invalidation only on finished date changes, deny revoked and unapproved.
+ await link.update({collections:['owned','readHistory']});
+ const finished=more=>profile(request(guest,{action:'homeRow',id,kind:'finished',all:true,preview:true,...more}));
+ const {invalidateFinishedPreview}=require('../functions-push/finished-preview');
+ let finishedEvent=await change('finished-a',{owned:true,title:'Finished A',notes:'private',readings:[{finished:'2026-12-17'}]});
+ await invalidateFinishedPreview(db,finishedEvent);
+ const coldFinished=await finished(), warmFinished=await finished();
+ assert.deepEqual(coldFinished,warmFinished);
+ assert.equal(coldFinished.books[0].sharedLastRead,'2026-12-17');
+ assert.equal(coldFinished.books[0].notes,undefined);
+ finishedEvent=await change('finished-b',{owned:true,title:'Finished B',readings:[{finished:'2026-12-19'}]});
+ await invalidateFinishedPreview(db,finishedEvent);
+ assert.equal((await finished()).books[0].title,'Finished B');
+ await db.doc('approvedUsers/'+owner).update({enabled:false});
+ await assert.rejects(finished,e=>e.code==='permission-denied');
+ await db.doc('approvedUsers/'+owner).update({enabled:true});
+ await link.update({collections:['owned']});
+ await assert.rejects(finished,e=>e.code==='permission-denied');
+ await books.doc('finished-a').delete();await books.doc('finished-b').delete();
+ console.log('PASS finished preview real emulator cold/warm, completion invalidation, no private data and live permission revocation');
+
  await link.update({acceptedAt:123});
  const alerts=[];
  const discover=require('../functions-push/discovery').discoveryAlerts({...options,deliverAlert:async a=>alerts.push(a)});
@@ -132,3 +154,4 @@ async function measureTraffic(){
  assert.equal(bookDocs,1);
  console.log('SHARING_READ_TEST',JSON.stringify({baseline,warm,oneEdit:{reads,bookDocs}}));
 }
+

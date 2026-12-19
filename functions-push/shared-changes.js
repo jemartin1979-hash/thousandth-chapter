@@ -1,5 +1,17 @@
 'use strict';
 const {createHash,randomUUID}=require('node:crypto');
+const {isDeepStrictEqual}=require('node:util');
+const {lastFinished}=require('./finished-preview');
+// Every field used by the current full inventory, contribution revision,
+// Home previews, and loan eligibility. Private notes, signature photos,
+// daily reading entries, rating and position do not change the shared view.
+// updatedAt stays here because shared inventory supports Updated sort.
+const visibleFields=['title','subtitle','author','isbn','publisher','published','pages','narrator','durationMinutes','genre','series','boxedSet','volume','language','edition','format','description','owned','borrowed','lendable','tbr','wishlist','signed','firstEdition','arc','cover','added','updatedAt','coverZoom','coverX','coverY'];
+function sharedBookChanged(before,after){
+ if(!before||!after)return !!before||!!after;
+ return visibleFields.some(k=>!isDeepStrictEqual(before[k],after[k]))||
+  (before.status==='Reading')!==(after.status==='Reading')||lastFinished(before)!==lastFinished(after);
+}
 // Every permissions edit, pause, new invitation or restored grant changes
 // the namespace. Neither the change index nor its raw IDs are client readable.
 function grantFor(snap){
@@ -39,6 +51,7 @@ function sharedEvents({db,serverTimestamp}){
  }
  function book(event,readOwnerLinks){
   const before=event.data?.before?.data(),after=event.data?.after?.data();
+  if(!sharedBookChanged(before,after))return;
   function visible(b,k){
    if(!b)return false;
    if(k==='recent')return !!b.added;
@@ -61,4 +74,4 @@ function sharedEvents({db,serverTimestamp}){
  }
  return {book,connection,loan};
 }
-module.exports={sharedHead,sharedEvents,grantFor};
+module.exports={sharedHead,sharedEvents,grantFor,sharedBookChanged};

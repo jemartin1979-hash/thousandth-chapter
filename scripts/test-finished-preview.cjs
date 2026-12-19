@@ -1,6 +1,13 @@
 const assert=require('node:assert/strict');
 const {finishedPreview,invalidateFinishedPreview}=require('../functions-push/finished-preview');
 const {selectHomeSharedBooks}=require('../functions-push/connections');
+const {sharedBookChanged}=require('../functions-push/shared-changes');
+const shared={owned:true,title:'Test',format:'Paperback',readings:[{finished:'2026-12-17'}],updatedAt:'2026-12-17'};
+assert.equal(sharedBookChanged(shared,{...shared,notes:'private',currentPage:50,signaturePhoto:'private'}),false);
+assert.equal(sharedBookChanged(shared,{...shared,readings:[{finished:'2026-12-17',daily:{'2026-12-16':{progress:10}}}]}),false);
+for(const changed of [{title:'Different'},{updatedAt:'2026-12-19'},{cover:'https://example.com/a.jpg'},{status:'Reading'},{lendable:true},{borrowed:true},{owned:false},{readings:[{finished:'2026-12-19'}]}])assert.equal(sharedBookChanged(shared,{...shared,...changed}),true);
+assert.equal(sharedBookChanged(shared,null),true);
+
 const uid='reader',sourcePath='users/'+uid+'/books',feedPath='users/'+uid+'/bookChangesV1';
 const projectionPath=feedPath+'/_server/projections/finishedPreviewV2';
 const values=new Map();

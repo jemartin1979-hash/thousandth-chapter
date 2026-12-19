@@ -41,6 +41,7 @@ jobs:
           java-version: '21'
       - run: npm install --prefix functions-billing --ignore-scripts --no-audit --no-fund
       - run: npm install --prefix functions-push --ignore-scripts --no-audit --no-fund
+      - run: npm install --prefix functions-billing --no-save firebase-tools@14 @firebase/rules-unit-testing@4 firebase@11
       - name: Isolated rules, revocation and sync tests (never production)
         env:
           NODE_PATH: ${{ github.workspace }}/functions-billing/node_modules:${{ github.workspace }}/functions-push/node_modules

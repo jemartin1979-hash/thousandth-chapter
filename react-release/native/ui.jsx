@@ -92,20 +92,31 @@ export function Label({ children, big, bold, color, style, numberOfLines, litera
 export function Banner() {
   const { t, data, font } = useApp(),
     w = useWindowDimensions().width;
+  const [measuredWidth,setMeasuredWidth]=React.useState(0);
+  const web=Platform.OS==="web";
+  const width=web?(measuredWidth||w):w;
+  // Web does not implement native adjustsFontSizeToFit. Reserve actual shelf
+  // space and size using the measured title advance (8.23 em in Great Vibes;
+  // a conservative 13.5 em for the serif fallback) plus side-bearing margin.
+  const shelfWidth=web?Math.min(50,Math.max(24,width*0.12-4)):50;
+  const gutter=web?shelfWidth+4:54;
+  const titleSize=web?Math.min(36,Math.max(10,(width-2*gutter-8)/(font?8.65:13.5))):Math.min(36,w*0.087);
+  const measureWidth=event=>{const next=event.nativeEvent.layout.width;if(web&&next>0)setMeasuredWidth(prior=>Math.abs(prior-next)<0.5?prior:next)};
   return (
-    <View
+    <View testID="app-banner" onLayout={measureWidth}
       style={{
         backgroundColor: t.green,
         alignItems: "center",
         paddingVertical: 5,
         borderBottomColor: t.gold,
         borderBottomWidth: 3,
-        paddingHorizontal: 54,
+        paddingHorizontal:gutter,
       }}
     >
       {[0, 1].map((i) => (
         <View
           key={i}
+          testID={i?"ttc-banner-shelf-right":"ttc-banner-shelf-left"}
           style={{
             position: "absolute",
             bottom: 0,
@@ -113,22 +124,24 @@ export function Banner() {
             transform: [{ scaleX: i ? -1 : 1 }],
           }}
         >
-          <SvgXml xml={require("./shelf.json")} width={50} height={73} />
+          <SvgXml xml={require("./shelf.json")} width={shelfWidth} height={shelfWidth*73/50} />
         </View>
       ))}
       <Text
         numberOfLines={1}
         style={{ fontFamily: "serif", fontStyle: "italic", color: t.headerInk }}
       >
-        {data?.settings.libraryName || "Personal Library"}
+        {data?.settings?.libraryName || "Personal Library"}
       </Text>
       <Text
-        numberOfLines={1}
-        adjustsFontSizeToFit
+        testID="ttc-banner-title"
+        numberOfLines={web?undefined:1}
+        adjustsFontSizeToFit={!web}
         style={{
           color: t.headerInk,
           fontFamily: font ? "GreatVibes" : "serif",
-          fontSize: Math.min(36, w * 0.087),
+          fontSize:titleSize,
+          ...(web?{width:"100%",textAlign:"center"}:null),
         }}
       >
         The Thousandth Chapter

@@ -1,0 +1,57 @@
+name: TTC web-only mobile header review (no deployment)
+on:
+  push:
+    branches: [review/web-mobile-header-099]
+permissions:
+  contents: read
+jobs:
+  web-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: react-release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --legacy-peer-deps --include=dev
+      - name: Full regression and dependency audit
+        env:
+          NODE_ENV: test
+          EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+          TZ: Pacific/Honolulu
+        run: |
+          npm audit --include=dev --audit-level=high
+          npm test
+      - name: Export web-only candidate from exact live 099 source
+        env:
+          NODE_ENV: production
+          EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
+          TTC_RELEASE_PLATFORM: web
+          TTC_ANDROID_VERSION_CODE: '125017'
+          TTC_IOS_BUILD_NUMBER: '099'
+          TTC_UPDATE_CLASSIFICATION: optional
+        run: |
+          npx expo export --platform web --max-workers 2 --output-dir web-dist
+          python3 -m pip install --quiet Pillow playwright==1.52.0
+          python3 - <<'PY'
+          from PIL import Image
+          im=Image.open('native/icon.png').convert('RGBA')
+          for n in (192,512): im.resize((n,n),Image.Resampling.LANCZOS).save(f'web-dist/icon-{n}.png')
+          PY
+          node web-release.cjs
+      - name: Browser assertions at six viewport widths and blocked font
+        run: python3 ci/mobile-web-header-smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-web-mobile-header-browser-evidence
+          path: react-release/header-evidence/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-web-mobile-header-099-review
+          path: react-release/web-dist/
+          if-no-files-found: error
+          retention-days: 30

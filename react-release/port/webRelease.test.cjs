@@ -5,6 +5,10 @@ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"ttc-web-release-test-"));
 try {
  const web=path.join(dir,"web-dist"),entry=path.join(web,"_expo/static/js/web");
  fs.mkdirSync(entry,{recursive:true});
+ const font=path.join(web,"assets/node_modules/@expo-google-fonts/great-vibes/400Regular/GreatVibes_400Regular.abcdef1234.ttf");
+ fs.mkdirSync(path.dirname(font),{recursive:true});fs.writeFileSync(font,"font fixture");
+ const hosting=require("../firebase.json").hosting;
+ assert(!hosting.ignore.includes("**/node_modules/**"),"Expo font assets must not be excluded from Hosting");
  const html=path.join(web,"index.html");
  fs.writeFileSync(html,"<html><head></head><body></body></html>");
  fs.writeFileSync(path.join(entry,"entry.js"),"/* bundle fixture */");
@@ -21,6 +25,7 @@ try {
  assert.equal(policy.nativeBuilds.ios,Number(build));assert.equal(policy.nativeBuilds.android,125005);
  const current=fs.readFileSync(html,"utf8"),marker=version+"-"+build;
  assert(current.includes('name="ttc-release" content="'+marker+'"'));
+ assert(current.includes('data-ttc-brand-font href="/assets/node_modules/%40expo-google-fonts/great-vibes/400Regular/GreatVibes_400Regular.abcdef1234.ttf"'));
  assert(fs.readFileSync(path.join(web,"sw.js"),"utf8").includes("ttc-react-web-shell-"+build));
  fs.writeFileSync(html,current.replace(marker,"0.0.1-001"));
  assert.equal(run(Number(build),125005,"optional").status,0);
@@ -28,5 +33,6 @@ try {
  const corrected=fs.readFileSync(html,"utf8");
  assert(corrected.includes('name="ttc-release" content="'+marker+'"'));
  assert.equal(corrected.match(/name="ttc-release"/g).length,1);
+ assert.equal(corrected.match(/data-ttc-brand-font/g).length,1);
  console.log("PASS source-derived web version, service worker and update policy match; mismatched distribution counters rejected before stamping.");
 }finally{fs.rmSync(dir,{recursive:true,force:true});}

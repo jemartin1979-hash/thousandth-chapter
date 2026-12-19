@@ -1,0 +1,9 @@
+name: TTC build 107 cache-first regression review (no distribution)
+on:
+  push:
+    branches: [review/build107-cache-first]
+permissions:
+  contents: read
+jobs:
+  preflight:
+    uses: ./.github/workflows/ttc-release-preflight.yml

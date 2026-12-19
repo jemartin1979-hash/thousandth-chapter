@@ -1,6 +1,6 @@
 const assert=require("node:assert/strict");
 const {openLiveLibrary,rootFor}=require("./liveLibrary");
-const {createPreviewLease,validPreviewLease,readPreviewLease,writePreviewLease,clearPreviewLease,cachedLibrary,MAX_PREVIEW_MS,isTransientStartup}=require("./startupCache");
+const {createPreviewLease,validPreviewLease,validLocalPreview,readPreviewLease,resolveStartupPreview,writePreviewLease,clearPreviewLease,cachedLibrary,MAX_PREVIEW_MS,isTransientStartup}=require("./startupCache");
 const {fields}=require("./review");
 const now=Date.now(),user={uid:"fixture",email:"member@example.invalid",emailVerified:true,metadata:{lastSignInTime:new Date(now-60000).toUTCString()},getIdToken:async()=>{throw Error("No real network")}};
 const auth={currentUser:user},root=rootFor(user.uid),key="ttc-live-v1-"+user.uid;
@@ -25,7 +25,33 @@ const wait=()=>{let resolve,reject;const promise=new Promise((r,j)=>{resolve=r;r
  const expiring=createPreviewLease(user,{...plan,paidThroughMs:now+1000},now);assert.equal(expiring.until,now+1000);
  assert(!validPreviewLease(expiring,user,now+1000));
  assert(createPreviewLease(user,{sessionVerified:1,tier:"free",mobileLibrary:"free",paidThroughMs:null},now));
- await writePreviewLease(files,user,plan,now);assert(await readPreviewLease(files,user,now));await clearPreviewLease(files,user.uid);assert.equal(await readPreviewLease(files,user,now),null);
+ await writePreviewLease(files,user,plan,now);assert(await readPreviewLease(files,user,now));
+ let startupChecks=0,verificationNotices=0;
+ const verify=async()=>{startupChecks++;return {...plan,bookSync:{fixture:true}}};
+ const options={files,user,verify,onVerificationRequired:()=>verificationNotices++};
+ const restored=await resolveStartupPreview(options);
+ assert(restored.lease);assert.equal(restored.verifiedPlan,null);assert.equal(startupChecks,0);assert.equal(verificationNotices,0);
+ // Old access freshness is not a reason to hide already-held personal data.
+ // Unlike fresh access, the stale record grants no cloud permissions.
+ const stale={...lease,checkedAt:now-MAX_PREVIEW_MS-1000,until:now-1000};
+ const oldUser={...user,metadata:{lastSignInTime:new Date(now-2*MAX_PREVIEW_MS).toUTCString()}};
+ stale.account={...stale.account,signedInAt:Date.parse(oldUser.metadata.lastSignInTime)};
+ disk.set("ttc-startup-preview-v1-"+user.uid,JSON.stringify(stale));
+ assert(!validPreviewLease(stale,oldUser,now));assert(validLocalPreview(stale,oldUser,now));
+ assert(!validLocalPreview(stale,user,now));assert(!validLocalPreview(stale,{...oldUser,uid:"other"},now));
+ assert(!validLocalPreview({...stale,plan:{...plan,paidThroughMs:now-1}},oldUser,now));
+ const staleRestored=await resolveStartupPreview({...options,user:oldUser});
+ assert(staleRestored.lease);assert.equal(staleRestored.verifiedPlan,null);assert.equal(startupChecks,0);assert.equal(verificationNotices,0);
+ // A different sign-in session requires real verification before the cache.
+ const renewed=await resolveStartupPreview(options);
+ assert(renewed.lease);assert.equal(renewed.verifiedPlan.bookSync.fixture,true);assert.equal(renewed.lease.plan.bookSync,undefined);assert.equal(startupChecks,1);assert.equal(verificationNotices,1);
+ assert.equal(JSON.parse(disk.get("ttc-startup-preview-v1-"+user.uid)).until,stale.until,"Do not persist the new lease until the repository safely opens");
+ await assert.rejects(resolveStartupPreview({...options,verify:async()=>{throw Object.assign(Error("Revoked"),{status:"suspended"})}}),/Revoked/);
+ let currentIdentity=true;
+ await assert.rejects(resolveStartupPreview({...options,verify:async()=>{currentIdentity=false;return plan},guard:()=>{if(!currentIdentity)throw Error("Account changed.")}}),/Account changed/);
+ const noEntitlement=await resolveStartupPreview({...options,verify:async()=>({...plan,canChangeBooks:false})});assert.equal(noEntitlement.lease,null);
+ await clearPreviewLease(files,user.uid);assert.equal(await readPreviewLease(files,user,now),null);
+ console.log("PASS zero blocking verification requests for fresh or stale same-session cache; different session gets one fresh verification; no preview on denial or known membership expiry");
  assert.equal(cachedLibrary(user.uid,cache).data.books[0].title,"Cached book");
  assert.throws(()=>cachedLibrary(user.uid,{...cache,count:2}),/Incomplete/);
  assert.throws(()=>cachedLibrary(user.uid,{...cache,documents:[...docs.slice(0,3)]}),/Incomplete/);
@@ -64,4 +90,19 @@ const wait=()=>{let resolve,reject;const promise=new Promise((r,j)=>{resolve=r;r
  await assert.rejects(switched,/access ended/);assert.throws(()=>repo.snapshot(),/access ended/);
  repo.close();auth.currentUser=user;assert.equal(reads,1);
  console.log("PASS immediate local repository before any network, no writes while unverified, same repository reconciles in background, pending receipt retained, late switched-account result denied");
+ // Simulate the reported large library and an unavailable/slow verification.
+ // No bulk reads are needed for first paint; only the existing local records.
+ const largeDocs=Array.from({length:864},(_,i)=>doc("books/book"+i,{title:{stringValue:"Cached title "+i}}));
+ disk.set(key+"-snapshot",JSON.stringify({...cache,count:largeDocs.length,documents:[...largeDocs,docs[1]]}));
+ let stillAllowed=true;
+ const denied=wait();let localReads=0,cloudReads=0,cloudWrites=0;
+ const big=await openLiveLibrary({...args,allowed:uid=>uid===user.uid&&stillAllowed,files:{read:async k=>{localReads++;return files.read(k)},write:files.write},checkAccess:async()=>denied.promise,read:async()=>{cloudReads++;throw Error("Unexpected bulk read")},commit:async()=>{cloudWrites++;throw Error("Unexpected write")}});
+ assert.equal(big.snapshot().books.length,864);assert.equal(localReads,2);assert.equal(cloudReads,0);
+ const checking=big.syncStartup();assert.equal(big.snapshot().books.length,864);
+ await assert.rejects(big.edit(big.snapshot().revision,d=>d.books=[]),/Reconnect/);
+ // The app's definitive-denial handler removes and closes this repository.
+ stillAllowed=false;big.close();denied.reject(Object.assign(Error("Revoked"),{status:"suspended"}));
+ await assert.rejects(checking,/Revoked/);assert.throws(()=>big.snapshot(),/access ended/);
+ assert.equal(cloudReads,0);assert.equal(cloudWrites,0);
+ console.log("PASS 864 books appear from local cache before any cloud read; confirmed denial closes repository without exposing or mutating cloud data");
 })().catch(e=>{console.error(e);process.exitCode=1});

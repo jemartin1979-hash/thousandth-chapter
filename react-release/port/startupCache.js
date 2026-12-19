@@ -21,15 +21,32 @@ function createPreviewLease(user,plan,now=Date.now()){
  const {bookSync,...displayPlan}=plan;
  return {version:1,account,checkedAt:now,until:Math.min(now+MAX_PREVIEW_MS,plan.paidThroughMs??Infinity),plan:displayPlan};
 }
-function validPreviewLease(record,user,now=Date.now()){
+// A previous server confirmation is a local-display record only. Its age
+// does not delay opening the owner's personal cache. The signed-in identity,
+// session binding, known membership end date and cache ownership still apply.
+function validLocalPreview(record,user,now=Date.now()){
  const account=identity(user),stored=record?.account;
  return !!(account&&stored&&record.version===1&&account.uid===stored.uid&&account.email===stored.email&&account.signedInAt===stored.signedInAt&&
- Number.isSafeInteger(record.checkedAt)&&Number.isSafeInteger(record.until)&&record.checkedAt>=account.signedInAt&&record.checkedAt<=now&&record.until>now&&
- record.until<=record.checkedAt+MAX_PREVIEW_MS&&eligible(record.plan,now)&&record.plan.sessionVerified===1&&record.until<=(record.plan.paidThroughMs??Infinity));
+ Number.isSafeInteger(record.checkedAt)&&Number.isSafeInteger(record.until)&&record.checkedAt>=account.signedInAt&&record.checkedAt<=now&&
+ record.until>record.checkedAt&&record.until<=record.checkedAt+MAX_PREVIEW_MS&&eligible(record.plan,now)&&record.plan.sessionVerified===1&&record.until<=(record.plan.paidThroughMs??Infinity));
 }
-async function readPreviewLease(files,user,now=Date.now()){
+function validPreviewLease(record,user,now=Date.now()){
+ return validLocalPreview(record,user,now)&&record.until>now;
+}
+async function readPreviewLease(files,user,now=Date.now(),{allowStale=false}={}){
  const account=identity(user);if(!account)return null;
- try{const raw=await files.read(leaseKey(account.uid));const record=raw&&JSON.parse(raw);return validPreviewLease(record,user,now)?record:null}catch{return null}
+ try{const raw=await files.read(leaseKey(account.uid));const record=raw&&JSON.parse(raw);return (allowStale?validLocalPreview:validPreviewLease)(record,user,now)?record:null}catch{return null}
+}
+// Returning owners can display previously verified personal data immediately,
+// even after the check freshness window. Never treat that record as a cloud
+// grant. If no safe identity-bound record exists, verify once before trying
+// a local snapshot; this also avoids a full cloud load after a fresh sign-in.
+async function resolveStartupPreview({files,user,verify,onVerificationRequired=()=>{},guard=()=>{}}){
+ const cached=await readPreviewLease(files,user,Date.now(),{allowStale:true});guard();
+ if(cached)return {lease:cached,verifiedPlan:null};
+ onVerificationRequired();
+ const verifiedPlan=await verify();guard();
+ return {lease:createPreviewLease(user,verifiedPlan),verifiedPlan};
 }
 async function writePreviewLease(files,user,plan,now=Date.now()){
  const account=identity(user);if(!account)return;
@@ -82,4 +99,4 @@ function cachedLibrary(uid,record){
  books.sort((a,b)=>String(a.added||"").localeCompare(String(b.added||"")));
  return {data:{books,settings,alerts,years},documents:docs,cursor:record.cursor||null};
 }
-module.exports={MAX_PREVIEW_MS,leaseKey,createPreviewLease,validPreviewLease,readPreviewLease,writePreviewLease,clearPreviewLease,isDefinitiveDenial,isTransientStartup,cachedLibrary};
+module.exports={MAX_PREVIEW_MS,leaseKey,createPreviewLease,validPreviewLease,validLocalPreview,readPreviewLease,resolveStartupPreview,writePreviewLease,clearPreviewLease,isDefinitiveDenial,isTransientStartup,cachedLibrary};

@@ -274,16 +274,18 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
   if(pending&&receiptState(pending.writes,docs)==="applied"){local=localFields(pending.local);await persist(local,null);pending=null;}
  }
  try{
-  guard();const raw=await files.read(key);guard();
+  // Both records are local, account-scoped, and validated together before
+  // displaying anything. Read concurrently rather than serially on startup.
+  guard();const [raw,saved]=await Promise.all([files.read(key),Promise.resolve().then(()=>files.read(key+"-snapshot")).catch(()=>null)]);guard();
   if(raw!==null){const record=JSON.parse(raw);if(record.uid!==uid||!record.local||typeof record.local!=="object")throw Error("Invalid account-specific sync record.");local=localFields(record.local);pending=record.pending||null}
-  try{const saved=await files.read(key+"-snapshot");if(saved)cache=JSON.parse(saved)}catch{}
+  try{if(saved)cache=JSON.parse(saved)}catch{}
   validatePending();
   if(cacheOnly){
    // A valid uncertain receipt does not erase the last confirmed personal
    // snapshot. Never reconcile against cached data or allow edits until sync.
    if(!cache)throw Object.assign(Error("No safe startup snapshot."),{cacheMiss:true});
    const result=cachedLibrary(uid,cache);
-   state=clone(result.data);docs=result.documents;cursor=result.cursor;bookMap(state.books);
+   state=result.data;docs=result.documents;cursor=result.cursor;bookMap(state.books);
   }else await load(!!pending);
   if(!cacheOnly)await reconcilePending();
   if(!cacheOnly)signal=undefined;

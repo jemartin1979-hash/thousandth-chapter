@@ -43,7 +43,7 @@ import {liveServices} from "./liveServices";
 import {liveFiles} from "./liveStorage";
 import {openLiveLibrary} from "../port/liveLibrary";
 import {verifiedPersonalWrite,activityRecheck,publishInteraction} from "../port/activityPolicy";
-import {readPreviewLease,writePreviewLease,clearPreviewLease,isTransientStartup} from "../port/startupCache";
+import {resolveStartupPreview,validLocalPreview,writePreviewLease,clearPreviewLease,isTransientStartup} from "../port/startupCache";
 import { Providers } from "./Identity";
 import { Match } from "./Match";
 import { Shared, Loans } from "./Connected";
@@ -276,7 +276,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
   const limited = !!repo.mode,
     readOnly = repo.mode === "annual-read-only";
   const root = readOnly ? "Library" : "Home";
-  const [data, refresh] = useState(() => repo.snapshot()),
+  const [data, refresh] = useState(() => startupSnapshot||repo.snapshot()),
     [homeEditor,setHomeEditor] = useState(null),
     [stack, nav] = useState([{ name: root, tabRoot:true, navKey:0 }]),
     [busy, wait] = useState(false);
@@ -693,7 +693,11 @@ export function SignedOut(props) {
 }
 // Returning accounts with a verified personal cache render the Reader instead.
 // For first-run, expired or invalid caches show the branded fallback, with actual local milestones when available.
-export function StartupShell({color="#76648b",ink="#76648b",completed,total}={}){
+export function StartupShell({color="#76648b",ink="#76648b",completed,total,quiet=false}={}){
+ // Local authentication restoration and cache reads use the existing branded
+ // frame, not a separate loading/progress page. Only an actual cache miss or
+ // required online verification shows the fallback indicator.
+ if(quiet)return <View testID="startup-local-frame" style={fill}/>;
  const measured=Number.isFinite(completed)&&Number.isFinite(total)&&total>0&&completed>=0&&completed<=total;
  const percent=measured?Math.floor(completed/total*100):null,r=46,c=2*Math.PI*r;
  return <View testID="startup-neutral-shell" style={{...fill,alignItems:"center",justifyContent:"center",gap:12,padding:24}}>
@@ -716,8 +720,17 @@ function MainApp() {
   });
   const [deviceTheme,setDeviceTheme]=useState(null);
   useEffect(()=>{let active=true;readDeviceTheme(liveFiles).then(v=>{if(active)setDeviceTheme(v)}).catch(()=>{if(active)setDeviceTheme({theme:"Lavender"})});return()=>{active=false}},[]);
-  const [state, set] = useState({ loading: true,localSteps:{completed:0,total:4} }),
+  const [state, set] = useState({loading:true,quietStartup:true}),
     [attempt, retry] = useState(0),[verificationNotice,setVerificationNotice]=useState("");
+  const [showStartupFallback,setShowStartupFallback]=useState(false);
+  useEffect(()=>{
+    setShowStartupFallback(false);
+    if(!state.loading||state.quietStartup)return;
+    // No flashing indicator for a quick verification or cache miss. Only
+    // genuinely slow first-run/recovery work needs explicit feedback.
+    const timer=setTimeout(()=>setShowStartupFallback(true),800);
+    return()=>clearTimeout(timer);
+  },[state.loading,state.quietStartup]);
   const resendLock=useRef(false);
   async function resendVerification(user){
    if(resendLock.current)return;resendLock.current=true;setVerificationNotice("");
@@ -782,22 +795,26 @@ function MainApp() {
         set({});
         return;
       }
-      set(betaCandidate&&attempt===0?{loading:true,localSteps:{completed:1,total:4}}:{loading:true});
+      set({loading:true,quietStartup:betaCandidate&&attempt===0});
       try {
+        let checkedStartupPlan=null;
         // A returning verified identity can display only its locally stored
         // personal library before contacting any service. A fresh server
         // session is still required for mutations, connected data and admin.
         if(betaCandidate&&attempt===0){
-          const lease=await readPreviewLease(liveFiles,account);
-          if(epoch!==generation||auth.currentUser!==account)return;
+          const assertCurrent=()=>{if(epoch!==generation||auth.currentUser!==account)throw Error("Account changed.");};
+          const {lease,verifiedPlan}=await resolveStartupPreview({files:liveFiles,user:account,
+            verify:()=>access(account,betaCandidate,betaCandidate),guard:assertCurrent,
+            onVerificationRequired:()=>set({loading:true})});
+          assertCurrent();checkedStartupPlan=verifiedPlan;
           if(lease&&mobileMode(lease.plan)!=="locked"&&(Platform.OS!=="web"||lease.plan.canUseWeb===true)){
-            set({loading:true,localSteps:{completed:2,total:4}});
             const cachedMode=mobileMode(lease.plan);
             const controller=new AbortController();pendingImport=controller;
-            let activePlan=lease.plan,bookGrant=null,services=null,verified=false,synced=false,lastAccessCheck=0,repo,checking=null,validationTask=null,nextStartupRetry=0,retryDelay=60000;
+            let activePlan=verifiedPlan||lease.plan,bookGrant=verifiedPlan?.bookSync||null,services=null,verified=!!verifiedPlan,synced=false,lastAccessCheck=verifiedPlan?Date.now():0,repo,cachedSnapshot,checking=null,validationTask=null,nextStartupRetry=0,retryDelay=60000;
+            let freshStartupPlan=verifiedPlan;
             const current=()=>epoch===generation&&auth.currentUser===account&&!controller.signal.aborted;
             const guard=()=>{if(!current())throw Error("Account changed.");};
-            const allowed=id=>current()&&id===account.uid&&account.emailVerified===true&&mobileMode(activePlan)===cachedMode&&(verified||Date.now()<lease.until);
+            const allowed=id=>current()&&id===account.uid&&account.emailVerified===true&&mobileMode(activePlan)===cachedMode&&(verified||validLocalPreview(lease,account));
             const lock=error=>{
               if(!current())return;
               if(["suspended","unlisted"].includes(error?.status)||["auth/user-disabled","auth/user-token-expired","auth/user-not-found","auth/invalid-user-token"].includes(error?.code)){revoke();return;}
@@ -831,18 +848,21 @@ function MainApp() {
               repo=cachedMode!=="premium"?await openLimitedBeta(auth,lease.plan,()=>allowed(account.uid),liveFiles,null,true):await openLiveLibrary({auth,allowed,files:liveFiles,defaults:{ownershipGoal:1000,goals:{}},prepare:prepareYear,
                 cacheOnly:true,signal:controller.signal,checkAccess,getBookGrant:()=>bookGrant,
                 checkBookChanges:(...args)=>{if(!services)throw Error("Reconnect to confirm library access.");return services.loanDelivery.checkRemoved(...args)}});
-              guard();set({loading:true,localSteps:{completed:3,total:4}});repo=await attachAppearance(repo,{files:liveFiles,uid:account.uid,prior:repo.snapshot().settings,changed:v=>{if(current())setDeviceTheme(v)}});
-              guard();if(cachedMode==="premium"?setupStage(repo.snapshot().settings):repo.snapshot().languageSetupPending)throw Error("Initial setup requires a verified connection.");
+              guard();repo=await attachAppearance(repo,{files:liveFiles,uid:account.uid,prior:repo.snapshot().settings,changed:v=>{if(current())setDeviceTheme(v)}});
+              guard();cachedSnapshot=repo.snapshot();if(cachedMode==="premium"?setupStage(cachedSnapshot.settings):cachedSnapshot.languageSetupPending)throw Error("Initial setup requires a verified connection.");
             }catch(e){repo?.close();repo=null;controller.abort();pendingImport=null;if(epoch!==generation||auth.currentUser!==account)return;set({loading:true});}
             if(repo){
-              opened=repo;set({account,repo,plan:lease.plan,startupPending:true,onActivity:()=>refreshInBackground()});
+              opened=repo;set({account,repo,plan:lease.plan,startupPending:true,startupSnapshot:cachedSnapshot,onActivity:()=>refreshInBackground()});
               // No progress state or loading overlay on a valid cached startup.
               // Keep the same Reader and repository when current cloud data arrives.
               const refreshInBackground=(force=false)=>{
                 if(checking||!current()||!activityRecheck({active:AppState.currentState==="active"||Platform.OS==="web",synced,plan:activePlan,lastChecked:lastAccessCheck,signalReady,signalMismatch:force||mismatch(activePlan)&&Date.now()-lastAccessCheck>=60000})||Date.now()<nextStartupRetry)return checking;
                 checking=(async()=>{
                   try{
-                    const plan=await validate();guard();
+                    // A lease refreshed immediately before opening this cache
+                    // already supplied the sync fence. Do not verify twice.
+                    const initial=Date.now()-lastAccessCheck>=0&&Date.now()-lastAccessCheck<90000?freshStartupPlan:null;freshStartupPlan=null;
+                    const plan=initial||await validate();guard();
                     if(!services)services=cachedMode==="premium"?liveServices(auth,account):{};
                     if(!synced){
                       const prior=await readLegacyDevice(account.uid,plan.archive,guard);
@@ -878,7 +898,7 @@ function MainApp() {
               });
               timer=setInterval(()=>{
                 if(!current())return;
-                if(mobileMode(activePlan)!==cachedMode||(!synced&&Date.now()>=lease.until)){lock(Error("Local preview expired."));return;}
+                if(mobileMode(activePlan)!==cachedMode||(!verified&&!validLocalPreview(lease,account))){lock(Error("Local preview ended."));return;}
                 // Local expiry only; no timer-triggered requests. Retry on interaction or activation.
               },15000);
               refreshInBackground();
@@ -894,7 +914,7 @@ function MainApp() {
             await deadline(() => account.getIdToken(true));
           if (epoch !== generation || auth.currentUser !== account) return;
         }
-        const plan = await access(account,betaCandidate,betaCandidate);
+        const plan = checkedStartupPlan||await access(account,betaCandidate,betaCandidate);
         if(epoch===generation&&betaCandidate){
           if(AppState.currentState==="active"||Platform.OS==="web")startWatches();
           appStateOff=AppState.addEventListener("change",state=>{
@@ -1069,7 +1089,6 @@ function MainApp() {
   }, [attempt]);
   const logout = async () => {const account=auth.currentUser;set({loading:true});if(account)await clearPreviewLease(liveFiles,account.uid).catch(()=>{});return signOut(auth);};
   const t = colors(deviceTheme||{});
-  if(!deviceTheme)return <SafeAreaProvider><SafeAreaView style={{...fill,backgroundColor:t.paper}}><StartupShell color={t.accentInk||t.green} ink={t.ink} {...state.localSteps}/></SafeAreaView></SafeAreaProvider>;
   return (
     <SafeAreaProvider>
       {state.repo ? (
@@ -1088,7 +1107,7 @@ function MainApp() {
           <SafeAreaView style={{ ...fill, backgroundColor: t.paper }}>
             <Banner />
             {state.loading ? (
-              <StartupShell color={t.accentInk||t.green} ink={t.ink} {...state.localSteps}/>
+              <StartupShell color={t.accentInk||t.green} ink={t.ink} quiet={state.quietStartup||!showStartupFallback}/>
             ) : state.status==="maintenance" ? (
               <MaintenanceScreen message={state.maintenanceMessage} check={()=>retry(n=>n+1)} logout={logout}/>
             ) : state.status ? (

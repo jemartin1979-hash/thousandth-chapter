@@ -200,8 +200,12 @@ async function test() {
     await act(async()=>shell.update(React.createElement(StartupShell,{completed:2,total:4})));
     assert(startupText().includes("50%"));
     assert.equal(shell.root.findAllByType("ActivityIndicator").length,0);
+    await act(async()=>shell.update(React.createElement(StartupShell,{quiet:true})));
+    assert(shell.root.findByProps({testID:"startup-local-frame"}));
+    assert.equal(shell.root.findAllByType("Text").length,0);
+    assert.equal(shell.root.findAllByType("ActivityIndicator").length,0);
     await act(async()=>{shell.unmount()});
-    console.log("PASS branded startup indicator with measured progress and no routine verification text");
+    console.log("PASS no loading page during local restoration; branded fallback only when necessary");
     const {focusedFieldOffset}=load("KeyboardAwareScroll.jsx");
     assert.equal(focusedFieldOffset(0,240,300,40),112);
     assert.equal(focusedFieldOffset(0,240,100,40),null);

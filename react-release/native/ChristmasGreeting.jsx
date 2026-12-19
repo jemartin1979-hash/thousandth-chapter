@@ -1,6 +1,6 @@
 import React, {useEffect,useRef,useState} from "react";
-import {AppState,Modal,Pressable,ScrollView,StatusBar,Text,View,useWindowDimensions} from "react-native";
-import {SafeAreaView} from "react-native-safe-area-context";
+import {AppState,Pressable,ScrollView,StatusBar,Text,View,useWindowDimensions} from "react-native";
+import {SafeModal} from "./SafeModal";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {useChristmasMusic} from "./christmasMusic";
 import {christmasGreetingKey,claimChristmasGreeting,untilNextLocalDay} from "./christmasRules";
@@ -33,8 +33,7 @@ export function ChristmasCard({dismiss,signedIn,font}){
   const short=height<620;
   const music=useChristmasMusic();
   const close=()=>{music.stop();dismiss()};
-  return <Modal visible animationType="fade" presentationStyle="fullScreen" onRequestClose={close}>
-    <SafeAreaView style={{flex:1,backgroundColor:evergreen}}>
+  return <SafeModal visible animationType="fade" presentationStyle="fullScreen" onRequestClose={close} areaStyle={{backgroundColor:evergreen}}>
       <StatusBar barStyle="light-content" backgroundColor={evergreen}/>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{flexGrow:1,justifyContent:"center",alignItems:"center",padding:16}}>
         <View accessibilityViewIsModal style={{width:"100%",maxWidth:430,borderWidth:1,borderColor:"#bfa16d",borderRadius:18,
@@ -60,8 +59,7 @@ export function ChristmasCard({dismiss,signedIn,font}){
           </Pressable>
         </View>
       </ScrollView>
-    </SafeAreaView>
-  </Modal>
+  </SafeModal>
 }
 export default function ChristmasGreeting({ready,signedIn,font,storage=AsyncStorage}){
   const [visible,show]=useState(false);

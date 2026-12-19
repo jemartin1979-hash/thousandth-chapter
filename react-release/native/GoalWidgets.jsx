@@ -1,15 +1,16 @@
 import React from "react";
-import {View,Pressable,Text,Modal,KeyboardAvoidingView,Platform,ScrollView,Alert} from "react-native";
+import {View,Pressable,Text,KeyboardAvoidingView,Platform,ScrollView,Alert} from "react-native";
+import {SafeModal} from "./SafeModal";
 import {Label,Button,useApp,row,fill} from "./ui";
 import {targets,changeTarget,railPosition} from "./milestones";
 
 export function GoalDialog({children,onClose,inputRef}){
  const {t}=useApp();
- return <Modal transparent visible onRequestClose={onClose} onShow={()=>inputRef?.current?.focus()}>
+ return <SafeModal transparent visible onRequestClose={onClose} onShow={()=>inputRef?.current?.focus()}>
   <KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":"height"} style={{flex:1,backgroundColor:"#24163377",padding:16,justifyContent:"center"}}>
    <ScrollView keyboardShouldPersistTaps="handled" style={{flexGrow:0,flexShrink:1,maxHeight:"100%",backgroundColor:t.card,borderRadius:14}} contentContainerStyle={{padding:14,gap:6}}>{children}</ScrollView>
   </KeyboardAvoidingView>
- </Modal>;
+ </SafeModal>;
 }
 export function YearTitle({year,step,compact}){
  const {t}=useApp();

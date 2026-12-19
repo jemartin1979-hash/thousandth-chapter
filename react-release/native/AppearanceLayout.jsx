@@ -115,8 +115,8 @@ export function AppearanceLayout(){
   <Line title="Rolling 12 Months" on={draft.homeRollingChart===true} set={homeRollingChart=>patch({homeRollingChart})}/>
  </Card>
  <Card gap={5}>
-  <Line title="Home Page Tiles" on={draft.showHomeTiles!==false} set={showHomeTiles=>patch({showHomeTiles})} extra={<Button small tone="soft" onPress={()=>select("tiles")}>{tiles.length} Selected</Button>}/>
-  <Line title="Home Page Book Sliders" on={draft.showHomeSliders!==false} set={showHomeSliders=>patch({showHomeSliders})} extra={<Button small tone="soft" onPress={()=>select("sliders")}>{sliders.length} Selected</Button>}/>
+  <Line title="Home Page Tiles" on={draft.showHomeTiles!==false} set={showHomeTiles=>patch({showHomeTiles})} extra={<Button small tone="soft" accessibilityLabel="Customize Home Page Tiles" onPress={()=>select("tiles")}>{tiles.length} Selected</Button>}/>
+  <Line title="Home Page Book Sliders" on={draft.showHomeSliders!==false} set={showHomeSliders=>patch({showHomeSliders})} extra={<Button small tone="soft" accessibilityLabel="Customize Home Page Book Sliders" onPress={()=>select("sliders")}>{sliders.length} Selected</Button>}/>
   <Line title="Recommended for You" on={!draft.hideRecommendations} set={v=>patch({hideRecommendations:!v})}/>
   {!draft.hideRecommendations&&<Line title="Recommend Before 20 Finished Books" on={draft.earlyRecommendations===true} set={earlyRecommendations=>patch({earlyRecommendations})}/>}
   <Label bold style={{fontSize:14}}>Slider Display</Label>

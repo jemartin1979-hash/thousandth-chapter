@@ -24,6 +24,7 @@ import {CameraIcon,ZoomPresets,useCameraZoom,cameraRow} from "./Controls";
 import { useRecovery } from "./recovery";
 import FreeformEditor from "./FreeformEditor";
 import PhotoPreview from "./PhotoPreview";
+import NativeCropOutline from "./NativeCropOutline";
 import { load, crop, freeformCrop, saveCopy, rotatePreview, redetectCover, removeTemp, prepareOnlinePhoto } from "./photo";
 import { tracker, inspect, unpack, coverCaptureFormat, coverFocusPoint } from "./guide";
 import {
@@ -209,7 +210,10 @@ function Live({ busy, device, camera, auto, capture, torch, ready, active, recov
   );
 }
 function Editor({ image, q, change, disabled=false }) {
-  const [box, size] = useState({ width: 1, height: 1 });
+  // On iOS do not request an image decode into a fractional/zero-size
+  // initial layout. Wait for the real viewport dimensions.
+  const ios=Platform.OS==="ios";
+  const [box, size] = useState({ width: ios?0:1, height: ios?0:1 });
   const drag = useRef();
   // Fit the complete captured frame inside the measured editor, including
   // room for corner handles on narrow iPhones.
@@ -219,10 +223,10 @@ function Editor({ image, q, change, disabled=false }) {
   return (
     <View
       style={{ flex:1,minWidth:0,minHeight:0,overflow:"hidden",alignItems:"center",justifyContent:"center" }}
-      onLayout={(e) => size(e.nativeEvent.layout)}
+      testID="cover-crop-viewport" onLayout={(e) => size(e.nativeEvent.layout)}
     >
-      <View
-        style={{ width:w,height:h,flexShrink:0 }}
+      {(!ios||(box.width>20&&box.height>20))&&<View
+        collapsable={false} style={{ width:w,height:h,flexShrink:0 }}
         onStartShouldSetResponder={() => !disabled}
         onResponderGrant={(e) => {
           const { locationX: x, locationY: y, pageX, pageY } = e.nativeEvent;
@@ -263,10 +267,12 @@ function Editor({ image, q, change, disabled=false }) {
           }
         }}
       >
-        <PhotoPreview image={image} style={{ width: w, height: h }}
-          resizeMethod={Platform.OS==="android"?"scale":undefined}/>
-        {overlay(q, w, h, false, true)}
-      </View>
+        {ios?<View pointerEvents="none" collapsable={false} testID="ios-crop-photo-surface" style={{position:"absolute",left:0,top:0,width:w,height:h}}>
+          <PhotoPreview image={image} style={{flex:1,width:w,height:h}}/>
+        </View>:<PhotoPreview image={image} style={{ width: w, height: h }}
+          resizeMethod={Platform.OS==="android"?"scale":undefined}/>}
+        {ios?<NativeCropOutline points={q} width={w} height={h} edgeHandles/>:overlay(q, w, h, false, true)}
+      </View>}
     </View>
   );
 }

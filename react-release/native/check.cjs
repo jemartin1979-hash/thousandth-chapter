@@ -2195,10 +2195,35 @@ async function test() {
   pinned("Save");
     await pressLabel("Theme");
     await tap("Custom");
-    const count=rules.homeTileSelection(saved.settings,true).length;
-    await tap(count+" Selected");assert(button("Display Order"));
+    const checkSafePopup=async()=>{
+      const modal=ui.root.findByType("Modal");
+      assert.equal(modal.props.navigationBarTranslucent,true);
+      assert.equal(modal.props.statusBarTranslucent,true);
+      const area=modal.findByType("Safe");
+      assert.deepEqual(area.props.edges,["top","left","right","bottom"]);
+      assert.equal(area.props.mode,"padding");
+      assert.equal(area.props.style[0].flex,1);
+      const panel=modal.findByProps({testID:"popup-panel"});
+      assert.equal(panel.props.style.minHeight,0);
+      assert.equal(panel.props.style.flexShrink,1);
+      const scroll=panel.findByType("ScrollView");
+      assert.equal(scroll.props.style.flexShrink,1);
+      assert.equal(scroll.props.style.minHeight,0);
+      const footer=panel.findByProps({testID:"page-actions"});
+      assert.equal(footer.props.style.flexShrink,0);
+      pinned("Apply","Cancel");
+      await act(async()=>modal.findByProps({testID:"popup-available-window"}).props.onLayout({nativeEvent:{layout:{height:220}}}));
+      assert(modal.findByProps({testID:"popup-header-clearance"}).props.style.height<=20,"short screen gives space to footer and scroll");
+    };
+    await pressLabel("Customize Home Page Tiles");assert(button("Display Order"));
+    await checkSafePopup();
     await tap("Restore Defaults");await tap("Cancel");assert(!button("Display Order"));
-    await tap(count+" Selected");await tap("Restore Defaults");await tap("Apply");assert(!button("Display Order"));
+    await pressLabel("Customize Home Page Tiles");await tap("Restore Defaults");await tap("Apply");assert(!button("Display Order"));
+    await pressLabel("Customize Home Page Book Sliders");assert(button("Display Order"));
+    await checkSafePopup();
+    await tap("Cancel");assert(!button("Display Order"));
+    await pressLabel("Customize Home Page Book Sliders");await tap("Apply");assert(!button("Display Order"));
+    console.log("PASS both Home customization dialogs use modal-window safe-area padding, scrollable content and pinned Apply/Cancel, including short screens");
     await enter("Hex Color","#123456");
     assert.equal(saved.settings.theme,"Lavender");
     assert(!button("Goal Width")&&!button("50%")&&!button("100%"));
@@ -2925,8 +2950,18 @@ async function test() {
       return {ok:true,headers:{get:()=>String(jpg.length)},arrayBuffer:async()=>jpg.buffer};
     };
     const CropEditor=load("../port/camera/CoverCamera.jsx").default;
-    const mountCrop=async(source,cache)=>act(async()=>{ui=renderer.create(React.createElement(CropEditor,{
-      source,getCachedSource:cache, onApply:()=>applyCount++,onClose:()=>closed++}));});
+    const layoutCrop=async(id="cover-crop-viewport")=>{
+      const viewport=ui.root.findAllByProps({testID:id}).find(n=>n.type==="View");
+      if(viewport)await act(async()=>viewport.props.onLayout({nativeEvent:{layout:{width:320,height:440}}}));
+    };
+    const mountCrop=async(source,cache)=>{
+      await act(async()=>{ui=renderer.create(React.createElement(CropEditor,{
+        source,getCachedSource:cache, onApply:()=>applyCount++,onClose:()=>closed++}));});
+      if(stub.Platform.OS==="ios"&&ui.root.findAllByProps({testID:"cover-crop-viewport"}).length){
+        assert.equal(ui.root.findAllByType("Image").length,0,"do not decode an iOS crop image at a zero-size initial layout");
+        await layoutCrop();
+      }
+    };
     const closeCrop=async()=>act(async()=>ui.unmount());
     const staged=()=>[...files.keys()].filter(uri=>uri.includes("ttc-crop-"));
     try{
@@ -2936,7 +2971,10 @@ async function test() {
       assert(button("Use Crop"));assert.equal(requests.length,0);assert.equal(staged().length,1);
       assert.equal(inputs.at(-1),staged()[0]);assert(inputs.at(-1).endsWith(".jpg"));
       assert.equal(ui.root.findByType("Image").props.source.uri,"data:image/jpeg;base64,"+visibleJpeg);
-      assert(!ui.root.findAllByType("Path").some(p=>p.props.fillRule==="evenodd"),"iOS crop must not obscure its image with a full canvas mask");
+      assert.equal(ui.root.findAllByType("Svg").length,0,"iOS editor must not composite an SVG canvas over the photo");
+      assert.equal(ui.root.findAllByProps({testID:"native-crop-edge"}).length,4);
+      assert.equal(ui.root.findAllByProps({testID:"native-crop-handle"}).length,4);
+      assert(ui.root.findByProps({testID:"ios-crop-photo-surface"}).findByType("Image").props.style.width>20);
       await act(async()=>ui.root.findByType("Image").props.onError());
       assert.equal(ui.root.findByType("Image").props.source.uri,"file:///normalized.jpg","iOS preview falls back to the independent file URI");
       await act(async()=>ui.root.findByType("Image").props.onError());
@@ -2944,9 +2982,19 @@ async function test() {
       await tap("View Original");
       assert.equal(ui.root.findByType("Image").props.source.uri,staged()[0]);
       await tap("Back to Crop");
+      await layoutCrop();
       assert.equal(ui.root.findByType("Image").props.source.uri,"data:image/jpeg;base64,"+visibleJpeg,"returning to crop retries the image decoder");
+      await tap("Freeform Crop (Angled / Irregular)");
+      assert.equal(ui.root.findAllByType("Image").length,0);
+      await layoutCrop("freeform-crop-viewport");
+      assert.equal(ui.root.findAllByType("Svg").length,0);
+      assert.equal(ui.root.findAllByProps({testID:"native-crop-handle"}).length,4);
+      assert.equal(ui.root.findByType("Image").props.source.uri,"data:image/jpeg;base64,"+visibleJpeg);
+      await tap("Switch to Standard Crop");
+      await layoutCrop();
+      assert.equal(ui.root.findAllByProps({testID:"native-crop-handle"}).length,4);
       assert(button("Use Crop"));
-      console.log("PASS iOS exact encoded photo preview, file fallback, no opaque guide mask, original photo review and unchanged crop outline path");
+      console.log("PASS iOS photo preview waits for a measured viewport, native standard/freeform handles have no SVG canvas, file fallback and original photo review");
       await tap("Rotate 90°");assert(button("Use Crop"));assert.equal(requests.length,0);assert.equal(staged().length,1);
       await tap("Use Full Photo");assert(button("Use Photo"));assert.equal(applyCount,0);
       await tap("Use Photo");assert.equal(applyCount,1);
@@ -2967,7 +3015,28 @@ async function test() {
       stub.Platform.OS="android";
       await mountCrop(url);assert(button("Use Crop"));assert.equal(inputs.at(-1),url);assert.equal(requests.length,4);await closeCrop();
       assert.equal(staged().length,0);assert(files.has(existing));
-      stub.Platform.OS="ios";mode="pending";
+      // Both automatic and manual camera shutter paths converge on open().
+      // Check the captured-photo source in the actual measured crop editor,
+      // not merely a standalone PhotoPreview with mocked dimensions.
+      stub.Platform.OS="ios";
+      const cameraFixture={takePhoto:async()=>({path:"/device/captured.jpg"})};
+      await act(async()=>{ui=renderer.create(React.createElement(CropEditor,{onApply:()=>applyCount++}),{createNodeMock:node=>node.type==="MockCamera"?cameraFixture:null})});
+      await act(async()=>preview().onStarted());
+      await tap("Auto Capture");
+      await act(async()=>{
+        let take=button("Take Photo");while(!take.props.onPress)take=take.parent;
+        take.props.onPress();
+        await new Promise(resolve=>setTimeout(resolve,90));
+      });
+      assert(button("Use Crop"));
+      assert.equal(ui.root.findAllByType("Image").length,0);
+      await layoutCrop();
+      assert.equal(ui.root.findByType("Image").props.source.uri,"file:///device/captured.jpg");
+      assert.equal(ui.root.findAllByType("Svg").length,0);
+      await tap("View Original");assert.equal(ui.root.findByType("Image").props.source.uri,"file:///device/captured.jpg");
+      await closeCrop();
+      console.log("PASS iOS captured original retained behind the native crop outline when Auto Capture is on");
+      mode="pending";
       await mountCrop(url);
       assert(button("Opening Photo…"));await closeCrop();assert(aborted);
       assert.equal(staged().length,0);assert.equal(applyCount,1);

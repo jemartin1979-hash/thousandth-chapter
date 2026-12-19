@@ -1,4 +1,5 @@
 import {isbnSearchStatus,SearchISBNStatus} from "../port/ISBNStatus";
+import {SafeModal} from "./SafeModal";
 import {Glyph} from "../port/camera/Controls";
 import ISBNScanner from "../port/camera/ISBNScanner";
 import {actionColors,pillStyle,pillText} from "../port/actionStyle";
@@ -24,7 +25,6 @@ import {
   Switch,
   useWindowDimensions,
   Platform,
-  Modal,
   Keyboard,
 } from "react-native";
 import { SvgXml } from "react-native-svg";
@@ -273,7 +273,7 @@ export function ScanSearchField({onScan, ...props}) {
   useBackOverlay(scanning,close);
   return <>
     <Field {...props} isbnSearch={!limited} scanAction={!limited&&props.editable!==false?()=>scan(true):undefined}/>
-    {scanning&&<Modal visible onRequestClose={close} animationType="none"><ISBNScanner accent={t.green} onClose={close} onScan={isbn=>{close();(onScan||props.set)(isbn)}}/></Modal>}
+    {scanning&&<SafeModal visible onRequestClose={close} areaStyle={{backgroundColor:"#19171c"}} animationType="none"><ISBNScanner accent={t.green} onClose={close} onScan={isbn=>{close();(onScan||props.set)(isbn)}}/></SafeModal>}
   </>;
 }
 export function Toggle({ title, on, set }) {

@@ -1,0 +1,9 @@
+name: TTC build 106 UI regression review (no distribution)
+on:
+  push:
+    branches: [review/build106-safe-area-crop]
+permissions:
+  contents: read
+jobs:
+  preflight:
+    uses: ./.github/workflows/ttc-release-preflight.yml

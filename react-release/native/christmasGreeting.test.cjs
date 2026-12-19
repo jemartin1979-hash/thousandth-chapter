@@ -34,7 +34,7 @@ function load(name,mocks={}){
   let played=0,paused=0,released=0,subRemoved=0,mode;
   const audioMock={createAudioPlayer:()=>({play(){played++},pause(){paused++},remove(){released++},seekTo:async()=>{},addListener:()=>({remove(){subRemoved++}})}),setAudioModeAsync:async value=>{mode=value}};
   const Greeting=load("ChristmasGreeting.jsx",{
-    "react-native":rn,"react-native-safe-area-context":{SafeAreaView:"SafeAreaView"},"@react-native-async-storage/async-storage":storage,"expo-audio":audioMock,"expo-asset":{Asset:{fromModule:()=>({uri:"test.mp3"})}}
+    "react-native":rn,"react-native-safe-area-context":{SafeAreaView:"SafeAreaView",SafeAreaProvider:"SafeAreaProvider"},"@react-native-async-storage/async-storage":storage,"expo-audio":audioMock,"expo-asset":{Asset:{fromModule:()=>({uri:"test.mp3"})}}
   }).default;
   const RealDate=Date;let clock=before,ui;
   global.Date=class extends RealDate{constructor(...args){super(...(args.length?args:[clock.getTime()]))}static now(){return clock.getTime()}};

@@ -49,7 +49,7 @@ jobs:
             for(const name of ['play','apple-upload','apple-confirm','policy-only'])if(!previousJobs.some(j=>j.name===name&&j.conclusion==='success'))throw Error('Prior publication missing: '+name);
             const changes=(await github.rest.repos.compareCommits({owner,repo,base:sha,head:context.sha})).data;
             const allowed=['.github/workflows/phase3-105-monitor-publish.yml','publish-play-105-monitor.py'];
-            if(changes.ahead_by!==3||changes.behind_by!==0||changes.files.length!==2||changes.files.some(f=>!allowed.includes(f.filename)||f.status!=='added'))throw Error('Unexpected publication source change');
+            if(changes.ahead_by!==4||changes.behind_by!==0||changes.files.length!==2||changes.files.some(f=>!allowed.includes(f.filename)||f.status!=='added'))throw Error('Unexpected publication source change');
             let run;
             for(let i=0;i<=240;i++){
               run=(await github.rest.actions.getWorkflowRun({owner,repo,run_id})).data;
@@ -67,8 +67,8 @@ jobs:
             // Do not publish until both staged backend changes and live signal canary pass.
             let backend;
             for(let i=0;i<=360;i++){
-              backend=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:50432146248})).data;
-              if(backend.head_sha!=='622b89d09667a501a69b9ad9070bc9f76a3f1432'||backend.head_branch!=='backend-release')throw Error('Unexpected backend activation identity');
+              backend=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:50432525394})).data;
+              if(backend.head_sha!=='2ec2737a9f1a7b312a2ed96b77693ce68210f181'||backend.head_branch!=='backend-release')throw Error('Unexpected backend activation identity');
               if(backend.status==='completed')break;
               if(i===360)throw Error('Backend activation not finished within 180 minutes');
               core.info('Waiting on backend activation, read-efficiency and access-signal canary; no store writes.');
@@ -76,7 +76,7 @@ jobs:
             }
             if(backend.conclusion!=='success')throw Error('Backend activation did not succeed: '+backend.conclusion);
             const backendJobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id:backend.id,per_page:100})).data.jobs;
-            for(const name of ['build105-server-canary-gate','build105-server-canary'])if(!backendJobs.some(j=>j.name===name&&j.conclusion==='success'))throw Error('Required backend gate not passed: '+name);
+            for(const name of ['build105-verified-capability-gate','build105-verified-capability-deploy'])if(!backendJobs.some(j=>j.name===name&&j.conclusion==='success'))throw Error('Required backend gate not passed: '+name);
             const artifacts=(await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id,per_page:100})).data.artifacts;
             const exact=[
               ['android','ttc-react-105-signed-copy-monitor-signed-android-candidate',17284930960,'sha256:bb577fdced00586de0b25dce356bc7ee91ca11ed859c87d364cd7dd7b3f8fae2'],

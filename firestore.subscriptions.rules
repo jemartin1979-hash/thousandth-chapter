@@ -17,7 +17,7 @@ service cloud.firestore {
      !exists(status) || get(status).data.get('enabled', false) == false;
   }
   match /appConfig/maintenance { allow get: if true; allow list, write: if false; }
-  function approved() { return maintenanceAllows() && verified() && exists(/databases/$(database)/documents/approvedUsers/$(request.auth.uid)) && get(/databases/$(database)/documents/approvedUsers/$(request.auth.uid)).data.enabled == true; }
+  function approved() { return verified() && maintenanceAllows() && exists(/databases/$(database)/documents/approvedUsers/$(request.auth.uid)) && get(/databases/$(database)/documents/approvedUsers/$(request.auth.uid)).data.enabled == true; }
   function mode(name) { return exists(/databases/$(database)/documents/appConfig/registration) && get(/databases/$(database)/documents/appConfig/registration).data.mode == name; }
   function myEmail(email) { return verified() && request.auth.token.email.lower() == email; }
   // All beta admissions (including legacy invitation redemption) must use
@@ -32,7 +32,7 @@ service cloud.firestore {
   match /accessRequests/{uid} {
    allow get: if own(uid);
    allow list, update, delete: if false;
-   allow create: if maintenanceAllows() && own(uid) && verified() && mode('approval')
+   allow create: if own(uid) && verified() && maintenanceAllows() && mode('approval')
      && request.resource.data.keys().hasOnly(['email','status','requestedAt'])
      && myEmail(request.resource.data.email) && request.resource.data.status == 'pending'
      && request.resource.data.requestedAt == request.time;
@@ -60,10 +60,31 @@ service cloud.firestore {
      || (grant.plan in ['monthly','annual'] && grant.paidThroughMs is int
       && grant.paidThroughMs > request.time.toMillis()));
   }
-  match /users/{uid} { allow read, write: if approved() && own(uid) && activePaidCloudAccess(uid); }
+  // Reject the caller and verify their identity before any dependent reads.
+  function canUseLibrary(uid) { return own(uid) && verified() && approved() && activePaidCloudAccess(uid); }
+  match /users/{uid} { allow read, write: if canUseLibrary(uid); }
+  match /users/{uid}/books/{bookId} { allow read, write: if canUseLibrary(uid); }
+  match /users/{uid}/preferences/{preferenceId} {
+   allow read: if canUseLibrary(uid);
+   allow write: if preferenceId in ['library','notifications','profile'] && canUseLibrary(uid);
+  }
+  match /users/{uid}/readingYears/{year} {
+   allow read: if canUseLibrary(uid);
+   allow write: if year.matches('^[0-9]{4}$') && canUseLibrary(uid);
+   match /pages/{page} {
+    allow read: if canUseLibrary(uid);
+    allow write: if year.matches('^[0-9]{4}$') && page.matches('^[0-9]+$') && canUseLibrary(uid);
+   }
+  }
+  // Existing installation registration writes are owner-only, retain for
+  // installed beta compatibility until its field-level schema is verified.
+  match /users/{uid}/alertInstallations/{installation} {
+   allow read, write: if canUseLibrary(uid);
+  }
+  // All other paths are read-only to the verified owner for legacy recovery.
+  // This includes the book change feed, derived projections and sync hints.
   match /users/{uid}/{collectionId}/{document=**} {
-   allow read: if approved() && own(uid) && activePaidCloudAccess(uid);
-   allow write: if collectionId != 'bookChangesV1' && approved() && own(uid) && activePaidCloudAccess(uid);
+   allow read: if canUseLibrary(uid);
   }
  }
 }

@@ -1,0 +1,48 @@
+name: TTC Build 108 backend efficiency and rules review (no deploy)
+on:
+  push:
+    branches: ['review/backend-108-efficiency']
+permissions:
+  contents: read
+jobs:
+  backend-fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix functions-push --ignore-scripts --no-audit --no-fund
+      - run: |
+          node --check functions-push/index.js
+          node --check functions-push/connections.js
+          node --test functions-push/test-retired-book-field.cjs
+          node functions-push/test-role-122.cjs
+          node scripts/test-lending-backend.cjs
+          node scripts/test-home-shared-backend.cjs
+          node --test functions-push/test-github-alert-timer.cjs
+          node scripts/test-finished-preview.cjs
+  firestore-rules-and-sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm install --prefix functions-billing --ignore-scripts --no-audit --no-fund
+      - run: npm install --prefix functions-push --ignore-scripts --no-audit --no-fund
+      - name: Isolated rules, revocation and sync tests (never production)
+        env:
+          NODE_PATH: ${{ github.workspace }}/functions-billing/node_modules:${{ github.workspace }}/functions-push/node_modules
+        run: |
+          functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node scripts/test-subscription-firestore-rules.cjs && node scripts/test-beta-rules-recovery.cjs && node scripts/test-book-sync-emulator.cjs && node scripts/test-shared-changes-emulator.cjs"

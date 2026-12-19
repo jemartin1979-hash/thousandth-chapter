@@ -70,6 +70,15 @@ const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc, serverTi
     }
     // New nested projection and release overview: no permission rule widening.
     const lifetimeDb=env.authenticatedContext('lifetime',{email_verified:true,email:'lifetime@example.test'}).firestore();
+    const sync=doc(lifetimeDb,'users','lifetime','syncHints','sharedV1');
+    const arbitrary=doc(lifetimeDb,'users','lifetime','arbitrary','x');
+    await assertFails(setDoc(sync,{kind:'access',nonce:'fake'}));
+    await assertFails(setDoc(arbitrary,{fake:true}));
+    await assertFails(setDoc(doc(lifetimeDb,'users','lifetime','preferences','serverOwned'),{fake:true}));
+    await assertSucceeds(setDoc(doc(lifetimeDb,'users','lifetime','preferences','library'),{libraryName:'Test'}));
+    await assertSucceeds(setDoc(doc(lifetimeDb,'users','lifetime','readingYears','2026'),{year:2026,parts:1}));
+    await assertSucceeds(setDoc(doc(lifetimeDb,'users','lifetime','readingYears','2026','pages','0'),{rows:[]}));
+    await assertFails(setDoc(doc(lifetimeDb,'users','lifetime','readingYears','2026','private','0'),{fake:true}));
     const projectionPath='users/lifetime/bookChangesV1/_server/projections/wishlistDiscoveryV2';
     const overviewPath='releaseAlertWatermarksV1/_overviewV2';
     await env.withSecurityRulesDisabled(async ctx=>{
@@ -174,4 +183,5 @@ const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc, serverTi
     await env.cleanup();
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
 

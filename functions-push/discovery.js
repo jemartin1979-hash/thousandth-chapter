@@ -2,6 +2,7 @@
 const {liveWork}=require('./live-work');
 const {createHash,randomUUID}=require('node:crypto');
 const {channelChoices}=require('./alert-channels');
+const {buildProjection,validProjection,keyIdentity,projectionRef}=require('./wishlist-projection');
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const cleanISBN=s=>String(s).replace(/[^0-9X]/gi,'').toUpperCase();
 function validISBN(s){if(/^97[89]\d{10}$/.test(s))return [...s].reduce((a,c,i)=>a+Number(c)*(i%2?3:1),0)%10===0;if(/^\d{9}[\dX]$/.test(s))return [...s].reduce((a,c,i)=>a+(c==='X'?10:Number(c))*(10-i),0)%11===0;return false}
@@ -14,8 +15,8 @@ function discoveryIdentity(b){
  return {isbn,work:title&&author?title+'|'+author:'',format:media(b||{})};
 }
 function discoveryMatch(a,b){const x=discoveryIdentity(a),y=discoveryIdentity(b);if(x.isbn&&x.isbn===y.isbn)return 'edition';return x.work&&x.work===y.work?'title':''}
-// Derived wishlist projections stay in memory, never in a public collection or
-// persistent book index. Each Firestore client has an isolated bounded cache.
+// Derived wishlist projections are bounded in memory and may use a private,
+// own-account, server-written hashed lookup. Each client has an isolated cache.
 // Its revision is read from a private server-owned marker on EVERY delta scan.
 const guestCaches=new WeakMap(), maxGuests=64, maxWishes=1000, maxBytes=96*1024, maxAge=6*60*60*1000;
 const versionPattern=/^[0-9a-f-]{36}$/;
@@ -24,7 +25,7 @@ function cacheFor(db){
  if(!cache){cache=new Map();guestCaches.set(db,cache)}
  return cache;
 }
-function discoveryAlerts({db,deliverAlert,project,now=Date.now,cacheDeltas=false}){
+function discoveryAlerts({db,deliverAlert,project,now=Date.now,cacheDeltas=false,persistDeltas=false}){
  const enabled=()=>project()==='thousandth-chapter-dev';
  const grant=uid=>db.doc('approvedUsers/'+uid);
  const prefs=uid=>db.doc('users/'+uid+'/preferences/notifications');
@@ -69,9 +70,9 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now,cacheDeltas=false
   while(guestCache.size>maxGuests)guestCache.delete(guestCache.keys().next().value);
  }
  async function deltaWishes(guest){
-  if(!cacheDeltas)return freshWishes(guest);
+  if(!cacheDeltas&&!persistDeltas)return {rows:await freshWishes(guest)};
   const version=await revision(guest);
-  if(!version)return freshWishes(guest);
+  if(!version)return {rows:await freshWishes(guest)};
   const prior=guestCache.get(guest);
   if(prior?.version===version&&now()>=prior.at&&now()-prior.at<maxAge){
    promote(guest,prior);return prior.promise;
@@ -81,16 +82,48 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now,cacheDeltas=false
   // triggers a fresh baseline against all connected inventory. Thus it cannot
   // be lost if an owner delta sees the older revision before the guest event.
   const entry={version,at:now()};
-  entry.promise=freshWishes(guest).then(rows=>{
+  entry.promise=(async()=>{
+   if(persistDeltas){
+    // Never use a durable projection from another version, account or schema.
+    // Failure/corruption/expiry is a cache miss, not a no-match result.
+    try{
+     const saved=(await projectionRef(db,guest).get()).data();
+     if(validProjection(saved,version,now()))return {rows:saved.rows,salt:saved.salt};
+    }catch{}
+   }
+   const rows=await freshWishes(guest);
+   if(persistDeltas)await seedProjection(guest,version,rows);
    if(rows.length>maxWishes||Buffer.byteLength(JSON.stringify(rows),'utf8')>maxBytes){
     if(guestCache.get(guest)===entry)guestCache.delete(guest);
    }
-   return rows;
-  }).catch(error=>{
+   return {rows};
+  })().catch(error=>{
    if(guestCache.get(guest)===entry)guestCache.delete(guest);
    throw error;
   });
   promote(guest,entry);return entry.promise;
+ }
+ async function seedProjection(guest,version,rows){
+  // The authoritative snapshot is tagged with the version read BEFORE it.
+  // Commit only if the marker still matches and the account remains approved.
+  // Since the account-deletion path disables approval before recursiveDelete,
+  // a late trigger cannot recreate personal index data after deletion.
+  const next=buildProjection(version,rows,now());
+  if(!next)return;
+  try{
+   await db.runTransaction(async tx=>{
+    const [marker,approval]=await Promise.all([tx.get(revisionRef(guest)),tx.get(grant(guest))]);
+    if(marker.data()?.version===version&&approval.data()?.enabled===true&&!approval.data()?.deleting)
+     tx.set(projectionRef(db,guest),next);
+   });
+  }catch{/* Optimization only: the authoritative scan remains the result. */}
+ }
+ async function baselineWishes(guest){
+  if(!persistDeltas)return {rows:await freshWishes(guest)};
+  const version=await revision(guest);
+  const rows=await freshWishes(guest);
+  if(version)await seedProjection(guest,version,rows);
+  return {rows};
  }
  const eligible=r=>r?.status==='accepted'&&r.guestUid&&r.ownerUid&&r.ownerUid!==r.guestUid&&r.collections?.includes('owned');
  // Keep one serialized worker per connection so parallel ISBN scans cannot
@@ -141,7 +174,7 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now,cacheDeltas=false
   const {ownerBookIds}=item.data(),fields=['title','author','isbn','owned','borrowed'];
   // Baselines always use a fresh wishlist: enrollment, new wishes, opt-in,
   // recovery and permission changes do not depend on a warm cache.
-  const wishes=ownerBookIds?.length?await deltaWishes(guest):await freshWishes(guest);
+  const {rows:wishes,salt}=ownerBookIds?.length?await deltaWishes(guest):await baselineWishes(guest);
   if(!wishes.length){if(!item.data().pass)await item.ref.delete();return}
   let inventory;
   if(ownerBookIds?.length){
@@ -155,12 +188,12 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now,cacheDeltas=false
    inventory=await books(owner).where('owned','==',true).select(...fields).limit(10000).get();
   }
   const editions=new Map(),works=new Map();
-  for(const d of inventory.docs){if(d.data().borrowed)continue;const x=discoveryIdentity(d.data());if(x.isbn&&!editions.has(x.isbn))editions.set(x.isbn,d);if(x.work&&!works.has(x.work))works.set(x.work,d)}
+  for(const d of inventory.docs){if(d.data().borrowed)continue;const raw=discoveryIdentity(d.data()),x=salt?keyIdentity(salt,raw):raw;if(x.isbn&&!editions.has(x.isbn))editions.set(x.isbn,d);if(x.work&&!works.has(x.work))works.set(x.work,d)}
   const candidates=[];
   for(const w of wishes){
    const x=w.identity,d=editions.get(x.isbn)||works.get(x.work);
    if(!d)continue;
-   candidates.push({w:books(guest).doc(w.id),d,key:x.isbn||x.work,receipt:db.doc('wishlistMatchReceiptsV1/'+hash([guest,id,acceptedAt,w.id,x.isbn||x.work]))});
+   candidates.push({w:books(guest).doc(w.id),wishId:w.id,d,key:x.isbn||x.work,identity:x,receipt:salt?null:db.doc('wishlistMatchReceiptsV1/'+hash([guest,id,acceptedAt,w.id,x.isbn||x.work]))});
   }
   const fresh=[];
   // No private book data is included in the notification. Before sending, verify
@@ -168,10 +201,20 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now,cacheDeltas=false
   for(let i=0;i<candidates.length;i+=40){
    const batch=candidates.slice(i,i+40);
    const results=await Promise.all(batch.map(async a=>{
-    if((await a.receipt.get()).exists)return null;
-    const [w,b]=await Promise.all([a.w.get(),a.d.ref.get()]);
-    const current=discoveryIdentity(w.data());
-    return w.data()?.wishlist===true&&(current.isbn||current.work)===a.key&&b.data()?.owned===true&&!b.data().borrowed&&discoveryMatch(w.data(),b.data())?a.receipt:null;
+    // A hashed projection cannot dictate a receipt or a matching result. Resolve
+    // the original current wishlist identity before reconstructing the exact
+    // legacy receipt key, then verify both authoritative book records.
+    let receipt=a.receipt,w;
+    if(salt){
+     w=await a.w.get();
+     const current=discoveryIdentity(w.data()),hashed=keyIdentity(salt,current);
+     if(w.data()?.wishlist!==true||hashed.isbn!==a.identity.isbn||hashed.work!==a.identity.work)return null;
+     receipt=db.doc('wishlistMatchReceiptsV1/'+hash([guest,id,acceptedAt,a.wishId,current.isbn||current.work]));
+    }
+    if((await receipt.get()).exists)return null;
+    const [live,b]=await Promise.all([w||a.w.get(),a.d.ref.get()]);
+    const current=discoveryIdentity(live.data()),key=salt?keyIdentity(salt,current):current;
+    return live.data()?.wishlist===true&&(key.isbn||key.work)===a.key&&b.data()?.owned===true&&!b.data().borrowed&&discoveryMatch(live.data(),b.data())?receipt:null;
    }));
    fresh.push(...results.filter(Boolean));
   }

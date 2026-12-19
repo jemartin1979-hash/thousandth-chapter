@@ -1,0 +1,40 @@
+name: Review additional database efficiency
+on:
+  push:
+    branches: [review/efficiency-durable-wishlist]
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node scripts/test-wishlist-version-cache.cjs
+          node scripts/test-wishlist-persistent-projection.cjs
+          node scripts/test-release-overview.cjs
+          node scripts/test-push.cjs
+      - uses: actions/checkout@v4
+        with:
+          ref: 1dd93af0c9c261e5468e033b970eec79a4993aad
+          path: wishlist-candidate
+      - run: |
+          mkdir -p efficiency-candidate
+          cp -r functions-push efficiency-candidate/
+          node scripts/replay-concurrent-reads.cjs
+  rule-emulator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: npm install --no-save --no-audit --no-fund @firebase/rules-unit-testing@4 firebase-tools
+      - run: npx firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node scripts/test-subscription-firestore-rules.cjs"

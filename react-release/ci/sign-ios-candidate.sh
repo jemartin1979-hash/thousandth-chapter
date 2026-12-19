@@ -4,6 +4,9 @@ umask 077
 for key in CERTIFICATE CERT_PASSWORD PROFILE APPLE_TEAM_ID TTC_IOS_BUILD_NUMBER TTC_PREVIOUS_IOS_BUILD_NUMBER;do test -n "${!key:-}";done
 [[ "$TTC_IOS_BUILD_NUMBER" =~ ^[1-9][0-9]{0,8}$ && "$TTC_PREVIOUS_IOS_BUILD_NUMBER" =~ ^[1-9][0-9]{0,8}$ ]]
 (( TTC_IOS_BUILD_NUMBER > TTC_PREVIOUS_IOS_BUILD_NUMBER ))
+# Verify the explicitly pinned candidate version before importing signing material.
+TTC_RELEASE_VERSION="$(node ci/release-version.cjs)"
+export TTC_RELEASE_VERSION
 WORK="$(mktemp -d)"
 KEYCHAIN="$WORK/signing.keychain-db"
 PASSWORD="$(uuidgen)"
@@ -66,7 +69,7 @@ app=Path(sys.argv[1])
 info=plistlib.loads((app/"Info.plist").read_bytes())
 assert info["CFBundleIdentifier"]=="com.thethousandthchapter.app"
 assert info["CFBundleVersion"]==os.environ["TTC_IOS_BUILD_NUMBER"]
-assert info["CFBundleShortVersionString"]=="1.25.3"
+assert info["CFBundleShortVersionString"]==os.environ["TTC_RELEASE_VERSION"]
 assert info["ITSAppUsesNonExemptEncryption"] is False
 assert info.get("NSLocationWhenInUseUsageDescription"), "Missing location purpose string"
 assert info["UIApplicationSceneManifest"]["UISceneConfigurations"]["UIWindowSceneSessionRoleApplication"][0]["UISceneDelegateClassName"]=="TTCSceneDelegate"
@@ -98,23 +101,23 @@ xcodebuild -exportArchive -archivePath "$WORK/TTC.xcarchive" -exportOptionsPlist
 find "$WORK/exported" -maxdepth 1 -type f -name '*.ipa' -print
 ipa="$(find "$WORK/exported" -maxdepth 1 -type f -name '*.ipa' -print -quit)"
 test -n "$ipa"
-cp "$ipa" "release-output/TTC-React-1.25.3-${TTC_IOS_BUILD_NUMBER}-candidate.ipa"
+cp "$ipa" "release-output/TTC-React-${TTC_RELEASE_VERSION}-${TTC_IOS_BUILD_NUMBER}-candidate.ipa"
 python3 - <<'PYTHON'
 from pathlib import Path
 import zipfile,plistlib,os
-p=Path('release-output/TTC-React-1.25.3-'+os.environ['TTC_IOS_BUILD_NUMBER']+'-candidate.ipa')
+p=Path('release-output/TTC-React-'+os.environ['TTC_RELEASE_VERSION']+'-'+os.environ['TTC_IOS_BUILD_NUMBER']+'-candidate.ipa')
 with zipfile.ZipFile(p) as z:
     assert z.testzip() is None
     names=[n for n in z.namelist() if n.startswith('Payload/') and n.count('/')==2 and n.endswith('.app/Info.plist')]
     assert len(names)==1
     info=plistlib.loads(z.read(names[0]))
     assert info['CFBundleIdentifier']=='com.thethousandthchapter.app'
-    assert info['CFBundleShortVersionString']=='1.25.3' and info['CFBundleVersion']==os.environ['TTC_IOS_BUILD_NUMBER']
+    assert info['CFBundleShortVersionString']==os.environ['TTC_RELEASE_VERSION'] and info['CFBundleVersion']==os.environ['TTC_IOS_BUILD_NUMBER']
     assert info['UIApplicationSceneManifest']['UISceneConfigurations']['UIWindowSceneSessionRoleApplication'][0]['UISceneDelegateClassName']=='TTCSceneDelegate'
 print('PASS exported App Store Connect IPA identity and version')
 PYTHON
 if [[ "${EXPO_PUBLIC_TTC_NATIVE_APP_CHECK_MODE:-}" == "monitor" ]]; then
-  ditto -x -k "release-output/TTC-React-1.25.3-${TTC_IOS_BUILD_NUMBER}-candidate.ipa" "$WORK/ipa-verify"
+  ditto -x -k "release-output/TTC-React-${TTC_RELEASE_VERSION}-${TTC_IOS_BUILD_NUMBER}-candidate.ipa" "$WORK/ipa-verify"
   codesign --verify --deep --strict "$WORK/ipa-verify/Payload/TheThousandthChapter.app"
   codesign -d --entitlements :- "$WORK/ipa-verify/Payload/TheThousandthChapter.app" > "$WORK/ipa-entitlements.plist" 2>/dev/null
   python3 - "$WORK/ipa-entitlements.plist" <<'PY'
@@ -125,5 +128,5 @@ assert e["aps-environment"]=="production" and "Default" in e["com.apple.develope
 print("PASS exported IPA includes production App Attest, push and Apple Sign-In entitlements")
 PY
 fi
-shasum -a 256 "release-output/TTC-React-1.25.3-${TTC_IOS_BUILD_NUMBER}-candidate.ipa"
-printf 'TTC React 1.25.3 (%s): original TestFlight profile, signed archive and exported distribution IPA verified. No TestFlight upload.\n' "$TTC_IOS_BUILD_NUMBER" > release-output/ios-verification.txt
+shasum -a 256 "release-output/TTC-React-${TTC_RELEASE_VERSION}-${TTC_IOS_BUILD_NUMBER}-candidate.ipa"
+printf 'TTC React %s (%s): original TestFlight profile, signed archive and exported distribution IPA verified. No TestFlight upload.\n' "$TTC_RELEASE_VERSION" "$TTC_IOS_BUILD_NUMBER" > release-output/ios-verification.txt

@@ -7,13 +7,17 @@ const {getFirestore}=require('firebase-admin/firestore');
 const {getMessaging}=require('firebase-admin/messaging');
 const {pushService}=require('./push');
 initializeApp();
+exports.invalidateSubscriptionAccess=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:60,retry:true,document:'subscriptionEntitlements/{uid}'},event=>{
+ if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
+ return require('./access-revision').invalidateEntitlement(getFirestore(),event);
+});
 const maintenanceGuard=require('./maintenance').guarded;
 const guarded=handler=>maintenanceGuard(getFirestore,HttpsError,handler);
 const service=()=>pushService({db:getFirestore(),messaging:getMessaging(),HttpsError,project:()=>process.env.GCLOUD_PROJECT});
 exports.nativePush=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:30},guarded(request=>service().callable(request)));
 const sharedEvents=require('./shared-changes').sharedEvents({db:getFirestore,serverTimestamp:()=>FieldValue.serverTimestamp()});
 const betaSync=(kind,event,readOwnerLinks)=>process.env.GCLOUD_PROJECT==='thousandth-chapter-dev'?sharedEvents[kind](event,readOwnerLinks):undefined;
-exports.notifyLibraryConnectionPush=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:60,retry:true,document:'libraryConnectionsV1/{id}'},async event=>{await finishJobs([service().event(event),alertJobs().discovery.connectionEvent(event),betaSync('connection',event)])});
+exports.notifyLibraryConnectionPush=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:60,retry:true,document:'libraryConnectionsV1/{id}'},async event=>{await finishJobs([service().event(event),alertJobs(false,true).discovery.connectionEvent(event),betaSync('connection',event)])});
 const {borrowedReminders} = require('./borrowed-reminders');
 const {releaseAlerts} = require('./release-alerts');
 const {milestoneService} = require('./milestones');
@@ -31,10 +35,10 @@ async function flushTesterRequests(db,deliverAlert){
  const list=await db.collection('accessRequests').where('ownerAlertPending','==',true).limit(50).get();
  for(const item of list.docs){const current=(await item.ref.get()).data();if(current?.status==='pending'&&current.ownerAlertPending===true)await deliverAlert({uid:OWNER_UID,kind:'testerRequest',eventId:'tester-request:'+item.id,allowEmail:false});await item.ref.set({ownerAlertPending:false},{merge:true})}
 }
-function alertJobs() {
+function alertJobs(cacheDiscoveryDeltas=false,persistDiscoveryDeltas=false) {
  const alerts=service(), project=()=>process.env.GCLOUD_PROJECT;
  const common={db:getFirestore(), deliverAlert:alerts.deliverAlert, project};
- return {alerts,loans:borrowedReminders(common),releases:releaseAlerts(common),goals:milestoneService(common),discovery:discoveryAlerts(common)};
+ return {alerts,loans:borrowedReminders(common),releases:releaseAlerts(common),goals:milestoneService(common),discovery:discoveryAlerts({...common,cacheDeltas:cacheDiscoveryDeltas,persistDeltas:persistDiscoveryDeltas})};
 }
 async function finishJobs(tasks) {
  const results=await Promise.allSettled(tasks);
@@ -50,7 +54,8 @@ const recordBookChange=require('./book-changes').bookChangeRecorder({
 exports.notifySharedBookPush=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:120,retry:true,document:'users/{uid}/books/{bookId}'},async event=>{
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
  if(await retiredFieldsOnlyChange(event,()=>FieldValue.delete()))return;
- const {alerts,loans,goals,discovery}=alertJobs();
+ // Enable only AFTER the invalidation-only revision has been verified and drained.
+ const {alerts,loans,goals,discovery}=alertJobs(true,true);
  // One lazy read per event shared by independent handlers. Never retain
  // connection/permission snapshots across events or bypass their live checks.
  let ownerLinks;
@@ -59,13 +64,13 @@ exports.notifySharedBookPush=onDocumentWritten({region:'us-central1',maxInstance
 });
 exports.trackLibraryAlertPreferences=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:120,retry:true,document:'users/{uid}/preferences/{preferenceId}'},async event=>{
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
- const {goals,releases,discovery}=alertJobs();
+ const {goals,releases,discovery}=alertJobs(false,true);
  await finishJobs([goals.preferencesEvent(event),releases.preferencesEvent(event),discovery.preferenceEvent(event)]);
 });
 const {alertWorker}=require('./run-alert-work');
 const processDueAlerts=alertWorker({
  db:getFirestore(),project:()=>process.env.GCLOUD_PROJECT,runJobs:async ()=>{
-  const {alerts,loans,goals,releases,discovery}=alertJobs();
+  const {alerts,loans,goals,releases,discovery}=alertJobs(false,true);
   await finishJobs([alerts.flushDigests(),alerts.retryAlertMail(),loans.flush(),goals.flush(),releases.flush(),discovery.flush(),flushTesterRequests(getFirestore(),alerts.deliverAlert),lending().flush(alerts.deliverAlert)]);
  }
 });

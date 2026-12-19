@@ -130,14 +130,23 @@ function pushService({db,messaging,HttpsError,project,now=()=>Date.now()}){
   // including its shared list memberships, must not generate a new-book alert.
   if(!uid||!bookId||before!==undefined||event.data?.before.exists===true||!after||!Number.isFinite(stamp)||typeof event.id!=='string')return;
   const added=['owned','tbr','wishlist'].filter(k=>after[k]===true);
-  if(!added.length||!await approved(uid))return;
+  if(!added.length)return;
   const connections=readOwnerLinks?await readOwnerLinks():await db.collection('libraryConnectionsV1').where('ownerUid','==',uid).limit(51).get();
+  // Most readers have no eligible connected-library recipient. There is no
+  // user-visible result or delivery in this case, so there is no reason to
+  // read the owner's approval document merely to decide to do nothing.
+  // For every eligible recipient keep the original live grant and all
+  // transaction checks, before any notification or receipt can be produced.
+  const eligible=connections.docs.slice(0,51).filter(snapshot=>{
+   const link=snapshot.data();
+   return link?.guestUid&&link.guestUid!==uid&&link.status==='accepted'&&Number.isFinite(link.acceptedAt)&&link.acceptedAt<=stamp&&Array.isArray(link.collections)&&added.some(k=>link.collections.includes(k));
+  });
+  if(!eligible.length||!await approved(uid))return;
   const book=db.doc('users/'+uid+'/books/'+bookId);
   // Only accepted connections covering a newly added list qualify. Check live access and
   // list membership in the reservation transaction, including the original acceptance time.
-  for(const snapshot of connections.docs.slice(0,51)){
-   const link=snapshot.data(),guest=link?.guestUid;
-   if(!guest||guest===uid||link.status!=='accepted'||!Number.isFinite(link.acceptedAt)||link.acceptedAt>stamp||!Array.isArray(link.collections)||!added.some(k=>link.collections.includes(k)))continue;
+  for(const snapshot of eligible){
+   const link=snapshot.data(),guest=link.guestUid;
    const log=db.doc('pushEventDeliveriesV1/'+hash('book:'+event.id+':'+guest));
    const identity=db.doc('pushEventDeliveriesV1/'+hash(JSON.stringify(['book-created',uid,bookId,guest])));
    const immediate=await db.runTransaction(async tx=>{

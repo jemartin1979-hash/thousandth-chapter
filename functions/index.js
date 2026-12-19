@@ -392,8 +392,12 @@ exports.reportBetaAppActivity=onCall({region:'us-central1',maxInstances:2,timeou
 }));
 const liveSession=request=>requireApprovedSession(request,{auth:getAuth(),db,reject});
 exports.getSubscriptionAccess = onCall({ region: 'us-central1' }, guarded(async request=>{
- await liveSession(request);
- return {...await scans.access(request),sessionVerified:1};
+ const {grant}=await requireApprovedRecord(request,{auth:getAuth(),db,reject});
+ // Read the approval revision before the entitlement. A concurrent change
+ // either appears in the verified result or triggers the listener afterward.
+ const raw=grant.data()?.accessRevisionV1;
+ const accessRevisionV1=typeof raw==='string'&&/^[a-f0-9]{64}$/.test(raw)?raw:null;
+ return {...await scans.access(request),sessionVerified:1,accessSignalV1:1,accessRevisionV1};
 }));
 exports.claimFreeIsbnScan = onCall({ region: 'us-central1' }, guarded(async request=>{
  // scans.claim already validates the approval in its transaction.
@@ -403,3 +407,4 @@ exports.claimFreeIsbnScan = onCall({ region: 'us-central1' }, guarded(async requ
 
 exports.getExpiredLibraryPage = onCall({region:'us-central1', maxInstances:3, timeoutSeconds:60},
   guarded(require('./expired-library').expiredLibrary({db, FieldPath, readAccess:readSubscriptionAccess, reject})));
+

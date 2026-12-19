@@ -81,6 +81,23 @@ function eligibleChannels(rows, release, now) {
 
 function releaseAlerts({db, deliverAlert, fetchRelease = signal=>availableRelease(fetch,signal), now = Date.now}) {
   const members = db.collection('requiredUpdateSubscribersV1');
+  // A single private durable overview avoids four separate completed-release
+  // marker reads every idle timer tick. Canonical platform markers remain the
+  // authority; the overview records only successfully completed versions.
+  const overview=db.doc('releaseAlertWatermarksV1/_overviewV2');
+  const overviewAge=day;
+  function completed(row,channel,version,stamp){
+    const v=row?.[channel];
+    return v&&semver.test(v.version)&&Number.isSafeInteger(v.checkedAt)&&
+      stamp>=v.checkedAt&&stamp-v.checkedAt<overviewAge&&
+      (v.version===version||older(version,v.version));
+  }
+  async function refreshOverview(channel,marker){
+    await db.runTransaction(async tx=>{
+      const canonical=(await tx.get(marker)).data()?.version;
+      tx.set(overview,{[channel]:semver.test(canonical||'')?{version:canonical,checkedAt:now()}:null},{merge:true});
+    });
+  }
   async function preferencesEvent(event) {
     if (event.params.preferenceId !== 'notifications') return;
     const uid = event.params.uid;
@@ -117,7 +134,7 @@ function releaseAlerts({db, deliverAlert, fetchRelease = signal=>availableReleas
     if (!distributions.includes(channel)||!semver.test(version)) throw Error('Invalid availability marker.');
     const marker=db.doc('releaseAlertWatermarksV1/'+channel);
     const prior=(await marker.get()).data()?.version;
-    if(prior===version||older(version,prior))return;
+    if(prior===version||older(version,prior)){try{await refreshOverview(channel,marker)}catch{}return;}
     const release={policy,ready:{[channel]:true},versions:{[channel]:version}};
     let cursor,failed=false;
     do {
@@ -143,6 +160,9 @@ function releaseAlerts({db, deliverAlert, fetchRelease = signal=>availableReleas
       const last=(await tx.get(marker)).data()?.version;
       if(!last||older(last,version))tx.set(marker,{version,triggerAt,completedAt:now()});
     });
+    // A failed optimization write cannot break a successfully published
+    // release. It only causes the next timer to re-read the canonical marker.
+    try{await refreshOverview(channel,marker)}catch{}
   }
   async function announce(signal){
     const release=await fetchRelease(signal);
@@ -153,7 +173,10 @@ function releaseAlerts({db, deliverAlert, fetchRelease = signal=>availableReleas
     const stamp=now();
     await seedDefaultSubscribers(stamp);
     const release=await fetchRelease();
-    const checks=await Promise.allSettled(distributions.filter(k=>release.ready[k]).map(k=>
+    let view;
+    try{view=(await overview.get()).data()}catch{/* Use canonical per-platform markers. */}
+    const checks=await Promise.allSettled(distributions.filter(k=>release.ready[k]&&
+      !completed(view,k,release.versions?.[k]||release.policy.latest,stamp)).map(k=>
       publish(k,release.versions?.[k]||release.policy.latest,release.policy,stamp)));
     if(checks.some(x=>x.status==='rejected'))throw Error('Release recovery incomplete.');
   }

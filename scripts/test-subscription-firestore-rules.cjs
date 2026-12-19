@@ -68,6 +68,50 @@ const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc, serverTi
       await assertFails(setDoc(doc(database,'users',uid,'bookChangesV1','fake'),{changedAt:serverTimestamp(),lastSavedAt:serverTimestamp()}));
       await assertFails(getDoc(doc(database, 'users', uid==='monthly'?'annual':'monthly', 'books', 'new')));
     }
+    // New nested projection and release overview: no permission rule widening.
+    const lifetimeDb=env.authenticatedContext('lifetime',{email_verified:true,email:'lifetime@example.test'}).firestore();
+    const projectionPath='users/lifetime/bookChangesV1/_server/projections/wishlistDiscoveryV2';
+    const overviewPath='releaseAlertWatermarksV1/_overviewV2';
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const database=ctx.firestore();
+      await setDoc(doc(database,projectionPath),{version:'00000000-0000-0000-0000-000000000001',rows:[]});
+      await setDoc(doc(database,overviewPath),{web:{version:'1.2.3'}});
+    });
+    await assertSucceeds(getDoc(doc(lifetimeDb,projectionPath)));
+    await assertFails(getDoc(doc(env.authenticatedContext('monthly',{email_verified:true,email:'monthly@example.test'}).firestore(),projectionPath)));
+    await assertFails(setDoc(doc(lifetimeDb,projectionPath),{rows:[]}));
+    await assertFails(updateDoc(doc(lifetimeDb,projectionPath),{rows:[]}));
+    await assertFails(deleteDoc(doc(lifetimeDb,projectionPath)));
+    await assertFails(getDoc(doc(lifetimeDb,overviewPath)));
+    await assertFails(setDoc(doc(lifetimeDb,overviewPath),{forged:true}));
+    const feed=await assertSucceeds(getDocs(collection(lifetimeDb,'users','lifetime','bookChangesV1')));
+    if(feed.docs.some(d=>d.id==='_server'))throw Error('Nested projection polluted direct feed');
+    await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'subscriptionEntitlements','lifetime'),{revoked:true}));
+    await assertFails(getDoc(doc(lifetimeDb,projectionPath)));
+    await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'subscriptionEntitlements','lifetime'),{revoked:false}));
+    console.log('PASS: wishlist projection own-readable only, server-written only, absent from direct change feed; revoked access blocked; private release overview denied');
+    // The opaque entitlement signal is own-readable, never client-writable,
+    // and cannot expose other users' approval or private wishlist markers.
+    const signalDb=env.authenticatedContext('lifetime',{email_verified:true,email:'lifetime@example.test'}).firestore();
+    const ownApproval=doc(signalDb,'approvedUsers','lifetime');
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const database=ctx.firestore();
+      await updateDoc(doc(database,'approvedUsers','lifetime'),{accessRevisionV1:'a'.repeat(64)});
+      await setDoc(doc(database,'wishlistDiscoveryVersionsV1','private'),{version:'00000000-0000-0000-0000-000000000001'});
+    });
+    const approved=await assertSucceeds(getDoc(ownApproval));
+    if(approved.data().accessRevisionV1!=='a'.repeat(64))throw Error('Missing own revision');
+    await assertFails(updateDoc(ownApproval,{accessRevisionV1:'b'.repeat(64)}));
+    await assertFails(getDoc(doc(signalDb,'approvedUsers','monthly')));
+    await assertFails(getDoc(doc(signalDb,'wishlistDiscoveryVersionsV1','private')));
+    await assertFails(setDoc(doc(signalDb,'wishlistDiscoveryVersionsV1','private'),{version:'forged'}));
+    await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'subscriptionEntitlements','lifetime'),{revoked:true}));
+    await assertFails(getDoc(doc(signalDb,'users','lifetime','books','saved')));
+    await assertFails(setDoc(doc(signalDb,'users','lifetime','books','revoked'),{title:'Blocked'}));
+    await assertFails(deleteDoc(doc(signalDb,'users','lifetime','books','saved')));
+    await assertSucceeds(getDoc(ownApproval)); // Recovery UX, not a cloud grant.
+    await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'subscriptionEntitlements','lifetime'),{revoked:false}));
+    console.log('PASS: own opaque revision readable; forged revision and cross-account/private marker reads denied; lifetime revocation blocks cloud data before notification');
     // An existing paid/approved grant is insufficient without a verified token.
     // Keep self-approval reads available for access/recovery UX; deny library data.
     for(const token of [
@@ -130,3 +174,4 @@ const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc, serverTi
     await env.cleanup();
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
+

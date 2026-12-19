@@ -1,0 +1,177 @@
+name: TTC Build 107 — verified web parity release
+on:
+  push:
+    branches: [release/web-107-parity]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ttc-firebase-hosting-live
+  cancel-in-progress: false
+jobs:
+  gate-and-deploy-web-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 078ba0900d864186c229fd0a33a240b00b55e7bf
+          persist-credentials: false
+      - name: Require exact passed web regression and native 107 publication
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const {owner,repo}=context.repo;
+            for(const [run_id,sha,required] of [
+              [50443215905,'078ba0900d864186c229fd0a33a240b00b55e7bf',['web-tests']],
+              [50441866148,'5b542cec219622be09aac2a172f3baf9323d948f',['monitor-distribution-gate','play','apple-upload','apple-confirm','policy-only']],
+              [50441798518,'c2aacd9aa5121288a36d36b7f02cb642002a60c3',['regression','web-source-gate','web-build','preflight / regression-and-web']],
+              [50451904129,'216231129fc06a8e448aaeb06696fc8893c9d4d7',['gate-and-deploy-web-only']]
+            ]){
+              const r=(await github.rest.actions.getWorkflowRun({owner,repo,run_id})).data;
+              if(r.head_sha!==sha||r.conclusion!=='success')throw Error('Unverified release gate: '+run_id);
+              const jobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id,per_page:100})).data.jobs;
+              for(const name of required)if(!jobs.some(j=>j.name===name&&j.conclusion==='success'))throw Error('Missing required passed job: '+name);
+            }
+            const changes=(await github.rest.repos.compareCommits({owner,repo,base:'c2aacd9aa5121288a36d36b7f02cb642002a60c3',head:'078ba0900d864186c229fd0a33a240b00b55e7bf'})).data;
+            const allowed=['.github/workflows/review-web-mobile-header.yml','react-release/ci/mobile-web-header-smoke.py','react-release/firebase.json','react-release/native/ui.jsx','react-release/port/webRelease.test.cjs','react-release/web-release.cjs'];
+            if(changes.ahead_by!==1||changes.behind_by!==0||changes.files.length!==allowed.length||changes.files.some(f=>!allowed.includes(f.filename)))throw Error('Unexpected source drift from Build 107.');
+            const a=(await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id:50443215905,per_page:100})).data.artifacts.filter(a=>a.name==='ttc-web-mobile-header-forward-review'&&!a.expired);
+            if(a.length!==1||a[0].id!==17290593832||a[0].digest!=='sha256:607d32110d25edf4d5468db9147a2323dfdf7f5513409917af34d63cf3215786'||a[0].workflow_run?.head_sha!=='078ba0900d864186c229fd0a33a240b00b55e7bf')throw Error('Unexpected reviewed artifact');
+      - name: Retrieve reviewed artifact and confirm immutable digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          f=$(mktemp)
+          trap 'rm -f "$f"' EXIT
+          curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/17290593832/zip" -o "$f"
+          echo "607d32110d25edf4d5468db9147a2323dfdf7f5513409917af34d63cf3215786  $f" | sha256sum -c -
+          mkdir -p react-release/web-dist
+          unzip -q "$f" -d react-release/web-dist
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install browser test and read-only Hosting verification libraries
+        run: python3 -m pip install --quiet google-auth requests playwright==1.52.0
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          create_credentials_file: true
+          export_environment_variables: true
+      - name: Verify live Hosting identity, preserve exact native policy, and isolate the new web cache
+        run: |
+          python3 - <<'PY'
+          import google.auth,requests,json,pathlib,hashlib
+          from google.auth.transport.requests import AuthorizedSession
+          creds,_=google.auth.default(scopes=['https://www.googleapis.com/auth/firebase.hosting','https://www.googleapis.com/auth/cloud-platform'])
+          s=AuthorizedSession(creds)
+          url='https://firebasehosting.googleapis.com/v1beta1/sites/thousandth-chapter-dev/channels/live'
+          response=s.get(url,timeout=30); response.raise_for_status()
+          version=response.json().get('release',{}).get('version',{}).get('name','')
+          assert version.endswith('/versions/7f9980531fc9bdf8'),'Live Hosting changed; refusing to overwrite'
+          base='https://thousandth-chapter-dev.web.app'
+          live=requests.get(base+'/update-policy.json?header-hotfix=preflight',headers={'Cache-Control':'no-cache'},timeout=25)
+          live.raise_for_status()
+          html=requests.get(base+'/?header-hotfix=preflight',headers={'Cache-Control':'no-cache'},timeout=25);html.raise_for_status()
+          assert 'content="1.25.3-099"' in html.text and 'data-ttc-brand-font' in html.text
+          root=pathlib.Path('react-release/web-dist')
+          p=root/'update-policy.json'
+          candidate=json.loads(p.read_text())
+          expected={**candidate,'releaseBuild':'099','nativeBuilds':{'android':125025,'ios':107},'nativeReleaseBuilds':{'android':'107','ios':'107'},'updateClassification':'optional'}
+          assert live.json()==expected,'Live native policy or support floor differs; refuse to overwrite'
+          assert candidate['releaseBuild']=='107' and candidate['latest']=='1.25.3' and candidate['beta'] is True
+          assert candidate['minimumSupported']=={'web':'1.12.4','androidPlay':'1.12.4','androidDev':'1.12.4','ios':'1.12.4'}
+          def manifest():return {str(f.relative_to(root)):hashlib.sha256(f.read_bytes()).hexdigest() for f in root.rglob('*') if f.is_file()}
+          before=manifest()
+          updated={**live.json(),'releaseBuild':'107'}
+          assert {k:v for k,v in updated.items() if k!='releaseBuild'}=={k:v for k,v in live.json().items() if k!='releaseBuild'}
+          assert candidate=={k:v for k,v in updated.items() if k!='nativeReleaseBuilds'}
+          p.write_text(json.dumps(updated,separators=(',',':')))
+          assert 'content="1.25.3-107"' in (root/'index.html').read_text()
+          sw=root/'sw.js'; old=sw.read_text()
+          assert old.count('const CACHE="ttc-react-web-shell-107";')==1
+          sw.write_text(old.replace('const CACHE="ttc-react-web-shell-107";','const CACHE="ttc-react-web-shell-107-header1";',1))
+          after=manifest()
+          assert before.keys()==after.keys() and set(k for k in before if before[k]!=after[k])=={'update-policy.json','sw.js'}
+          pathlib.Path('web-hotfix-rollback.json').write_text(json.dumps({'previousVersion':version,'previousPolicy':live.json(),'reviewedArtifact':17290593832},indent=2))
+          pathlib.Path('hotfix-web-manifest.json').write_text(json.dumps(after,sort_keys=True))
+          print('PASS verified prior 099 Hosting and native 107 policy; advance web to 107 and retain native policy, support floor and reviewed application assets.')
+          PY
+      - name: Rerun phone, tablet, desktop and missing-font tests on exact deployment candidate
+        working-directory: react-release
+        run: |
+          node --check web-dist/sw.js
+          python3 ci/mobile-web-header-smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-107-web-parity-preflight
+          path: |
+            web-hotfix-rollback.json
+            hotfix-web-manifest.json
+            react-release/header-evidence/
+          if-no-files-found: error
+      - name: Deploy only verified Build 107 web artifact to existing Firebase Hosting
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          projectId: thousandth-chapter-dev
+          channelId: live
+          entryPoint: react-release
+      - name: Verify live exact font bytes, web bundle, optional update policy and responsive title
+        working-directory: react-release
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,pathlib,requests,time,urllib.parse,shutil
+          from playwright.sync_api import sync_playwright
+          root=pathlib.Path('web-dist')
+          base='https://thousandth-chapter-dev.web.app'
+          font=next(root.rglob('GreatVibes_400Regular*.ttf'))
+          fontpath='/'+urllib.parse.quote(str(font.relative_to(root)),safe='/')
+          expected=hashlib.sha256(font.read_bytes()).hexdigest()
+          policy=(root/'update-policy.json').read_bytes()
+          for i in range(15):
+              try:
+                  headers={'Cache-Control':'no-cache'}
+                  suffix='?ttc-web-107='+str(i)
+                  page=requests.get(base+'/'+suffix,headers=headers,timeout=25)
+                  typ=requests.get(base+fontpath+suffix,headers=headers,timeout=25)
+                  pol=requests.get(base+'/update-policy.json'+suffix,headers=headers,timeout=25)
+                  worker=requests.get(base+'/sw.js'+suffix,headers=headers,timeout=25)
+                  if page.ok and 'data-ttc-brand-font' in page.text and 'content="1.25.3-107"' in page.text and typ.ok and hashlib.sha256(typ.content).hexdigest()==expected and pol.ok and pol.content==policy and worker.ok and 'ttc-react-web-shell-107-header1' in worker.text: break
+              except requests.RequestException: pass
+              time.sleep(5)
+          else: raise RuntimeError('Live artifact verification failed')
+          for f in root.rglob('*.js'):
+              if not str(f.relative_to(root)).startswith('_expo/static/js/'):
+                  continue
+              url=base+'/'+urllib.parse.quote(str(f.relative_to(root)),safe='/')+'?ttc-web-bundle-107'
+              response=requests.get(url,headers={'Cache-Control':'no-cache'},timeout=60);response.raise_for_status()
+              assert hashlib.sha256(response.content).digest()==hashlib.sha256(f.read_bytes()).digest(),f'Unexpected live bundle: {f.name}'
+          assert page.content==(root/'index.html').read_bytes(),'Unexpected live HTML'
+          with sync_playwright() as p:
+              executable=shutil.which('google-chrome') or shutil.which('chromium')
+              assert executable
+              browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+              for width in [320,360,390,430,768,1280]:
+                  ctx=browser.new_context(viewport={'width':width,'height':850},device_scale_factor=1,service_workers='block')
+                  pg=ctx.new_page()
+                  pg.goto(base+'/?ttc-header-verified='+str(width),wait_until='domcontentloaded',timeout=60000)
+                  pg.get_by_text('Welcome to Your Library',exact=True).wait_for(timeout=60000)
+                  title=pg.get_by_test_id('ttc-banner-title')
+                  pg.wait_for_function("Array.from(document.fonts).some(f=>f.family.includes('GreatVibes') && f.status==='loaded') && getComputedStyle(document.querySelector('[data-testid=ttc-banner-title]')).fontFamily.includes('GreatVibes')",timeout=30000)
+                  assert title.inner_text()=='The Thousandth Chapter'
+                  geometry=title.evaluate("""el=>{const r=document.createRange();r.selectNodeContents(el);const t=r.getBoundingClientRect();const l=document.querySelector('[data-testid=ttc-banner-shelf-left]').getBoundingClientRect();const s=document.querySelector('[data-testid=ttc-banner-shelf-right]').getBoundingClientRect();return {left:t.left,right:t.right,shelfLeft:l.right,shelfRight:s.left,overflow:document.documentElement.scrollWidth>innerWidth,ellipsis:getComputedStyle(el).textOverflow==='ellipsis'}}""")
+                  assert not geometry['overflow'] and not geometry['ellipsis'] and geometry['left']>=geometry['shelfLeft']-1 and geometry['right']<=geometry['shelfRight']+1,geometry
+                  if width==390: pg.screenshot(path='header-evidence/live-390.png')
+                  print('LIVE PASS width',width)
+                  ctx.close()
+              browser.close()
+          print('VERIFIED live web Build 107, corrected responsive banner and unchanged native 107 update policy.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-107-web-parity-live-evidence
+          path: react-release/header-evidence/live-390.png
+          if-no-files-found: error
+

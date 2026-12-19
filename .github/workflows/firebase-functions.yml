@@ -54,7 +54,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow' || github.event.head_commit.message == 'Build 105 activate verified backend optimization and access signal' || github.event.head_commit.message == 'Build 105 read-only live dependency reconciliation' || github.event.head_commit.message == 'Build 105 reconcile exact audited dependency and resume staged activation' || github.event.head_commit.message == 'Build 105 finish validated entitlement trigger and capability rollout' || github.event.head_commit.message == 'Build 105 rerun verified entitlement canary with package export resolution')) && (github.ref == 'refs/heads/backend-release' || (github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2')) }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow' || github.event.head_commit.message == 'Build 105 activate verified backend optimization and access signal' || github.event.head_commit.message == 'Build 105 read-only live dependency reconciliation' || github.event.head_commit.message == 'Build 105 reconcile exact audited dependency and resume staged activation' || github.event.head_commit.message == 'Build 105 finish validated entitlement trigger and capability rollout' || github.event.head_commit.message == 'Build 105 rerun verified entitlement canary with package export resolution' || github.event.head_commit.message == 'Build 105 verify live entitlement signal through one-run authenticated server canary')) && (github.ref == 'refs/heads/backend-release' || (github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -109,7 +109,7 @@ jobs:
           npm --prefix functions-pricing test
           node -e "require('./functions-pricing')"
   beta-migration:
-    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow' || github.event.head_commit.message == 'Build 105 activate verified backend optimization and access signal' || github.event.head_commit.message == 'Build 105 read-only live dependency reconciliation' || github.event.head_commit.message == 'Build 105 reconcile exact audited dependency and resume staged activation' || github.event.head_commit.message == 'Build 105 finish validated entitlement trigger and capability rollout' || github.event.head_commit.message == 'Build 105 rerun verified entitlement canary with package export resolution')) && ((github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2') || github.ref == 'refs/heads/backend-release') }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow' || github.event.head_commit.message == 'Build 105 activate verified backend optimization and access signal' || github.event.head_commit.message == 'Build 105 read-only live dependency reconciliation' || github.event.head_commit.message == 'Build 105 reconcile exact audited dependency and resume staged activation' || github.event.head_commit.message == 'Build 105 finish validated entitlement trigger and capability rollout' || github.event.head_commit.message == 'Build 105 rerun verified entitlement canary with package export resolution' || github.event.head_commit.message == 'Build 105 verify live entitlement signal through one-run authenticated server canary')) && ((github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2') || github.ref == 'refs/heads/backend-release') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -133,7 +133,7 @@ jobs:
           functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node functions-billing/migration-emulator.cjs"
   # Read-only comparison for the existing release, excluding any deployment on this push.
   check-admin-profile-read:
-    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow' || github.event.head_commit.message == 'Build 105 activate verified backend optimization and access signal' || github.event.head_commit.message == 'Build 105 read-only live dependency reconciliation' || github.event.head_commit.message == 'Build 105 reconcile exact audited dependency and resume staged activation' || github.event.head_commit.message == 'Build 105 finish validated entitlement trigger and capability rollout' || github.event.head_commit.message == 'Build 105 rerun verified entitlement canary with package export resolution')) && (github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'a248b9491abd502239090f045cf404200a084147') }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow' || github.event.head_commit.message == 'Build 105 activate verified backend optimization and access signal' || github.event.head_commit.message == 'Build 105 read-only live dependency reconciliation' || github.event.head_commit.message == 'Build 105 reconcile exact audited dependency and resume staged activation' || github.event.head_commit.message == 'Build 105 finish validated entitlement trigger and capability rollout' || github.event.head_commit.message == 'Build 105 rerun verified entitlement canary with package export resolution' || github.event.head_commit.message == 'Build 105 verify live entitlement signal through one-run authenticated server canary')) && (github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'a248b9491abd502239090f045cf404200a084147') }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -206,7 +206,7 @@ jobs:
               print("Cloud source comparison unavailable")
           PY
   deploy:
-    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow' || github.event.head_commit.message == 'Build 105 activate verified backend optimization and access signal' || github.event.head_commit.message == 'Build 105 read-only live dependency reconciliation' || github.event.head_commit.message == 'Build 105 reconcile exact audited dependency and resume staged activation' || github.event.head_commit.message == 'Build 105 finish validated entitlement trigger and capability rollout' || github.event.head_commit.message == 'Build 105 rerun verified entitlement canary with package export resolution')) && (github.event.before != 'a248b9491abd502239090f045cf404200a084147' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true') }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow' || github.event.head_commit.message == 'Build 105 activate verified backend optimization and access signal' || github.event.head_commit.message == 'Build 105 read-only live dependency reconciliation' || github.event.head_commit.message == 'Build 105 reconcile exact audited dependency and resume staged activation' || github.event.head_commit.message == 'Build 105 finish validated entitlement trigger and capability rollout' || github.event.head_commit.message == 'Build 105 rerun verified entitlement canary with package export resolution' || github.event.head_commit.message == 'Build 105 verify live entitlement signal through one-run authenticated server canary')) && (github.event.before != 'a248b9491abd502239090f045cf404200a084147' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true') }}
     needs: [verify, beta-migration]
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -1237,6 +1237,83 @@ jobs:
           TTC_BUILD105_LIVE_CANARY: approved-synthetic-only
         run: node scripts/test-live-access-canary.cjs
       - name: Advertise capability only after successful live canary
+        env:
+          TTC_BUILD105_SIGNAL_APPROVED: build105-signal-canary-verified
+        run: python3 -B scripts/release-build105-signal-callable.py --candidate-dir "$GITHUB_WORKSPACE" --apply
+
+  build105-server-canary-gate:
+    if: github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.head_commit.message == 'Build 105 verify live entitlement signal through one-run authenticated server canary' && github.event.before == 'cbe183a795f8ab89c198615c3ab3dc7044e55990'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const {owner,repo}=context.repo;
+            const {data:r}=await github.rest.actions.getWorkflowRun({owner,repo,run_id:50430917123});
+            if(r.head_sha!=='cbe183a795f8ab89c198615c3ab3dc7044e55990'||r.status!=='completed')throw Error('Prior active trigger evidence missing.');
+            const {data:{jobs}}=await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id:r.id,per_page:100});
+            if(!jobs.some(j=>j.name==='build105-canary-retry-gate'&&j.conclusion==='success'))throw Error('Prior verified backend activation missing.');
+            const j=jobs.find(j=>j.name==='build105-canary-retry');
+            if(!j||!j.steps.some(s=>s.name==='Restore exact dependency lock and verify active trigger source'&&s.conclusion==='success'))throw Error('Live trigger was not verified.');
+            if(!j.steps.some(s=>s.name==='Verify synthetic non-account lifetime revocation canary'&&s.conclusion==='failure'))throw Error('Expected failed direct canary only.');
+      - name: Test one-run identity and temporary canary scope
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 'cbe183a795f8ab89c198615c3ab3dc7044e55990'
+          git diff --quiet e277160cadafbf1637e8e525f0e3ed48e9a92dab HEAD -- functions functions-push functions-account functions-billing functions-pricing firestore.subscriptions.rules firebase.push.json
+          python3 -B scripts/release-build105-signal-callable.py --self-test
+          python3 -m py_compile scripts/run-build105-server-canary.py
+          npm install --prefix functions-push --ignore-scripts --no-audit --no-fund
+          cp scripts/build105-live-canary-wrapper.js functions-push/live-canary-wrapper.js
+          cp scripts/test-build105-live-canary-wrapper.cjs functions-push/test-build105-live-canary-wrapper.cjs
+          node --check functions-push/live-canary-wrapper.js
+          node --test functions-push/test-build105-live-canary-wrapper.cjs
+          node --test functions-push/test-github-alert-timer.cjs
+          node scripts/test-access-revision.cjs
+  build105-server-canary:
+    needs: build105-server-canary-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm existing deployment authorization
+        env:
+          ENABLED: ${{ vars.TTC_FUNCTIONS_DEPLOY_ENABLED }}
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: |
+          set -euo pipefail
+          test "$ENABLED" = true
+          test "$WIF_PROVIDER" = projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github
+          test "$(git rev-parse HEAD^)" = 'cbe183a795f8ab89c198615c3ab3dc7044e55990'
+          git diff --quiet e277160cadafbf1637e8e525f0e3ed48e9a92dab HEAD -- functions functions-push functions-account functions-billing functions-pricing firestore.subscriptions.rules firebase.push.json
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Verify exact existing entitlement trigger
+        run: python3 -B scripts/build105-restore-deployment-lock.py verify
+      - name: Run strictly one-workflow server canary and restore original source
+        env:
+          TTC_BUILD105_SERVER_CANARY: one-run-synthetic-only
+        run: python3 -B scripts/run-build105-server-canary.py
+      - name: Advertise signal capability only after verified canary and original-source restoration
         env:
           TTC_BUILD105_SIGNAL_APPROVED: build105-signal-canary-verified
         run: python3 -B scripts/release-build105-signal-callable.py --candidate-dir "$GITHUB_WORKSPACE" --apply

@@ -1,0 +1,20 @@
+name: Square sandbox foundation (isolated fixtures only)
+on:
+  push:
+    branches: [review/square-web-checkout]
+permissions:
+  contents: read
+jobs:
+  sandbox-fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test functions-billing/square-sandbox.test.cjs
+      - name: Confirm no live payment handler wired
+        run: |
+          if grep -F 'square-sandbox' functions-billing/index.js; then exit 1; fi

@@ -21,9 +21,16 @@ const templates = {
 };
 function channelChoices(preferences,kind) {
   const prefs = preferences || {};
+  // Match the consumer app's actual defaults: every optional alert begins
+  // OFF, including when the preference document or a field is absent.
+  // The admin-only new-tester alert is not a consumer preference and retains
+  // its existing owner default. The master switch mutes every channel.
+  if(prefs.notificationsEnabled===false)return {push:false,email:false};
+  const key=kind==='sharingChanged'?'revoked':kind;
+  if(!Object.hasOwn(templates,key))return {push:false,email:false};
   return {
-    push: typeof prefs[kind] === 'boolean' ? prefs[kind] : Object.hasOwn(templates,kind),
-    email: typeof prefs['email_'+kind] === 'boolean' ? prefs['email_'+kind] : kind==='requiredUpdate'
+    push: typeof prefs[key] === 'boolean' ? prefs[key] : key==='requiredUpdate'||key==='testerRequest',
+    email: typeof prefs['email_'+key] === 'boolean' ? prefs['email_'+key] : key==='requiredUpdate'
   };
 }
 const notificationText=value=>typeof value==='string'?value.replace(/[\x00-\x1f\x7f]/g,' ').replace(/\s+/g,' ').trim().slice(0,360):'';
@@ -58,7 +65,7 @@ function alertDispatcher({db,sendPush,now}) {
     const approval=db.doc('approvedUsers/'+uid);
     const enabled=await db.runTransaction(async tx=>{
       const [prior,settings,grant]=await Promise.all([tx.get(log),tx.get(prefs),tx.get(approval)]);
-      const choices=channelChoices(settings.data(),kind==='sharingChanged'?'revoked':kind);
+      const choices=channelChoices(settings.data(),kind);
       const previous=prior.data();
       const push=choices.push && allowPush && platform!=='web' && (!counts || counts.push>0);
       // Invitation email is handled by the connection creation/resend callable.
@@ -84,7 +91,13 @@ function alertDispatcher({db,sendPush,now}) {
         });
         if(!reserved)return;
         let accepted;
-        try{accepted=await sendPush(row,kind,personalized||alertBody(kind,counts?.push),true,detail)}
+        try{
+          // An opt-out can arrive after an event, digest or device reservation.
+          // Resolve the recipient's CURRENT setting directly before calling
+          // the provider path (which separately rechecks token and approval).
+          const latest=channelChoices((await prefs.get()).data(),kind);
+          accepted=latest.push?await sendPush(row,kind,personalized||alertBody(kind,counts?.push),true,detail):false;
+        }
         catch(error){
           // The provider rejected this attempt, or a preflight read failed before sending.
           await db.runTransaction(async tx=>{tx.delete(receipt)});

@@ -1,13 +1,15 @@
 const assert=require('node:assert/strict');
 const {disconnectKey}=require('../functions-push/connections');
 const {pushService}=require('../functions-push/push');
+const {channelChoices}=require('../functions-push/alert-channels');
 class HttpsError extends Error{constructor(code,message){super(message);this.code=code}}
 const map=new Map(),sent=[];
+let afterReserve=null;
 const queued=()=>[...map].filter(([path,job])=>path.startsWith('adminEmailIssues/library-alert-')&&job.status==='pending').map(([,job])=>job);
 const snapshot=(path)=>({id:path.split('/').pop(),ref:doc(path),exists:map.has(path),data:()=>map.get(path)});
 function doc(path){return {id:path.split('/').pop(),path,collection:key=>db.collection(path+'/'+key),get:async()=>snapshot(path)}}
 const query=(prefix,key,op,value)=>({limit(){return this},get:async()=>({docs:[...map.keys()].filter(p=>p.slice(0,p.lastIndexOf('/'))===prefix&&(op==='<='?map.get(p)[key]<=value:map.get(p)[key]===value)).map(snapshot)})});
-const db={doc,collection:p=>({doc:id=>doc(p+'/'+id),where:(k,op,v)=>query(p,k,op,v)}),runTransaction:async fn=>fn({get:r=>r.get(),set:(r,d)=>map.set(r.path,d),delete:r=>map.delete(r.path)})};
+const db={doc,collection:p=>({doc:id=>doc(p+'/'+id),where:(k,op,v)=>query(p,k,op,v)}),runTransaction:async fn=>fn({get:r=>r.get(),set:(r,d)=>{map.set(r.path,d);if(r.path.startsWith('alertPushReceiptsV2/')&&d.outcome==='reserved')afterReserve?.()},delete:r=>map.delete(r.path)})};
 let now=Date.UTC(2026,0,1,12);
 const {callable,event,bookEvent,flushDigests,deliverAlert}=pushService({db,project:()=> 'thousandth-chapter-dev',HttpsError,now:()=>now,messaging:{send:async message=>sent.push(message)}});
 const a='a'.repeat(80),b='b'.repeat(80),request=(uid,action,token,verified=true)=>({auth:{uid,token:{email_verified:verified}},data:{action,token,platform:'ios'}});
@@ -23,6 +25,8 @@ map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:tru
  await assert.rejects(call('a','test',a),{code:'resource-exhausted'});
  await call('b','unregister',a);
  map.set('users/a/preferences/library',{userProfile:{firstName:'Alice',lastName:'Reader'}});map.set('users/b/preferences/library',{userProfile:{firstName:'Bob',lastName:'Reader'}});
+ map.set('users/a/preferences/notifications',{accepted:true,disconnected:true});
+ map.set('users/b/preferences/notifications',{invitation:true,revoked:true});
  const row={status:'pending',ownerUid:'a',recipientUid:'b',createdAt:now,expiresAt:now+10000,libraryName:'Alice’s Library'};
  map.set('libraryConnectionsV1/connection',row);
  const e={params:{id:'connection'},data:{before:{data:()=>undefined},after:{data:()=>row}}};
@@ -53,7 +57,7 @@ map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:tru
  const flush=async()=>{now+=600000;await flushDigests();};
  const prefs='users/b/preferences/notifications';
  map.set('users/a/preferences/notifications',{bookAdded:false});
- map.set(prefs,{email_bookAdded:true,bookAddedDigest:true});
+ map.set(prefs,{bookAdded:true,email_bookAdded:true,bookAddedDigest:true});
  await bookChange('private',undefined,{owned:true});
  await bookChange('shared',undefined,{owned:true,tbr:true,wishlist:true});
  await bookChange('shared',undefined,{owned:true,tbr:true,wishlist:true});
@@ -79,6 +83,8 @@ map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:tru
  map.set('libraryConnectionsV1/another',nextRow);
  const nextInvite={params:{id:'another'},data:{before:{data:()=>undefined},after:{data:()=>nextRow}}};
  await event(nextInvite);map.delete(prefs);await event(nextInvite);assert.equal(sent.length,6);
+ await bookChange('missing-default',undefined,{tbr:true});await flush();assert.equal(sent.length,6,'Missing recipient preference defaults OFF');
+ map.set(prefs,{bookAdded:true});
  await bookChange('enabled-again',undefined,{tbr:true});await flush();assert.equal(sent.at(-1).token,b);
  let afterEnabled=sent.length;
  await bookChange('revoked-before-digest',undefined,{tbr:true});map.delete('libraryConnectionsV1/connection');
@@ -120,6 +126,46 @@ map.set('approvedUsers/a',{enabled:true});map.set('approvedUsers/b',{enabled:tru
  map.set('libraryConnectionsV1/connection',accepted);
  await event({...notice,id:'permission-2',data:{before:notice.data.after,after:notice.data.before}});
  assert.equal(sent.length,n+delivered);assert.match(queued().at(-1).sharingNotice,/restored/);
+ // Regression: app displays absent optional values as OFF; recipient choices,
+ // not publisher settings, control every optional push, including on edits.
+ const optional=['invitation','accepted','revoked','sharingChanged','disconnected','bookAdded','readingGoal','collectionGoal','borrowedDue','wishlistMatch','loanRequest','loanChanged','loanDue','loanOverdue'];
+ for(const k of optional) {
+  assert.deepEqual(channelChoices(undefined,k),{push:false,email:false});
+  assert.deepEqual(channelChoices({notificationsEnabled:false,[k]:true,['email_'+k]:true},k),{push:false,email:false});
+ }
+ assert.deepEqual(channelChoices({},'requiredUpdate'),{push:true,email:true});
+ assert.deepEqual(channelChoices({requiredUpdate:false,email_requiredUpdate:false},'requiredUpdate'),{push:false,email:false});
+ assert.deepEqual(channelChoices({notificationsEnabled:false,requiredUpdate:true},'requiredUpdate'),{push:false,email:false});
+ assert.equal(channelChoices({revoked:true},'sharingChanged').push,true);
+ assert.equal(channelChoices({bookAdded:true},'bookAdded').push,true);
+ const beforeOptOut=sent.length;
+ map.set('libraryConnectionsV1/connection',sharing);
+ map.set('users/a/preferences/notifications',{bookAdded:true,wishlistMatch:true});
+ map.delete(prefs);
+ await bookChange('missing-all',undefined,{tbr:true});
+ await bookChange('normal-edit',{tbr:true},{tbr:true,title:'Revised'},now+10,'missing-all');
+ await deliverAlert({uid:'b',kind:'wishlistMatch',eventId:'edit-match-missing'});
+ map.set(prefs,{bookAdded:false,wishlistMatch:false,requiredUpdate:true});
+ await bookChange('explicit-off',undefined,{wishlist:true});
+ await deliverAlert({uid:'b',kind:'wishlistMatch',eventId:'edit-match-off'});
+ map.set(prefs,{notificationsEnabled:false,bookAdded:true,wishlistMatch:true,requiredUpdate:true});
+ await bookChange('master-off',undefined,{tbr:true});
+ await deliverAlert({uid:'b',kind:'wishlistMatch',eventId:'edit-match-master'});
+ await flush();
+ assert.equal(sent.length,beforeOptOut,'Missing fields, explicit opt-outs and master OFF suppress push even after digest');
+ map.set(prefs,{bookAdded:true});
+ afterReserve=()=>{map.set(prefs,{bookAdded:false});afterReserve=null;};
+ await deliverAlert({uid:'b',kind:'bookAdded',eventId:'opt-out-during-delivery'});
+ assert.equal(sent.length,beforeOptOut,'Current opt-out after receipt reservation blocks every provider send');
+ map.set(prefs,{bookAdded:true});
+ await deliverAlert({uid:'b',kind:'bookAdded',eventId:'explicit-opt-in'});
+ assert.ok(sent.length>beforeOptOut,'Explicit opt-in remains functional');
+ const optedCount=sent.length;
+ map.set(prefs,{bookAdded:false,wishlistMatch:false,requiredUpdate:true});
+ await callable({...request('b','register',b),data:{...request('b','register',b).data,version:'1.25.3',build:107}});
+ await deliverAlert({uid:'b',kind:'requiredUpdate',eventId:'critical-update-only',platform:'ios',distribution:'ios',route:{releaseVersion:'1.25.4'}});
+ assert.ok(sent.length>optedCount,'Required update remains enabled while optional notifications are off');
+ assert(sent.slice(optedCount).every(m=>m.data.kind==='requiredUpdate'));
  map.set('approvedUsers/b',{enabled:false});await assert.rejects(call('b','test',a),{code:'permission-denied'});await call('b','unregister',a);
  assert(sent.every(m=>Object.keys(m.data).every(k=>['kind','recipientUid','connectionId','bookId','loanId','direction','releaseVersion'].includes(k))&&typeof m.data.recipientUid==='string'&&!('email' in m.data)));
  console.log('PASS: push approval, token ownership, test rate limit, invitation targeting, duplicate suppression, acceptance, revocation, shared-list additions and generic payloads');

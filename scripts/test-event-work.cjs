@@ -33,6 +33,8 @@ async function verify(){
  values.set('users/a/books/1',book);
  values.set('users/b/books/2',{...title,wishlist:true});
  const change=after=>({params:{uid:'a',bookId:'1'},data:{before:{data:()=>undefined},after:{data:()=>after}}});
+ await service.bookEvent(change(book));assert.equal(delivered.length,0,'Missing wishlist preference must be OFF');assert.equal(inventoryReads,0);
+ values.set('users/b/preferences/notifications',{wishlistMatch:true});
  await service.bookEvent(change(book));await service.bookEvent(change(book));
  assert.deepEqual(delivered.map(d=>[d.uid,d.kind]),[['b','wishlistMatch']]);
  values.set('users/b/preferences/notifications',{wishlistMatch:false});
@@ -40,6 +42,8 @@ async function verify(){
  await service.bookEvent(change(book));assert.equal(delivered.length,1);
  assert.equal(inventoryReads,2);
  values.delete('users/b/preferences/notifications');
+ await service.bookEvent(change(book));assert.equal(delivered.length,1,'Missing preference after opt-out stays OFF');assert.equal(inventoryReads,2);
+ values.set('users/b/preferences/notifications',{wishlistMatch:true});
  const guestBooks=['users/b/books/2','users/b/books/3'];
  for(const k of guestBooks)values.delete(k);
  await service.bookEvent(change(book));assert.equal(inventoryReads,2,'empty wishlists skip inventory');

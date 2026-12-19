@@ -1,4 +1,6 @@
-import {attachAppearance,readDeviceTheme} from "../port/deviceAppearance";
+import {attachAppearance,readDeviceTheme,prefetchAppearance} from "../port/deviceAppearance";
+import {STARTUP_FALLBACK_MS,canRevealStartup,afterVisibleFrame} from "../port/startupPresentation";
+import {releaseNativeLaunch} from "./launchScreen";
 import {pageScrollKey,resetPageScroll} from "./pageScroll";
 import {fields as firestoreFields} from "../port/review";
 import {count} from "../port/usage";
@@ -694,10 +696,11 @@ export function SignedOut(props) {
 // Returning accounts with a verified personal cache render the Reader instead.
 // For first-run, expired or invalid caches show the branded fallback, with actual local milestones when available.
 export function StartupShell({color="#76648b",ink="#76648b",completed,total,quiet=false}={}){
- // Local authentication restoration and cache reads use the existing branded
- // frame, not a separate loading/progress page. Only an actual cache miss or
- // required online verification shows the fallback indicator.
- if(quiet)return <View testID="startup-local-frame" style={fill}/>;
+ // Keep the native launch screen in front of this during normal restoration.
+ // Web and native fallback must also never render an empty content frame.
+ if(quiet)return <View testID="startup-local-frame" style={{...fill,alignItems:"center",justifyContent:"center",padding:24}}>
+   <LabelStartup color={ink} size={21}>Your Next Chapter Awaits</LabelStartup>
+ </View>;
  const measured=Number.isFinite(completed)&&Number.isFinite(total)&&total>0&&completed>=0&&completed<=total;
  const percent=measured?Math.floor(completed/total*100):null,r=46,c=2*Math.PI*r;
  return <View testID="startup-neutral-shell" style={{...fill,alignItems:"center",justifyContent:"center",gap:12,padding:24}}>
@@ -709,10 +712,20 @@ export function StartupShell({color="#76648b",ink="#76648b",completed,total,quie
      {measured?<LabelStartup color={ink} size={24}>{percent}%</LabelStartup>:<ActivityIndicator testID="startup-activity" size="large" color={color} accessibilityLabel="Opening app"/>}
    </View>
    <LabelStartup color={ink} size={21}>Your Next Chapter Awaits</LabelStartup>
-   <LabelStartup color={ink} size={14}>Opening Your Library…</LabelStartup>
  </View>;
 }
 function LabelStartup({color,size,children}){return <RawStartupText style={{color,fontSize:size,fontWeight:size>18?"700":"400",textAlign:"center"}}>{children}</RawStartupText>}
+
+// Use a stable container so background reconciliation changes props on the
+// same Reader rather than remounting the library or introducing a flash.
+export function StartupSurface({ready,onPaint,children}){
+ const [laidOut,setLaidOut]=useState(false);
+ useEffect(()=>{
+   if(!ready||!laidOut)return;
+   return afterVisibleFrame(()=>{releaseNativeLaunch();onPaint?.()},requestAnimationFrame,cancelAnimationFrame);
+ },[ready,laidOut,onPaint]);
+ return <View style={fill} onLayout={e=>{const {width,height}=e.nativeEvent.layout;if(width>0&&height>0)setLaidOut(true)}}>{children}</View>;
+}
 
 function MainApp() {
   const [font] = useFonts({
@@ -720,17 +733,18 @@ function MainApp() {
   });
   const [deviceTheme,setDeviceTheme]=useState(null);
   useEffect(()=>{let active=true;readDeviceTheme(liveFiles).then(v=>{if(active)setDeviceTheme(v)}).catch(()=>{if(active)setDeviceTheme({theme:"Lavender"})});return()=>{active=false}},[]);
-  const [state, set] = useState({loading:true,quietStartup:true}),
+  const [state, set] = useState({loading:true}),
     [attempt, retry] = useState(0),[verificationNotice,setVerificationNotice]=useState("");
   const [showStartupFallback,setShowStartupFallback]=useState(false);
   useEffect(()=>{
     setShowStartupFallback(false);
-    if(!state.loading||state.quietStartup)return;
-    // No flashing indicator for a quick verification or cache miss. Only
-    // genuinely slow first-run/recovery work needs explicit feedback.
-    const timer=setTimeout(()=>setShowStartupFallback(true),800);
+    if(!state.loading)return;
+    // A returning account stays on the OS launch surface until the actual
+    // Reader frame. A slow or missing local cache uses the approved neutral
+    // ring instead of an indefinitely blank or stuck screen.
+    const timer=setTimeout(()=>setShowStartupFallback(true),STARTUP_FALLBACK_MS);
     return()=>clearTimeout(timer);
-  },[state.loading,state.quietStartup]);
+  },[state.loading]);
   const resendLock=useRef(false);
   async function resendVerification(user){
    if(resendLock.current)return;resendLock.current=true;setVerificationNotice("");
@@ -795,7 +809,7 @@ function MainApp() {
         set({});
         return;
       }
-      set({loading:true,quietStartup:betaCandidate&&attempt===0});
+      set({loading:true});
       try {
         let checkedStartupPlan=null;
         // A returning verified identity can display only its locally stored
@@ -803,6 +817,9 @@ function MainApp() {
         // session is still required for mutations, connected data and admin.
         if(betaCandidate&&attempt===0){
           const assertCurrent=()=>{if(epoch!==generation||auth.currentUser!==account)throw Error("Account changed.");};
+          // Appearance is account-scoped and purely local. Start its reads
+          // alongside the local lease; it never grants access to the library.
+          const appearance=account.emailVerified===true&&!account.isAnonymous?prefetchAppearance(liveFiles,account.uid).catch(()=>null):null;
           const {lease,verifiedPlan}=await resolveStartupPreview({files:liveFiles,user:account,
             verify:()=>access(account,betaCandidate,betaCandidate),guard:assertCurrent,
             onVerificationRequired:()=>set({loading:true})});
@@ -848,11 +865,11 @@ function MainApp() {
               repo=cachedMode!=="premium"?await openLimitedBeta(auth,lease.plan,()=>allowed(account.uid),liveFiles,null,true):await openLiveLibrary({auth,allowed,files:liveFiles,defaults:{ownershipGoal:1000,goals:{}},prepare:prepareYear,
                 cacheOnly:true,signal:controller.signal,checkAccess,getBookGrant:()=>bookGrant,
                 checkBookChanges:(...args)=>{if(!services)throw Error("Reconnect to confirm library access.");return services.loanDelivery.checkRemoved(...args)}});
-              guard();repo=await attachAppearance(repo,{files:liveFiles,uid:account.uid,prior:repo.snapshot().settings,changed:v=>{if(current())setDeviceTheme(v)}});
-              guard();cachedSnapshot=repo.snapshot();if(cachedMode==="premium"?setupStage(cachedSnapshot.settings):cachedSnapshot.languageSetupPending)throw Error("Initial setup requires a verified connection.");
+              guard();const firstSnapshot=repo.snapshot();
+              repo=await attachAppearance(repo,{files:liveFiles,uid:account.uid,prior:firstSnapshot.settings,preloaded:verifiedPlan?null:appearance,initialSnapshot:firstSnapshot,onInitial:v=>{cachedSnapshot=v},changed:v=>{if(current())setDeviceTheme(v)}});
+              guard();if(cachedMode==="premium"?setupStage(cachedSnapshot.settings):cachedSnapshot.languageSetupPending)throw Error("Initial setup requires a verified connection.");
             }catch(e){repo?.close();repo=null;controller.abort();pendingImport=null;if(epoch!==generation||auth.currentUser!==account)return;set({loading:true});}
             if(repo){
-              opened=repo;set({account,repo,plan:lease.plan,startupPending:true,startupSnapshot:cachedSnapshot,onActivity:()=>refreshInBackground()});
               // No progress state or loading overlay on a valid cached startup.
               // Keep the same Reader and repository when current cloud data arrives.
               const refreshInBackground=(force=false)=>{
@@ -891,9 +908,15 @@ function MainApp() {
                 if(checking||!synced||Date.now()<nextStartupRetry)return false;
                 return !!refreshInBackground(true);
               });
-              if(AppState.currentState==="active"||Platform.OS==="web")startWatches();
+              let painted=false;
+              const onStartupPaint=()=>{
+                if(painted||!current())return;painted=true;
+                if(AppState.currentState==="active"||Platform.OS==="web")startWatches();
+                refreshInBackground();
+              };
+              opened=repo;set({account,repo,plan:lease.plan,startupPending:true,startupSnapshot:cachedSnapshot,onActivity:()=>refreshInBackground(),onStartupPaint});
               appStateOff=AppState.addEventListener("change",state=>{
-                if(state==="active"){startWatches();if(!synced)nextStartupRetry=0;refreshInBackground();}
+                if(state==="active"&&painted){startWatches();if(!synced)nextStartupRetry=0;refreshInBackground();}
                 else stopWatches();
               });
               timer=setInterval(()=>{
@@ -901,7 +924,6 @@ function MainApp() {
                 if(mobileMode(activePlan)!==cachedMode||(!verified&&!validLocalPreview(lease,account))){lock(Error("Local preview ended."));return;}
                 // Local expiry only; no timer-triggered requests. Retry on interaction or activation.
               },15000);
-              refreshInBackground();
               return;
             }
           }
@@ -1091,6 +1113,7 @@ function MainApp() {
   const t = colors(deviceTheme||{});
   return (
     <SafeAreaProvider>
+      <StartupSurface ready={canRevealStartup({loading:state.loading,repo:state.repo,fallback:showStartupFallback})} onPaint={state.onStartupPaint}>
       {state.repo ? (
         <Reader
           key={state.account.uid}
@@ -1107,7 +1130,7 @@ function MainApp() {
           <SafeAreaView style={{ ...fill, backgroundColor: t.paper }}>
             <Banner />
             {state.loading ? (
-              <StartupShell color={t.accentInk||t.green} ink={t.ink} quiet={state.quietStartup||!showStartupFallback}/>
+              <StartupShell color={t.accentInk||t.green} ink={t.ink} quiet={!showStartupFallback}/>
             ) : state.status==="maintenance" ? (
               <MaintenanceScreen message={state.maintenanceMessage} check={()=>retry(n=>n+1)} logout={logout}/>
             ) : state.status ? (
@@ -1168,6 +1191,7 @@ function MainApp() {
         </Context.Provider>
       )}
       <ChristmasGreeting ready={!state.loading&&!state.error&&!state.status} signedIn={!!state.repo} font={font}/>
+      </StartupSurface>
     </SafeAreaProvider>
   );
 }

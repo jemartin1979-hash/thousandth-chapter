@@ -187,12 +187,12 @@ async function test() {
   // Quiet feedback only when there is no safe cached library to display.
   // The fallback must not appear frozen or show routine verification text.
   {
-    const {StartupShell}=load("App.jsx");
+    const {StartupShell,StartupSurface}=load("App.jsx");
     let shell;
     await act(async()=>{shell=renderer.create(React.createElement(StartupShell))});
     const startupText=()=>shell.root.findAllByType("Text").map(n=>n.children.join(""));
     assert(startupText().includes("Your Next Chapter Awaits"));
-    assert(startupText().includes("Opening Your Library…"));
+    assert(!startupText().some(t=>/Opening|Checking|Verifying/i.test(t)));
     assert.equal(shell.root.findAllByType("Pressable").length,0);
     assert.equal(shell.root.findAllByType("ActivityIndicator").length,1);
     assert(shell.root.findByProps({testID:"startup-activity"}));
@@ -202,10 +202,27 @@ async function test() {
     assert.equal(shell.root.findAllByType("ActivityIndicator").length,0);
     await act(async()=>shell.update(React.createElement(StartupShell,{quiet:true})));
     assert(shell.root.findByProps({testID:"startup-local-frame"}));
-    assert.equal(shell.root.findAllByType("Text").length,0);
+    assert(startupText().includes("Your Next Chapter Awaits"),"local startup must never be an empty frame");
+    assert(!startupText().some(t=>/Opening|Checking|Verifying/i.test(t)));
     assert.equal(shell.root.findAllByType("ActivityIndicator").length,0);
     await act(async()=>{shell.unmount()});
-    console.log("PASS no loading page during local restoration; branded fallback only when necessary");
+    const frames=new Map();let sequence=0,painted=0;
+    const previousRAF=global.requestAnimationFrame,previousCancel=global.cancelAnimationFrame;
+    global.requestAnimationFrame=cb=>{frames.set(++sequence,cb);return sequence};global.cancelAnimationFrame=id=>frames.delete(id);
+    const flushFrame=()=>{const tasks=[...frames.values()];frames.clear();tasks.forEach(fn=>fn())};
+    const onPaint=()=>painted++;
+    let surface;
+    try{
+      await act(async()=>{surface=renderer.create(React.createElement(StartupSurface,{ready:false,onPaint},React.createElement("Text",null,"Brand")))});
+      await act(async()=>surface.root.findByType("View").props.onLayout({nativeEvent:{layout:{width:390,height:844}}}));
+      assert.equal(frames.size,0);assert.equal(painted,0);
+      await act(async()=>surface.update(React.createElement(StartupSurface,{ready:true,onPaint},React.createElement("Text",null,"Cached library"))));
+      assert.equal(surface.root.findByType("Text").children.join(""),"Cached library");
+      flushFrame();assert.equal(painted,0);flushFrame();assert.equal(painted,1);
+      await act(async()=>surface.update(React.createElement(StartupSurface,{ready:true,onPaint},React.createElement("Text",null,"Synced library"))));
+      assert.equal(frames.size,0);assert.equal(painted,1);
+    }finally{if(surface)await act(async()=>surface.unmount());global.requestAnimationFrame=previousRAF;global.cancelAnimationFrame=previousCancel;}
+    console.log("PASS nonblank local startup; cached Reader commits before launch release/background sync; no routine loading text");
     const {focusedFieldOffset}=load("KeyboardAwareScroll.jsx");
     assert.equal(focusedFieldOffset(0,240,300,40),112);
     assert.equal(focusedFieldOffset(0,240,100,40),null);

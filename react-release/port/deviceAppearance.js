@@ -16,10 +16,17 @@ function validTheme(s){
 }
 async function read(files,key){const raw=await files.read(key);return raw==null?null:JSON.parse(raw)}
 async function readDeviceTheme(files){return validTheme(await read(files,themeKey))}
-async function attachAppearance(repo,{files,uid,prior,changed=()=>{}}){
+async function prefetchAppearance(files,uid){
  if(!/^[a-zA-Z0-9_-]+$/.test(uid))throw Error("Invalid appearance account.");
  const layoutKey="ttc-device-layout-v1-"+uid;
- let [rawTheme,layout]=await Promise.all([read(files,themeKey),read(files,layoutKey)]);
+ const [rawTheme,layout]=await Promise.all([read(files,themeKey),read(files,layoutKey)]);
+ return {uid,rawTheme,layout};
+}
+async function attachAppearance(repo,{files,uid,prior,changed=()=>{},preloaded,initialSnapshot,onInitial}){
+ if(!/^[a-zA-Z0-9_-]+$/.test(uid))throw Error("Invalid appearance account.");
+ const layoutKey="ttc-device-layout-v1-"+uid;
+ const prepared=preloaded?await preloaded:null;
+ let {rawTheme,layout}=prepared?.uid===uid?prepared:await prefetchAppearance(files,uid);
  let theme=validTheme(rawTheme||prior);
  const limited=!!repo.mode;
  if(!rawTheme){await files.write(themeKey,JSON.stringify(theme))}
@@ -59,6 +66,9 @@ async function attachAppearance(repo,{files,uid,prior,changed=()=>{}}){
  if(repo.syncStartup)wrapped.syncStartup=async(...args)=>display(await repo.syncStartup(...args));
  if(repo.resolvePending)wrapped.resolvePending=async(...args)=>display(await repo.resolvePending(...args));
  if(repo.readingSession)wrapped.readingSession=(options,onSaved)=>repo.readingSession(options,data=>onSaved(display(data)));
+ // The caller already copied/validated the raw personal snapshot. Reuse it
+ // for the first Reader frame instead of cloning the entire library twice.
+ if(initialSnapshot&&onInitial)onInitial(display(initialSnapshot));
  return wrapped;
 }
-module.exports={attachAppearance,readDeviceTheme,validTheme,layoutKeys};
+module.exports={attachAppearance,readDeviceTheme,prefetchAppearance,validTheme,layoutKeys};

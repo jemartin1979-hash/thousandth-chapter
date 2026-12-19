@@ -18,7 +18,7 @@ export default function FreeformEditor({image,points,change,accent,disabled}){
     onResponderMove={e=>{if(disabled||!drag.current)return;const d=drag.current;change(movePoint(points,d.index,d.x+(e.nativeEvent.pageX-d.pageX)/w,d.y+(e.nativeEvent.pageY-d.pageY)/h))}}
     onResponderRelease={()=>drag.current=null} onResponderTerminate={()=>drag.current=null}>
     {ios?<View pointerEvents="none" collapsable={false} testID="ios-crop-photo-surface" style={{position:"absolute",left:0,top:0,width:w,height:h}}>
-      <PhotoPreview image={image} style={{flex:1,width:w,height:h}}/>
+      <PhotoPreview image={image} freshCrop={{width:w,height:h}} style={{flex:1,width:w,height:h}}/>
     </View>:<PhotoPreview image={image} style={{width:w,height:h}}/>}
     {ios?<NativeCropOutline points={points} width={w} height={h} selected={point}/>:<Svg pointerEvents="none" width={w} height={h} style={{position:'absolute',top:0,left:0}}>
      {Platform.OS!=="ios"&&<Path fill="#00000080" fillRule="evenodd" d={`M0 0H${w}V${h}H0Z M`+points.map(p=>[p.x*w,p.y*h].join(' ')).join('L')+'Z'}/>} 

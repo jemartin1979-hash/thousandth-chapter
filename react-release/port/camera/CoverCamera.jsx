@@ -268,7 +268,7 @@ function Editor({ image, q, change, disabled=false }) {
         }}
       >
         {ios?<View pointerEvents="none" collapsable={false} testID="ios-crop-photo-surface" style={{position:"absolute",left:0,top:0,width:w,height:h}}>
-          <PhotoPreview image={image} style={{flex:1,width:w,height:h}}/>
+          <PhotoPreview image={image} freshCrop={{width:w,height:h}} style={{flex:1,width:w,height:h}}/>
         </View>:<PhotoPreview image={image} style={{ width: w, height: h }}
           resizeMethod={Platform.OS==="android"?"scale":undefined}/>}
         {ios?<NativeCropOutline points={q} width={w} height={h} edgeHandles/>:overlay(q, w, h, false, true)}

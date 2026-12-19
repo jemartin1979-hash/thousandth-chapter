@@ -2805,7 +2805,10 @@ async function test() {
     }
   };
   {
-    const {default:PhotoPreview,photoDisplaySources}=load("../port/camera/PhotoPreview.jsx");
+    const {default:PhotoPreview,photoDisplaySources,cropDecodeTooSmall}=load("../port/camera/PhotoPreview.jsx");
+    assert(cropDecodeTooSmall({width:5,height:8},{width:300,height:400},{width:1200,height:1600}));
+    assert(!cropDecodeTooSmall({width:400,height:300},{width:300,height:400},{width:1200,height:1600}));
+    assert(!cropDecodeTooSmall({width:100,height:120},{width:300,height:400},{width:100,height:120}));
     const oldOS=stub.Platform.OS;
     stub.Platform.OS="ios";
     const image={uri:"file:///normalized.jpg",base64:"/9j/fixture",displayUri:"file:///original.jpg",displayTurn:0};
@@ -3032,10 +3035,17 @@ async function test() {
       assert.equal(ui.root.findAllByType("Image").length,0);
       await layoutCrop();
       assert.equal(ui.root.findByType("Image").props.source.uri,"file:///device/captured.jpg");
+      assert.equal(ui.root.findByType("Image").props.source.cache,"reload");
+      // Emulate the user's blurred tiny image being reported as loaded,
+      // rather than an error. Force the independent normalized JPEG.
+      await act(async()=>ui.root.findByType("Image").props.onLoad({nativeEvent:{source:{width:5,height:8}}}));
+      assert.equal(ui.root.findByType("Image").props.source.uri,"data:image/jpeg;base64,"+visibleJpeg);
+      await act(async()=>ui.root.findByType("Image").props.onLoad({nativeEvent:{source:{width:300,height:450}}}));
+      assert.equal(ui.root.findByType("Image").props.source.uri,"data:image/jpeg;base64,"+visibleJpeg);
       assert.equal(ui.root.findAllByType("Svg").length,0);
       await tap("View Original");assert.equal(ui.root.findByType("Image").props.source.uri,"file:///device/captured.jpg");
       await closeCrop();
-      console.log("PASS iOS captured original retained behind the native crop outline when Auto Capture is on");
+      console.log("PASS iOS captured original retained under native crop outline with Auto Capture on; undersized decodes retry using full normalized JPEG");
       mode="pending";
       await mountCrop(url);
       assert(button("Opening Photo…"));await closeCrop();assert(aborted);

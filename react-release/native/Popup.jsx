@@ -1,5 +1,5 @@
 import React,{createContext,useContext,useState} from "react";
-import { View, Pressable, KeyboardAvoidingView, Platform } from "react-native";
+import { View, Pressable, KeyboardAvoidingView, Platform, useWindowDimensions } from "react-native";
 import {SafeModal} from "./SafeModal";
 import { Label, useApp, useBackOverlay, ActionBar } from "./ui";
 import {useHeaderClearance} from "./headerBounds";
@@ -7,25 +7,33 @@ import {KeyboardAwareScroll} from "./KeyboardAwareScroll";
 
 const PopupContext=createContext(false);
 
-export function Popup({ visible=true, close, title, children, top=false, dismissAnywhere=false, actions, keyboard=false }) {
+export function Popup({ visible=true, close, title, children, top=false, dismissAnywhere=false, actions, actionAlignment="center", keyboard=false, onShow }) {
   const {t}=useApp();
   const header=useHeaderClearance();
   const [height,setHeight]=useState(null);
+  const {height:windowHeight}=useWindowDimensions();
+  const available=height??windowHeight;
   // On a short window or with the keyboard open, give the sheet priority.
-  const clearance=height===null?header:Math.min(header,Math.max(0,height-200));
+  const clearance=Math.min(header,Math.max(0,available-200));
   useBackOverlay(visible,close);
   if(!visible)return null;
-  return <SafeModal transparent visible onRequestClose={close} animationType="fade">
+  return <SafeModal transparent visible onRequestClose={close} onShow={onShow} animationType="fade">
     <KeyboardAvoidingView enabled behavior={Platform.OS==="ios"?"padding":"height"} testID="popup-available-window" onLayout={e=>setHeight(e.nativeEvent.layout.height)} style={{flex:1,minHeight:0}}>
       <View pointerEvents="none" testID="popup-header-clearance" style={{height:clearance,flexShrink:0}}/>
       <View style={{flex:1,minHeight:0,backgroundColor:"#0005",paddingHorizontal:14,paddingTop:8,paddingBottom:14,justifyContent:top?"flex-start":"center"}}>
       <Pressable accessibilityLabel="Dismiss popup" onPress={close} style={{position:"absolute",top:0,bottom:0,left:0,right:0}}/>
-      <View testID="popup-panel" style={{flexShrink:1,minHeight:0,backgroundColor:t.card,borderRadius:13,borderWidth:1,borderColor:t.line,elevation:6,overflow:"hidden"}}>
-        {!!title&&(dismissAnywhere?<Pressable onPress={close} style={{flexShrink:0,paddingHorizontal:12,paddingTop:10,paddingBottom:5}}><Label big style={{textAlign:"left",alignSelf:"stretch"}}>{title}</Label></Pressable>:<View style={{flexShrink:0,paddingHorizontal:12,paddingTop:10,paddingBottom:5}}><Label big style={{textAlign:"left",alignSelf:"stretch"}}>{title}</Label></View>)}
+      <View testID="popup-panel" style={{flexShrink:1,minHeight:0,maxHeight:"100%",backgroundColor:t.card,borderRadius:13,borderWidth:1,borderColor:t.line,elevation:6,overflow:"hidden"}}>
+        <View testID="popup-fixed-header" style={{flexShrink:0,flexDirection:"row",alignItems:"center",paddingLeft:12,paddingRight:6,paddingTop:4,paddingBottom:3}}>
+          <View style={{flex:1,minWidth:0}}>{!!title&&<Label big style={{textAlign:"left",alignSelf:"stretch"}}>{title}</Label>}</View>
+          <Pressable testID="popup-close" accessibilityRole="button" accessibilityLabel="Close popup" onPress={close}
+            style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}>
+            <Label bold style={{fontSize:24}}>×</Label>
+          </Pressable>
+        </View>
         <KeyboardAwareScroll testID="popup-scroll" style={{flexGrow:0,flexShrink:1,minHeight:0}} keyboardShouldPersistTaps="handled" nestedScrollEnabled contentContainerStyle={{padding:12,gap:7}}>
           <PopupContext.Provider value={true}>{dismissAnywhere?<Pressable onPress={close} accessibilityLabel="Dismiss subscription details" style={{gap:5}}>{children}</Pressable>:children}</PopupContext.Provider>
         </KeyboardAwareScroll>
-        {!!actions&&<ActionBar>{actions}</ActionBar>}
+        {!!actions&&<ActionBar justifyContent={actionAlignment}>{actions}</ActionBar>}
       </View>
       </View>
     </KeyboardAvoidingView>
@@ -45,3 +53,4 @@ export function PopupChoice({ label, options, value, choose, close }) {
   </View>;
   return <Popup title={label} close={close} top>{rows}</Popup>;
 }
+

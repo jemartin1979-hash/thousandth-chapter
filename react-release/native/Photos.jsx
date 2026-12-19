@@ -116,7 +116,7 @@ export function PhotoButtons({ signature = false, book, patch, show, compact=fal
   );
 }
 
-import {recoverArt,applyArt} from "./catalogArt";
+import {recoverArt,applyArt,findOnlineArt,hasCoverSearchIdentity} from "./catalogArt";
 import {cleanISBN,validISBN} from "../port/core";
 import {imageChoices,catalogImageChoices,catalogCoverFromProvider} from "./catalog";
 
@@ -146,7 +146,7 @@ export function CoverLookup({book,set,seed,automatic,attempted,correction,compac
     if(seed && seed.cover===book.cover && seed.isbn===book.isbn)
       catalogImageChoices.set(original,imageChoices(seed));
     report("Checking covers…");
-    const result=await recoverArt(original,controller.signal).catch(()=>null);
+    const result=await (auto?recoverArt:findOnlineArt)(original,controller.signal).catch(()=>null);
     if(controller.signal.aborted)return;
     request.current=null;
     if(!result){report("No usable cover found.");return;}
@@ -166,8 +166,8 @@ export function CoverLookup({book,set,seed,automatic,attempted,correction,compac
       find(true);
     }
     return ()=>request.current?.abort();
-  },[book.isbn,book.cover,book.noISBN]);
-  if(!valid&&!known&&!corrected)return null;
+  },[book.isbn,book.cover,book.noISBN,book.asin,book.title,book.author,book.format]);
+  if(!hasCoverSearchIdentity(book)&&!known&&!corrected)return null;
   return (
     <View style={{gap:4}}>
       {corrected && <Button compact={compact} tone="soft" onPress={()=>{
@@ -189,3 +189,4 @@ export function CoverLookup({book,set,seed,automatic,attempted,correction,compac
     </View>
   );
 }
+

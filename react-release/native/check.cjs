@@ -1935,6 +1935,12 @@ async function test() {
       assert.equal(bands().length,3);
       assert(bands().every(v=>v.props.style.height===22));
       assert.equal(bands().filter(v=>v.findAllByType("View").some(x=>x.props.accessibilityRole==="progressbar")).length,2);
+      const sliderLayout=()=>ui.root.findByProps({testID:"home-slider-layout"});
+      assert(ui.root.findByProps({testID:"home-slider-fixed-heading"}));
+      await act(async()=>sliderLayout().props.onLayout({nativeEvent:{layout:{width:400}}}));
+      assert(ui.root.findByProps({testID:"home-slider-fixed-heading"}));
+      assert.equal(ui.root.findAllByProps({testID:"home-slider-heading-mask"}).length,0);
+      await act(async()=>sliderLayout().props.onLayout({nativeEvent:{layout:{width:200}}}));
       const mask=()=>ui.root.findByProps({testID:"home-slider-heading-mask"});
       assert.equal(mask().props.pointerEvents,"none");
       assert.equal(mask().props.style.position,"absolute");
@@ -2695,6 +2701,27 @@ async function test() {
     mocks["expo-image-manipulator"]={SaveFormat:{JPEG:"jpeg"},manipulateAsync:async()=>({
       uri:"resized",base64:jpg.toString("base64")
     })};
+    const art=load("catalogArt.js");
+    const ebook={id:"e",title:"Too Wrong",author:"I A Dice",format:"Kindle eBook",noISBN:true,isbn:"",asin:"B0BLG2Q3S4",cover:""};
+    const controller=new AbortController();
+    const queried=[];
+    const coverChoice={url:"https://covers.openlibrary.org/b/id/123-M.jpg",size:100000};
+    const result=await art.findOnlineArt(ebook,controller.signal,{
+      recover:async b=>b.cover?coverChoice:null,
+      lookup:async (_account,query,mode)=>{queried.push([query,mode]);return {rows:[
+        {...ebook,asin:"B000000000",title:"Unrelated",cover:coverChoice.url},
+        {...ebook,cover:coverChoice.url}
+      ]}}
+    });
+    assert.deepEqual(queried,[[ebook.asin,"asin"]]);
+    assert.deepEqual(result,coverChoice);
+    assert(art.hasCoverSearchIdentity(ebook));
+    assert.equal(art.applyArt(ebook,ebook,coverChoice).isbn,"");
+    assert.equal(art.applyArt(ebook,ebook,coverChoice).asin,ebook.asin);
+    const changedTitle={...ebook,title:"Other"};
+    assert.equal(art.applyArt(changedTitle,ebook,coverChoice),changedTitle);
+    controller.abort();
+    assert.equal(await art.findOnlineArt(ebook,controller.signal,{recover:async()=>null,lookup:async()=>{throw Error("cancelled should never call provider")}}),null);
     const {CoverFixture}=load("coverFixture.jsx");
     const saved={id:"a",isbn:"0306406152",cover:"data:image/jpeg;base64,custom"};
     let draft=saved;
@@ -3808,6 +3835,12 @@ async function test() {
     assert(ui.root.findByProps({testID:"popup-header-clearance"}));
     await act(async()=>ui.root.findByProps({testID:"popup-option-"+value}).props.onPress());
   };
+  await pickFilter("Format", "audio");
+  pinned("Clear Filters","Show 1 Book");
+  assert(button("Volume 25")); // no applied change while drafting
+  await pressLabel("Close popup");
+  assert(button("Volume 25")&&!button("Volume 51"));
+  await pressLabel("Filters");
   await pickFilter("Format", "audio");
   await tap("Show 1 Book");
   assert(button("Volume 51") && !button("Volume 25"));
@@ -5847,3 +5880,4 @@ async function verifyLocalRecovery() {
     mocks["expo-file-system"] = old;
   }
 }
+

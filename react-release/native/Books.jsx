@@ -139,6 +139,7 @@ export function Library() {
   const [f, change] = useState(route.filters || {}),
     [page, jump] = useState(route.page || 1),
     [filters, expand] = useState(false),
+    [draftFilters, setDraftFilters] = useState({}),
     [scan, scanner] = useState(false), [choice,choose]=useState("");
   const [typing, suggest] = useState(false);
   const blurTimer = React.useRef();
@@ -259,10 +260,10 @@ export function Library() {
         }}
       />
     );
-  const values = (k) =>
+  const values = (k, rows=visible) =>
     [
       ...new Set(
-        visible
+        rows
           .flatMap((b) => (k === "genre" ? R.genreLabels(b) : [b[k]]))
           .filter(Boolean),
       ),
@@ -380,6 +381,18 @@ export function Library() {
   const sourceOptions=optionsFor("source",sources,"My Library");
   const selected=(opts,id)=>opts.find(x=>x.id===id)?.name||opts[0].name;
   const active=visibleFields.filter(([k])=>!["sort","mode"].includes(k)&&!!f[k]);
+  const draft = draftFilters;
+  const draftShared = !limited && !!draft.source;
+  const draftKnown = !draftShared || (connected && !inventory.message);
+  const draftVisible = !draftShared ? books : !draftKnown ? [] :
+    draft.source==="all"?combined:draft.source==="shared"?inventory.rows:inventory.rows.filter(b=>b.sourceId===draft.source);
+  const draftAllowed=allowedFilters(limited,draft.source,inventory.sources);
+  const draftFields=fields.filter(([k])=>!draftShared||!["status","collection","valuation","shelf","rating"].includes(k));
+  const draftOptions=(k,v)=>k==="mode"?draftAllowed.modes:k==="sort"?draftAllowed.sorts.slice(1):k==="year"?
+    [...new Set(draftVisible.map(b=>String(b.published||"").match(/\d{4}/)?.[0]).filter(Boolean))].sort().reverse():v||values(k,draftVisible);
+  const draftTotal=filters&&draftKnown?library({...data,books:draft.origin&&draft.origin===f.origin?visible:draftVisible},
+    draft.search,draft,draft.sort,limited,books).length:null;
+  const draftShow=draftTotal===null?"Show Books":draftTotal===1?"Show 1 Book":"Show "+draftTotal+" Books";
   const glyph={search:"M21 21l-5-5m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0",scan:"M3 8V3h5m8 0h5v5m0 8v5h-5M8 21H3v-5M7 7v10m3-10v10m4-10v10m3-10v10",filter:"M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4",close:"M6 6l12 12M18 6 6 18"};
   const icon=(name)=><Svg width={20} height={20} viewBox="0 0 24 24"><Path d={glyph[name]} fill="none" stroke={t.ink} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"/></Svg>;
   const quick=(label,name)=> <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={()=>{closeSuggestions();choose(name)}} hitSlop={5} style={({pressed})=>({...pillStyle(t,{pressed}),flex:1,minWidth:0})}><Text style={pillText(t)}>{name==="source"?sourceName:name==="mode"?selected(modeOptions,f.mode):selected(sortOptions,f.sort)} ▾</Text></Pressable>;
@@ -408,7 +421,7 @@ export function Library() {
           {!limited&&<SearchISBNStatus status={isbnSearchStatus(f.search)} theme={t}/>}
           {!limited&&<Pressable accessibilityRole="button" accessibilityLabel="Scan" onPress={()=>{closeSuggestions();scanner(true)}} hitSlop={5}>{icon("scan")}</Pressable>}
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={limited?"Browse":"Filters"} onPress={()=>{closeSuggestions();expand(true)}} style={{width:42,height:40,borderRadius:10,backgroundColor:active.length?t.line:t.card,borderWidth:1,borderColor:t.border,alignItems:"center",justifyContent:"center"}}>{icon("filter")}</Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={limited?"Browse":"Filters"} onPress={()=>{closeSuggestions();setDraftFilters({...f});expand(true)}} style={{width:42,height:40,borderRadius:10,backgroundColor:active.length?t.line:t.card,borderWidth:1,borderColor:t.border,alignItems:"center",justifyContent:"center"}}>{icon("filter")}</Pressable>
       </View>
       {!startupPending && typing && f.search?.trim().length >= 2 && (
         <LibrarySuggest
@@ -430,10 +443,10 @@ export function Library() {
       {Object.values(f).some(Boolean)&&<View style={{...row,justifyContent:"flex-end",gap:8}}>{connected&&<Pressable onPress={inventory.refresh}><Label style={{fontSize:12}}>Refresh</Label></Pressable>}<Pressable onPress={()=>update(null)}><Label style={{fontSize:12}}>Clear Filters</Label></Pressable></View>}
       {connected&&!!inventory.message&&<Label>{inventory.message}</Label>}
       {!!choice&&<PopupChoice label={choice==="source"?"Library Source":choice==="mode"?"Collection":"Sort"} options={choice==="source"?sourceOptions:choice==="mode"?modeOptions:sortOptions} value={choice==="source"?f.source:choice==="mode"?f.mode==="all"?"":f.mode:f.sort==="title"?"":f.sort} choose={v=>choice==="source"?switchSource(v):update({[choice]:v})} close={()=>choose("")}/>}
-      {filters&&<Popup title={limited?"Browse Library":"Advanced Search"} close={()=>expand(false)} top>
-        {!limited&&!startupPending&&<Select title="Library Source" value={f.source} all="My Library" options={sources} set={switchSource}/>}
-        {visibleFields.map(([k,l,v,all])=><Select key={k} title={l} all={all} value={k==="mode"&&f[k]==="all"||k==="sort"&&f[k]==="title"?"":f[k]} options={v||values(k)} set={x=>update({[k]:x})}/>)}
-        <View style={{...row,justifyContent:"space-between"}}><Button small tone="soft" onPress={()=>update(null)}>Clear Filters</Button><Button tone="save" onPress={()=>expand(false)}>{p.total===1?"Show 1 Book":"Show "+p.total+" Books"}</Button></View>
+      {filters&&<Popup title={limited?"Browse Library":"Advanced Search"} close={()=>expand(false)} top actionAlignment="space-between"
+        actions={<><Button small tone="soft" onPress={()=>setDraftFilters({})}>Clear Filters</Button><Button tone="save" onPress={()=>{expand(false);if(JSON.stringify(draft)!==JSON.stringify(f))update(draft,true)}}>{draftShow}</Button></>}>
+        {!limited&&!startupPending&&<Select title="Library Source" value={draft.source} all="My Library" options={sources} set={source=>setDraftFilters(source?{source}:{})}/>}
+        {draftFields.map(([k,l,v,all])=><Select key={k} title={l} all={all} value={k==="mode"&&draft[k]==="all"||k==="sort"&&draft[k]==="title"?"":draft[k]} options={draftOptions(k,v)} set={x=>setDraftFilters(old=>({...old,[k]:x}))}/>)}
       </Popup>}
       <FlatList
         {...pageScroll.props}
@@ -550,6 +563,22 @@ function EditorToggle({title,on,set}) {
     <Label style={{flex:1,fontSize:13}}>{title}</Label>
     <Rocker label={title} on={!!on} set={set}/>
   </View>;
+}
+function ReadingHistorySession({book:b,session:r,limited,current}){
+ const {t}=useApp(),[expanded,setExpanded]=useState(false);
+ const daily=limited?[]:Object.entries(r.daily||{}).sort(([a],[z])=>a.localeCompare(z));
+ const progress=current&&!limited?(media(b)==="audio"?listeningText(b.durationMinutes,b.listeningMinutes,b.listeningPercent):
+  b.currentPage!==undefined&&b.currentPage!==null&&b.currentPage!==""?"Page "+b.currentPage+(Number(b.pages)>0?" of "+b.pages:""):""):"";
+ return <View style={{borderTopWidth:1,borderTopColor:t.line,paddingTop:4,gap:3}}>
+  <Label bold style={{fontSize:13}}>{r.started||"Unknown start"} – {r.abandoned?"Did Not Finish":r.finished||(current?"Reading":"In Progress")}</Label>
+  {!!progress&&<Label style={{fontSize:13}}>{progress}</Label>}
+  {!limited&&!!r.note&&<Label style={{fontSize:13}}>{r.note}</Label>}
+  {!limited&&!!daily.length&&<Pressable accessibilityRole="button" accessibilityState={{expanded}} onPress={()=>setExpanded(v=>!v)} style={{paddingVertical:8}}>
+   <Label bold style={{fontSize:13}}>{expanded?"Hide Daily Reading Entries":"View Daily Reading Entries"} ({daily.length}) {expanded?"▴":"▾"}</Label>
+  </Pressable>}
+  {expanded&&daily.map(([k,v])=><Label key={k} style={{fontSize:13}}>{k} · {v?.state||"Read"} {v?.audio||v?.minutes!=null?
+   listeningText(b.durationMinutes,v.minutes,v.progress):v?.progress!=null&&v.progress!==""?v.progress+" pages":""}</Label>)}
+ </View>;
 }
 export function Details() {
   const { route, open, data, limited, readOnly, t,startupPending } = useApp(),
@@ -709,32 +738,8 @@ export function Details() {
       {route.shared?(b.sharedLastRead?<Label>Last read · {b.sharedLastRead}</Label>:null):<Card compact gap={5} title={limited ? "Reading Dates" : "Reading History"}>
         {!b.readings?.length && <Label style={{fontSize:13}}>No reading dates recorded.</Label>}
         {(limited ? (b.readings || []).slice(-1) : b.readings || []).map(
-          (r, i) => (
-            <View key={i} style={{borderTopWidth:1,borderTopColor:t.line,paddingTop:4,gap:2}}>
-              <Label bold style={{fontSize:13}}>
-                {r.started || "Unknown start"} –{" "}
-                {r.finished || (r.abandoned ? "Did Not Finish" : "Reading")}
-              </Label>
-              {!limited && !!r.note && <Label style={{fontSize:13}}>{r.note}</Label>}
-              {!limited &&
-                Object.entries(r.daily || {})
-                  .sort()
-                  .map(([k, v]) => (
-                    <Label key={k} style={{fontSize:13}}>
-                      {k} · {v?.state || "Read"}{" "}
-                      {v?.audio || v?.minutes != null
-                        ? listeningText(
-                            b.durationMinutes,
-                            v.minutes,
-                            v.progress,
-                          )
-                        : v?.progress != null && v.progress !== ""
-                          ? v.progress + " pages"
-                          : ""}
-                    </Label>
-                  ))}
-            </View>
-          ),
+          (r,i)=><ReadingHistorySession key={i+":"+(r.started||"")} book={b} session={r} limited={limited}
+            current={i===(b.readings||[]).length-1 && b.status==="Reading" && !r.finished && !r.abandoned}/>,
         )}
       </Card>}
     </Body>
@@ -1280,3 +1285,4 @@ export function Editor({checklistEntry}={}) {
     </Body>
   );
 }
+

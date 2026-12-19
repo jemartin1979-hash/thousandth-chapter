@@ -160,12 +160,11 @@ function Progress({
     setEditor({key,previous,value:initial,initial});
   }
   const form=editing && (
-    <GoalDialog inputRef={goalInput} onClose={()=>editor.value===editor.initial?setEditor(null):Alert.alert("Discard unsaved goal?",undefined,[{text:"Cancel"},{text:"Discard",onPress:()=>setEditor(null)}])}>
+    <GoalDialog inputRef={goalInput} actions={<GoalActions inline editor={editor} setEditor={setEditor} annualGoal={target} fixed={fixed}/>} onClose={()=>editor.value===editor.initial?setEditor(null):Alert.alert("Discard unsaved goal?",undefined,[{text:"Cancel"},{text:"Discard",onPress:()=>setEditor(null)}])}>
     <View style={{gap:5,padding:edit?0:6}}>
       <Field title={title} inputRef={goalInput} keyboardType="number-pad" selectTextOnFocus value={value}
         set={text=>setEditor({...editor,value:text})}/>
       {invalidGoal(value,physical) && <Label>Enter a whole number from 1 to {physical?"100,000":"10,000"}.</Label>}
-      {<GoalActions inline editor={editor} setEditor={setEditor} annualGoal={target} fixed={fixed}/>}
     </View></GoalDialog>
   );
   if(!edit) return (
@@ -352,6 +351,7 @@ export function Home() {
           return list.length ? (
             <HomeShelfCard
               key={"row:" + source + ":" + kind}
+              count={list.length}
               title={
                 (other ? shelf.connection.libraryName + " · " : "") +
                 R.homeRowLabels[kind]
@@ -582,3 +582,4 @@ export function Genres() {
     </Body>
   );
 }
+

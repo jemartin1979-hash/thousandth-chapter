@@ -3,6 +3,7 @@ import React from "react";
 import { View, Text, Pressable } from "react-native";
 import { SymbolIcon } from "./Symbols";
 import { useApp, Label, row, fill } from "./ui";
+import {SHELF_PITCH} from "./shelfClock";
 import { homeTileLabels } from "./rules";
 
 import { goalMetrics } from "../port/metrics";
@@ -25,17 +26,22 @@ export function HomeCard({ title, children, onLongPress }) {
 // A shelf's stationary heading occupies the same band as its moving progress
 // indicators. The opaque, non-interactive mask covers only the heading width;
 // covers stay below it and the existing scrolling strip controls every item.
-export function HomeShelfCard({title,children}) {
+export function HomeShelfCard({title,children,count}) {
   const {t}=useApp();
   const [band,setBand]=React.useState(22);
+  const [viewport,setViewport]=React.useState(0);
+  const overflow=viewport>0&&count*SHELF_PITCH>viewport;
   return <View style={{paddingHorizontal:7,paddingVertical:4,borderRadius:10,backgroundColor:t.card}}>
-    <View style={{position:"relative"}}>
-      {children(band)}
-      <View testID="home-slider-heading-mask" pointerEvents="none"
+    <View testID="home-slider-layout" onLayout={e=>setViewport(e.nativeEvent.layout.width)} style={{position:"relative"}}>
+      {!overflow&&<View testID="home-slider-fixed-heading" style={{minHeight:22,paddingBottom:2}}>
+        <Label bold style={{fontSize:17,lineHeight:20,includeFontPadding:false}}>{title}</Label>
+      </View>}
+      {children(overflow?band:22)}
+      {overflow&&<View testID="home-slider-heading-mask" pointerEvents="none"
         onLayout={e=>{const h=e.nativeEvent.layout.height;if(Number.isFinite(h)&&h>0)setBand(Math.max(22,Math.ceil(h)));}}
         style={{position:"absolute",top:0,left:0,maxWidth:"100%",zIndex:2,paddingRight:8,paddingBottom:2,minHeight:22,justifyContent:"center",backgroundColor:t.card}}>
         <Label bold style={{fontSize:17,lineHeight:20,includeFontPadding:false}}>{title}</Label>
-      </View>
+      </View>}
     </View>
   </View>;
 }
@@ -81,3 +87,4 @@ export function HomeGoal({pencil, children, editing, year, stepYear, physical, n
     </View>
   );
 }
+

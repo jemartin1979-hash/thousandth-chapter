@@ -204,7 +204,7 @@ export function Card({ title, children, gap=9, compact=false, paddingVertical })
     </View>
   );
 }
-export function ActionBar({ children }) {
+export function ActionBar({ children, justifyContent="center" }) {
   const { t } = useApp();
   return (
     <View
@@ -213,7 +213,7 @@ export function ActionBar({ children }) {
         ...wrap,
         alignItems: "stretch",
         flexShrink: 0,
-        justifyContent: "center",
+        justifyContent,
         padding: 8,
         backgroundColor: t.card,
         borderTopWidth: 1,
@@ -507,3 +507,4 @@ export function Band({children,soft=false}){
  return <View style={{backgroundColor:soft?t.secondary:t.action,borderRadius:6,paddingVertical:soft?4:6}}>
  <Label bold color={soft?t.secondaryInk:t.actionInk} style={{fontSize:soft?15:17,textAlign:"center"}}>{children}</Label></View>
 }
+

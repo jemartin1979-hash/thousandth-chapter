@@ -6,7 +6,10 @@ import {rectifyCover} from "../port/camera/geometry";
 import {toByteArray,fromByteArray} from "base64-js";
 import {validISBN,cleanISBN,normISBN} from "../port/core";
 import {withCover} from "../port/camera/draft";
-import {bounded} from "./search";
+import {bounded,lookupPage} from "./search";
+import {validASIN} from "../port/asin";
+import {media} from "../port/core";
+import {cleanSearchText} from "./catalog";
 import {catalogPerspectiveQuad,imageChoices,catalogCoverFromProvider,largerCatalogCover,
   catalogCoverFrame,googleCoverPlaceholder,publisherCoverPlaceholder} from "./catalog";
 
@@ -105,7 +108,7 @@ export async function recoverArt(book,signal,probe=inspect){
     if(best?.size>=240000 || signal.aborted)break;
   }
   const isbn=cleanISBN(book.isbn||"");
-  if(validISBN(isbn) && !signal.aborted && (!best || best.size<240000)){
+  if(!book.noISBN && validISBN(isbn) && !signal.aborted && (!best || best.size<240000)){
     const id=normISBN(isbn);
     await check("https://covers.openlibrary.org/b/isbn/"+id+"-L.jpg?default=false");
     if(!best)await check(publisher+id);
@@ -113,10 +116,53 @@ export async function recoverArt(book,signal,probe=inspect){
   return signal.aborted?null:best;
 }
 
+// An explicit lookup can use an ASIN or exact title/author even when the
+// edition has no ISBN. Do not send the user's private library to Firebase;
+// only use already-supported public catalog lookup routes.
+export function hasCoverSearchIdentity(book) {
+ return (!book.noISBN&&validISBN(cleanISBN(book.isbn||"")))||
+   validASIN(book.asin)||!!(cleanSearchText(book.title)&&cleanSearchText(book.author));
+}
+export async function findOnlineArt(book,signal,{recover=recoverArt,lookup=lookupPage}={}){
+ const direct=await recover(book,signal);
+ if(direct||signal.aborted)return direct;
+ const title=cleanSearchText(book.title),author=cleanSearchText(book.author);
+ const asin=String(book.asin||"").trim().toUpperCase();
+ const sameWork=b=>title&&author&&cleanSearchText(b.title)===title&&cleanSearchText(b.author)===author;
+ const valid=!book.noISBN&&validISBN(cleanISBN(book.isbn||""));
+ const matches=[];
+ async function search(q,mode,writer,accept){
+  if(signal.aborted)return;
+  try{
+   const page=await lookup(null,q,mode,writer,{signal,timeout:5000});
+   for(const b of page.rows||[])if(accept(b))matches.push(b);
+  }catch{}
+ }
+ if(valid)await search(normISBN(book.isbn),"isbn","",b=>validISBN(cleanISBN(b.isbn||""))&&normISBN(b.isbn)===normISBN(book.isbn));
+ if(!matches.length&&validASIN(asin)&&!signal.aborted)await search(asin,"asin","",b=>String(b.asin||"").trim().toUpperCase()===asin&&(!title||!author||sameWork(b)));
+ if(!matches.length&&title&&author&&!signal.aborted)await search(book.title,"title-author",book.author,sameWork);
+ // Prefer same format where known; never substitute a different book's metadata.
+ const formatScore=b=>b.format&&media(b)===media(book)?0:b.format?2:1;
+ matches.sort((a,b)=>formatScore(a)-formatScore(b));
+ let best=null;
+ const used=new Set();
+ for(const b of matches){
+  if(signal.aborted||used.size>=3)break;
+  const cover=acceptable(b.cover);
+  if(!cover||used.has(cover))continue;
+  used.add(cover);
+  const result=await recover(b,signal);
+  if(result){best=result;break;}
+ }
+ return signal.aborted?null:best;
+}
+
 export function applyArt(current,original,choice){
   if(!choice || current.isbn!==original.isbn || current.cover!==original.cover ||
-    current.noISBN!==original.noISBN || current.id!==original.id)return current;
+    current.noISBN!==original.noISBN || current.id!==original.id || current.asin!==original.asin ||
+    current.title!==original.title || current.author!==original.author || current.format!==original.format)return current;
   const next=withCover(current,choice.url);
   if(choice.frame)next.catalogCoverFrame=choice.frame;
   return next;
 }
+

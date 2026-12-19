@@ -153,15 +153,12 @@ export function Alerts({ children }) {
         ))}
         <Label style={{fontSize:11}}>{!enabled?"Notifications disabled. ":""}Test history is stored on this device.</Label>
       </Card>
-      {!!dialog&&<Popup close={close} title={dialog==="toggle"?(enabled?"Disable":"Enable")+" notifications":dialog==="test"?"Test notification":dialog==="reset"?"Restore defaults":"Notification History"}>
+      {!!dialog&&<Popup close={close} title={dialog==="toggle"?(enabled?"Disable":"Enable")+" notifications":dialog==="test"?"Test notification":dialog==="reset"?"Restore defaults":"Notification History"}
+        actions={dialog==="history"?<Button tone="soft" onPress={close}>Close</Button>:dialog==="test"?<><Button tone="soft" onPress={close}>Cancel</Button><Button tone="save" disabled={busy} onPress={async()=>{if(await save(d=>recordNotice(d,account.uid,{kind:"test",recipientUid:account.uid})))ask("history")}}>Run Local Test</Button></>:<><Button tone="soft" onPress={close}>Cancel</Button><Button tone="save" onPress={()=>{if(dialog==="toggle")set(old=>stageMaster(base,old,!enabled));else set(defaultChanges(base));close()}}>{dialog==="reset"?"Restore":enabled?"Disable":"Enable"}</Button></>}>
         {dialog==="history"?<Inbox popup close={close}/>:dialog==="test"?<>
           <Label>Preview a notification on this device. No push or email is sent.</Label>
           <Choices options={["Push","Email"]} value={channel} set={chooseChannel}/>
-          <Button tone="save" disabled={busy} onPress={async()=>{if(await save(d=>recordNotice(d,account.uid,{kind:"test",recipientUid:account.uid})))ask("history")}}>Run Local Test</Button>
-        </>:<>
-          <Label>{dialog==="toggle"?"Your individual preferences will be preserved.":"Only app updates are enabled by default."} Choose Apply to save.</Label>
-          <View style={wrap}><Button tone="soft" onPress={close}>Cancel</Button><Button tone="save" onPress={()=>{if(dialog==="toggle")set(old=>stageMaster(base,old,!enabled));else set(defaultChanges(base));close()}}>{dialog==="reset"?"Restore":enabled?"Disable":"Enable"}</Button></View>
-        </>}
+        </>:<Label>{dialog==="toggle"?"Your individual preferences will be preserved.":"Only app updates are enabled by default."} Choose Apply to save.</Label>}
       </Popup>}
     </Body>
   );
@@ -234,3 +231,4 @@ export function Feedback() {
     </Card>
   </Body>;
 }
+

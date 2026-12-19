@@ -84,7 +84,7 @@ def main():
         return subprocess.check_output(["git", *cmd], cwd=cwd)
     commit=git("rev-parse","HEAD",cwd=candidate).decode().strip()
     ensure(commit==os.environ.get("GITHUB_SHA"), "Candidate changed")
-    ensure(git("rev-parse","HEAD^",cwd=candidate).decode().strip()=="17d54bb9b46465fae5ca0307cc50336804ca2370", "Candidate parent changed")
+    ensure(git("rev-parse","HEAD^",cwd=candidate).decode().strip()=="56b621fe51a573497c41cba6fc2bd5cfae097801", "Candidate parent changed")
     ensure(not git("diff","--name-only","e277160cadafbf1637e8e525f0e3ed48e9a92dab",commit,"--","functions").strip(),"Reviewed callable changed after audit")
     changed=git("diff","--name-only",BASELINE,commit,"--","functions").decode().splitlines()
     ensure(changed==["functions/index.js"], "Unexpected changed callable sources")

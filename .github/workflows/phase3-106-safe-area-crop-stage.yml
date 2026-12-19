@@ -49,9 +49,9 @@ jobs:
             if(ui.head_sha!=='f7287c296ab5e6dcb311cbc6a67d80fcce3c4486'||ui.conclusion!=='success')throw Error('Exact UI regression review failed.');
             const changes=(await github.rest.repos.compareCommits({owner,repo,base:'f7287c296ab5e6dcb311cbc6a67d80fcce3c4486',head:context.sha})).data;
             const allowed=['react-release/app.json','.github/workflows/phase3-106-safe-area-crop-stage.yml'];
-            if(changes.ahead_by!==1||changes.behind_by!==0||changes.files.length!==2||changes.files.some(f=>!allowed.includes(f.filename)))throw Error('Unreviewed source changes.');
+            if(changes.ahead_by!==2||changes.behind_by!==0||changes.files.length!==2||changes.files.some(f=>!allowed.includes(f.filename)))throw Error('Unreviewed source changes.');
             const prior=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:50432561226})).data;
-            if(prior.head_sha!=='2b43b386fe2405728767dbb2d7b5ccc7346e5783f'||prior.conclusion!=='success')throw Error('Prior confirmed Build 105 missing.');
+            if(prior.head_sha!=='2b43b386fe2405728767dbb2d7b5ccc7346e5783'||prior.conclusion!=='success')throw Error('Prior confirmed Build 105 missing.');
             const backend=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:50432525394})).data;
             if(backend.head_sha!=='2ec2737a9f1a7b312a2ed96b77693ce68210f181'||backend.conclusion!=='success')throw Error('Inherited verified backend missing.');
             core.info('Source tests passed. This is verification-only signing with App Check enforcement disabled. Build 106 staging only; no distribution or backend changes in this workflow.');
@@ -80,9 +80,9 @@ jobs:
             if(ui.head_sha!=='f7287c296ab5e6dcb311cbc6a67d80fcce3c4486'||ui.conclusion!=='success')throw Error('Exact UI regression review failed.');
             const changes=(await github.rest.repos.compareCommits({owner,repo,base:'f7287c296ab5e6dcb311cbc6a67d80fcce3c4486',head:context.sha})).data;
             const allowed=['react-release/app.json','.github/workflows/phase3-106-safe-area-crop-stage.yml'];
-            if(changes.ahead_by!==1||changes.behind_by!==0||changes.files.length!==2||changes.files.some(f=>!allowed.includes(f.filename)))throw Error('Unreviewed source changes.');
+            if(changes.ahead_by!==2||changes.behind_by!==0||changes.files.length!==2||changes.files.some(f=>!allowed.includes(f.filename)))throw Error('Unreviewed source changes.');
             const prior=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:50432561226})).data;
-            if(prior.head_sha!=='2b43b386fe2405728767dbb2d7b5ccc7346e5783f'||prior.conclusion!=='success')throw Error('Prior confirmed Build 105 missing.');
+            if(prior.head_sha!=='2b43b386fe2405728767dbb2d7b5ccc7346e5783'||prior.conclusion!=='success')throw Error('Prior confirmed Build 105 missing.');
             const backend=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:50432525394})).data;
             if(backend.head_sha!=='2ec2737a9f1a7b312a2ed96b77693ce68210f181'||backend.conclusion!=='success')throw Error('Inherited verified backend missing.');
             core.info('Source tests passed. This is verification-only signing with App Check enforcement disabled. Build 106 staging only; no distribution or backend changes in this workflow.');
@@ -113,9 +113,9 @@ jobs:
             if(ui.head_sha!=='f7287c296ab5e6dcb311cbc6a67d80fcce3c4486'||ui.conclusion!=='success')throw Error('Exact UI regression review failed.');
             const changes=(await github.rest.repos.compareCommits({owner,repo,base:'f7287c296ab5e6dcb311cbc6a67d80fcce3c4486',head:context.sha})).data;
             const allowed=['react-release/app.json','.github/workflows/phase3-106-safe-area-crop-stage.yml'];
-            if(changes.ahead_by!==1||changes.behind_by!==0||changes.files.length!==2||changes.files.some(f=>!allowed.includes(f.filename)))throw Error('Unreviewed source changes.');
+            if(changes.ahead_by!==2||changes.behind_by!==0||changes.files.length!==2||changes.files.some(f=>!allowed.includes(f.filename)))throw Error('Unreviewed source changes.');
             const prior=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:50432561226})).data;
-            if(prior.head_sha!=='2b43b386fe2405728767dbb2d7b5ccc7346e5783f'||prior.conclusion!=='success')throw Error('Prior confirmed Build 105 missing.');
+            if(prior.head_sha!=='2b43b386fe2405728767dbb2d7b5ccc7346e5783'||prior.conclusion!=='success')throw Error('Prior confirmed Build 105 missing.');
             const backend=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:50432525394})).data;
             if(backend.head_sha!=='2ec2737a9f1a7b312a2ed96b77693ce68210f181'||backend.conclusion!=='success')throw Error('Inherited verified backend missing.');
             core.info('Source tests passed. This is verification-only signing with App Check enforcement disabled. Build 106 staging only; no distribution or backend changes in this workflow.');

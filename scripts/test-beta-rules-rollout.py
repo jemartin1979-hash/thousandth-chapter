@@ -101,6 +101,34 @@ class Rollout(unittest.TestCase):
         changed = self.simulate([current, "unknown"], stop=True)
         self.assertFalse(any("deploy" in cmd for cmd in changed))
 
+    def test_108_upgrade_checks_existing_grants_and_rechecks_live_hash(self):
+        current = Path(rules.PRE_108).read_text()
+        self.assertEqual(rules.classify(current), rules.PRE_108)
+        calls = self.simulate([current, current, target])
+        self.assertEqual([cmd[0] for cmd in calls], ["probe", "node", "npx", "node"])
+        self.assertEqual(calls[1], ["node", "scripts/verify-current-beta-access.cjs"])
+        self.assertEqual(calls[1], calls[-1])
+        rejected = self.simulate([current, current, target], "scripts/verify-current-beta-access.cjs", stop=True)
+        self.assertFalse(any("deploy" in cmd for cmd in rejected))
+        changed = self.simulate([current, "unrecognized concurrent change"], stop=True)
+        self.assertFalse(any("deploy" in cmd for cmd in changed))
+        self.simulate([current, current, current], stop=True)
+        with patch.dict(os.environ, {"GITHUB_REF": "refs/heads/review/backend-108-efficiency"}), \
+             patch.object(rules, "live_rules") as live, patch.object(rules.subprocess, "run") as run:
+            with self.assertRaises(SystemExit):
+                rules.rollout()
+            live.assert_not_called()
+            run.assert_not_called()
+
+    def test_108_source_tampering_is_not_accepted(self):
+        original = Path.read_text
+        for filename in (rules.PRE_108, rules.TARGET):
+            def tampered(path, *args, **kwargs):
+                source = original(path, *args, **kwargs)
+                return source + "\n// unreviewed" if str(path) == filename else source
+            with patch.object(Path, "read_text", tampered), self.assertRaisesRegex(SystemExit, "Unreviewed change"):
+                rules.check_files()
+
     def test_publish_rules_only_and_confirm(self):
         calls = self.simulate([legacy, legacy, target])
         self.assertEqual([cmd[0] for cmd in calls], ["probe","node","node","npx","node"])

@@ -1,0 +1,69 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  match /ttcMatchBucketsV1/{doc=**} { allow read, write: if false; }
+  match /ttcMatchBookStateV1/{doc=**} { allow read, write: if false; }
+  match /ttcMatchLookupLimitsV1/{doc=**} { allow read, write: if false; }
+  match /subscriptionEntitlements/{uid} { allow read, write: if false; }
+  match /ownerPlanHistory/{id} { allow read, write: if false; }
+  match /billingPurchases/{id} { allow read, write: if false; }
+  match /freeScanUsage/{uid} { allow read, write: if false; }
+  function signedIn() { return request.auth != null; }
+  function verified() { return signedIn() && request.auth.token.email_verified == true && request.auth.token.email is string; }
+  function own(uid) { return signedIn() && request.auth.uid == uid; }
+  function maintenanceAllows() {
+   let status = /databases/$(database)/documents/appConfig/maintenance;
+   return (verified() && request.auth.uid == '8VwXmPywiwNV4Gnun34s3yBMP6U2') ||
+     !exists(status) || get(status).data.get('enabled', false) == false;
+  }
+  match /appConfig/maintenance { allow get: if true; allow list, write: if false; }
+  function approved() { return maintenanceAllows() && verified() && exists(/databases/$(database)/documents/approvedUsers/$(request.auth.uid)) && get(/databases/$(database)/documents/approvedUsers/$(request.auth.uid)).data.enabled == true; }
+  function mode(name) { return exists(/databases/$(database)/documents/appConfig/registration) && get(/databases/$(database)/documents/appConfig/registration).data.mode == name; }
+  function myEmail(email) { return verified() && request.auth.token.email.lower() == email; }
+  // All beta admissions (including legacy invitation redemption) must use
+  // the verified server transaction that provisions the complimentary plan.
+  match /approvedUsers/{uid} {
+   allow get: if own(uid);
+   allow list, create, update, delete: if false;
+  }
+  match /betaTesterRoster/{email} { allow read, write: if false; }
+  match /appAdmins/{uid} { allow read, write: if false; }
+  match /appConfig/registration { allow get: if true; allow list, write: if false; }
+  match /accessRequests/{uid} {
+   allow get: if own(uid);
+   allow list, update, delete: if false;
+   allow create: if maintenanceAllows() && own(uid) && verified() && mode('approval')
+     && request.resource.data.keys().hasOnly(['email','status','requestedAt'])
+     && myEmail(request.resource.data.email) && request.resource.data.status == 'pending'
+     && request.resource.data.requestedAt == request.time;
+  }
+  match /invitations/{email} {
+   function sender() { return approved() && verified() && resource.data.createdBy == request.auth.uid; }
+   allow get: if maintenanceAllows() && (myEmail(email) || sender());
+   allow list: if sender();
+   allow create: if false;
+   allow update: if maintenanceAllows() && ((myEmail(email) && resource.data.status == 'pending' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status == 'declined')
+     || (sender() && resource.data.status == 'pending' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status == 'revoked'));
+   allow delete: if false;
+  }
+  // Public sharing is retired. Old links and generations are inaccessible.
+  match /sharedLibrariesV2/{document=**} { allow read, write: if false; }
+  function activePaidCloudAccess(uid) {
+   let entitlement = /databases/$(database)/documents/subscriptionEntitlements/$(uid);
+   let grant = get(entitlement).data;
+   return (grant.store in ['app-store','google-play']
+     || (grant.store == 'ttc-beta' && grant.source == 'billing'
+      && (grant.plan == 'lifetime' || grant.get('ownerAssigned', false) == true)))
+    && grant.environment == 'production'
+    && grant.revoked == false
+    && (grant.plan == 'lifetime'
+     || (grant.plan in ['monthly','annual'] && grant.paidThroughMs is int
+      && grant.paidThroughMs > request.time.toMillis()));
+  }
+  match /users/{uid} { allow read, write: if approved() && own(uid) && activePaidCloudAccess(uid); }
+  match /users/{uid}/{collectionId}/{document=**} {
+   allow read: if approved() && own(uid) && activePaidCloudAccess(uid);
+   allow write: if collectionId != 'bookChangesV1' && approved() && own(uid) && activePaidCloudAccess(uid);
+  }
+ }
+}

@@ -9,6 +9,7 @@ assert.match(endpoint, /^(127\.0\.0\.1|localhost):\d+$/);
 const cohort = Array.from({ length: 6 }, (_, i) => 'rollback-test-' + i);
 const legacy = 'firestore.v1.10.1.rules';
 const subscription = 'firestore.subscriptions.rules';
+const pre108 = 'firestore.pre-108.rules';
 const grant = { plan: 'lifetime', store: 'ttc-beta', environment: 'production', source: 'billing', revoked: false, paidThroughMs: null };
 const privateDoc = (db, uid, id = 'original') => doc(db, 'users', uid, 'books', id);
 const settings = (db, uid) => doc(db, 'users', uid, 'preferences', 'profile');
@@ -71,4 +72,8 @@ async function rehearse(file, phase) {
   await rehearse(subscription, 1);
   await rehearse(legacy, 2);
   console.log('PASS: returning to the original rules preserved private books, later changes, settings and Lifetime grants');
+  await rehearse(pre108, 3);
+  await rehearse(subscription, 4);
+  await rehearse(pre108, 5);
+  console.log('PASS: exact pre-108 rules -> candidate -> exact pre-108 rollback preserved existing accounts, books and settings');
 })().catch(error => { console.error(error); process.exitCode = 1; });

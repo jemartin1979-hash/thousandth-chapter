@@ -13,6 +13,7 @@ LEGACY = "firestore.v1.10.1.rules"
 PREVIOUS = "firestore.v1.23.0.rules"
 PRE_MAINTENANCE = "firestore.pre-maintenance.rules"
 PRE_PHASE2 = "firestore.pre-phase2.rules"
+PRE_108 = "firestore.pre-108.rules"
 TARGET = "firestore.subscriptions.rules"
 CONFIG = "firebase.subscriptions.json"
 HASHES = {
@@ -20,7 +21,8 @@ HASHES = {
     PREVIOUS: "24a350050b5b86b89c00e2ef33c14af07c0a1cb0c95396cb5826271e8716a03b",
     PRE_MAINTENANCE: "63bf60e0a38c9d0d58898f5910d2fa339303422c194f2d105e131e873090c080",
     PRE_PHASE2: "5951d3f2fd2ef680a1d69d5db522f5d97d9fc3b7a1c5e8bb0b21fd848797919c",
-    TARGET: "9ab0551d5d04aa1f871ae4f4460f525b5061cf1feb5e61a076de8606b3dbd046",
+    PRE_108: "9ab0551d5d04aa1f871ae4f4460f525b5061cf1feb5e61a076de8606b3dbd046",
+    TARGET: "e93a9e15cc9cb02d21b5d65f620b93313c0b88ba6b764235bc7fba3661cbd03e",
 }
 
 
@@ -106,10 +108,10 @@ def rollout():
         subprocess.run(["node", "scripts/verify-current-beta-access.cjs", "--allow-enabled"], check=True)
         return
     check_callables()
-    # Only the exact reviewed, already-entitlement-gated ruleset qualifies
-    # for the maintenance-only upgrade. Preserve the old migration safeguards.
-    maintenance_upgrade = initial in (PRE_MAINTENANCE, PRE_PHASE2)
-    if maintenance_upgrade:
+    # Only exact reviewed, already-entitlement-gated rulesets qualify
+    # for policy-only upgrades. Preserve the old migration safeguards.
+    entitlement_upgrade = initial in (PRE_MAINTENANCE, PRE_PHASE2, PRE_108)
+    if entitlement_upgrade:
         subprocess.run(["node", "scripts/verify-current-beta-access.cjs"], check=True)
     else:
         subprocess.run(["node", "scripts/verify-beta-grants.cjs"], check=True)
@@ -119,7 +121,7 @@ def rollout():
                         "--project", PROJECT, "--config", CONFIG, "--only", "firestore:rules"], check=True)
     if classify(live_rules()) != TARGET:
         raise SystemExit("Subscription rules were not confirmed active.")
-    subprocess.run(["node", "scripts/verify-current-beta-access.cjs" if maintenance_upgrade else "scripts/verify-beta-grants.cjs"], check=True)
+    subprocess.run(["node", "scripts/verify-current-beta-access.cjs" if entitlement_upgrade else "scripts/verify-beta-grants.cjs"], check=True)
 
 
 if __name__ == "__main__":

@@ -10,9 +10,13 @@ function load(file,mocks){
  return mod.exports;
 }
 const real=load("catalogReviewCovers.js",{});
-const {CatalogReviewCover}=load("CatalogReviewCover.jsx",{"react":React,"react-native":{View:"View",Image:"Image",Pressable:"Pressable",useWindowDimensions:()=>({width:360,height:740})},"./ui":{Label:"Label",Button:"Button",useApp:()=>({t:{line:"#777",paper:"#fff"}})},"./Popup":{Popup:"Popup"},"./catalogReviewCovers":real});
+const {CatalogReviewCover,useReviewCovers}=load("CatalogReviewCover.jsx",{"react":React,"react-native":{View:"View",Image:"Image",Pressable:"Pressable",useWindowDimensions:()=>({width:360,height:740})},"./ui":{Label:"Label",Button:"Button",useApp:()=>({t:{line:"#777",paper:"#fff"}})},"./Popup":{Popup:"Popup"},"./catalogReviewCovers":real});
 (async()=>{
  let tree;
+ function InitiallyLoading(){return React.createElement("Label",null,useReviewCovers(undefined,true)===null?"Waiting for catalog":"Unexpected result")}
+ await act(async()=>{tree=renderer.create(React.createElement(InitiallyLoading))});
+ assert.equal(tree.root.findByType("Label").props.children,"Waiting for catalog");
+ await act(async()=>tree.unmount());tree=null;
  const update=async props=>act(async()=>{const el=React.createElement(CatalogReviewCover,{record,references:{[record.isbn]:ref},...props});if(tree)tree.update(el);else tree=renderer.create(el)});
  await update({});
  assert.equal(tree.root.findByType("Image").props.source.uri,ref.thumbnail);

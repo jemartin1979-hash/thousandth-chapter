@@ -11,7 +11,7 @@ export function useReviewCovers(items,enabled){
   lookupReviewCovers(items.map(x=>x.record)).then(references=>{if(current)setResult({items,references})});
   return()=>{current=false};
  },[items,enabled]);
- return enabled&&result?.items===items?result.references:null;
+ return enabled&&result&&result.items===items?result.references:null;
 }
 export function CatalogReviewCover({record,references,disabled=false}){
  const {t}=useApp(),{width:windowWidth,height:windowHeight}=useWindowDimensions();

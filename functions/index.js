@@ -366,7 +366,7 @@ const scans = require('./free-scan-usage').freeScanUsage({ db, readAccess: readS
 
 const communityCatalog=require('./community-catalog').service({
  ownerUid:require('./beta-owner').OWNER_UID,accountFor:uid=>getAuth().getUser(uid),
- readAccess:scans.access,
+ readAccess:scans.access,documentId:()=>FieldPath.documentId(),
  db,HttpsError,project:()=>process.env.GCLOUD_PROJECT,
  ownerCheck:request=>requireOwner(request,{auth:getAuth(),db,fail:reject})
 });

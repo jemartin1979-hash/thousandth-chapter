@@ -1,5 +1,6 @@
 'use strict';
 const {createHash}=require('node:crypto');
+const coverSubmissions=require('./community-cover-submissions');
 const FIELDS=['isbn','title','author','genre','format','publisher','published','pages','narrator','durationMinutes','series','boxedSet','volume','language','edition'];
 const tidy=(x,max=400)=>typeof x==='string'?x.trim().replace(/[\x00-\x1f\x7f]/g,' ').replace(/\s+/g,' ').slice(0,max):'';
 const searchKey=x=>tidy(x).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -50,7 +51,9 @@ function referenceCover(value,isbn){
 function publicEdition(doc){
  if(doc?.status!=='verified')return null;
  const book=bibliographic(doc.record);if(!book?.title||!book.author)return null;
- const cover=providerCover(doc.record?.cover,doc.sources?.cover);if(cover)book.cover=cover;
+ const submitted=coverSubmissions.approvedArtwork(doc);
+ if(submitted){book.cover=submitted;book.catalogCoverApproved=true}
+ else{const cover=providerCover(doc.record?.cover,doc.sources?.cover);if(cover)book.cover=cover;}
  return book;
 }
 function providerRecord(provider,payload,isbn){
@@ -105,7 +108,7 @@ function proposalKey(record){
  const normalized=Object.entries(record).map(([k,v])=>[k,typeof v==='string'?v.normalize('NFKC').toLowerCase():v]);
  return digest(normalized);
 }
-function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAccess,fetcher=fetch,now=Date.now}){
+function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAccess,fetcher=fetch,now=Date.now,documentId,normalizeCover}){
  const fail=(code,message)=>{throw new HttpsError(code,message)};
  const editions=db.collection('ttcCatalogEditionsV1'),reviews=db.collection('ttcCatalogReviewV1');
  const assertProject=()=>{if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development catalog only.')};
@@ -207,7 +210,9 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
   for(let i=0;i<entries.length;i+=4)await Promise.all(entries.slice(i,i+4).map(consider));
   return {processed:editionsInput.length,matches};
  }
+ const coverService=coverSubmissions.service({db,HttpsError,ownerCheck,ownerUid,approved,readAccess,now,documentId,normalize:normalizeCover,bibliographic,isbn13,compatibleEdition,proposalKey,publicEdition});
  async function proposeOwnBook(request){
+  if(coverSubmissions.memberActions.has(request.data?.action))return coverService.member(request);
   if(request.data?.editions!==undefined)return contribute(request,request.data.editions);
   const uid=await approved(request),id=request.data?.bookId;
   // Backwards compatibility for older clients suggesting one saved copy.
@@ -231,6 +236,7 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
  async function review(request){
   assertProject();
   const action=request.data?.action;
+  if(coverSubmissions.ownerActions.has(action))return coverService.owner(request);
   if(action==='setRole'||action==='getRole')return manageRole(request);
   if(action==='access')return access(request);
   // The private owner console and reviewer privileges are separate.
@@ -245,7 +251,7 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
   }
   if(request.data?.action==='list'){
    const [pending,total]=await Promise.all([reviews.where('status','==','underReview').limit(15).get(),editions.where('status','==','verified').count().get()]);
-   return {coverReviewVersion:1,verified:total.data().count,items:pending.docs.map(d=>({id:d.id,record:bibliographic(d.data().record),count:d.data().confirmations?.length||0,conflicting:d.data().conflicting===true})).filter(x=>x.record?.title&&x.record.author)};
+   return {coverReviewVersion:2,verified:total.data().count,items:pending.docs.map(d=>({id:d.id,record:bibliographic(d.data().record),count:d.data().confirmations?.length||0,conflicting:d.data().conflicting===true})).filter(x=>x.record?.title&&x.record.author)};
   }
   if(request.data?.action==='queueStarter'){
    // Public edition confirmed against the publisher, independent of any personal library.
@@ -287,10 +293,22 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
     const target=editions.doc(record.isbn),moved=record.isbn!==submitted.isbn;
     if(moved&&(await tx.get(target)).data())fail('already-exists','Corrected ISBN already exists.');
     const sources={};
-    if(!moved&&verified?.cover)record.cover=verified.cover;
+    const keepSubmitted=!moved&&verified?.catalogCoverApproved===true&&compatibleEdition(record,verified);
+    if(!moved&&verified?.cover&&(!verified.catalogCoverApproved||keepSubmitted))record.cover=verified.cover;
+    let removedRef,removedDoc;
+    if(!moved&&verified?.catalogCoverApproved&&!keepSubmitted){
+     removedRef=db.collection('ttcCatalogCoverReviewV1').doc(prior.approvedCover.submissionId);
+     removedDoc=(await tx.get(removedRef)).data();
+    }
     for(const k of Object.keys(record))sources[k]=!moved&&verified?.[k]===record[k]&&prior?.sources?.[k]||'owner';
-    tx.set(target,{status:'verified',record,sources,titleKey:searchKey(record.title),authorKey:searchKey(record.author),updatedAt:now()});
-    tx.update(ref,{status:'verified',decision:'ownerCorrection',reviewedAt:now(),confirmations:[],approvedRecord:record,previousEdition:verified||null});
+    tx.set(target,{status:'verified',record,sources,...(keepSubmitted?{approvedCover:prior.approvedCover}:{}),titleKey:searchKey(record.title),authorKey:searchKey(record.author),updatedAt:now()});
+    if(removedDoc?.status==='approved')tx.set(removedRef,{...removedDoc,status:'removed',updatedAt:now()});
+    // Audit records contain metadata, never a duplicate of a submitted image
+    // that could outlive revocation. Approved art remains only on the edition.
+    const previousAudit=verified?{...verified}:null,approvedAudit={...record};
+    if(previousAudit?.catalogCoverApproved){delete previousAudit.cover;delete previousAudit.catalogCoverApproved;}
+    if(keepSubmitted)delete approvedAudit.cover;
+    tx.update(ref,{status:'verified',decision:'ownerCorrection',reviewedAt:now(),confirmations:[],approvedRecord:approvedAudit,previousEdition:previousAudit});
     return {status:'verified',isbn:record.isbn};
    });
   }
@@ -344,6 +362,8 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
    }
    if(prior&&(!compatibleEdition(publicEdition(prior),incoming)||merged.conflicts.some(c=>c.source==='community'))){tx.set(ref,{status:'conflictReview',confirmations:[],conflicts:merged.conflicts.slice(0,20)},{merge:true});return {status:'conflictReview'}}
    const record=merged.record;
+   const keepSubmitted=record.catalogCoverApproved===true&&coverSubmissions.approvedArtwork(prior)===record.cover;
+   delete record.catalogCoverApproved;
    if(approvedCover){
     // No silent replacement, including previously verified Google covers.
     if(record.cover&&referenceCover(record.cover,isbn)!==selectedReference)
@@ -353,7 +373,7 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
    }
    if(/audio/i.test(record.format||'')){delete record.pages;delete merged.sources.pages}
    else for(const k of ['durationMinutes','narrator']){delete record[k];delete merged.sources[k]}
-   tx.set(editions.doc(isbn),{status:'verified',record,sources:merged.sources,titleKey:searchKey(record.title),authorKey:searchKey(record.author),updatedAt:now()});
+   tx.set(editions.doc(isbn),{status:'verified',record,sources:merged.sources,...(keepSubmitted?{approvedCover:prior.approvedCover}:{}),titleKey:searchKey(record.title),authorKey:searchKey(record.author),updatedAt:now()});
    tx.set(ref,{status:'verified',decision:'manual',coverDecision:approvedCover?'approvedPublicReference':'detailsOnly',reviewedAt:now(),confirmations:[],conflicts:merged.conflicts.slice(0,20)},{merge:true});
    return {status:'verified',coverApproved:!!approvedCover};
   });

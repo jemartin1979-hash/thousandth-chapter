@@ -13,6 +13,7 @@ import { Rocker } from "./Preferences";
 import { MembershipBadge } from "./MembershipBadge";
 import { Popup } from "./Popup";
 import {AdminMemberDetails,memberEmailTemplates} from "./AdminMemberDetails";
+import {CatalogReviewCover,useReviewCovers} from "./CatalogReviewCover";
 const sections = {
   "App Access": "members",
   "Tester Approvals": "list",
@@ -237,6 +238,7 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
  const lock=React.useRef(false),alive=React.useRef(true),emailLock=React.useRef(false);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  const scroll=usePageScroll(scrollPositions,pageScrollKey(route),{ready:!!result});
+ const catalogReferences=useReviewCovers(result?.items,section==="TTC Catalog"&&isBetaOwner(account));
  useEffect(()=>{
   let current=true;show(null);fail("");chooseMode(null);setFlags(null);
   if(!isBetaOwner(account))return;
@@ -345,7 +347,16 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
     </CompactGroup>}
     {section==="TTC Catalog"&&<CompactGroup title="Catalog Review" count={result.verified??"—"}>
      {!items.length&&<Label>No Catalog Items To Review</Label>}
-     {items.map((x,i)=><CompactRow key={x.id||i} first={!i}><Label bold>{x.record?.title||"Untitled Book"}</Label><Label>{x.record?.author||""}</Label><Label>{[x.record?.isbn,x.conflicting?"Conflicting Edition":(x.count||0)+" Of 5"].filter(Boolean).join(" · ")}</Label>
+     {items.map((x,i)=><CompactRow key={x.id||i} first={!i}>
+      <View style={{...row,alignItems:"flex-start",gap:8}}>
+       <CatalogReviewCover record={x.record} references={catalogReferences} disabled={busy}/>
+       <View style={{...fill,minWidth:0,gap:3}}>
+        <Label bold>{x.record?.title||"Untitled Book"}</Label>
+        <Label>{x.record?.author||""}</Label>
+        <Label color={x.conflicting?t.negative:t.ink}>{[x.record?.isbn,x.conflicting?"Conflicting Edition":(x.count||0)+" Of 5"].filter(Boolean).join(" · ")}</Label>
+        {!!x.record?.format&&<Label style={{fontSize:12}}>{[x.record.format,x.record.edition].filter(Boolean).join(" · ")}</Label>}
+       </View>
+      </View>
       <Segments options={["Verify","Reject"]} subject={x.record?.title||"Book"} disabled={busy||!x.id} set={v=>propose(v.toLowerCase(),{id:x.id},v+" Catalog Proposal?",v+" "+(x.record?.title||"this edition")+". Server validation protects existing verified metadata.")}/>
      </CompactRow>)}
     </CompactGroup>}

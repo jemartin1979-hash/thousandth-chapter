@@ -270,7 +270,7 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
   const pending=decision;
   try{
    const response=await send(account,pending.action,pending.values);
-   if(alive.current){notify(pending.action==="sendMemberEmail"?(response.status==="accepted"?(response.duplicate?"This email was already accepted today.":"Email accepted by delivery provider."):(response.status==="rejected"?"Email rejected by provider.":"Email delivery unconfirmed. Do not retry blindly.")):"Change Confirmed By Server");if(pending.action==="approveTesterEmail")setEmail("");}
+   if(alive.current){notify(pending.action==="sendMemberEmail"?(response.status==="accepted"?(response.duplicate?"This email was already accepted today.":"Email accepted by delivery provider."):(response.status==="rejected"?"Email rejected by provider.":"Email delivery unconfirmed. Do not retry blindly.")):pending.action==="verify"&&response.status==="conflictReview"?"Conflicting Edition · Not Published":pending.action==="verify"&&response.status==="verified"?(response.coverApproved===true?"Edition and Cover Approved":"Edition Details Verified"):"Change Confirmed By Server");if(pending.action==="approveTesterEmail")setEmail("");}
   }catch(e){if(alive.current)notify("Change Not Confirmed. Review the refreshed server status before trying again.")}
   finally{
    lock.current=false;
@@ -347,9 +347,11 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
     </CompactGroup>}
     {section==="TTC Catalog"&&<CompactGroup title="Catalog Review" count={result.verified??"—"}>
      {!items.length&&<Label>No Catalog Items To Review</Label>}
+     {!!items.length&&result.coverReviewVersion===1&&<Label style={{fontSize:12}}>Tap a public reference cover to approve it for search. Verify reviews details only.</Label>}
      {items.map((x,i)=><CompactRow key={x.id||i} first={!i}>
       <View style={{...row,alignItems:"flex-start",gap:8}}>
-       <CatalogReviewCover record={x.record} references={catalogReferences} disabled={busy}/>
+       <CatalogReviewCover record={x.record} references={catalogReferences} disabled={busy}
+        approve={result.coverReviewVersion===1&&x.id?coverApproval=>propose("verify",{id:x.id,coverApproval},"Approve Cover & Verify Edition?","Approve the displayed public reference cover for TTC search and verify "+(x.record?.title||"this edition")+". The server rechecks the source and edition before publishing."):undefined}/>
        <View style={{...fill,minWidth:0,gap:3}}>
         <Label bold>{x.record?.title||"Untitled Book"}</Label>
         <Label>{x.record?.author||""}</Label>
@@ -357,7 +359,7 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
         {!!x.record?.format&&<Label style={{fontSize:12}}>{[x.record.format,x.record.edition].filter(Boolean).join(" · ")}</Label>}
        </View>
       </View>
-      <Segments options={["Verify","Reject"]} subject={x.record?.title||"Book"} disabled={busy||!x.id} set={v=>propose(v.toLowerCase(),{id:x.id},v+" Catalog Proposal?",v+" "+(x.record?.title||"this edition")+". Server validation protects existing verified metadata.")}/>
+      <Segments options={["Verify","Reject"]} subject={x.record?.title||"Book"} disabled={busy||!x.id} set={v=>propose(v.toLowerCase(),{id:x.id},v==="Verify"?"Verify Catalog Details?":"Reject Catalog Proposal?",v==="Verify"&&result.coverReviewVersion===1?"Verify the edition details only for "+(x.record?.title||"this edition")+". Tap its cover separately to approve a new image.":v+" "+(x.record?.title||"this edition")+". Server validation protects existing verified metadata.")}/>
      </CompactRow>)}
     </CompactGroup>}
    </>}

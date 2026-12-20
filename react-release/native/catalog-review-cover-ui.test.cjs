@@ -17,8 +17,9 @@ const {CatalogReviewCover,useReviewCovers}=load("CatalogReviewCover.jsx",{"react
  await act(async()=>{tree=renderer.create(React.createElement(InitiallyLoading))});
  assert.equal(tree.root.findByType("Label").props.children,"Waiting for catalog");
  await act(async()=>tree.unmount());tree=null;
+ let decision=null;
  const update=async props=>act(async()=>{const el=React.createElement(CatalogReviewCover,{record,references:{[record.isbn]:ref},...props});if(tree)tree.update(el);else tree=renderer.create(el)});
- await update({});
+ await update({approve:value=>{decision=value}});
  assert.equal(tree.root.findByType("Image").props.source.uri,ref.thumbnail);
  assert.equal(tree.root.findByType("Image").props.resizeMode,"contain");
  const thumbnail=tree.root.findByProps({testID:"catalog-review-cover"});
@@ -26,7 +27,14 @@ const {CatalogReviewCover,useReviewCovers}=load("CatalogReviewCover.jsx",{"react
  await act(async()=>thumbnail.props.onPress());
  assert.equal(tree.root.findByProps({testID:"catalog-review-enlarged-cover"}).props.source.uri,ref.large);
  assert.equal(tree.root.findByType("Popup").props.title,"Public Reference Cover");
- await act(async()=>tree.root.findByType("Popup").props.close());
+ // The mocked Popup does not render the actions prop; inspect the real
+ // action elements and require a successful full-size image before approval.
+ const coverAction=()=>tree.root.findByType("Popup").props.actions.props.children[1];
+ assert.equal(coverAction().props.disabled,true);
+ await act(async()=>tree.root.findByProps({testID:"catalog-review-enlarged-cover"}).props.onLoad());
+ assert.equal(coverAction().props.disabled,false);
+ await act(async()=>coverAction().props.onPress());
+ assert.deepEqual(decision,{source:"openlibrary",url:ref.large});
  assert.equal(tree.root.findAllByType("Popup").length,0);
  await update({disabled:true});assert.equal(tree.root.findByProps({testID:"catalog-review-cover"}).props.disabled,true);
  await update({record:{...record,title:"Conflicting book"},disabled:false});

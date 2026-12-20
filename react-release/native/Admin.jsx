@@ -1,3 +1,4 @@
+import {CatalogSubmittedCovers} from "./CatalogSubmittedCovers";
 import {firebaseFetch} from "../port/firebaseTransport";
 import {accountRequest} from "./access";
 import {MaintenanceControl} from "./Maintenance";
@@ -346,12 +347,13 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
      {flagsChanged&&<Label>Pending Changes · Tap Apply to confirm.</Label>}
     </CompactGroup>}
     {section==="TTC Catalog"&&<CompactGroup title="Catalog Review" count={result.verified??"—"}>
+     {result.coverReviewVersion===2&&<CatalogSubmittedCovers disabled={busy}/>}
      {!items.length&&<Label>No Catalog Items To Review</Label>}
-     {!!items.length&&result.coverReviewVersion===1&&<Label style={{fontSize:12}}>Tap a public reference cover to approve it for search. Verify reviews details only.</Label>}
+     {!!items.length&&(result.coverReviewVersion===1||result.coverReviewVersion===2)&&<Label style={{fontSize:12}}>Tap a public reference cover to approve it for search. Verify reviews details only.</Label>}
      {items.map((x,i)=><CompactRow key={x.id||i} first={!i}>
       <View style={{...row,alignItems:"flex-start",gap:8}}>
        <CatalogReviewCover record={x.record} references={catalogReferences} disabled={busy}
-        approve={result.coverReviewVersion===1&&x.id?coverApproval=>propose("verify",{id:x.id,coverApproval},"Approve Cover & Verify Edition?","Approve the displayed public reference cover for TTC search and verify "+(x.record?.title||"this edition")+". The server rechecks the source and edition before publishing."):undefined}/>
+        approve={(result.coverReviewVersion===1||result.coverReviewVersion===2)&&x.id?coverApproval=>propose("verify",{id:x.id,coverApproval},"Approve Cover & Verify Edition?","Approve the displayed public reference cover for TTC search and verify "+(x.record?.title||"this edition")+". The server rechecks the source and edition before publishing."):undefined}/>
        <View style={{...fill,minWidth:0,gap:3}}>
         <Label bold>{x.record?.title||"Untitled Book"}</Label>
         <Label>{x.record?.author||""}</Label>
@@ -359,7 +361,7 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
         {!!x.record?.format&&<Label style={{fontSize:12}}>{[x.record.format,x.record.edition].filter(Boolean).join(" · ")}</Label>}
        </View>
       </View>
-      <Segments options={["Verify","Reject"]} subject={x.record?.title||"Book"} disabled={busy||!x.id} set={v=>propose(v.toLowerCase(),{id:x.id},v==="Verify"?"Verify Catalog Details?":"Reject Catalog Proposal?",v==="Verify"&&result.coverReviewVersion===1?"Verify the edition details only for "+(x.record?.title||"this edition")+". Tap its cover separately to approve a new image.":v+" "+(x.record?.title||"this edition")+". Server validation protects existing verified metadata.")}/>
+      <Segments options={["Verify","Reject"]} subject={x.record?.title||"Book"} disabled={busy||!x.id} set={v=>propose(v.toLowerCase(),{id:x.id},v==="Verify"?"Verify Catalog Details?":"Reject Catalog Proposal?",v==="Verify"&&(result.coverReviewVersion===1||result.coverReviewVersion===2)?"Verify the edition details only for "+(x.record?.title||"this edition")+". Tap its cover separately to approve a new image.":v+" "+(x.record?.title||"this edition")+". Server validation protects existing verified metadata.")}/>
      </CompactRow>)}
     </CompactGroup>}
    </>}

@@ -1,3 +1,4 @@
+import {approvedCoverData} from "./catalogCoverWire";
 import {firebaseFetch} from "../port/firebaseTransport";
 import {pageReads} from "../port/readCache";
 import {verifiedEditions} from "./editionCache";
@@ -19,7 +20,10 @@ export function bookSeed(book, catalog = false) {
   for (const field of ttcCatalogFields)
     if (catalogFieldPresent(book[field])) seed[field] = book[field];
   if (catalog) {
-    if (seed.cover && !catalogCoverFromProvider(seed.cover)) delete seed.cover;
+    if (seed.cover && !catalogCoverFromProvider(seed.cover)) {
+      if (book.catalogCoverApproved === true && approvedCoverData(seed.cover)) seed.catalogCoverApproved = true;
+      else delete seed.cover;
+    }
     if (validISBN(cleanISBN(seed.isbn || "")))
       seed.matchingLinks = [{source:"catalog",id:normISBN(seed.isbn)}];
   }
@@ -287,7 +291,7 @@ export async function completeEdition(seed, signal) {
       if (normISBN(match.isbn || "") !== normISBN(isbn)) continue;
       for (const key of ttcCatalogFields) {
         if (catalogFieldPresent(result[key]) || !catalogFieldPresent(match[key])) continue;
-        if (key === "cover" && !catalogCoverFromProvider(match[key])) continue;
+        if (key === "cover" && !catalogCoverFromProvider(match[key]) && !(match.catalogCoverApproved === true && approvedCoverData(match[key]))) continue;
         result[key] = match[key];
       }
     }

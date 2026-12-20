@@ -1,3 +1,4 @@
+import {CatalogCoverContribution} from "./CatalogCoverContribution";
 import {setsForBook,setDetailRoute} from "./BoxedSetDetails";
 import {matchingBoxedSets} from "./boxSearch";
 import {isbnSearchStatus,SearchISBNStatus} from "../port/ISBNStatus";
@@ -641,6 +642,7 @@ export function Details() {
           </View>
         </View>
         <Badges book={b} />
+        {personal&&<CatalogCoverContribution book={b}/>}
       </Card>
       {!route.shared&&<><Card compact gap={5}>
         <View style={{alignItems:"center",gap:2}}>

@@ -1,0 +1,72 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),React=require("react"),renderer=require("react-test-renderer"),{transformSync}=require("esbuild");
+global.IS_REACT_ACT_ENVIRONMENT=true;
+const {act}=renderer;
+function load(file,mocks){
+ const code=transformSync(fs.readFileSync(path.join(__dirname,file),"utf8"),{loader:"jsx",format:"cjs"}).code,mod={exports:{}};
+ new Function("require","module","exports",code)(name=>{assert(Object.hasOwn(mocks,name),"Unexpected import "+name);return mocks[name]},mod,mod.exports);
+ return mod.exports;
+}
+const wire=load("catalogCoverWire.js",{}),isbn="9780306406157";
+const photo="data:image/jpeg;base64,/9j/AAAAAA==",other="https://covers.openlibrary.org/b/id/123-L.jpg";
+const book={id:"local",isbn,title:"Example book",author:"Example author",cover:photo,signaturePhoto:"PRIVATE",notes:"PRIVATE"};
+const provider=v=>typeof v==="string"&&v.startsWith("https://covers.openlibrary.org/");
+const core={validISBN:v=>v===isbn,cleanISBN:v=>v,normISBN:v=>v,quarterRating:()=>0};
+const rn={View:"View",Image:"Image",Pressable:"Pressable",useWindowDimensions:()=>({width:360,height:740})};
+const ui={Button:"Button",Label:"Label",useApp:()=>({account:{uid:"test",emailVerified:true},t:{line:"#aaa",ink:"#eee",positive:"#0a0",negative:"#a00"}}),row:{},fill:{}};
+const defaults={"react":React,"react-native":rn,"./ui":ui,"./Popup":{Popup:"Popup"},"./catalogCoverRequest":{},"./catalogCoverWire":wire};
+const {CatalogCoverContribution,MyCatalogCovers}=load("CatalogCoverContribution.jsx",{...defaults,"./prepareCatalogCover":{},"../port/core":core,"./releaseChannel":{betaCandidate:false}});
+const {CatalogSubmittedCovers}=load("CatalogSubmittedCovers.jsx",{...defaults,"./catalog":{catalogCoverFromProvider:provider}});
+const catalog=load("catalog.js",{"./catalogCoverWire":wire,"../port/core":core,"./rules":{},"./model":{},"../port/camera/geometry":{}});
+const search=load("search.js",{"./catalogCoverWire":wire,"../port/firebaseTransport":{},"../port/readCache":{},"./editionCache":{},"../port/core":core,"./catalog":catalog,"./ranking":{}});
+function action(tree,label){
+ const p=tree.root.findByType("Popup").props.actions;
+ const flatten=v=>v==null||v===false?[]:Array.isArray(v)?v.flatMap(flatten):v.type===React.Fragment?flatten(v.props.children):[v];
+ const found=flatten(p).find(x=>x.props.children===label);
+ assert(found,"Missing action "+label);return found.props;
+}
+(async()=>{
+ assert(wire.approvedCoverData(photo));assert(!wire.approvedCoverData("data:image/png;base64,AAAA"));
+ assert.equal(search.bookSeed(book,true).cover,undefined);
+ assert.equal(search.bookSeed({...book,catalogCoverApproved:true},true).cover,photo);
+ assert.equal(search.bookSeed({...book,catalogCoverApproved:true},true).catalogCoverApproved,true);
+ assert.equal(search.bookSeed({...book,cover:other},true).cover,other);
+ const prior={...book,cover:other},rows=[prior];
+ catalog.mergeSearchBooks(rows,[{...book,catalogCoverApproved:true}]);
+ assert.equal(rows[0].cover,photo);assert.equal(rows[0].catalogCoverApproved,true);
+ catalog.mergeSearchBooks(rows,[{...book,title:"Different edition",cover:other}]);assert.equal(rows.length,2);
+ let tree,requestLog=[],revision="rev";
+ const request=async(account,name,payload)=>{
+  requestLog.push([name,payload]);
+  if(name==="catalogCoverStatus")return {status:"none"};
+  if(name==="submitCatalogCover")return {status:"underReview",revision};
+  if(name==="withdrawCatalogCover")return {status:"withdrawn"};
+  if(name==="listMyCatalogCovers")return {items:[{id:"id",record:{title:book.title,isbn},status:"approved",revision}],next:""};
+  if(name==="listSubmittedCovers")return {items:[{id:"id",record:book,image:photo}],next:""};
+  if(name==="submittedCoverDetails")return {item:{id:"id",record:book,image:photo},verified:{cover:other},canApprove:true,revision};
+  return {status:"approved"};
+ };
+ const open=async(Component,props)=>act(async()=>{tree=renderer.create(React.createElement(Component,props))});
+ const close=()=>act(async()=>tree.unmount());
+ await open(CatalogCoverContribution,{book,request,prepare:async value=>{assert.equal(value,photo);return photo},enabled:true});
+ assert.equal(requestLog.length,0);
+ await act(async()=>tree.root.findByType("Button").props.onPress());
+ assert.equal(requestLog.at(-1)[0],"catalogCoverStatus");
+ await act(async()=>action(tree,"Submit Cover").onPress());
+ assert.deepEqual(requestLog.at(-1),["submitCatalogCover",{coverBookId:"local",isbn,title:book.title,author:book.author,confirmedCatalogUse:true,image:photo}]);
+ await act(async()=>action(tree,"Withdraw Cover").onPress());
+ await act(async()=>action(tree,"Withdraw").onPress());
+ assert.deepEqual(requestLog.at(-1),["withdrawCatalogCover",{isbn,expected:revision}]);await close();
+ requestLog=[];await open(MyCatalogCovers,{request,enabled:true});assert.equal(requestLog.length,0);await act(async()=>tree.root.findByType("Button").props.onPress());assert.equal(requestLog.at(-1)[0],"listMyCatalogCovers");await close();
+ requestLog=[];await open(CatalogSubmittedCovers,{request});assert.equal(requestLog.length,0);
+ await act(async()=>tree.root.findByType("Button").props.onPress());assert.deepEqual(requestLog.at(-1),["listSubmittedCovers",{stage:"pending",after:""}]);
+ await act(async()=>tree.root.findByType("Pressable").props.onPress());
+ assert.equal(action(tree,"Approve Cover").disabled,true);
+ await act(async()=>tree.root.findByProps({testID:"submitted-cover-preview"}).props.onLoad());
+ assert.equal(action(tree,"Approve Cover").disabled,false);
+ await act(async()=>action(tree,"Approve Cover").onPress());
+ assert.equal(requestLog.at(-1)[0],"submittedCoverDetails");
+ await act(async()=>action(tree,"Approve").onPress());
+ assert.deepEqual(requestLog.at(-1),["approveSubmittedCover",{id:"id",expected:revision,replaceExisting:true}]);
+ await close();console.log("PASS submitted cover review: explicit requests, consent, private fields, valid search seed, exact image preview, replacement confirmation and withdrawal");
+})().catch(e=>{console.error(e);process.exitCode=1});

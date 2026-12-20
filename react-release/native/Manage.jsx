@@ -1,3 +1,4 @@
+import {MyCatalogCovers} from "./CatalogCoverContribution";
 import {ScanSearchField} from "./ui";
 import {AppearanceLayout} from "./AppearanceLayout";
 import {ScoreRing,IssueCount} from "./HealthIndicators";
@@ -408,6 +409,7 @@ function AccountPanel({account,plan,logout}){
    {(tier==="lifetime")&&<Label>Lifetime access for the life of the app.</Label>}
  </Popup>}
  <Label style={{fontSize:13}}>{account.email}</Label>
+ <MyCatalogCovers/>
  <Label bold style={{fontSize:14}}>Linked Sign-In Methods</Label>
  {["Email","Google","Apple"].map(method=>{
  const connected=linked.includes(method);

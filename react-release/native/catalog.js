@@ -1,3 +1,4 @@
+import {approvedCoverData} from "./catalogCoverWire";
 import {validISBN,normISBN,cleanISBN,quarterRating} from '../port/core'
 import {known} from './rules'
 import {today} from './model'
@@ -71,7 +72,11 @@ function mergeSearchBooks(results,rows){
  for(const b of rows){
   if(!b.title)continue;
   const match=results.find(x=>{
-   if(x.isbn&&b.isbn)return normISBN(x.isbn)===normISBN(b.isbn);
+   if(x.isbn&&b.isbn){
+    if(normISBN(x.isbn)!==normISBN(b.isbn))return false;
+    if(x.catalogCoverApproved===true||b.catalogCoverApproved===true)return cleanSearchText(x.title)===cleanSearchText(b.title)&&cleanSearchText(x.author)===cleanSearchText(b.author);
+    return true;
+   }
    if(x.googleVolumeId&&b.googleVolumeId)return x.googleVolumeId===b.googleVolumeId;
    if(x.editionKey&&b.editionKey)return x.editionKey===b.editionKey;
    if(x.workKey&&b.workKey)return x.workKey===b.workKey;
@@ -81,7 +86,10 @@ function mergeSearchBooks(results,rows){
   });
   if(match){
    if(b.cover)catalogImageChoices.set(match,[...new Set([...imageChoices(match),...imageChoices(b)])]);
-   for(const k in b)if(!match[k])match[k]=b[k];
+   if(b.catalogCoverApproved===true&&approvedCoverData(b.cover)){
+    match.cover=b.cover;match.catalogCoverApproved=true;
+   }
+   for(const k in b)if(k!=="catalogCoverApproved"&&!match[k])match[k]=b[k];
   }else results.push(b);
  }
 }

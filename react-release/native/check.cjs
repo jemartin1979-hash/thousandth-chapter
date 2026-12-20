@@ -4438,6 +4438,46 @@ async function test() {
       .find((x) => x.props.accessibilityLabel === "Title")
       .props.onChangeText("New Entry"),
   );
+  // The iOS native inline date picker was observed stuck at Dec 1969 on
+  // borrowed books. Exercise the actual Add Book route with no date.
+  const returnPlatform=stub.Platform.OS;
+  try{
+    await tap("Collections");
+    const borrowed=()=>ui.root.findAllByType("Pressable").find(n=>n.props.accessibilityRole==="switch"&&n.props.accessibilityLabel==="Borrowed");
+    assert(borrowed());
+    await act(async()=>borrowed().props.onPress());
+    await tap("Collections");
+    stub.Platform.OS="ios";
+    await tap("Choose Date");
+    const selectedDue=()=>ui.root.findAllByType("Pressable").find(n=>n.props.testID?.startsWith("return-due-day-")&&n.props.accessibilityState?.selected);
+    assert.equal(selectedDue().props.testID,"return-due-day-"+model.today());
+    assert.equal(ui.root.findAllByType("MockDatePicker").length,0,"iOS return date must not open the stuck native picker");
+    await tap("Next month");
+    const nextDate=selectedDue().props.testID.replace("return-due-day-","");
+    assert.notEqual(nextDate,model.today());
+    await tap("Cancel Return Due Date");
+    assert(button("Choose Date"));
+    await tap("Choose Date");
+    assert.equal(selectedDue().props.testID,"return-due-day-"+model.today());
+    await tap("Next month");
+    await tap("Confirm Return Due Date");
+    assert(button(nextDate));
+    await tap(nextDate);
+    assert.equal(selectedDue().props.testID,"return-due-day-"+nextDate);
+    await tap("Cancel Return Due Date");
+    await tap("Clear");
+    stub.Platform.OS="android";
+    await tap("Choose Date");
+    const nativeDue=ui.root.findByType("MockDatePicker");
+    assert.equal(model.today(nativeDue.props.value),model.today());
+    await act(async()=>nativeDue.props.onChange({type:"set"},new Date(2027,0,5,12)));
+    assert(button("2027-01-05"));
+    await tap("Clear");
+    await tap("Collections");
+    await act(async()=>borrowed().props.onPress());
+    await tap("Collections");
+    console.log("PASS actual Add Book borrowed Return Due Date: iOS local current-date calendar, month navigation, cancel and confirm, Android native path");
+  }finally{stub.Platform.OS=returnPlatform}
   await tap("Add Reading Session");
   const oldDatePlatform=stub.Platform.OS;
   try{

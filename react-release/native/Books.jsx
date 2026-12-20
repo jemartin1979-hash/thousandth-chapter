@@ -35,6 +35,8 @@ import React, { useMemo, useState } from "react";
 import { View, Alert, FlatList, Pressable, Image, Text, TextInput, useWindowDimensions, Platform } from "react-native";
 import {DetailField,DetailValue} from "./DetailField";
 import { DateSelection } from "./DateSelection";
+import { ReturnDueDateSelection } from "./ReturnDueDateSelection";
+import { initialReturnDate } from "./returnDueDate";
 import {
   Label,
   Field,
@@ -1001,7 +1003,7 @@ export function Editor({checklistEntry}={}) {
       <View key={k} style={{...row,flexWrap:"wrap",gap:4}}>
         <Label bold style={{flex:1,fontSize:13}}>{labels[k]}</Label>
         <View style={{...row,gap:4}}>
-          <Button compact tone="soft" icon="calendar" onPress={() => pick(k)}>
+          <Button compact tone="soft" icon="calendar" onPress={() => {if(k==="returnDueDate"&&Platform.OS==="ios")Keyboard?.dismiss?.();pick(k);}}>
             {b[k] || "Choose Date"}
           </Button>
           {!!b[k] && (
@@ -1271,8 +1273,15 @@ export function Editor({checklistEntry}={}) {
         </Card>
         {!route.insurance && valuationFields}
         {!!date && (
+          date==="returnDueDate"&&Platform.OS==="ios"?
+          <ReturnDueDateSelection
+            value={b.returnDueDate}
+            apply={value=>{change("returnDueDate",value);pick("");}}
+            close={()=>pick("")}
+          />:
           <DateSelection
             value={
+              date==="returnDueDate"?initialReturnDate(b[date]):
               /^\d{4}-\d\d-\d\d$/.test(b[date])
                 ? new Date(b[date] + "T12:00:00")
                 : new Date()

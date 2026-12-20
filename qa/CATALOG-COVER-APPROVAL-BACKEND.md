@@ -1,0 +1,9 @@
+# Owner catalog cover approval — backend review only
+
+Base: verified live backend dc3f23bd237f0c611d80f0b1356c95113e50e9fb. This review branch must not deploy. No data migration, new collection, extra Firestore read, account, permission, billing or push modification. The existing catalog list adds coverReviewVersion:1 for availability negotiation.
+
+The owner can approve a displayed matching Open Library cover while verifying a proposal. Server-side verification independently matches the exact ISBN (including explicit provider identifiers), normalized title/author, compatible edition fields, restricted provider URL and exact cover ID (resolution variants are the same reference). On stale/mismatched provider response or existing different verified cover, fail closed. Delegated reviewers cannot approve a cover. Details-only and older clients no longer add unseen *new* provider covers; existing verified artwork remains. Metadata conflict review still blocks publication; the response says whether a cover was actually approved. Regular searches continue reading only verified catalog metadata and approved provider URLs using the existing reads and caches. No extra provider request beyond the existing two on Verify.
+
+Private reader photos are not copied or accepted via this patch. Future actual submitted photo support requires a clearly intentional submission, bounded server-side image validation/re-encoding, removal/revocation policy, and owner-only review before public search output. Legacy public provider art already published is not removed.
+
+Owner feedback on 2026-12-19: review photos for possible inclusion in TTC search, with administrator making approval decision. Client-side preview and explicit approval controls reviewed separately; no deployment until exact client and server checks pass and isolated rollout is authorized. This is an optional beta feature.

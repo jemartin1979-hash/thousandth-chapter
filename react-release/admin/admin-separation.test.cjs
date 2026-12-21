@@ -1,6 +1,6 @@
 "use strict";
 const assert=require("node:assert/strict"),path=require("node:path"),fs=require("node:fs"),{buildSync}=require("esbuild");
-const {webcrypto}=require("node:crypto");
+const {webcrypto,createPublicKey,verify,createHash}=require("node:crypto");
 global.crypto??=webcrypto;
 const root=path.resolve(__dirname,"..");
 const inputs=entry=>Object.keys(buildSync({absWorkingDir:root,entryPoints:[entry],bundle:true,platform:"browser",packages:"external",write:false,metafile:true,loader:{".ttf":"empty",".mp3":"empty",".png":"empty",".webp":"empty",".jpg":"empty"}}).metafile.inputs).map(p=>p.replaceAll("\\","/"));
@@ -20,6 +20,9 @@ const cfg=JSON.parse(fs.readFileSync(path.join(__dirname,"wrangler.jsonc"),"utf8
  const jwk=await crypto.subtle.exportKey("jwk",publicKey);jwk.kid="test-key";jwk.alg="RS256";
  const base64=value=>Buffer.from(JSON.stringify(value)).toString("base64url"),now=Math.floor(Date.now()/1000);
  const env={ADMIN_HOSTNAME:"admin.example.invalid",APPROVED_HOME_IP:"192.0.2.42",ACCESS_TEAM_DOMAIN:"https://ttc-fixture.cloudflareaccess.com",ACCESS_AUDIENCE:"fixture-audience",ACCESS_OWNER_EMAIL:"owner@example.invalid",ADMIN_GATEWAY_SECRET:"fixture-secret-".repeat(4),ASSETS:{fetch:async()=>{assets++;return new Response("private asset")}}};
+ const signer=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+ env.ADMIN_GATEWAY_SIGNING_KEY=JSON.stringify(await crypto.subtle.exportKey("jwk",signer.privateKey));
+ const signerPublic=createPublicKey({format:"jwk",key:await crypto.subtle.exportKey("jwk",signer.publicKey)});
  let assets=0,upstreams=0;
  async function mint(overrides={}){
   const token=base64({alg:"RS256",kid:jwk.kid})+"."+base64({iss:env.ACCESS_TEAM_DOMAIN,aud:[env.ACCESS_AUDIENCE],email:env.ACCESS_OWNER_EMAIL,sub:"owner",iat:now,exp:now+300,...overrides});
@@ -28,7 +31,11 @@ const cfg=JSON.parse(fs.readFileSync(path.join(__dirname,"wrangler.jsonc"),"utf8
  const valid=await mint(),wrong=await mint({email:"other@example.invalid"}),expired=await mint({exp:now-1}),aud=await mint({aud:["wrong"]});
  const gateway=async(url,options)=>{
   if(url.endsWith("/cdn-cgi/access/certs"))return Response.json({keys:[jwk]});
-  upstreams++;assert(url.endsWith("/betaAdministration"));assert.equal(options.headers.Authorization,"Bearer fixture.jwt.token");const body=JSON.parse(options.body);assert.equal(body.data._ttcAdminGateway,env.ADMIN_GATEWAY_SECRET);assert.equal(body.data.action,"members");return Response.json({result:{members:[]}});
+  upstreams++;assert(url.endsWith("/betaAdministration"));assert.equal(options.headers.Authorization,"Bearer fixture.jwt.token");const body=JSON.parse(options.body);const {_ttcAdminGateway:proof,...data}=body.data;
+  const hash=value=>createHash("sha256").update(value).digest("base64url");
+  assert(Number.isSafeInteger(proof.iat));assert.equal(data.action,"members");
+  const msg=["ttc-private-admin-v1:thousandth-chapter-dev","betaAdministration",String(proof.iat),hash(options.headers.Authorization),hash(JSON.stringify(data))].join("\n");
+  assert(verify("sha256",Buffer.from(msg),{key:signerPublic,dsaEncoding:"ieee-p1363"},Buffer.from(proof.sig,"base64url")));return Response.json({result:{members:[]}});
  };
  function req(path,token=valid,ip=env.APPROVED_HOME_IP,extra={}){
   return new Request("https://"+env.ADMIN_HOSTNAME+path,{...extra,headers:{"CF-Connecting-IP":ip,"Cf-Access-Jwt-Assertion":token,...extra.headers}});
@@ -40,7 +47,7 @@ const cfg=JSON.parse(fs.readFileSync(path.join(__dirname,"wrangler.jsonc"),"utf8
  assert.equal((await handle(post("members","https://wrong.example.invalid"),env,gateway)).status,403);
  assert.equal((await handle(post("unsupported"),env,gateway)).status,400);
  assert.equal((await handle(post("members",undefined,{_ttcAdminGateway:"spoof"}),env,gateway)).status,400);
- assert.equal((await handle(post("members"),{...env,ADMIN_GATEWAY_SECRET:""},gateway)).status,403);
+ assert.equal((await handle(post("members"),{...env,ADMIN_GATEWAY_SIGNING_KEY:""},gateway)).status,403);
  assert.equal((await handle(post("mode"),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-legacy"},gateway)).status,403);
  assert.equal((await handle(post("mode"),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-strict"},gateway)).status,403);
  assert.equal(upstreams,0);
@@ -49,5 +56,5 @@ const cfg=JSON.parse(fs.readFileSync(path.join(__dirname,"wrangler.jsonc"),"utf8
  assert.equal(upstreams,2);
  const redirect=async(url,options)=>url.endsWith("/cdn-cgi/access/certs")?Response.json({keys:[jwk]}):new Response(null,{status:302,headers:{Location:"https://example.invalid"}});
  assert.equal((await handle(post("members"),env,redirect)).status,502);
- console.log("PASS reader bundle exclusion, private console controls, signed Access identity, home IP, no-store assets, same-origin allowlist and private gateway secret");
+ console.log("PASS reader bundle exclusion, private console controls, signed Access identity, home IP, no-store assets, same-origin allowlist and private gateway signature");
 })().catch(e=>{console.error(e);process.exitCode=1});

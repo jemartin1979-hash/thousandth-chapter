@@ -35,6 +35,22 @@ async function verifyAccess(token,env,fetcher,reportPhase){
  reportPhase("TTC-V06");
  return crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,unbase(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1]));
 }
+
+function canonical(value){
+ if(value===null||typeof value==="string"||typeof value==="boolean"||typeof value==="number"&&Number.isFinite(value))return JSON.stringify(value);
+ if(Array.isArray(value))return "["+value.map(canonical).join(",")+"]";
+ if(value&&typeof value==="object")return "{"+Object.keys(value).sort().map(k=>JSON.stringify(k)+":"+canonical(value[k])).join(",")+"}";
+ throw Error("Invalid signed payload");
+}
+const base64url=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const encoder=new TextEncoder();
+const digest=async value=>base64url(await crypto.subtle.digest("SHA-256",encoder.encode(value)));
+async function gatewayProof(endpoint,authorization,data,secret){
+ const jwk=JSON.parse(secret),key=await crypto.subtle.importKey("jwk",jwk,{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
+ const iat=Math.floor(Date.now()/1000),message=["ttc-private-admin-v1:thousandth-chapter-dev",endpoint,String(iat),await digest(authorization),await digest(canonical(data))].join("\n");
+ return {iat,sig:base64url(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,encoder.encode(message)))};
+}
+
 const secure=r=>{const h=new Headers(r.headers);for(const [k,v] of Object.entries(headers))h.set(k,v);return new Response(r.body,{status:r.status,headers:h})};
 export async function handle(request,env,fetcher=(url,options)=>globalThis.fetch(url,options)){
  let phase="TTC-VERIFY";
@@ -49,7 +65,7 @@ export async function handle(request,env,fetcher=(url,options)=>globalThis.fetch
    const endpoint=url.pathname.slice("/api/admin/".length);
    if(!url.pathname.startsWith("/api/admin/")||!Object.hasOwn(endpoints,endpoint)||url.search)return reply("Not found.",404);
    const auth=request.headers.get("Authorization")||"";
-   if(!/^Bearer [A-Za-z0-9_.-]+$/.test(auth)||auth.length>12000||!env.ADMIN_GATEWAY_SECRET||env.ADMIN_GATEWAY_SECRET.length<32)return reply("Access denied.",403);
+   if(!/^Bearer [A-Za-z0-9_.-]+$/.test(auth)||auth.length>12000)return reply("Access denied.",403);
    // Bound body reads; no uploaded images are accepted by these owner actions.
    const reader=request.body?.getReader();if(!reader)return reply("Invalid request.",400);
    let length=0,chunks=[];while(true){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>32768){await reader.cancel();return reply("Request too large.",413)}chunks.push(value)}
@@ -57,8 +73,10 @@ export async function handle(request,env,fetcher=(url,options)=>globalThis.fetch
    let body;try{body=JSON.parse(new TextDecoder().decode(all))}catch{return reply("Invalid request.",400)}
    if(!body?.data||Array.isArray(body.data)||typeof body.data!=="object"||Object.keys(body).length!==1||Object.hasOwn(body.data,"_ttcAdminGateway")||!endpoints[endpoint].has(body.data.action))return reply("Invalid request.",400);
    const legacy=env.ADMIN_GATEWAY_MIGRATION_MODE==="read-only-legacy";
+   if(legacy?typeof env.ADMIN_GATEWAY_SECRET!=="string"||env.ADMIN_GATEWAY_SECRET.length<32:typeof env.ADMIN_GATEWAY_SIGNING_KEY!=="string"||!env.ADMIN_GATEWAY_SIGNING_KEY)return reply("Access denied.",403);
+   if(env.ADMIN_GATEWAY_MIGRATION_MODE&&!["read-only-legacy","read-only-strict"].includes(env.ADMIN_GATEWAY_MIGRATION_MODE))return reply("Access denied.",403);
    if((legacy||env.ADMIN_GATEWAY_MIGRATION_MODE==="read-only-strict")&&!legacyReads[endpoint]?.has(body.data.action))return reply("Migration read-only mode.",403);
-   const data=legacy?body.data:{...body.data,_ttcAdminGateway:env.ADMIN_GATEWAY_SECRET};
+   const data=legacy?body.data:{...body.data,_ttcAdminGateway:await gatewayProof(endpoint,auth,body.data,env.ADMIN_GATEWAY_SIGNING_KEY)};
    const response=await fetcher(upstream+endpoint,{method:"POST",redirect:"manual",headers:{Authorization:auth,"Content-Type":"application/json"},body:JSON.stringify({data})});
    // Never forward upstream headers, redirect or raw unexpected errors.
    if(response.status>=300&&response.status<400)return reply("Service unavailable.",502);

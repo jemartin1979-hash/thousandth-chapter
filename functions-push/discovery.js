@@ -25,11 +25,14 @@ function cacheFor(db){
  if(!cache){cache=new Map();guestCaches.set(db,cache)}
  return cache;
 }
-function discoveryAlerts({db,deliverAlert,project,now=Date.now,cacheDeltas=false,persistDeltas=false}){
+function discoveryAlerts({db,deliverAlert,project,now=Date.now,cacheDeltas=false,persistDeltas=false,readAccess}){
  const enabled=()=>project()==='thousandth-chapter-dev';
  const grant=uid=>db.doc('approvedUsers/'+uid);
  const prefs=uid=>db.doc('users/'+uid+'/preferences/notifications');
  const root=db.collection('libraryConnectionsV1'), work=db.collection('wishlistDiscoveryWorkV1');
+ // The derived projection never authorizes access. In the production
+ // worker recheck both current Premium grants before the scan and delivery.
+ const entitled=async(uid)=>!readAccess||(await readAccess(uid)).premiumFeatures?.includes('connectedLibraries')===true;
  const opted=async uid=>{const [p,g]=await Promise.all([prefs(uid).get(),grant(uid).get()]);const c=channelChoices(p.data(),'wishlistMatch');return g.data()?.enabled===true&&(c.email||c.push)};
  const books=uid=>db.collection('users/'+uid+'/books');
  const guestCache=cacheFor(db);
@@ -37,6 +40,52 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now,cacheDeltas=false
  // title, ISBN, date, cover, or other personal book content. A stable hashed
  // path is needed to share invalidation across all warm function instances.
  const revisionRef=uid=>db.doc('wishlistDiscoveryVersionsV1/'+hash(['guest-wishlist-v1',uid]));
+ // Separate server-written derived inventory: hashed match identities and IDs
+ // only. One per owner, shared between authorized baseline jobs (never clients).
+ // The same document is its invalidation fence; a seed transaction can never
+ // overwrite a new generation. Existing recursive deletion covers this path.
+ const ownerProjection=uid=>db.doc('users/'+uid+'/bookChangesV1/_server/projections/ownedDiscoveryV1');
+ const ownedIdentity=b=>b?.owned===true&&!b.borrowed?discoveryIdentity(b):null;
+ async function invalidateOwned(uid){
+  if(!persistDeltas)return;
+  // Avoid recreating derived documents after account deletion. Suspended
+  // approvals still invalidate in case an administrator later restores them.
+  await db.runTransaction(async tx=>{
+   const access=(await tx.get(grant(uid))).data();
+   if(access&&!access.deleting)tx.set(ownerProjection(uid),{version:randomUUID()});
+  });
+ }
+ const inventoryFields=['title','author','isbn','owned','borrowed'];
+ async function freshInventory(owner){
+  const snap=await books(owner).where('owned','==',true).select(...inventoryFields).limit(10000).get();
+  return snap.docs.filter(d=>!d.data().borrowed).map(d=>({id:d.id,ref:d.ref,identity:discoveryIdentity(d.data())}));
+ }
+ async function baselineInventory(owner){
+  if(!persistDeltas)return {rows:await freshInventory(owner)};
+  const ref=ownerProjection(owner);
+  let row;
+  try{
+   row=(await ref.get()).data();
+   if(versionPattern.test(row?.version||'')&&validProjection(row,row.version,now())){
+    return {salt:row.salt,rows:row.rows.map(r=>({...r,ref:books(owner).doc(r.id)}))};
+   }
+  }catch{
+   // A missing/unreadable projection is never treated as an empty library.
+   return {rows:await freshInventory(owner)};
+  }
+  const observed=row?.version??null,version=versionPattern.test(observed||'')?observed:randomUUID();
+  const rows=await freshInventory(owner);
+  const projection=buildProjection(version,rows,now());
+  if(projection){
+   try{
+    await db.runTransaction(async tx=>{
+     const [current,approval]=await Promise.all([tx.get(ref),tx.get(grant(owner))]);
+     if((current.data()?.version??null)===observed&&approval.data()?.enabled===true&&!approval.data()?.deleting)tx.set(ref,projection);
+    });
+   }catch{/* A projection miss is optimization failure only, not match failure. */}
+  }
+  return {rows};
+ }
  async function invalidateWishes(uid){
   guestCache.delete(uid);
   await revisionRef(uid).set({version:randomUUID()});
@@ -152,6 +201,10 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now,cacheDeltas=false
   // Invalidate even when notifications are off, the wish is deleted, or
   // its last valid identifier is removed. Await the write BEFORE the baseline.
   if(wasWish!==isWish||isWish&&changed)await invalidateWishes(uid);
+  const ownerBefore=ownedIdentity(before),ownerAfter=ownedIdentity(after);
+  // Invalidate before any owner delta can run, even for a deletion or a user
+  // with no connected readers. Late events only invalidate a generation.
+  if(!!ownerBefore!==!!ownerAfter||ownerAfter&&(ownerBefore.isbn!==ownerAfter.isbn||ownerBefore.work!==ownerAfter.work))await invalidateOwned(uid);
   if(!after)return;
   if(!next.isbn&&!next.work)return;
   if(after.wishlist===true&&(before?.wishlist!==true||changed)&&await opted(uid))await byUser(uid,'guestUid');
@@ -170,55 +223,68 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now,cacheDeltas=false
  async function scan(item){
   const {id,guest,owner,acceptedAt}=item.data(),ref=root.doc(id);
   const valid=r=>eligible(r)&&r.guestUid===guest&&r.ownerUid===owner&&r.acceptedAt===acceptedAt;
-  if(!await opted(guest)||!(await grant(owner).get()).data()?.enabled||!valid((await ref.get()).data())){guestCache.delete(guest);if(!item.data().pass)await item.ref.delete();return}
-  const {ownerBookIds}=item.data(),fields=['title','author','isbn','owned','borrowed'];
-  // Baselines always use a fresh wishlist: enrollment, new wishes, opt-in,
-  // recovery and permission changes do not depend on a warm cache.
+  if(!await opted(guest)||!(await grant(owner).get()).data()?.enabled||!valid((await ref.get()).data())||!await entitled(guest)||!await entitled(owner)){guestCache.delete(guest);if(!item.data().pass)await item.ref.delete();return}
+  const {ownerBookIds}=item.data();
+  // Baselines still refresh the authoritative wishlist. For owner changes,
+  // continue the existing exact-ID inventory delta; only guest-side baselines
+  // can reuse the separately invalidated owner inventory projection.
   const {rows:wishes,salt}=ownerBookIds?.length?await deltaWishes(guest):await baselineWishes(guest);
   if(!wishes.length){if(!item.data().pass)await item.ref.delete();return}
   let inventory;
   if(ownerBookIds?.length){
-   // Only IDs are queued. Resolve current state so late events, deletion and
-   // removal from Owned cannot issue a stale match or expose private fields.
-   const docs=await db.getAll(...ownerBookIds.map(key=>books(owner).doc(key)),{fieldMask:fields});
-   inventory={docs:docs.filter(d=>d.data()?.owned===true)};
+   const docs=await db.getAll(...ownerBookIds.map(key=>books(owner).doc(key)),{fieldMask:inventoryFields});
+   inventory={rows:docs.filter(d=>d.data()?.owned===true&&!d.data().borrowed).map(d=>({id:d.id,ref:d.ref,identity:discoveryIdentity(d.data())}))};
   }else{
-   // A newly accepted connection, new wish, opt-in, legacy job or very large
-   // overlapping import still needs a baseline.
-   inventory=await books(owner).where('owned','==',true).select(...fields).limit(10000).get();
+   inventory=await baselineInventory(owner);
   }
-  const editions=new Map(),works=new Map();
-  for(const d of inventory.docs){if(d.data().borrowed)continue;const raw=discoveryIdentity(d.data()),x=salt?keyIdentity(salt,raw):raw;if(x.isbn&&!editions.has(x.isbn))editions.set(x.isbn,d);if(x.work&&!works.has(x.work))works.set(x.work,d)}
-  const candidates=[];
-  for(const w of wishes){
-   const x=w.identity,d=editions.get(x.isbn)||works.get(x.work);
-   if(!d)continue;
-   candidates.push({w:books(guest).doc(w.id),wishId:w.id,d,key:x.isbn||x.work,identity:x,receipt:salt?null:db.doc('wishlistMatchReceiptsV1/'+hash([guest,id,acceptedAt,w.id,x.isbn||x.work]))});
+  async function collect(inventory){
+   const ownerSalt=inventory.salt,editions=new Map(),works=new Map();
+   for(const d of inventory.rows){
+    const x=salt?keyIdentity(salt,d.identity):d.identity;
+    if(x.isbn&&!editions.has(x.isbn))editions.set(x.isbn,d);
+    if(x.work&&!works.has(x.work))works.set(x.work,d);
+   }
+   const candidates=[];
+   for(const w of wishes){
+    const x=ownerSalt?keyIdentity(ownerSalt,w.identity):w.identity,d=editions.get(x.isbn)||works.get(x.work);
+    if(!d)continue;
+    candidates.push({w:books(guest).doc(w.id),wishId:w.id,d,key:w.identity.isbn||w.identity.work,identity:w.identity,receipt:salt?null:db.doc('wishlistMatchReceiptsV1/'+hash([guest,id,acceptedAt,w.id,w.identity.isbn||w.identity.work]))});
+   }
+   const fresh=[];let staleOwner=false;
+   // No private book data is included in the notification. Verify each newly
+   // matched record and the exact legacy receipt before sending.
+   for(let i=0;i<candidates.length;i+=40){
+    const batch=candidates.slice(i,i+40);
+    const results=await Promise.all(batch.map(async a=>{
+     let receipt=a.receipt,w;
+     if(salt){
+      w=await a.w.get();
+      const current=discoveryIdentity(w.data()),hashed=keyIdentity(salt,current);
+      if(w.data()?.wishlist!==true||hashed.isbn!==a.identity.isbn||hashed.work!==a.identity.work)return null;
+      receipt=db.doc('wishlistMatchReceiptsV1/'+hash([guest,id,acceptedAt,a.wishId,current.isbn||current.work]));
+     }
+     if((await receipt.get()).exists)return null;
+     const [live,b]=await Promise.all([w||a.w.get(),a.d.ref.get()]);
+     const current=discoveryIdentity(live.data()),key=salt?keyIdentity(salt,current):current;
+     if(ownerSalt){
+      const liveIdentity=keyIdentity(ownerSalt,discoveryIdentity(b.data()));
+      if(b.data()?.owned!==true||b.data().borrowed||liveIdentity.isbn!==a.d.identity.isbn||liveIdentity.work!==a.d.identity.work){
+       staleOwner=true;return null;
+      }
+     }
+     return live.data()?.wishlist===true&&(key.isbn||key.work)===a.key&&b.data()?.owned===true&&!b.data().borrowed&&discoveryMatch(live.data(),b.data())?receipt:null;
+    }));
+    fresh.push(...results.filter(Boolean));
+   }
+   return {fresh,staleOwner};
   }
-  const fresh=[];
-  // No private book data is included in the notification. Before sending, verify
-  // every newly matched record and confirm that the current connection allows inventory.
-  for(let i=0;i<candidates.length;i+=40){
-   const batch=candidates.slice(i,i+40);
-   const results=await Promise.all(batch.map(async a=>{
-    // A hashed projection cannot dictate a receipt or a matching result. Resolve
-    // the original current wishlist identity before reconstructing the exact
-    // legacy receipt key, then verify both authoritative book records.
-    let receipt=a.receipt,w;
-    if(salt){
-     w=await a.w.get();
-     const current=discoveryIdentity(w.data()),hashed=keyIdentity(salt,current);
-     if(w.data()?.wishlist!==true||hashed.isbn!==a.identity.isbn||hashed.work!==a.identity.work)return null;
-     receipt=db.doc('wishlistMatchReceiptsV1/'+hash([guest,id,acceptedAt,a.wishId,current.isbn||current.work]));
-    }
-    if((await receipt.get()).exists)return null;
-    const [live,b]=await Promise.all([w||a.w.get(),a.d.ref.get()]);
-    const current=discoveryIdentity(live.data()),key=salt?keyIdentity(salt,current):current;
-    return live.data()?.wishlist===true&&(key.isbn||key.work)===a.key&&b.data()?.owned===true&&!b.data().borrowed&&discoveryMatch(live.data(),b.data())?receipt:null;
-   }));
-   fresh.push(...results.filter(Boolean));
-  }
-  if(fresh.length&&await opted(guest)&&(await grant(owner).get()).data()?.enabled===true&&valid((await ref.get()).data())){
+  let {fresh,staleOwner}=await collect(inventory);
+  // A selected cached record can change/depart before its invalidation event.
+  // Rebuild once from current inventory so another matching copy is not lost.
+  // New records missing from the projection are independently covered by
+  // owner-ID delta events after the awaited invalidation.
+  if(staleOwner)({fresh}=await collect({rows:await freshInventory(owner)}));
+  if(fresh.length&&await opted(guest)&&(await grant(owner).get()).data()?.enabled===true&&valid((await ref.get()).data())&&await entitled(guest)&&await entitled(owner)){
    await deliverAlert({uid:guest,kind:'wishlistMatch',eventId:'discovery:'+item.id});
    for(let i=0;i<fresh.length;i+=400){const batch=db.batch();for(const receipt of fresh.slice(i,i+400))batch.set(receipt,{createdAt:now()});await batch.commit()}
   }

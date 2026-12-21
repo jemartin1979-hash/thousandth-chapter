@@ -1,0 +1,121 @@
+name: TTC Build 112 — isolated Android artifact launch (NO PUBLISH)
+on:
+  push:
+    branches: [review/react-112-android-smoke]
+    paths: ['.github/workflows/build112-android-offline-smoke.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  artifact-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    outputs:
+      artifact-id: ${{ steps.verify.outputs.artifact_id }}
+      artifact-digest: ${{ steps.verify.outputs.artifact_digest }}
+    steps:
+      - name: Await exact immutable signed stage and verify artifact identity
+        id: verify
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const owner=context.repo.owner,repo=context.repo.repo;
+            const run_id=50719839451,sha='724c54ce529598dd13ed64c737dcd878066599e5';
+            const diff=(await github.rest.repos.compareCommits({owner,repo,base:sha,head:context.sha})).data;
+            if(diff.status!=='ahead'||diff.files.length!==1||diff.files[0].filename!=='.github/workflows/build112-android-offline-smoke.yml')throw Error('Unexpected source differences');
+            let run;
+            for(let i=0;i<90;i++){
+              run=(await github.rest.actions.getWorkflowRun({owner,repo,run_id})).data;
+              if(run.head_sha!==sha)throw Error('Unexpected stage SHA');
+              if(run.status==='completed')break;
+              await new Promise(r=>setTimeout(r,30000));
+            }
+            if(run?.conclusion!=='success')throw Error('Exact signed stage not successful');
+            const jobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id,per_page:100})).data.jobs;
+            if(!jobs.some(j=>j.name==='android'&&j.conclusion==='success'))throw Error('Android signature gate not green');
+            const artifacts=(await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id,per_page:100})).data.artifacts.filter(a=>a.name==='ttc-react-112-db-efficiency-monitor-signed-android-candidate'&&!a.expired);
+            if(artifacts.length!==1||!/^sha256:[a-f0-9]{64}$/.test(artifacts[0].digest||''))throw Error('Missing unique digested AAB artifact');
+            core.setOutput('artifact_id',artifacts[0].id);
+            core.setOutput('artifact_digest',artifacts[0].digest.slice(7));
+  android-offline-launch:
+    needs: artifact-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ARTIFACT_ID: ${{ needs.artifact-gate.outputs.artifact-id }}
+      ARTIFACT_DIGEST: ${{ needs.artifact-gate.outputs.artifact-digest }}
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download and independently verify exact signed AAB and Bundletool
+        run: |
+          set -euo pipefail
+          mkdir -p smoke
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > smoke/artifact.zip
+          echo "$ARTIFACT_DIGEST  smoke/artifact.zip" | sha256sum -c -
+          unzip -q smoke/artifact.zip -d smoke
+          aab="$(find smoke -name 'TTC-React-1.25.7-125030-candidate.aab' -type f)"
+          test -f "$aab"
+          jarsigner -verify "$aab"
+          keytool -J-Duser.language=en -printcert -jarfile "$aab" | grep -F 'F4:0D:34:48:E9:BE:3C:49:0B:C2:81:52:6A:A8:B4:0E:12:AE:CA:71:0D:7B:F5:35:97:95:CB:60:B3:18:C3:37'
+          curl --fail --location --retry 3 --proto '=https' -o smoke/bundletool.jar https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          echo 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  smoke/bundletool.jar' | sha256sum -c -
+          java -jar smoke/bundletool.jar validate --bundle="$aab"
+          keytool -genkeypair -noprompt -keystore smoke/local-only.jks -storepass localtest -keypass localtest -alias localtest -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=TTC Isolated Android Smoke' 
+          java -jar smoke/bundletool.jar build-apks --bundle="$aab" --output=smoke/test.apks --mode=universal --ks=smoke/local-only.jks --ks-pass=pass:localtest --ks-key-alias=localtest --key-pass=pass:localtest
+          unzip -p smoke/test.apks universal.apk > smoke/test.apk
+          rm -f smoke/local-only.jks
+          echo 'APK uses a temporary test-only certificate; not the Play-installed signing identity. No APK will be published.'
+      - name: Start fresh Android API 35 emulator
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          sdkmanager 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          echo no | avdmanager create avd --force -n ttc112smoke -k 'system-images;android-35;google_apis;x86_64'
+          nohup emulator -avd ttc112smoke -wipe-data -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > smoke/emulator.log 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 240 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = "1" ]; do sleep 3; done'
+          adb shell input keyevent 82
+      - name: No-account offline release startup (no live data or distribution)
+        run: |
+          set -euo pipefail
+          app=com.thethousandthchapter.app
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb reverse --remove-all
+          sleep 5
+          adb shell settings get global airplane_mode_on | tr -d '\r' | grep -Fx 1
+          adb shell settings get global wifi_on | tr -d '\r' | grep -Fx 0
+          if adb shell ip route show | grep -E '^default '; then echo 'Unexpected network default route'; exit 1; fi
+          adb install smoke/test.apk
+          adb shell dumpsys package "$app" | grep -F 'versionCode=125030'
+          adb shell dumpsys package "$app" | grep -F 'versionName=1.25.7'
+          adb logcat -c
+          activity="$(adb shell cmd package resolve-activity --brief "$app" | tr -d '\r' | tail -1)"
+          [[ "$activity" == "$app/"* ]]
+          adb shell am start -W -n "$activity" | tee smoke/launch.txt
+          grep -F 'Status: ok' smoke/launch.txt
+          for i in {1..5}; do sleep 5; adb shell pidof "$app" | grep -E '[0-9]'; done
+          adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumedActivity' | grep -F "$app"
+          adb exec-out screencap -p > smoke/android112-offline-launch.png
+          adb logcat -d -b crash > smoke/crash.log
+          if grep -F "Process: $app" smoke/crash.log; then exit 1; fi
+          echo 'PASS exact release AAB-derived binary launched and remained foregrounded for 25 seconds, offline, with no account. Genuine store attestation and physical-device upgrade remain untested.'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ttc112-android-isolated-launch-evidence
+          path: |
+            smoke/launch.txt
+            smoke/android112-offline-launch.png
+            smoke/crash.log
+            smoke/emulator.log
+          retention-days: 14
+      - name: Terminate fresh emulator
+        if: always()
+        run: adb emu kill || true

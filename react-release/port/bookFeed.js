@@ -41,7 +41,12 @@ async function post(user,guard,path,body,signal){
  guard();const token=await deadline(()=>user.getIdToken(),20000,signal);guard();
  return deadline(async requestSignal=>{
   const r=await firebaseFetch("https://firestore.googleapis.com/v1/"+path,{method:"POST",signal:requestSignal,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body)});
-  if(!r.ok)throw Error("Incremental cloud read failed ("+r.status+").");
+  if(!r.ok){
+   const error=Error("Incremental cloud read failed ("+r.status+").");
+   error.transient=[408,429,500,502,503,504].includes(r.status);
+   error.accessDenied=[401,403].includes(r.status);
+   throw error;
+  }
   const response=await r.json();guard();
   if(!Array.isArray(response)||!response.length||response.some(row=>row.error))throw Error("Incomplete incremental cloud response.");
   return response;

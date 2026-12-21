@@ -2,6 +2,12 @@
 
 Applies to all future TTC Android, iOS, web, Firebase backend and admin releases. Extend it whenever functionality, dependencies, infrastructure or risk changes.
 
+## Build runner and spending policy
+
+GitHub-hosted standard runners are the default for **all** TTC builds, tests, preflight checks, and signing jobs. Choose the standard GitHub Linux runner for Android/web/backend and the standard GitHub Xcode image matching the required iOS SDK (currently `xcode-27`, not the xlarge image). Do not select Avrea or another paid alternate runner because it is faster or more convenient.
+
+Avrea is an exception only after **at least three distinct, documented failures to acquire or provision a GitHub-hosted runner** for the same required job and candidate. Record the failed attempts, job/run IDs, and acquisition/provisioning errors. Source compilation, dependency resolution, simulator/runtime, signing, regression, or test failures are not runner acquisition failures and must be fixed or retried on GitHub. A queue delay alone is not a failure unless the acquisition attempt actually times out or GitHub reports a provisioning failure. Re-run only the failed job when feasible. After the third verified acquisition failure, report the evidence and obtain explicit owner approval before creating a narrowly scoped Avrea fallback job, taking the spending cap into account. Never automatically fail over to Avrea, never use it for already-passed jobs, and return to GitHub for the next build. Preserve successful signed artifacts and avoid duplicate builds. Historical immutable release branches are not changed; all newly authored workflows and future release candidates must inherit this policy.
+
 ## 1. Before a candidate
 - Record build scope, branch/commit, changed requirements and affected platforms. Review past bugs and release failures. Map every changed behavior to positive, negative, boundary, permission and regression cases as applicable.
 - Register new test files in npm test (inventory guard); keep existing valid assertions. When a requirement changes, update assertion and functionality together and record why. Add reproduction tests for defects. For tests requiring hardware/services, record precise manual steps, test account/device and expected result.

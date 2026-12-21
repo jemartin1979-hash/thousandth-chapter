@@ -15,7 +15,8 @@ const core={validISBN:v=>v===isbn,cleanISBN:v=>v,normISBN:v=>v,quarterRating:()=
 const rn={View:"View",Image:"Image",Pressable:"Pressable",useWindowDimensions:()=>({width:360,height:740})};
 const ui={Button:"Button",Label:"Label",useApp:()=>({account:{uid:"test",emailVerified:true},t:{line:"#aaa",ink:"#eee",positive:"#0a0",negative:"#a00"}}),row:{},fill:{}};
 const defaults={"react":React,"react-native":rn,"./ui":ui,"./Popup":{Popup:"Popup"},"./catalogCoverRequest":{},"./catalogCoverWire":wire};
-const {CatalogCoverContribution,MyCatalogCovers}=load("CatalogCoverContribution.jsx",{...defaults,"./prepareCatalogCover":{},"../port/core":core,"./releaseChannel":{betaCandidate:false}});
+delete process.env.EXPO_PUBLIC_TTC_CATALOG_SUBMISSION_ENABLED;
+const {CatalogCoverContribution,MyCatalogCovers}=load("CatalogCoverContribution.jsx",{...defaults,"./prepareCatalogCover":{},"../port/core":core,"./releaseChannel":{betaCandidate:true}});
 const {CatalogSubmittedCovers}=load("CatalogSubmittedCovers.jsx",{...defaults,"./catalog":{catalogCoverFromProvider:provider}});
 const catalog=load("catalog.js",{"./catalogCoverWire":wire,"../port/core":core,"./rules":{},"./model":{},"../port/camera/geometry":{}});
 const search=load("search.js",{"./catalogCoverWire":wire,"../port/firebaseTransport":{},"../port/readCache":{},"./editionCache":{},"../port/core":core,"./catalog":catalog,"./ranking":{}});
@@ -48,6 +49,9 @@ function action(tree,label){
  };
  const open=async(Component,props)=>act(async()=>{tree=renderer.create(React.createElement(Component,props))});
  const close=()=>act(async()=>tree.unmount());
+ delete process.env.EXPO_PUBLIC_TTC_CATALOG_SUBMISSION_ENABLED;
+ await open(CatalogCoverContribution,{book,request});assert.equal(tree.toJSON(),null);assert.equal(requestLog.length,0);await close();
+ await open(MyCatalogCovers,{request});assert.equal(tree.toJSON(),null);assert.equal(requestLog.length,0);await close();
  await open(CatalogCoverContribution,{book,request,prepare:async value=>{assert.equal(value,photo);return photo},enabled:true});
  assert.equal(requestLog.length,0);
  await act(async()=>tree.root.findByType("Button").props.onPress());

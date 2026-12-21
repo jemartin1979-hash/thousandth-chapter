@@ -7,6 +7,8 @@ import {prepareCatalogCover} from "./prepareCatalogCover";
 import {catalogCoverStatusText,localCoverPhoto} from "./catalogCoverWire";
 import {validISBN,cleanISBN,normISBN} from "../port/core";
 import {betaCandidate} from "./releaseChannel";
+// The review backend is not live yet; do not expose unavailable submit/status routes.
+const submittedCoverEnabled=betaCandidate&&process.env.EXPO_PUBLIC_TTC_CATALOG_SUBMISSION_ENABLED==="true";
 
 function useCoverAction(){
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),lock=useRef(false),alive=useRef(true);
@@ -19,7 +21,7 @@ function useCoverAction(){
  }
  return {busy,error,run};
 }
-export function CatalogCoverContribution({book,request=catalogCoverRequest,prepare=prepareCatalogCover,enabled=betaCandidate}){
+export function CatalogCoverContribution({book,request=catalogCoverRequest,prepare=prepareCatalogCover,enabled=submittedCoverEnabled}){
  const {account,t}=useApp(),{width,height}=useWindowDimensions();
  const [open,setOpen]=useState(false),[status,setStatus]=useState(null),[confirm,setConfirm]=useState(false);
  const {busy,error,run}=useCoverAction();
@@ -57,7 +59,7 @@ export function CatalogCoverContribution({book,request=catalogCoverRequest,prepa
   </Popup>}
  </>;
 }
-export function MyCatalogCovers({request=catalogCoverRequest,enabled=betaCandidate}){
+export function MyCatalogCovers({request=catalogCoverRequest,enabled=submittedCoverEnabled}){
  const {account,t}=useApp(),[open,setOpen]=useState(false),[page,setPage]=useState(null),[after,setAfter]=useState(""),[selected,select]=useState(null);
  const {run,busy,error}=useCoverAction();
  if(!enabled||!account?.uid)return null;

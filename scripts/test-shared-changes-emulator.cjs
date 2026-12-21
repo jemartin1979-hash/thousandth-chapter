@@ -52,8 +52,32 @@ async function change(bookId,book){
  await events.loan({data:{after:{data:()=>({kind:'loanRequest',loanId:'test'})}}});
  assert.notEqual((await list()).head,loanBefore.head);
  await measureTraffic();
+ // Real emulator transaction: cold and warm preview, live current books,
+ // invalidation only on finished date changes, deny revoked and unapproved.
+ await link.update({collections:['owned','readHistory']});
+ const finished=more=>profile(request(guest,{action:'homeRow',id,kind:'finished',all:true,preview:true,...more}));
+ const {invalidateFinishedPreview}=require('../functions-push/finished-preview');
+ let finishedEvent=await change('finished-a',{owned:true,title:'Finished A',notes:'private',readings:[{finished:'2026-12-17'}]});
+ await invalidateFinishedPreview(db,finishedEvent);
+ const coldFinished=await finished(), warmFinished=await finished();
+ assert.deepEqual(coldFinished,warmFinished);
+ assert.equal(coldFinished.books[0].sharedLastRead,'2026-12-17');
+ assert.equal(coldFinished.books[0].notes,undefined);
+ finishedEvent=await change('finished-b',{owned:true,title:'Finished B',readings:[{finished:'2026-12-19'}]});
+ await invalidateFinishedPreview(db,finishedEvent);
+ assert.equal((await finished()).books[0].title,'Finished B');
+ await db.doc('approvedUsers/'+owner).update({enabled:false});
+ await assert.rejects(finished,e=>e.code==='permission-denied');
+ await db.doc('approvedUsers/'+owner).update({enabled:true});
+ await link.update({collections:['owned']});
+ await assert.rejects(finished,e=>e.code==='permission-denied');
+ await books.doc('finished-a').delete();await books.doc('finished-b').delete();
+ console.log('PASS finished preview real emulator cold/warm, completion invalidation, no private data and live permission revocation');
+
  await link.update({acceptedAt:123});
  const alerts=[];
+ // Explicitly opt in: missing preference deliberately means OFF in current backend.
+ await db.doc('users/'+guest+'/preferences/notifications').set({wishlistMatch:true});
  const discover=require('../functions-push/discovery').discoveryAlerts({...options,deliverAlert:async a=>alerts.push(a)});
  const wish=db.doc('users/'+guest+'/books/wished');
  await wish.set({wishlist:true,title:'Another Story',author:'Alice'});
@@ -65,6 +89,31 @@ async function change(bookId,book){
  assert.equal(alerts.length,1,'stale event cannot alert for deleted book');
  await wish.delete();
  console.log('PASS targeted wishlist match and stale event checks');
+ // Real Admin SDK transactions, durable projection and immediate grant checks.
+ const projectedAlerts=[];
+ const projected=require('../functions-push/discovery').discoveryAlerts({...options,
+  cacheDeltas:true,persistDeltas:true,readAccess:subscriptionAccessReader(db),deliverAlert:async a=>projectedAlerts.push(a)});
+ const guestChange=async (key,book)=>{
+  const target=db.doc('users/'+guest+'/books/'+key),before=await target.get();
+  await target.set(book);await projected.bookEvent({params:{uid:guest,bookId:key},data:{before,after:await target.get()}});
+ };
+ await books.doc('projection-a').set({owned:true,title:'Projection A',author:'Fixture'});
+ await books.doc('projection-b').set({owned:true,title:'Projection B',author:'Fixture'});
+ await guestChange('projection-wish-a',{wishlist:true,title:'Projection A',author:'Fixture'});
+ const projection=db.doc('users/'+owner+'/bookChangesV1/_server/projections/ownedDiscoveryV1');
+ const coldProjection=(await projection.get()).data();assert.ok(coldProjection?.rows?.length);
+ await guestChange('projection-wish-b',{wishlist:true,title:'Projection B',author:'Fixture'});
+ assert.equal((await projection.get()).data()?.version,coldProjection.version);
+ assert.equal(projectedAlerts.length,2);
+ await db.doc('subscriptionEntitlements/'+owner).update({revoked:true});
+ await guestChange('projection-revoked',{wishlist:true,title:'Projection B',author:'Fixture'});
+ assert.equal(projectedAlerts.length,2);
+ await db.doc('subscriptionEntitlements/'+owner).update({revoked:false});
+ await db.doc('users/'+guest+'/books/projection-wish-a').delete();
+ await db.doc('users/'+guest+'/books/projection-wish-b').delete();
+ await db.doc('users/'+guest+'/books/projection-revoked').delete();
+ console.log('PASS real emulator owned projection reuse and current entitlement denial');
+
  const before=await link.get();await link.update({collections:['wishlist']});
  const now=await list();assert.notEqual(now.grant,first.grant);
  await assert.rejects(()=>fetchSince(first),e=>e.code==='permission-denied');

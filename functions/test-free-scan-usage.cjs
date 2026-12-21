@@ -62,3 +62,23 @@ test('Only approved Free accounts can claim receipts, with no client UID, plan, 
   data.set('freeScanUsage/a',{receipts:'invalid'});
   await assert.rejects(call(id(2)),{code:'internal'});
 });
+
+test('A failed book-feed config read emits a non-authorizing transient sentinel; disabled, legacy, and enabled feeds remain compatible',async()=>{
+  const plan={mobileLibrary:'premium',canUseWeb:true,plan:'lifetime'};
+  let status='unavailable',reads=0;
+  const db={doc:path=>{assert.equal(path,'appConfig/bookChangesV1');return {get:async()=>{
+    reads++;
+    if(status==='unavailable')throw Object.assign(Error('synthetic unavailable'),{code:14});
+    return {data:()=>status==='missing'?undefined:{enabled:status==='enabled',epoch:'stable'},readTime:{seconds:2000000000,nanoseconds:1}};
+  }}}};
+  const service=freeScanUsage({db,readAccess:async()=>plan,reject:(code,message)=>{throw Object.assign(Error(message),{code})}});
+  const request={auth:{uid:'synthetic'},data:{bookSync:1}};
+  assert.deepEqual(await service.access(request),{...plan,bookSync:{version:1,unavailable:true}});
+  assert.equal(reads,1);
+  assert.deepEqual(await service.access({...request,data:{}}),plan);
+  assert.equal(reads,1);
+  status='disabled';assert.deepEqual(await service.access(request),plan);
+  status='missing';assert.deepEqual(await service.access(request),plan);
+  status='enabled';assert.deepEqual(await service.access(request),{...plan,bookSync:{version:1,epoch:'stable',seconds:2000000000,nanoseconds:1}});
+  await assert.rejects(service.access({data:{bookSync:1}}),{code:'unauthenticated'});
+});

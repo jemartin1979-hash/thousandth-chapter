@@ -7,6 +7,7 @@ import {count} from "../port/usage";
 import {pageReads} from "../port/readCache";
 import {userError} from "../port/userError";
 import ChristmasGreeting from "./ChristmasGreeting";
+import {BetaParticipationReminder,useBetaParticipationReminder} from "./BetaParticipationReminder";
 import {ApplicationUpdates} from "./ApplicationUpdates";
 import {markReached} from "./milestones";
 import {SymbolIcon} from "./Symbols";
@@ -274,7 +275,7 @@ const freeScreens = {
   Manage: FreeManage,
   "My Goals": FreeGoals,
 };
-export function Reader({ repo, account, plan, font, logout, recheck, feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery, startupPending=false, startupSnapshot, onActivity }) {
+export function Reader({ repo, account, plan, font, logout, recheck, feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery, startupPending=false, startupSnapshot, onActivity, startupNoticePending=false }) {
   const limited = !!repo.mode,
     readOnly = repo.mode === "annual-read-only";
   const root = readOnly ? "Library" : "Home";
@@ -518,6 +519,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
   useEffect(() => {
     if (
       startupPending ||
+      startupNoticePending ||
       thought ||
       limited ||
       yearReview ||
@@ -545,7 +547,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     stage,
     busy,
     readingDays,
-    thought,startupPending,
+    thought,startupPending,startupNoticePending,
   ]);
   async function save(change, scanId, operation) {
     if(startupPending){Alert.alert("Reconnect To Save","Your library is available from this device. Please reconnect to confirm access before saving.");return false;}
@@ -681,7 +683,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
             </View>
           )
         )}
-        {!stage&&!startupPending&&route.tabRoot&&betaCandidate&&Platform.OS!=="web"&&<ApplicationUpdates automatic/>}
+        {!stage&&!startupPending&&!startupNoticePending&&route.tabRoot&&betaCandidate&&Platform.OS!=="web"&&<ApplicationUpdates automatic/>}
       </SafeAreaView>
     </Context.Provider>
   );
@@ -1111,6 +1113,8 @@ function MainApp() {
   }, [attempt]);
   const logout = async () => {const account=auth.currentUser;set({loading:true});if(account)await clearPreviewLease(liveFiles,account.uid).catch(()=>{});return signOut(auth);};
   const t = colors(deviceTheme||{});
+  const startupReady=!state.loading&&!state.error&&!state.status;
+  const betaNotice=useBetaParticipationReminder({beta:betaCandidate,ready:startupReady,themeReady:!!deviceTheme});
   return (
     <SafeAreaProvider>
       <StartupSurface ready={canRevealStartup({loading:state.loading,repo:state.repo,fallback:showStartupFallback})} onPaint={state.onStartupPaint}>
@@ -1118,6 +1122,7 @@ function MainApp() {
         <Reader
           key={state.account.uid}
           {...state}
+          startupNoticePending={betaNotice.pending}
           font={font}
           logout={logout}
           recheck={() => {
@@ -1190,7 +1195,8 @@ function MainApp() {
           </SafeAreaView>
         </Context.Provider>
       )}
-      <ChristmasGreeting ready={!state.loading&&!state.error&&!state.status} signedIn={!!state.repo} font={font}/>
+      {betaNotice.visible&&<BetaParticipationReminder t={t} font={font} close={betaNotice.dismiss}/>}
+      <ChristmasGreeting ready={startupReady&&!betaNotice.pending} signedIn={!!state.repo} font={font}/>
       </StartupSurface>
     </SafeAreaProvider>
   );

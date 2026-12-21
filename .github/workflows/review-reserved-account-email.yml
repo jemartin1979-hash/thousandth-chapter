@@ -15,6 +15,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm ci --prefix functions --ignore-scripts
+      - run: npm install --prefix functions --ignore-scripts --no-audit --no-fund
       - run: node --check functions/index.js && npm --prefix functions test
       - run: npm audit --prefix functions --omit=dev --audit-level=high

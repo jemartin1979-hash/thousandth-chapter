@@ -1,0 +1,72 @@
+name: TTC transactional email incident — read-only
+on:
+  push:
+    branches: [backend-release]
+    paths: ['.github/workflows/ttc-email-incident-readonly.yml']
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: ttc-email-incident-readonly
+  cancel-in-progress: false
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/backend-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix functions --ignore-scripts --no-audit --no-fund
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Aggregate recent incident and reservation counts (no customer data)
+        env:
+          GOOGLE_CLOUD_PROJECT: thousandth-chapter-dev
+        run: |
+          set -euo pipefail
+          test -z "${FIRESTORE_EMULATOR_HOST:-}"
+          node - <<'NODE'
+          const {initializeApp,deleteApp}=require('./functions/node_modules/firebase-admin/app');
+          const {getFirestore,Timestamp}=require('./functions/node_modules/firebase-admin/firestore');
+          const {createHash}=require('node:crypto');
+          (async()=>{
+            const app=initializeApp({projectId:'thousandth-chapter-dev'}),db=getFirestore(app);
+            try {
+              const categories=['invitation','reset','verify','status','betaApproval','feedback','connection'];
+              const days=Array.from({length:7},(_,i)=>new Date(Date.now()-i*86400000).toISOString().slice(0,10));
+              const hash=s=>createHash('sha256').update(s).digest('hex');
+              for(const day of days){
+                const ids=['provider','backend'];
+                const refs=[...ids.map(k=>db.doc('adminEmailIssues/'+k+'-'+day)),...ids.map(k=>db.doc('adminEmailDeliveries/'+hash(k+':'+k+'-'+day))),...categories.map(k=>db.doc('invitationEmailLimits/'+(k==='invitation'?'global':k+'-global')+'-'+day))];
+                const snaps=await db.getAll(...refs);
+                const status=(s)=>['sending','sent','failed','unknown','rate-limited'].includes(s.data()?.status)?s.data().status:null;
+                const count=(s)=>Number.isSafeInteger(s.data()?.count)?s.data().count:0;
+                console.log(JSON.stringify({day,providerIncident:snaps[0].exists,backendIncident:snaps[1].exists,providerAdminNotice:status(snaps[2]),backendAdminNotice:status(snaps[3]),reservations:Object.fromEntries(categories.map((k,i)=>[k,count(snaps[i+4])]))}));
+              }
+              for(const name of ['statusEmailDeliveries','feedbackSubmissions']){
+                const docs=await db.collection(name).where('createdAt','>=',Timestamp.fromMillis(Date.now()-7*86400000)).limit(100).select('kind','status').get();
+                const counts={};for(const doc of docs.docs){const row=doc.data();const status=['sent','failed','unknown','sending','saved','rate-limited','accepted','rejected'].includes(row.status)?row.status:'other';const kind=['pending','declined','approved','welcome','acceptedInvite','declinedInvite'].includes(row.kind)?row.kind:'other';const key=kind+':'+status;counts[key]=(counts[key]||0)+1}
+                console.log(JSON.stringify({collection:name,limited:docs.size===100,counts}));
+              }
+            } finally {await deleteApp(app)}
+          })().catch(e=>{console.error('Read-only incident inspection failed: '+(typeof e.code==='number'?e.code:'unavailable'));process.exitCode=1;});
+          NODE
+      - name: Classify recent function HTTP outcomes without copying request details
+        run: |
+          set -eu
+          f=$(mktemp)
+          trap 'rm -f "$f"' EXIT
+          if gcloud logging read 'resource.type="cloud_run_revision" AND (resource.labels.service_name="sendaccountemail" OR resource.labels.service_name="sendinvitation" OR resource.labels.service_name="notifyaccessrequest" OR resource.labels.service_name="notifyaccountapproval" OR resource.labels.service_name="notifyinvitationresponse" OR resource.labels.service_name="submitfeedback" OR resource.labels.service_name="notifyadminissue") AND httpRequest.status:*' --project thousandth-chapter-dev --freshness=72h --limit=300 --format='json(resource.labels.service_name,httpRequest.status)' >"$f" 2>/dev/null; then
+            jq 'group_by([.resource.labels.service_name,.httpRequest.status]) | map({service:.[0].resource.labels.service_name,status:.[0].httpRequest.status,count:length})' "$f"
+          else
+            echo 'Cloud Logging access unavailable; no raw entries retrieved.'
+          fi

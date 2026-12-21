@@ -25,7 +25,7 @@ function cacheFor(db){
  if(!cache){cache=new Map();guestCaches.set(db,cache)}
  return cache;
 }
-function discoveryAlerts({db,deliverAlert,project,now=Date.now,cacheDeltas=false,persistDeltas=false,readAccess}){
+function discoveryAlerts({db,deliverAlert,project,now=Date.now,cacheDeltas=false,persistDeltas=false,cacheOwnedBaselines=false,readAccess}){
  const enabled=()=>project()==='thousandth-chapter-dev';
  const grant=uid=>db.doc('approvedUsers/'+uid);
  const prefs=uid=>db.doc('users/'+uid+'/preferences/notifications');
@@ -61,7 +61,7 @@ function discoveryAlerts({db,deliverAlert,project,now=Date.now,cacheDeltas=false
   return snap.docs.filter(d=>!d.data().borrowed).map(d=>({id:d.id,ref:d.ref,identity:discoveryIdentity(d.data())}));
  }
  async function baselineInventory(owner){
-  if(!persistDeltas)return {rows:await freshInventory(owner)};
+  if(!persistDeltas||!cacheOwnedBaselines)return {rows:await freshInventory(owner)};
   const ref=ownerProjection(owner);
   let row;
   try{

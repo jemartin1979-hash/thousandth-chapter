@@ -16,7 +16,7 @@ const request=(uid,data)=>({auth:{uid,token:{email:uid+'@example.test',email_ver
 class HttpsError extends Error{constructor(code,message){super(message);this.code=code}}
 const options={db,HttpsError,FieldPath,Filter,project:()=>'thousandth-chapter-dev',
  readSubscriptionAccess:async uid=>({premiumFeatures:uid===owner||uid===guest?['connectedLibraries']:[]})};
-const profile=profileConnections(options),handler=connectionHandler(options);
+const profile=profileConnections({...options,finishedPreviewEnabled:true}),handler=connectionHandler(options);
 const list=async()=>{const result=await profile(request(guest,{action:'list',sharedSync:1}));assert.equal(result.sharedSync,1);return result.connections[0]?.sync};
 const view=(more={})=>handler(request(guest,{action:'view',id,...more}));
 async function change(bookId,book){
@@ -92,7 +92,7 @@ async function change(bookId,book){
  // Real Admin SDK transactions, durable projection and immediate grant checks.
  const projectedAlerts=[];
  const projected=require('../functions-push/discovery').discoveryAlerts({...options,
-  cacheDeltas:true,persistDeltas:true,readAccess:subscriptionAccessReader(db),deliverAlert:async a=>projectedAlerts.push(a)});
+  cacheDeltas:true,persistDeltas:true,cacheOwnedBaselines:true,readAccess:subscriptionAccessReader(db),deliverAlert:async a=>projectedAlerts.push(a)});
  const guestChange=async (key,book)=>{
   const target=db.doc('users/'+guest+'/books/'+key),before=await target.get();
   await target.set(book);await projected.bookEvent({params:{uid:guest,bookId:key},data:{before,after:await target.get()}});

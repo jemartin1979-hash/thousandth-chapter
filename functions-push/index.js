@@ -35,10 +35,14 @@ async function flushTesterRequests(db,deliverAlert){
  const list=await db.collection('accessRequests').where('ownerAlertPending','==',true).limit(50).get();
  for(const item of list.docs){const current=(await item.ref.get()).data();if(current?.status==='pending'&&current.ownerAlertPending===true)await deliverAlert({uid:OWNER_UID,kind:'testerRequest',eventId:'tester-request:'+item.id,allowEmail:false});await item.ref.set({ownerAlertPending:false},{merge:true})}
 }
+// Deploy the new invalidation writer first with both projection readers
+// disabled. Enable only after the old trigger revision drains and isolated
+// read/permission canaries pass. No per-request Firestore feature-flag read.
+const projectionsEnabled=()=>process.env.TTC_DB_112_PROJECTIONS==='enabled';
 function alertJobs(cacheDiscoveryDeltas=false,persistDiscoveryDeltas=false) {
  const alerts=service(), project=()=>process.env.GCLOUD_PROJECT;
  const common={db:getFirestore(), deliverAlert:alerts.deliverAlert, project};
- return {alerts,loans:borrowedReminders(common),releases:releaseAlerts(common),goals:milestoneService(common),discovery:discoveryAlerts({...common,cacheDeltas:cacheDiscoveryDeltas,persistDeltas:persistDiscoveryDeltas,readAccess:readSubscriptionAccess})};
+ return {alerts,loans:borrowedReminders(common),releases:releaseAlerts(common),goals:milestoneService(common),discovery:discoveryAlerts({...common,cacheDeltas:cacheDiscoveryDeltas,persistDeltas:persistDiscoveryDeltas,cacheOwnedBaselines:projectionsEnabled(),readAccess:readSubscriptionAccess})};
 }
 async function finishJobs(tasks) {
  const results=await Promise.allSettled(tasks);
@@ -89,7 +93,7 @@ exports.getBookMatchStatus=onCall({region:'us-central1',maxInstances:3,timeoutSe
 }));
 
 const lending=()=>lendingService({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT,documentId:()=>FieldPath.documentId(),readSubscriptionAccess});
-exports.libraryProfileConnections=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:45},guarded(request=>typeof request.data?.action==='string'&&request.data.action.startsWith('loan')?lending().callable(request):profileConnections({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT,readSubscriptionAccess})(request)));
+exports.libraryProfileConnections=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:45},guarded(request=>typeof request.data?.action==='string'&&request.data.action.startsWith('loan')?lending().callable(request):profileConnections({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT,readSubscriptionAccess,finishedPreviewEnabled:projectionsEnabled()})(request)));
 
 const {betaService} = require('./beta');
 const {FieldPath,FieldValue} = require('firebase-admin/firestore');

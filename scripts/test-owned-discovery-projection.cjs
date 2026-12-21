@@ -8,7 +8,7 @@ const stamp=Date.UTC(2026,11,20,18);
 const owner='fixture-owner',guest='fixture-guest',link='fixture-link';
 const ownedPath='users/'+owner+'/books',wishPath='users/'+guest+'/books';
 const projectionPath='users/'+owner+'/bookChangesV1/_server/projections/ownedDiscoveryV1';
-function fixture(modulePath,size=864){
+function fixture(modulePath,size=864,enabled=true){
  const {discoveryAlerts}=require(modulePath);
  const values=new Map(),delivered=[],projectionWrites=[],stats={reads:0,writes:0,deletes:0,ownerQueryDocs:0,ownerQueries:0,wishQueryDocs:0,projectionReads:0};
  let time=stamp,hook=null;
@@ -35,7 +35,7 @@ function fixture(modulePath,size=864){
   ops.forEach(op=>op());return result
  },batch:()=>{const ops=[];return {set:(r,v)=>ops.push(()=>write(r.path,v)),commit:async()=>ops.forEach(op=>op())}}};
  const readAccess=async uid=>{stats.reads++;return {premiumFeatures:values.get('fixtureEntitlements/'+uid)?.enabled===false?[]:['connectedLibraries']}};
- const service=()=>discoveryAlerts({db,readAccess,project:()=> 'thousandth-chapter-dev',now:()=>time,deliverAlert:async m=>delivered.push(m),cacheDeltas:true,persistDeltas:true});
+ const service=()=>discoveryAlerts({db,readAccess,project:()=> 'thousandth-chapter-dev',now:()=>time,deliverAlert:async m=>delivered.push(m),cacheDeltas:true,persistDeltas:true,cacheOwnedBaselines:enabled});
  let worker=service();
  values.set('approvedUsers/'+owner,{enabled:true});values.set('approvedUsers/'+guest,{enabled:true});
  values.set('users/'+guest+'/preferences/notifications',{wishlistMatch:true});
@@ -74,6 +74,14 @@ async function scenario(modulePath){
   assert.equal(f.delivered.length,before.delivered.length,'match notifications unchanged');
   console.log(JSON.stringify({scenario:'35 added wishes, 864 owned books, 100 existing wishes; cold restart in middle',baseline:before.stats,candidate:f.stats,notifications:f.delivered.length,receipts:f.receipts().length}));
  }else console.log(JSON.stringify({scenario:'35 added wishes, 864 owned books, 100 existing wishes',candidate:f.stats}));
+ // Invalidation-only rollout: new writers populate the revision fence, but
+ // no projection reader is activated until explicitly enabled.
+ const disabled=fixture(candidate,20,false);
+ await disabled.change(owner,'new',{owned:true,title:'New owned',author:'Fixture'});
+ await disabled.wish('disabledA','Owned 1');await disabled.wish('disabledB','Owned 2');
+ assert.equal(disabled.stats.ownerQueries,2);assert.equal(disabled.stats.projectionReads,0);
+ assert.equal(disabled.values.get(projectionPath)?.rows,undefined);
+ assert.equal(disabled.receipts().length,2);
  // Exact author/title and normalized ISBN edition matching stay equivalent.
  const a={owned:true,title:'Edition A',author:'Author',isbn:'9780306406157'};
  await f.change(owner,'isbnOwner',a);

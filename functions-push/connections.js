@@ -49,7 +49,7 @@ function selectHomeSharedBooks(rows,kind,limit,shareReading=kind==='reading'){co
  return {books,truncated:data.length>limit,...(coversTruncated?{coversTruncated:true}:{})}
 }
 
-function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()=>Date.now()}){
+function profileConnections({db,HttpsError,project,readSubscriptionAccess,finishedPreviewEnabled=false,now=()=>Date.now()}){
  const fail=(code,message)=>{throw new HttpsError(code,message)};
  const approved=uid=>db.doc('approvedUsers/'+uid);
  const hasConnectionAccess=async(uid,tx)=>!readSubscriptionAccess||
@@ -111,7 +111,7 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()
     if(!await hasConnectionAccess(uid,tx)||!await hasConnectionAccess(r.ownerUid,tx))
      fail('permission-denied','Shared Home rows require Premium for both accounts.');
     const source=db.collection('users/'+r.ownerUid+'/books');let query=source;
-    if(data.kind==='finished'&&data.preview===true&&data.all===true){
+    if(finishedPreviewEnabled&&data.kind==='finished'&&data.preview===true&&data.all===true){
      const preview=await finishedPreview({db,tx,uid:r.ownerUid,source,now:stamp});
      const pref=await tx.get(db.doc('users/'+r.ownerUid+'/preferences/library'));
      const picked=selectHomeSharedBooks(preview.rows,'finished',20,r.collections.includes('readingStatus'));

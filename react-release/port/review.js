@@ -493,7 +493,23 @@ async function readCloudSnapshot(user, guard, report = () => {}, signal, options
   let cursor=grantCursor(user.uid,options.grant),incremental=null;
   if(usableCache(user.uid,options.grant,options.cache)){
     try{incremental=await getBooks(user,guard,root,options.cache,signal);cursor=incremental.cursor;report(incremental.changed+" changed books found");}
-    catch(e){guard();report("Checking full library after change feed could not be confirmed…");}
+    catch(e){
+      guard();
+      // A temporary outage is not proof that the verified local snapshot
+      // needs rebuilding. Keep its cursor unchanged and retry synchronization
+      // through the existing startup/activation policy. Never bypass denial.
+      if(signal?.aborted||e?.accessDenied===true||["auth/user-disabled","auth/user-token-expired","auth/user-not-found","auth/invalid-user-token"].includes(e?.code)){
+        count("books.bootstrap.blocked");throw e;
+      }
+      if(e?.transient===true||e?.name==="TimeoutError"||e?.name==="AbortError"||e instanceof TypeError||e?.code==="auth/network-request-failed"){
+        count("books.bootstrap.deferred");
+        throw Object.assign(Error("Library change check temporarily unavailable. Reconnect and retry."),{transient:true});
+      }
+      count("books.bootstrap.invalidFeed");
+      report("Checking full library after change feed could not be confirmed…");
+    }
+  }else{
+    count(!options.cache?"books.bootstrap.noCache":!cursor?"books.bootstrap.noGrant":"books.bootstrap.incompatibleCache");
   }
   const cachedPages=new Map((options.cache?.uid===user.uid&&Array.isArray(options.cache.documents)?options.cache.documents:[]).filter(d=>d?.name?.startsWith(root+"/readingYears/")&&d.name.includes("/pages/")).map(d=>[d.name,d]));
   const documents = new Map();

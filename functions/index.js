@@ -9,6 +9,8 @@ initializeApp();
 const {requireOwner,testerByEmail} = require('./beta-owner');
 const {checkedPlatforms,instructions} = require('./beta-email');
 const apiKey = defineSecret('RESEND_API_KEY');
+const {adminGateway}=require('./admin-gateway');
+const privateAdmin=(request,endpoint)=>adminGateway(request,endpoint,reject);
 const db = getFirestore();
 const {guardMaintenance,guarded:wrapMaintenance}=require('./maintenance');
 const guarded=handler=>wrapMaintenance(db,HttpsError,handler);
@@ -22,6 +24,7 @@ const mailBudget = (kind,day) => db.doc('invitationEmailLimits/'+(kind==='invita
 const hash = s => createHash('sha256').update(s).digest('hex');
 const reject = (code, text, details) => { throw new HttpsError(code, text, details); };
 exports.sendInvitation = onCall({region:'us-central1', secrets:[apiKey], maxInstances:2, timeoutSeconds:30}, async request => {
+  request=privateAdmin(request,'sendInvitation');
   if (process.env.GCLOUD_PROJECT !== 'thousandth-chapter-dev') reject('failed-precondition','Development project only.');
   const auth = request.auth;
   if (!auth || auth.token.email_verified !== true || typeof auth.token.email !== 'string') reject('permission-denied','Sign in with a verified account.');
@@ -377,18 +380,19 @@ const scans = require('./free-scan-usage').freeScanUsage({ db, readAccess: readS
 
 const communityCatalog=require('./community-catalog').service({
  ownerUid:require('./beta-owner').OWNER_UID,accountFor:uid=>getAuth().getUser(uid),
- readAccess:scans.access,
+ readAccess:scans.access,documentId:()=>FieldPath.documentId(),
  db,HttpsError,project:()=>process.env.GCLOUD_PROJECT,
  ownerCheck:request=>requireOwner(request,{auth:getAuth(),db,fail:reject})
 });
 exports.ttcCatalogLookup=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:20},guarded(communityCatalog.lookup));
 exports.ttcCatalogPropose=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:20},guarded(communityCatalog.proposeOwnBook));
-exports.ttcCatalogReview=onCall({region:'us-central1',maxInstances:1,timeoutSeconds:35},communityCatalog.review);
+exports.ttcCatalogReview=onCall({region:'us-central1',maxInstances:1,timeoutSeconds:35},request=>communityCatalog.review(privateAdmin(request,'ttcCatalogReview')));
 
 const {requireLiveIdentity,requireApprovedSession,requireApprovedRecord}=require('./live-session');
 const {recordActivity}=require('./member-activity');
 const {memberEmail}=require('./admin-member-email');
 exports.adminTesterEmail=onCall({region:'us-central1',secrets:[apiKey],maxInstances:2,timeoutSeconds:30},async request=>{
+ request=privateAdmin(request,'adminTesterEmail');
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')reject('failed-precondition','Development project only.');
  return memberEmail(request,{auth:getAuth(),db,requireOwner,reject,deliver:async({email,subject,text,id})=>{
   const res=await fetch('https://api.resend.com/emails',{method:'POST',signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-member-'+id},body:JSON.stringify({from:'The Thousandth Chapter <notifications@thethousandthchapter.com>',to:[email],subject,text})});

@@ -1,5 +1,6 @@
 'use strict';
 const {createHash}=require('node:crypto');
+const coverSubmissions=require('./community-cover-submissions');
 const FIELDS=['isbn','title','author','genre','format','publisher','published','pages','narrator','durationMinutes','series','boxedSet','volume','language','edition'];
 const tidy=(x,max=400)=>typeof x==='string'?x.trim().replace(/[\x00-\x1f\x7f]/g,' ').replace(/\s+/g,' ').slice(0,max):'';
 const searchKey=x=>tidy(x).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -37,10 +38,22 @@ function providerCover(value,provider){
  }catch{}
  return '';
 }
+// Owner must approve the exact public Open Library image shown in review.
+// The medium and large sizes of the same provider cover share an identity.
+function referenceCover(value,isbn){
+ const cover=providerCover(value,'openlibrary');
+ if(!cover)return '';
+ const path=new URL(cover).pathname;
+ const match=path.match(/^\/b\/(id|isbn)\/([0-9X]+)-[SML]\.jpg$/i);
+ if(!match||match[1]==='isbn'&&isbn13(match[2])!==isbn)return '';
+ return 'https://covers.openlibrary.org/b/'+match[1]+'/'+match[2];
+}
 function publicEdition(doc){
  if(doc?.status!=='verified')return null;
  const book=bibliographic(doc.record);if(!book?.title||!book.author)return null;
- const cover=providerCover(doc.record?.cover,doc.sources?.cover);if(cover)book.cover=cover;
+ const submitted=coverSubmissions.approvedArtwork(doc);
+ if(submitted){book.cover=submitted;book.catalogCoverApproved=true}
+ else{const cover=providerCover(doc.record?.cover,doc.sources?.cover);if(cover)book.cover=cover;}
  return book;
 }
 function providerRecord(provider,payload,isbn){
@@ -95,7 +108,7 @@ function proposalKey(record){
  const normalized=Object.entries(record).map(([k,v])=>[k,typeof v==='string'?v.normalize('NFKC').toLowerCase():v]);
  return digest(normalized);
 }
-function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAccess,fetcher=fetch,now=Date.now}){
+function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAccess,fetcher=fetch,now=Date.now,documentId,normalizeCover}){
  const fail=(code,message)=>{throw new HttpsError(code,message)};
  const editions=db.collection('ttcCatalogEditionsV1'),reviews=db.collection('ttcCatalogReviewV1');
  const assertProject=()=>{if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development catalog only.')};
@@ -197,7 +210,9 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
   for(let i=0;i<entries.length;i+=4)await Promise.all(entries.slice(i,i+4).map(consider));
   return {processed:editionsInput.length,matches};
  }
+ const coverService=coverSubmissions.service({db,HttpsError,ownerCheck,ownerUid,approved,readAccess,now,documentId,normalize:normalizeCover,bibliographic,isbn13,compatibleEdition,proposalKey,publicEdition});
  async function proposeOwnBook(request){
+  if(coverSubmissions.memberActions.has(request.data?.action))return coverService.member(request);
   if(request.data?.editions!==undefined)return contribute(request,request.data.editions);
   const uid=await approved(request),id=request.data?.bookId;
   // Backwards compatibility for older clients suggesting one saved copy.
@@ -221,6 +236,7 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
  async function review(request){
   assertProject();
   const action=request.data?.action;
+  if(coverSubmissions.ownerActions.has(action))return coverService.owner(request);
   if(action==='setRole'||action==='getRole')return manageRole(request);
   if(action==='access')return access(request);
   // The private owner console and reviewer privileges are separate.
@@ -235,7 +251,7 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
   }
   if(request.data?.action==='list'){
    const [pending,total]=await Promise.all([reviews.where('status','==','underReview').limit(15).get(),editions.where('status','==','verified').count().get()]);
-   return {verified:total.data().count,items:pending.docs.map(d=>({id:d.id,record:bibliographic(d.data().record),count:d.data().confirmations?.length||0,conflicting:d.data().conflicting===true})).filter(x=>x.record?.title&&x.record.author)};
+   return {coverReviewVersion:2,verified:total.data().count,items:pending.docs.map(d=>({id:d.id,record:bibliographic(d.data().record),count:d.data().confirmations?.length||0,conflicting:d.data().conflicting===true})).filter(x=>x.record?.title&&x.record.author)};
   }
   if(request.data?.action==='queueStarter'){
    // Public edition confirmed against the publisher, independent of any personal library.
@@ -277,23 +293,55 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
     const target=editions.doc(record.isbn),moved=record.isbn!==submitted.isbn;
     if(moved&&(await tx.get(target)).data())fail('already-exists','Corrected ISBN already exists.');
     const sources={};
-    if(!moved&&verified?.cover)record.cover=verified.cover;
+    const keepSubmitted=!moved&&verified?.catalogCoverApproved===true&&compatibleEdition(record,verified);
+    if(!moved&&verified?.cover&&(!verified.catalogCoverApproved||keepSubmitted))record.cover=verified.cover;
+    let removedRef,removedDoc;
+    if(!moved&&verified?.catalogCoverApproved&&!keepSubmitted){
+     removedRef=db.collection('ttcCatalogCoverReviewV1').doc(prior.approvedCover.submissionId);
+     removedDoc=(await tx.get(removedRef)).data();
+    }
     for(const k of Object.keys(record))sources[k]=!moved&&verified?.[k]===record[k]&&prior?.sources?.[k]||'owner';
-    tx.set(target,{status:'verified',record,sources,titleKey:searchKey(record.title),authorKey:searchKey(record.author),updatedAt:now()});
-    tx.update(ref,{status:'verified',decision:'ownerCorrection',reviewedAt:now(),confirmations:[],approvedRecord:record,previousEdition:verified||null});
+    tx.set(target,{status:'verified',record,sources,...(keepSubmitted?{approvedCover:prior.approvedCover}:{}),titleKey:searchKey(record.title),authorKey:searchKey(record.author),updatedAt:now()});
+    if(removedDoc?.status==='approved')tx.set(removedRef,{...removedDoc,status:'removed',updatedAt:now()});
+    // Audit records contain metadata, never a duplicate of a submitted image
+    // that could outlive revocation. Approved art remains only on the edition.
+    const previousAudit=verified?{...verified}:null,approvedAudit={...record};
+    if(previousAudit?.catalogCoverApproved){delete previousAudit.cover;delete previousAudit.catalogCoverApproved;}
+    if(keepSubmitted)delete approvedAudit.cover;
+    tx.update(ref,{status:'verified',decision:'ownerCorrection',reviewedAt:now(),confirmations:[],approvedRecord:approvedAudit,previousEdition:previousAudit});
     return {status:'verified',isbn:record.isbn};
    });
   }
   if(request.data.action==='reject'){await db.runTransaction(async tx=>{await assertReviewer(tx);if((await tx.get(ref)).data()?.status!=='underReview')fail('failed-precondition','Proposal already reviewed.');tx.update(ref,{status:'rejected',confirmations:[],reviewedAt:now()})});return {status:'rejected'}}
   if(request.data.action!=='verify')fail('invalid-argument','Choose verify or reject.');
-  const isbn=incoming.isbn,urls=[['openlibrary','https://openlibrary.org/api/books?bibkeys=ISBN:'+isbn+'&jscmd=data&format=json'],
+  const isbn=incoming.isbn,approval=request.data.coverApproval;
+  // Old clients and details-only approvals must never publish an unseen new
+  // cover. Existing verified cover art remains intact.
+  let selectedReference='';
+  if(approval!==undefined&&approval!=='omit'){
+   if(delegate||!ownerUid||request.auth?.uid!==ownerUid)fail('permission-denied','Only the catalog owner can approve a cover.');
+   if(!approval||typeof approval!=='object'||Array.isArray(approval)||Object.keys(approval).length!==2||approval.source!=='openlibrary'||typeof approval.url!=='string'||approval.url.length>512)
+    fail('invalid-argument','Choose the displayed public cover reference.');
+   selectedReference=referenceCover(approval.url,isbn);
+   if(!selectedReference)fail('invalid-argument','Invalid public cover reference.');
+  }
+  const urls=[['openlibrary','https://openlibrary.org/api/books?bibkeys=ISBN:'+isbn+'&jscmd=data&format=json'],
    ['google','https://books.google.com/books/feeds/volumes?alt=json&q=isbn%3A'+isbn+'&max-results=5']];
   const sources=await Promise.allSettled(urls.map(async ([provider,url])=>{
    const response=await fetcher(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000),redirect:'error'});
    if(!response.ok)return [provider,null];
    const data=await response.json();
-   return [provider,provider==='google'?publicFeedRecord(data,isbn):providerRecord(provider,data,isbn)];
+   const record=provider==='google'?publicFeedRecord(data,isbn):providerRecord(provider,data,isbn);
+   const ids=provider==='openlibrary'?data?.['ISBN:'+isbn]?.identifiers:null;
+   const exact=!!ids&&[...(Array.isArray(ids.isbn_13)?ids.isbn_13:[]),...(Array.isArray(ids.isbn_10)?ids.isbn_10:[])].some(id=>isbn13(id)===isbn);
+   return [provider,record,exact];
   }));
+  let approvedCover='';
+  if(selectedReference){
+   const match=sources.find(item=>item.status==='fulfilled'&&item.value[0]==='openlibrary'&&item.value[2]&&compatibleEdition(item.value[1],incoming)&&referenceCover(item.value[1]?.cover,isbn)===selectedReference);
+   if(!match)fail('failed-precondition','The preview no longer matches the edition or the source is unavailable. Reopen the cover review.');
+   approvedCover=providerCover(match.value[1].cover,'openlibrary');
+  }
   return db.runTransaction(async tx=>{
    await assertReviewer(tx);
    const prior=(await tx.get(editions.doc(isbn))).data(),live=(await tx.get(ref)).data();
@@ -307,16 +355,27 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
      if(record.title)merged.conflicts.push({field:'title',value:record.title,source:provider});
      continue;
     }
-    const addition=mergeMissing(merged.record,record,provider,merged.sources);
+    const metadata=record?{...record}:record;
+    if(metadata)delete metadata.cover;
+    const addition=mergeMissing(merged.record,metadata,provider,merged.sources);
     merged={...addition,conflicts:[...merged.conflicts,...addition.conflicts]};
    }
    if(prior&&(!compatibleEdition(publicEdition(prior),incoming)||merged.conflicts.some(c=>c.source==='community'))){tx.set(ref,{status:'conflictReview',confirmations:[],conflicts:merged.conflicts.slice(0,20)},{merge:true});return {status:'conflictReview'}}
    const record=merged.record;
+   const keepSubmitted=record.catalogCoverApproved===true&&coverSubmissions.approvedArtwork(prior)===record.cover;
+   delete record.catalogCoverApproved;
+   if(approvedCover){
+    // No silent replacement, including previously verified Google covers.
+    if(record.cover&&referenceCover(record.cover,isbn)!==selectedReference)
+     fail('failed-precondition','This edition already has a different verified cover.');
+    if(!compatibleEdition(record,incoming))fail('failed-precondition','Edition changed before cover approval.');
+    record.cover=approvedCover;merged.sources.cover='openlibrary';
+   }
    if(/audio/i.test(record.format||'')){delete record.pages;delete merged.sources.pages}
    else for(const k of ['durationMinutes','narrator']){delete record[k];delete merged.sources[k]}
-   tx.set(editions.doc(isbn),{status:'verified',record,sources:merged.sources,titleKey:searchKey(record.title),authorKey:searchKey(record.author),updatedAt:now()});
-   tx.set(ref,{status:'verified',decision:'manual',reviewedAt:now(),confirmations:[],conflicts:merged.conflicts.slice(0,20)},{merge:true});
-   return {status:'verified'};
+   tx.set(editions.doc(isbn),{status:'verified',record,sources:merged.sources,...(keepSubmitted?{approvedCover:prior.approvedCover}:{}),titleKey:searchKey(record.title),authorKey:searchKey(record.author),updatedAt:now()});
+   tx.set(ref,{status:'verified',decision:'manual',coverDecision:approvedCover?'approvedPublicReference':'detailsOnly',reviewedAt:now(),confirmations:[],conflicts:merged.conflicts.slice(0,20)},{merge:true});
+   return {status:'verified',coverApproved:!!approvedCover};
   });
  }
  return {lookup,proposeOwnBook,review};

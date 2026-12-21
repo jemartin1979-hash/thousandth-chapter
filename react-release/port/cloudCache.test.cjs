@@ -9,10 +9,10 @@ const books=Array.from({length:635},(_,i)=>doc("books/book-"+i,{title:{stringVal
 const settings=doc("preferences/library",{theme:{stringValue:"Classic"}});
 const year=doc("readingYears/2025",{year:{integerValue:"2025"},parts:{integerValue:"1"},revision:{stringValue:"r1"},state:{stringValue:"locked"}});
 const page=doc("readingYears/2025/pages/0",{revision:{stringValue:"r1"},rows:{arrayValue:{values:[]}}});
-let full=0,partReads=0,markerQueries=0,changedReads=0,feedGrant=grant,changes=false,feedStatus=200,batchStatus=200;
+let requests=0,full=0,partReads=0,markerQueries=0,changedReads=0,feedGrant=grant,changes=false,feedStatus=200,batchStatus=200;
 const response=(value,status=200)=>({ok:status===200,status,json:async()=>value});
 global.fetch=async(url,options)=>{
- const loc=url.split("/v1/")[1];
+ requests++;const loc=url.split("/v1/")[1];
  if(loc.endsWith(":runQuery")){markerQueries++;if(feedStatus!==200)return response({},feedStatus);return response(changes?[{document:doc("bookChangesV1/book-4",{token:{stringValue:"changed"},changedAt:{timestampValue:at}}),readTime:at}]:[{readTime:at}])}
  if(loc.endsWith(":batchGet")){changedReads++;if(batchStatus!==200)return response({},batchStatus);assert.deepEqual(JSON.parse(options.body).documents,[books[4].name]);return response([{found:{...books[4],fields:{title:{stringValue:"Updated"}}},readTime:at}])}
  if(loc.startsWith(root+"/books?")){full++;const u=new URL(url),offset=Number(u.searchParams.get("pageToken")||0),items=books.slice(offset,offset+250);return response({documents:items,...(offset+250<books.length?{nextPageToken:String(offset+250)}:{})})}
@@ -45,7 +45,26 @@ async function open(){return openLiveLibrary({auth,allowed:id=>id===user.uid,fil
  assert.equal(full,3);assert.equal(records.get("ttc-live-v1-cache-test-snapshot"),saved);
  batchStatus=200;changedReads=0;
  repo=await open();assert.equal(full,3);assert.equal(partReads,1);assert.equal(changedReads,1);assert.equal(repo.snapshot().books.find(b=>b.id==="book-4").title,"Updated");repo.close();
- repo=await open();assert.equal(changedReads,1);repo.close();
+ repo=await open();assert.equal(changedReads,1);
+ // Library content navigation reads the confirmed in-memory snapshot.
+ const beforeNavigation=requests;
+ for(let i=0;i<20;i++)assert.equal(repo.snapshot().books.length,635);
+ assert.equal(requests,beforeNavigation);repo.close();
+ // A server-reported fence lookup failure must defer before fetching ANY
+ // library content or metadata, preserving the exact account checkpoint.
+ const checkpoint=records.get("ttc-live-v1-cache-test-snapshot");
+ feedGrant={version:1,unavailable:true};const beforeUnavailable=requests;
+ for(let i=0;i<3;i++)await assert.rejects(open(),e=>e.transient===true);
+ assert.equal(requests,beforeUnavailable);assert.equal(full,3);
+ assert.equal(records.get("ttc-live-v1-cache-test-snapshot"),checkpoint);
+ // Recovery must use a newly verified real epoch, not an invented fence.
+ feedGrant=grant;repo=await open();assert.equal(full,3);assert.equal(changedReads,1);repo.close();
  feedGrant={...grant,epoch:"new-generation"};repo=await open();assert.equal(full,6);repo.close();
+ // A legacy/disabled feed and a fresh installation still use an authorized
+ // baseline, never treat the unavailable sentinel as a usable change grant.
+ feedGrant=null;repo=await open();assert.equal(full,9);repo.close();
+ records.clear();feedGrant={version:1,unavailable:true};repo=await open();
+ assert.equal(repo.snapshot().books.length,635);assert.equal(full,12);repo.close();
+ console.log("PASS 20 unchanged local snapshots and 3 unavailable-grant warm restarts send zero content requests; legacy and fresh-install baselines retained");
  console.log("PASS integrated durable account snapshot survives restart, reuses unchanged archive page, applies one changed book, defers failed deltas, rejects denial without full scan, and safely reboots on feed epoch change");
 })().catch(e=>{console.error(e);process.exitCode=1});

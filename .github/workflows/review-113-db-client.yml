@@ -1,0 +1,9 @@
+name: TTC Build 113 database efficiency client review (NO DEPLOY)
+on:
+  push:
+    branches: ['review/react-113-db-efficiency']
+permissions:
+  contents: read
+jobs:
+  preflight:
+    uses: ./.github/workflows/ttc-release-preflight.yml

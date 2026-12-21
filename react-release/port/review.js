@@ -490,6 +490,12 @@ async function openReview(
 async function readCloudSnapshot(user, guard, report = () => {}, signal, options={}) {
   const {grantCursor,usableCache,getBooks}=require("./bookFeed");
   const root="projects/"+project+"/databases/(default)/documents/users/"+user.uid;
+  // A verified server explicitly reported an unavailable fence lookup. Never
+  // manufacture a cursor or bypass authorization from the saved snapshot.
+  if(options.grant?.version===1&&options.grant.unavailable===true&&options.cache?.uid===user.uid){
+    guard();count("books.bootstrap.grantUnavailable");
+    throw Object.assign(Error("Library change service temporarily unavailable. Reconnect and retry."),{transient:true});
+  }
   let cursor=grantCursor(user.uid,options.grant),incremental=null;
   if(usableCache(user.uid,options.grant,options.cache)){
     try{incremental=await getBooks(user,guard,root,options.cache,signal);cursor=incremental.cursor;report(incremental.changed+" changed books found");}

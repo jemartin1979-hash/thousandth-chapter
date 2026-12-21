@@ -42,7 +42,12 @@ const cfg=JSON.parse(fs.readFileSync(path.join(__dirname,"wrangler.jsonc"),"utf8
  assert.equal((await handle(post("members",undefined,{_ttcAdminGateway:"spoof"}),env,gateway)).status,400);
  assert.equal((await handle(post("members"),{...env,ADMIN_GATEWAY_SECRET:""},gateway)).status,403);
  assert.equal((await handle(post("mode"),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-legacy"},gateway)).status,403);
+ assert.equal((await handle(post("mode"),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-strict"},gateway)).status,403);
  assert.equal(upstreams,0);
  assert.equal((await handle(post("members"),env,gateway)).status,200);assert.equal(upstreams,1);
+ assert.equal((await handle(post("members"),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-strict"},gateway)).status,200);
+ assert.equal(upstreams,2);
+ const redirect=async(url,options)=>url.endsWith("/cdn-cgi/access/certs")?Response.json({keys:[jwk]}):new Response(null,{status:302,headers:{Location:"https://example.invalid"}});
+ assert.equal((await handle(post("members"),env,redirect)).status,502);
  console.log("PASS reader bundle exclusion, private console controls, signed Access identity, home IP, no-store assets, same-origin allowlist and private gateway secret");
 })().catch(e=>{console.error(e);process.exitCode=1});

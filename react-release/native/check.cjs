@@ -1196,7 +1196,7 @@ async function test() {
   }
   async function goManage(name) {
     await tap("Manage");
-    const paths={"Profile":["Profile & Membership"],"Notifications & Updates":["Notifications"],"Collection Health":["Catalog Health"],"Field Review & Book Covers":["Catalog Health"],"Duplicates":["Duplicates"],"Series":["Library Organization","Series & Boxed Sets"],"Bookshelves":["Library Organization","Bookshelves"],"Insights":["Collection Insights"],"Valuation":["Insurance Center"],"Icons & Badges":["About","Icons & Badges"],"Admin Panel":["Admin Panel","App Access"]};
+    const paths={"Profile":["Profile & Membership"],"Notifications & Updates":["Notifications"],"Collection Health":["Catalog Health"],"Field Review & Book Covers":["Catalog Health"],"Duplicates":["Duplicates"],"Series":["Library Organization","Series & Boxed Sets"],"Bookshelves":["Library Organization","Bookshelves"],"Insights":["Collection Insights"],"Valuation":["Insurance Center"],"Icons & Badges":["About","Icons & Badges"]};
     for(const label of paths[name]||[name])await tap(label);
   }
   assert(!button("Create Your Profile"));
@@ -1345,8 +1345,8 @@ async function test() {
     await tap("Manage");
     assert(button("PROFILE & MEMBERSHIP")||button("Profile & Membership"));
     const menuTitles=()=>ui.root.findAllByProps({testID:"manage-menu-row"}).map(n=>n.props.accessibilityLabel);
-    const expectedManageOrder=["Profile & Membership","Appearance & Layout","Notifications","Catalog Health","Duplicates","Collection Insights","Library Organization","Insurance Center","Sharing & Invitations","Backup & Data","Offline Drafts","Feedback & Support","About","Admin Panel"];
-    assert.deepEqual(menuTitles().slice(1),expectedManageOrder);
+    const expectedManageOrder=["Profile & Membership","Appearance & Layout","Notifications","Catalog Health","Duplicates","Collection Insights","Library Organization","Insurance Center","Sharing & Invitations","Backup & Data","Offline Drafts","Feedback & Support","About"];
+    assert.deepEqual(menuTitles().slice(1),expectedManageOrder);assert(!button("Admin Panel"),"Owner uses private web console, not reader app");
     assert(ui.root.findAllByType("View").filter(v=>v.props.style?.paddingVertical===5&&v.props.style?.padding===12).length>=6,"Manage cards use reduced vertical padding without reducing horizontal margins");
     await tap("Catalog Health");assert(button("Catalog Health")&&button("Collection Score")&&button("Book Covers"));assert(!button("Field Review & Book Covers")&&!button("Duplicates"));
     await tap("‹ Back");assert(button("Catalog Health")&&button("Duplicates"));
@@ -1403,12 +1403,12 @@ async function test() {
     await act(async()=>ui.unmount());stub.BackHandler.addEventListener=originalBack;ui=originalUI;
     await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:{snapshot:()=>fixture},account:{...u,uid:"ordinary-member",email:"member@example.invalid"},plan:{plan:"lifetime"}}))});
     await tap("Manage");assert(button("Profile & Membership")&&!button("Admin Panel"));
-    assert.deepEqual(menuTitles().slice(1),expectedManageOrder.filter(x=>x!=="Admin Panel"));
+    assert.deepEqual(menuTitles().slice(1),expectedManageOrder);
     await tap("Notifications");assert(button("Notifications")&&!button("Application Updates"));
     await tap("Manage");assert(button("Profile & Membership"));
     await tap("Home");await tap("Manage");assert(button("Profile & Membership"));
     await act(async()=>ui.unmount());ui=originalUI;
-    console.log("PASS owner-only Admin Panel, grouped Management and root tab reselection");
+    console.log("PASS no Admin Panel for either owner or standard member, grouped Management and root tab reselection");
 
   }
   {
@@ -1427,8 +1427,9 @@ async function test() {
       return {ok:true,json:async()=>({result})};
     };
     try{
-      await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:local,account:u,plan:{plan:"lifetime"}}))});
-      await goManage("Admin Panel");
+      const {DraftAdminFixture}=load("adminFixture.jsx");
+      const switchAdmin=async section=>{if(ui!==originalUI)await act(async()=>ui.unmount());await act(async()=>{ui=renderer.create(React.createElement(DraftAdminFixture,{section,account:u,repo:local}));});};
+      await switchAdmin("App Access");
       assert(button("Accounts")&&button("member@example.invalid")&&button("Approved · 42 Books"));
       assert(!button("Private review. Decisions are local drafts.")&&button("Draft Changes Only · No Changes Sent"));
       assert.equal(ui.root.findAllByProps({testID:"admin-segment"}).length,0);
@@ -1445,7 +1446,6 @@ async function test() {
       assert(ui.root.findAllByProps({testID:"admin-segment"}).find(n=>n.props.accessibilityLabel==="Lifetime · member@example.invalid").props.accessibilityState.selected);
       await pressLabel("Dismiss popup");
       await tap("Next Page");assert(button("next@example.invalid"));await tap("First Page");assert(button("member@example.invalid"));
-      const switchAdmin=async name=>{await tap("Manage");await tap("Admin Panel");assert.equal(ui.root.findAllByProps({testID:"manage-menu-row"}).length,6);await tap(name)};
       await switchAdmin("Tester Approvals");assert(button("tester@example.invalid")&&button("approved@example.invalid"));
       await pressLabel("Approve · tester@example.invalid");assert.equal(state.adminDraft["tester@example.invalid"],"Approve");
       await switchAdmin("Invitation History");assert(button("invited@example.invalid")&&button("Accepted · Android · Email: Sent"));assert.equal(ui.root.findAllByProps({testID:"admin-segment"}).length,0);
@@ -1454,12 +1454,11 @@ async function test() {
       await switchAdmin("TTC Catalog");assert(button("Catalog Fixture")&&button("9781234567890 · Conflicting Edition"));
       await pressLabel("Verify · Catalog Fixture");assert.equal(state.adminDraft["catalog-1"],"Verify");
       await pressLabel("Refresh Admin Data");assert(button("Catalog Fixture"));
-      await goManage("Collection Health");assert(button("Collection Score"));
-      await goManage("Admin Panel");assert(button("Accounts"));
+      await switchAdmin("App Access");assert(button("Accounts"));
       const {readAdmin}=load("Admin.jsx");const beforeUnauthorized=requests.length;
       await assert.rejects(readAdmin({uid:"other",email:u.email,emailVerified:true,getIdToken:async()=>{throw Error("unexpected token")}},"App Access"),/Owner access required/);
       assert.equal(requests.length,beforeUnauthorized);
-      console.log("PASS 059 unified owner-only Admin menu, six sections, parent navigation, actual status, segmented plan/approval/catalog drafts, registration, rocker, paging, refresh and no remote writes");
+      console.log("PASS private draft Admin fixture, six sections, actual status, segmented plan/approval/catalog drafts, registration, rocker, paging, refresh and no remote writes");
     }finally{await act(async()=>ui.unmount());ui=originalUI;global.fetch=originalFetch;}
   }
   {
@@ -4550,7 +4549,7 @@ async function test() {
     "PASS manual add through set editor, existing and missing titles",
   );
   await tap("Manage");
-  for (const [section, title] of [...rules.manage, ["beta", "Admin Panel"]]) {
+  for (const [section, title] of rules.manage) {
     await goManage(title);
     if (section === "about") {
       const original = require("node:fs").readFileSync("original/app.js","utf8").split("function aboutPanel(){")[1].split("function feedbackPanel(){")[0];

@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from "react";
 import {View,Image,Pressable,useWindowDimensions} from "react-native";
 import {Button,Label,useApp,row,fill} from "./ui";
 import {Popup} from "./Popup";
-import {catalogCoverRequest} from "./catalogCoverRequest";
+import {adminCoverRequest as catalogCoverRequest} from "../admin/transport";
 import {approvedCoverData} from "./catalogCoverWire";
 import {catalogCoverFromProvider} from "./catalog";
 export function CatalogSubmittedCovers({disabled=false,request=catalogCoverRequest}){

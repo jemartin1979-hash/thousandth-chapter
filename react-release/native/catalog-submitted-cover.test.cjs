@@ -17,7 +17,7 @@ const ui={Button:"Button",Label:"Label",useApp:()=>({account:{uid:"test",emailVe
 const defaults={"react":React,"react-native":rn,"./ui":ui,"./Popup":{Popup:"Popup"},"./catalogCoverRequest":{},"./catalogCoverWire":wire};
 delete process.env.EXPO_PUBLIC_TTC_CATALOG_SUBMISSION_ENABLED;
 const {CatalogCoverContribution,MyCatalogCovers}=load("CatalogCoverContribution.jsx",{...defaults,"./prepareCatalogCover":{},"../port/core":core,"./releaseChannel":{betaCandidate:true}});
-const {CatalogSubmittedCovers}=load("CatalogSubmittedCovers.jsx",{...defaults,"./catalog":{catalogCoverFromProvider:provider}});
+const {CatalogSubmittedCovers}=load("CatalogSubmittedCovers.jsx",{...defaults,"../admin/transport":{},"./catalog":{catalogCoverFromProvider:provider}});
 const catalog=load("catalog.js",{"./catalogCoverWire":wire,"../port/core":core,"./rules":{},"./model":{},"../port/camera/geometry":{}});
 const search=load("search.js",{"./catalogCoverWire":wire,"../port/firebaseTransport":{},"../port/readCache":{},"./editionCache":{},"../port/core":core,"./catalog":catalog,"./ranking":{}});
 function action(tree,label){

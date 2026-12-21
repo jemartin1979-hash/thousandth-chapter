@@ -1,12 +1,10 @@
 import {accountRequest} from "./access";
 import {betaCandidate} from "./releaseChannel";
-import {isBetaOwner} from "./owner";
 const member=new Set(["submitCatalogCover","catalogCoverStatus","listMyCatalogCovers","withdrawCatalogCover"]);
-const owner=new Set(["listSubmittedCovers","submittedCoverDetails","approveSubmittedCover","rejectSubmittedCover","removeSubmittedCover"]);
 export async function catalogCoverRequest(account,action,data={}){
- if(!betaCandidate||!account?.uid||account.emailVerified!==true||account.isAnonymous||!account.getIdToken||(!member.has(action)&&!owner.has(action))||owner.has(action)&&!isBetaOwner(account))throw Error("Catalog cover service unavailable.");
+ if(!betaCandidate||!account?.uid||account.emailVerified!==true||account.isAnonymous||!account.getIdToken||!member.has(action))throw Error("Catalog cover service unavailable.");
  const token=await account.getIdToken();
- const endpoint=owner.has(action)?"ttcCatalogReview":"ttcCatalogPropose";
+ const endpoint="ttcCatalogPropose";
  const r=await accountRequest("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/"+endpoint,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({data:{...data,action}})},45000);
  let payload;try{payload=await r.json()}catch{}
  if(!r.ok||!payload?.result||payload.error){

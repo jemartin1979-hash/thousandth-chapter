@@ -39,6 +39,8 @@ jobs:
           TTC_RELEASE_PLATFORM: web
           NODE_ENV: production
         run: npx expo export --platform web --max-workers 2 --output-dir preflight-dist
+      - name: Compile separate private admin web entry without deploying it
+        run: node admin/build.cjs
   native-generation:
     strategy:
       fail-fast: false

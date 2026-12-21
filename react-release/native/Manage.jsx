@@ -26,8 +26,6 @@ import { connectedMethods, planName } from "./plans";
 import { catalogLanguage } from "./ranking";
 import { Select } from "./Books";
 import { Avatar } from "./Avatar";
-import { Admin,adminSections } from "./Admin";
-import { isBetaOwner } from "./owner";
 import { exportInsurance, exportPDF } from "./Collection";
 import { Transfer } from "./Transfer";
 import { Connections, Feedback, Alerts } from "./Connected";
@@ -336,12 +334,11 @@ function MenuRow({label,description,press,first=false,accessory}){
 }
 export function Manage(){
  const {route,account,logout,plan,open,back,t,data,stackDepth}=useApp();
- const section=route.section||"menu",owner=isBetaOwner(account);
+ const section=route.section==="beta"?"menu":route.section||"menu";
  const go=(section,params={})=>open("Manage",{section,...params,manageChild:true});
  const health=name=>go("health",{healthSection:name});
  const active=healthSections.includes(route.healthSection)?route.healthSection:healthSections[0];
- const adminActive=adminSections.includes(route.adminSection)?route.adminSection:null;
- const title=section==="health"?active:section==="beta"?adminActive||"Admin Panel":section==="guide"?"Icons & Badges":section==="story"?"Our Story":menuGroups.flatMap(g=>g[1]).find(r=>r[0]===section)?.[1]||"Manage";
+ const title=section==="health"?active:section==="guide"?"Icons & Badges":section==="story"?"Our Story":menuGroups.flatMap(g=>g[1]).find(r=>r[0]===section)?.[1]||"Manage";
  const tier=plan.betaTester||plan.store==="ttc-beta"||plan.plan==="lifetime"?"lifetime":plan.tier==="free"?"free":plan.plan||"premium";
  if(section==="menu")return <Body>
   <Card gap={0} paddingVertical={5}><MenuRow first label={data.settings.userProfile?.firstName||account?.displayName||"My Profile"} description={planName(plan)} press={()=>go("profile")} accessory={<MembershipBadge tier={tier} name={planName(plan).split(" · ")[0]}/>}/></Card>
@@ -351,9 +348,7 @@ export function Manage(){
     {label==="Data & Maintenance"&&<ApplicationUpdates direct/>}
    </Card>
   </View>)}
-  {owner&&<Card gap={0} paddingVertical={5}><MenuRow first label="Admin Panel" press={()=>go("beta")}/></Card>}
  </Body>;
- if(section==="beta"&&!owner)return <Body><Label>Owner access required.</Label><Button onPress={()=>back()}>Back</Button></Body>;
  const list=(entries)=><Body><Card gap={0} paddingVertical={5}>{entries.map(([name,action],i)=><MenuRow key={name} first={!i} label={name} press={action}/>)}</Card></Body>;
  return <View style={fill}>
  <View style={{...row,paddingHorizontal:10,minHeight:43}}>
@@ -366,7 +361,6 @@ export function Manage(){
   section==="insights"?<HealthSections section="Insights" Audit={Health} Insurance={Insurance}/>:
   section==="drafts"?<HealthSections section="Offline Drafts" Audit={Health} Insurance={Insurance}/>:
   section==="health"?<HealthSections section={active} Audit={Health} Insurance={Insurance}/>:
-  section==="beta"?(adminActive?<Admin key={adminActive} section={adminActive}/>:list(adminSections.map(name=>[name,()=>go("beta",{adminSection:name})]))):
   section==="profile"?<Profile><Card gap={4}><AccountPanel account={account} plan={plan} logout={logout}/>{Number.isSafeInteger(plan.paidThroughMs)&&<Label>Paid through {new Date(plan.paidThroughMs).toLocaleDateString()}</Label>}{!!plan.graceStore&&<Label>Review payment details in {plan.graceStore==="app-store"?"the App Store":"Google Play"}.</Label>}</Card></Profile>:
   section==="appearance"?<AppearanceLayout/>:section==="sharing"?<Connections/>:section==="feedback"?<Feedback/>:section==="account"?<Alerts/>:
   section==="about"||section==="story"?<About showStory={section==="story"}/>:section==="backup"?<Transfer/>:<Body>{section==="insurance"?<Insurance/>:section==="guide"?<Guide/>:<Label>Section unavailable.</Label>}</Body>}

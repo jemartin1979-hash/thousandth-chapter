@@ -1,7 +1,6 @@
 import {CatalogSubmittedCovers} from "./CatalogSubmittedCovers";
-import {firebaseFetch} from "../port/firebaseTransport";
-import {accountRequest} from "./access";
-import {MaintenanceControl} from "./Maintenance";
+import {adminRequest} from "../admin/transport";
+import {MaintenanceControl} from "../admin/MaintenanceControl";
 import {betaCandidate} from "./releaseChannel";
 import {pageReads} from "../port/readCache";
 import {usePageScroll,pageScrollKey} from "./pageScroll";
@@ -30,23 +29,9 @@ export async function readAdmin(account, section, after = "", fresh=false) {
   const catalog = section === "TTC Catalog",
     action = catalog ? "list" : sections[section];
   const url =
-    "https://us-central1-thousandth-chapter-dev.cloudfunctions.net/" +
-    (catalog ? "ttcCatalogReview" : "betaAdministration");
+    catalog ? "ttcCatalogReview" : "betaAdministration";
   return pageReads.read(account,"admin",[url,action,after],async signal=>{
-  const token=await account.getIdToken();
-  const r = await firebaseFetch(url, {
-    signal,
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + token,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      data: { action, ...(after && !catalog ? { after } : {}) },
-    }),
-  });
-  if (!r.ok) throw Error("Admin data unavailable.");
-  return (await r.json()).result;
+  return adminRequest(account,url,{action,...(after&&!catalog?{after}:{})},signal);
   },{ttl:90000,fresh});
 }
 const planOptions=["Free","Monthly","Annual","Lifetime"];
@@ -88,7 +73,7 @@ const flagNames={emailPassword:"Email / Password",google:"Google",apple:"Apple",
 export function Admin({section="App Access"}) {
  return section==="Database Maintenance"?<MaintenanceControl/>:betaCandidate?<LiveAdminSection section={section}/>:<AdminSection section={section}/>;
 }
-function AdminSection({section}) {
+export function AdminSection({section}) {
   const { account, data, save, t, busy, route, remember, scrollPositions } = useApp();
   const [after, cursor] = useState(route.adminAfter||""),
     [result, show] = useState(null),
@@ -213,13 +198,9 @@ const liveActions={
 };
 export async function writeAdmin(account,action,values){
  if(!betaCandidate||!isBetaOwner(account)||!Object.hasOwn(liveActions,action))throw Error("Live owner access required.");
- const token=await account.getIdToken();
- const r=await accountRequest("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/"+liveActions[action],
- {method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({data:{...values,action}})},45000);
- let payload;try{payload=await r.json()}catch{}
- if(!r.ok||!payload?.result||payload.error)throw Error("Change not confirmed. Refresh and check the server status before trying again.");
+ const result=await adminRequest(account,liveActions[action],{...values,action});
  if(action!=="previewMemberEmail")pageReads.invalidate(account,"admin");
- return payload.result;
+ return result;
 }
 const liveRegistrationOptions=registrationOptions.filter(([id])=>id!=="approval");
 const validRegistration=value=>liveRegistrationOptions.some(([id])=>id===value);

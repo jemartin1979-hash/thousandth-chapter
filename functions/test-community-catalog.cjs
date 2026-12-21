@@ -201,3 +201,43 @@ test('automatic catalog publication, private confirmations, delegated review and
  assert.equal((await send('trusted',{...book,isbn:'9780061120084'})).matches[0],null);
  assert.equal(await find('9780061120084'),undefined);
 });
+
+test('only exact owner-reviewed public cover becomes searchable; details-only never admits an unseen image',async()=>{
+ const data=new Map(),auth={uid:'owner',token:{email_verified:true}},isbn='9780306406157';
+ const rec={isbn,title:'A book',author:'A writer',format:'Paperback'};
+ const image='https://covers.openlibrary.org/b/id/123-L.jpg';
+ let provider={title:rec.title,authors:[{name:rec.author}],identifiers:{isbn_13:[isbn]},cover:{large:image}};
+ const snapshot=k=>({id:k.split('/').at(-1),data:()=>k.startsWith('approvedUsers/')?{enabled:true}:data.get(k)});
+ const doc=k=>({k,get:async()=>snapshot(k)});
+ const db={doc,collection:name=>({doc:id=>doc(name+'/'+id)}),
+  runTransaction:work=>work({get:ref=>ref.get(),set:({k},v,opts)=>data.set(k,opts?.merge?{...data.get(k),...v}:v),update:({k},v)=>data.set(k,{...data.get(k),...v})})};
+ const key='ttcCatalogEditionsV1/'+isbn,ref='ttcCatalogReviewV1/'+'c'.repeat(64);
+
+ const catalog=service({db,ownerUid:'owner',ownerCheck:r=>{if(r.auth.uid!=='owner')throw Error('owner only')},project:()=>'thousandth-chapter-dev',
+  fetcher:async url=>({ok:url.includes('openlibrary.org'),json:async()=>({['ISBN:'+isbn]:provider})}),
+  readAccess:async()=>({canChangeBooks:true,premiumFeatures:['fullLookup']}),HttpsError:class extends Error{constructor(code,m){super(m);this.code=code}}});
+ const reset=()=>{data.delete(key);data.set(ref,{status:'underReview',record:rec});};
+ const verify=(extra={},uid='owner')=>catalog.review({auth:{...auth,uid},data:{action:'verify',id:'c'.repeat(64),...extra}});
+ const approved={coverApproval:{source:'openlibrary',url:'https://covers.openlibrary.org/b/id/123-M.jpg?default=false'}};
+ const lookup=async()=> (await catalog.lookup({auth,data:{isbn}})).books[0];
+ reset();assert.equal(await lookup(),undefined);
+ let result=await verify({coverApproval:'omit'});assert.equal(result.coverApproved,false);assert.equal((await lookup()).cover,undefined);
+ reset();await verify();assert.equal((await lookup()).cover,undefined,'legacy verify must not add unseen art');
+ reset();assert.equal((await verify(approved)).coverApproved,true);assert.equal((await lookup()).cover,image);
+ reset();await assert.rejects(verify({coverApproval:{source:'openlibrary',url:'https://covers.openlibrary.org/b/id/999-M.jpg'}}),{code:'failed-precondition'});
+ assert.equal(await lookup(),undefined);assert.equal(data.get(ref).status,'underReview');
+ for(const url of ['https://evil.example/b/id/123-M.jpg','https://covers.openlibrary.org/b/isbn/9781982146702-M.jpg','data:image/jpeg;base64,private']){
+  await assert.rejects(verify({coverApproval:{source:'openlibrary',url}}),{code:'invalid-argument'});
+ }
+ data.set('ttcCatalogRolesV1/trusted',{trusted:true});
+ await assert.rejects(verify(approved,'trusted'),{code:'permission-denied'});
+ provider={...provider,authors:[{name:'Other author'}]};
+ await assert.rejects(verify(approved),{code:'failed-precondition'});
+ provider={...provider,authors:[{name:rec.author}],identifiers:{}};
+ await assert.rejects(verify(approved),{code:'failed-precondition'});
+ provider={...provider,identifiers:{isbn_13:[isbn]}};
+ data.set(key,{status:'verified',record:{...rec,cover:'https://covers.openlibrary.org/b/id/456-L.jpg'},sources:{cover:'openlibrary'}});
+ await assert.rejects(verify(approved),{code:'failed-precondition'});
+ assert.equal((await lookup()).cover,'https://covers.openlibrary.org/b/id/456-L.jpg');
+ await verify({coverApproval:'omit'});assert.equal((await lookup()).cover,'https://covers.openlibrary.org/b/id/456-L.jpg');
+});

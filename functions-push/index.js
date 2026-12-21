@@ -1,5 +1,8 @@
 'use strict';
 const {onCall,onRequest,HttpsError}=require('firebase-functions/v2/https');
+const {defineSecret}=require('firebase-functions/params');
+const adminGatewaySecret=defineSecret('TTC_ADMIN_GATEWAY_SECRET');
+const {adminGateway}=require('./admin-gateway');
 const {onDocumentWritten}=require('firebase-functions/v2/firestore');
 const {initializeApp}=require('firebase-admin/app');
 const {getAuth}=require('firebase-admin/auth');
@@ -92,10 +95,11 @@ exports.libraryProfileConnections=onCall({region:'us-central1',maxInstances:3,ti
 
 const {betaService} = require('./beta');
 const {FieldPath,FieldValue} = require('firebase-admin/firestore');
-exports.betaAdministration = onCall({region:'us-central1',maxInstances:2,timeoutSeconds:40},async request=>{
+exports.betaAdministration = onCall({region:'us-central1',secrets:[adminGatewaySecret],maxInstances:2,timeoutSeconds:40},async request=>{
   const fail=(code,message)=>{throw new HttpsError(code,message)};
   if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev') fail('failed-precondition','Development project only.');
-  return betaService({auth:getAuth(),db:getFirestore(),fail,timestamp:()=>FieldValue.serverTimestamp(),documentId:()=>FieldPath.documentId()})(request);
+  const gated=adminGateway(request,()=>adminGatewaySecret.value(),fail,{publicFeature:true});
+  return betaService({auth:getAuth(),db:getFirestore(),fail,timestamp:()=>FieldValue.serverTimestamp(),documentId:()=>FieldPath.documentId()})(gated);
 });
 
 // Identity Platform prerequisite: deploy/register this targeted blocking

@@ -74,6 +74,13 @@ exports.sendInvitation = onCall({region:'us-central1', secrets:[apiKey], maxInst
 });
 
  // Authentication action links are generated and redeemed by Firebase; Resend only transports them.
+// IANA documentation and non-public DNS suffixes cannot receive genuine TTC
+// account email. Reject before Firestore reservations, Auth lookup, link creation
+// or Resend; keep anonymous reset replies indistinguishable from unknown accounts.
+const reservedAccountEmail=email=>{
+  const domain=String(email).slice(String(email).lastIndexOf('@')+1).toLowerCase().replace(/\.$/,'');
+  return ['example.com','example.net','example.org','example.edu','example','invalid','test','localhost','local','onion','alt','home.arpa'].some(name=>domain===name||domain.endsWith('.'+name));
+};
 exports.sendAccountEmail = onCall({region:'us-central1',secrets:[apiKey],maxInstances:2,timeoutSeconds:30},async request=>{
   if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev') reject('failed-precondition','Development project only.');
   const action=request.data?.action;
@@ -82,6 +89,10 @@ exports.sendAccountEmail = onCall({region:'us-central1',secrets:[apiKey],maxInst
   if(verification&&!request.auth) reject('unauthenticated','Sign in first.');
   const email=String(verification?request.auth.token.email||'':request.data?.email||'').trim().toLowerCase();
   if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) reject('invalid-argument','Enter a valid email address.');
+  if(reservedAccountEmail(email)){
+    if(verification) reject('failed-precondition','Use a real email address to verify your TTC account.');
+    return {status:'requested'};
+  }
   const now=Date.now(),day=new Date(now).toISOString().slice(0,10);
   const identity=verification?request.auth.uid:(request.rawRequest?.ip||'unknown');
   // Reset requests are throttled before looking up a user; only a real eligible
@@ -114,7 +125,7 @@ exports.sendAccountEmail = onCall({region:'us-central1',secrets:[apiKey],maxInst
     const subject=verification?'Verify your email — The Thousandth Chapter':'Reset your password — The Thousandth Chapter';
     const instruction=verification?'Verify your email address to open your library.':'Use this secure link to reset your password.';
     const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-account-'+randomUUID()},body:JSON.stringify({from:'The Thousandth Chapter <accounts@thethousandthchapter.com>',to:[user.email],subject,text:instruction+'\n'+link+'\nIf you did not request this, ignore this email.'}),signal:AbortSignal.timeout(12000)});
-    if(!response.ok){await recordAdminIssue('provider');if(verification) reject('unavailable','Email provider did not accept the request. Try again later.');}
+    if(!response.ok){console.warn('ttc.account_email_provider_rejection',{operation:action,status:response.status});await recordAdminIssue('provider');if(verification) reject('unavailable','Email provider did not accept the request. Try again later.');}
     return {status:verification?'sent':'requested'};
   }catch(e){if(e.code!=='auth/user-not-found'&&!(e instanceof HttpsError))await recordAdminIssue('backend');if(verification) reject('unavailable','Unable to send verification email. Try again later.');return {status:'requested'};}
 });

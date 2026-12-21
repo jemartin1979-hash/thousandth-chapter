@@ -71,10 +71,12 @@ const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc, serverTi
     // New nested projection and release overview: no permission rule widening.
     const lifetimeDb=env.authenticatedContext('lifetime',{email_verified:true,email:'lifetime@example.test'}).firestore();
     const projectionPath='users/lifetime/bookChangesV1/_server/projections/wishlistDiscoveryV2';
+    const otherProjections=['ownedDiscoveryV1','finishedPreviewV2'].map(x=>'users/lifetime/bookChangesV1/_server/projections/'+x);
     const overviewPath='releaseAlertWatermarksV1/_overviewV2';
     await env.withSecurityRulesDisabled(async ctx=>{
       const database=ctx.firestore();
       await setDoc(doc(database,projectionPath),{version:'00000000-0000-0000-0000-000000000001',rows:[]});
+      for(const p of otherProjections)await setDoc(doc(database,p),{version:'fixture',rows:[]});
       await setDoc(doc(database,overviewPath),{web:{version:'1.2.3'}});
     });
     await assertSucceeds(getDoc(doc(lifetimeDb,projectionPath)));
@@ -82,12 +84,20 @@ const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc, serverTi
     await assertFails(setDoc(doc(lifetimeDb,projectionPath),{rows:[]}));
     await assertFails(updateDoc(doc(lifetimeDb,projectionPath),{rows:[]}));
     await assertFails(deleteDoc(doc(lifetimeDb,projectionPath)));
+    for(const p of otherProjections){
+      await assertSucceeds(getDoc(doc(lifetimeDb,p)));
+      await assertFails(getDoc(doc(env.authenticatedContext('monthly',{email_verified:true,email:'monthly@example.test'}).firestore(),p)));
+      await assertFails(setDoc(doc(lifetimeDb,p),{rows:[]}));
+      await assertFails(updateDoc(doc(lifetimeDb,p),{rows:[]}));
+      await assertFails(deleteDoc(doc(lifetimeDb,p)));
+    }
     await assertFails(getDoc(doc(lifetimeDb,overviewPath)));
     await assertFails(setDoc(doc(lifetimeDb,overviewPath),{forged:true}));
     const feed=await assertSucceeds(getDocs(collection(lifetimeDb,'users','lifetime','bookChangesV1')));
     if(feed.docs.some(d=>d.id==='_server'))throw Error('Nested projection polluted direct feed');
     await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'subscriptionEntitlements','lifetime'),{revoked:true}));
     await assertFails(getDoc(doc(lifetimeDb,projectionPath)));
+    for(const p of otherProjections)await assertFails(getDoc(doc(lifetimeDb,p)));
     await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'subscriptionEntitlements','lifetime'),{revoked:false}));
     console.log('PASS: wishlist projection own-readable only, server-written only, absent from direct change feed; revoked access blocked; private release overview denied');
     // The opaque entitlement signal is own-readable, never client-writable,
@@ -174,4 +184,5 @@ const { doc, collection, getDoc, getDocs, deleteDoc, setDoc, updateDoc, serverTi
     await env.cleanup();
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
 

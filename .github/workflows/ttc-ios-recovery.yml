@@ -1,0 +1,139 @@
+name: TTC iOS runner recovery
+run-name: Recover iOS ${{ github.event.workflow_run.id || inputs.run_id || '51111167664' }}
+on:
+  workflow_run:
+    workflows: ['TTC ad-free membership and private admin checks', 'TTC permanent preflight — regression, security, native generation']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        required: true
+        type: string
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ttc-ios-recovery.yml']
+permissions: {}
+concurrency:
+  group: ttc-ios-recovery-${{ github.event.workflow_run.id || inputs.run_id || '51111167664' }}
+  cancel-in-progress: false
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      actions: write
+      contents: read
+      checks: read
+    outputs:
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - uses: actions/github-script@v7
+        id: check
+        env:
+          ORIGINAL_RUN: ${{ github.event.workflow_run.id || inputs.run_id || '51111167664' }}
+        with:
+          script: |
+            const repo=context.repo, run_id=Number(process.env.ORIGINAL_RUN)
+            const {actions,repos,checks}=github.rest
+            const read=async()=> (await actions.getWorkflowRun({...repo,run_id})).data
+            const initial=await read()
+            const {head_sha:sha,head_branch:branch,path}=initial
+            const member=path==='.github/workflows/review-memberships-app.yml' && branch==='review/ad-free-memberships-app'
+            const direct=path==='.github/workflows/ttc-release-preflight.yml' && /^react-(release-quality$|next-|security-)/.test(branch)
+            if(!(member||direct)||initial.event!=='push'||initial.head_repository.id!==initial.repository.id)throw Error('Unexpected source')
+            const current=async()=> (await repos.getBranch({...repo,branch})).data.commit.sha===sha
+            if(!await current())return core.info('Superseded')
+            if(!['getWorkflowRunAttempt','listJobsForWorkflowRunAttempt','listWorkflowRuns','listJobsForWorkflowRun'].every(k=>typeof actions[k]==='function'))throw Error('Actions API unavailable')
+            const file=await repos.getContent({...repo,ref:sha,path:'.github/workflows/ttc-release-preflight.yml'})
+            if(file.data.sha!=='44bdf1a82e9717272ffe0dabd150ed99cc1fdea1')throw Error('Preflight changed. Review the mirrored iOS steps first.')
+            const prefix=member?'preflight / ':''
+            const name=prefix+'native-generation (ios, xcode-27)'
+            const done=j=>j.status==='completed'&&j.conclusion==='success'
+            async function verify(r){
+              if(r.status!=='completed'||r.conclusion!=='failure'||r.head_sha!==sha||r.run_attempt>3)return false
+              const ids=new Set()
+              for(let i=1;i<=r.run_attempt;i++){
+                const a=(await actions.getWorkflowRunAttempt({...repo,run_id,attempt_number:i})).data
+                if(a.conclusion!=='failure'||a.head_sha!==sha)return false
+                const jobs=(await actions.listJobsForWorkflowRunAttempt({...repo,run_id,attempt_number:i,per_page:100})).data.jobs
+                if(i===1&&!['regression-and-web','native-generation (android, ubuntu-latest)'].every(n=>jobs.some(j=>j.name===prefix+n&&done(j))))return false
+                if(jobs.some(j=>j.name!==name&&!done(j)&&j.name!==prefix+'preflight-complete'))return false
+                const matches=jobs.filter(j=>j.name===name)
+                const j=matches[0]
+                if(matches.length!==1||j.head_sha!==sha||j.run_attempt!==i||j.status!=='completed'||!['cancelled','failure','timed_out'].includes(j.conclusion)||j.runner_id||j.runner_name||j.steps?.length!==0||j.labels?.join(',')!=='xcode-27'||ids.has(j.id))return false
+                const seconds=(Date.parse(j.completed_at)-Date.parse(j.created_at))/1000
+                let reason='unassigned timeout '+seconds+'s'
+                if(!(seconds>=900&&j.conclusion==='cancelled')){
+                  const notes=(await checks.listAnnotations({...repo,check_run_id:j.id})).data
+                  const proof=notes.find(n=>/not acquired by a hosted runner|failed to (acquire|provision) (a |the )?(hosted )?runner|no hosted runner.*available/i.test(n.message))
+                  if(!proof)return false
+                  reason=proof.message
+                }
+                core.info('Run '+run_id+' attempt '+i+' job '+j.id+' '+reason)
+                ids.add(j.id)
+              }
+              return [...ids].at(-1)
+            }
+            let r=initial
+            while(true){
+              const job_id=await verify(r)
+              if(!job_id)return core.info('No eligible completed failure. '+r.status+' / '+r.conclusion)
+              if(!await current())return
+              const fresh=await read()
+              if(fresh.run_attempt!==r.run_attempt||fresh.status!=='completed')return
+              if(r.run_attempt===3)break
+              await github.request('POST /repos/{owner}/{repo}/actions/jobs/{job_id}/rerun',{...repo,job_id})
+              core.info('Retried only '+job_id)
+              // A token-initiated rerun may not emit another workflow event.
+              const until=Date.now()+17*60*1000
+              let next
+              do {
+                await new Promise(resolve=>setTimeout(resolve,15000))
+                next=await read()
+              }while((next.run_attempt===r.run_attempt||next.status!=='completed')&&Date.now()<until)
+              if(next.run_attempt!==r.run_attempt+1||next.status!=='completed')return
+              r=next
+            }
+            const previous=await github.paginate(actions.listWorkflowRuns,{...repo,workflow_id:'ttc-ios-recovery.yml',per_page:100})
+            for(const p of previous.filter(x=>x.id!==context.runId&&x.status==='completed'&&x.display_title==='Recover iOS '+run_id)){
+              const old=(await actions.listJobsForWorkflowRun({...repo,run_id:p.id})).data.jobs
+              if(old.some(j=>j.name==='Avrea iOS generation'&&j.conclusion!=='skipped'))return core.info('Already requested')
+            }
+            if(await current())core.setOutput('sha',sha)
+  fallback:
+    name: Avrea iOS generation
+    needs: inspect
+    if: needs.inspect.outputs.sha != '' && github.run_attempt == 1
+    runs-on: avrea-macos-27-8-vcpu
+    permissions:
+      contents: read
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: react-release
+    env:
+      CI: '1'
+      NODE_ENV: test
+      EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+      TTC_RELEASE_PLATFORM: ios
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ needs.inspect.outputs.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Clean exact-lockfile dependency installation
+        run: npm ci --legacy-peer-deps --include=dev
+      - name: Generate real native project without release credentials
+        run: npx expo prebuild --no-install --platform ios
+      - name: Assert generated platform build files
+        run: |
+          if [ "ios" = android ]; then
+            test -s android/app/build.gradle
+          else
+            test -s ios/Podfile
+            test -n "$(find ios -name project.pbxproj -print -quit)"
+          fi

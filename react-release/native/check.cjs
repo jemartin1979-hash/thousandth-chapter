@@ -1229,6 +1229,8 @@ async function test() {
     assert.equal(shop.tripIndex(trip,snapshot),shop.tripIndex(trip,snapshot));
     assert.notEqual(shop.tripIndex(trip,snapshot),shop.tripIndex(trip,snapshot.slice()));
     assert.notEqual(shop.tripIndex(trip,snapshot),shop.tripIndex(shop.newTrip(),snapshot));
+    assert(rules.homeTileSelection({}).includes("shop"));
+    assert.deepEqual(rules.homeTileSelection({homeTiles:["read"]}),["read"]);
     const beforeUI=ui;
     const state={...structuredClone(data),books:[saved]};
     state.settings={...state.settings,hideRecommendations:true,homeRows:[],homeTiles:["shop"],showReadingStreak:false,readingAnswers:{[model.today()]:"skip"}};
@@ -1237,14 +1239,16 @@ async function test() {
     await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:store,account:u,plan:{plan:"lifetime"}}))});
     const typeField=(name,value)=>act(async()=>{ui.root.findAllByType("TextInput").find(n=>n.props.accessibilityLabel===name).props.onChangeText(value)});
     await tap("Before You Buy");
-    assert(button("Scan a Barcode"));
-    await typeField("Scan or enter ISBN",key);
-    await tap("Check My Library");
+    assert(button("Scan History")&&!button("Manual Entry"));
+    await typeField("Search",key);
+    await tap("Search Book Databases");
     assert(button("In your records · no owned ISBN match"));
     await typeField("Store price ($)","8.99");
     await tap("Add to Cart");
-    await tap("Shop");
-    await tap("Cart & Budget");
+    await tap("Home");
+    await tap("Before You Buy");
+    assert(button("Cart (1) · $8.99"));
+    await tap("Cart (1) · $8.99");
     assert(button("$8.99"));
     assert.equal(writes,0);
     await tap("Review Wishlist Purchase");
@@ -1273,8 +1277,8 @@ async function test() {
     await typeField("Trip budget ($)","10.00");
     assert(button("$1.01 remaining before tax"));
     await tap("Scan Next Book");
-    await typeField("Scan or enter ISBN",key);
-    await tap("Check My Library");
+    await typeField("Search",key);
+    await tap("Search Book Databases");
     assert(button("You own this edition"));
     assert.equal(writes,1);
     await act(async()=>ui.unmount());ui=beforeUI;
@@ -1908,6 +1912,24 @@ async function test() {
     assert.equal(pulses.length,3);
     await tap("Skip");
     assert.equal(state.books.length,1);
+    const selectedMode=label=>ui.root.findAllByType("Pressable").some(x=>x.props.accessibilityLabel===label&&x.props.accessibilityState.selected);
+    assert(selectedMode("Add Book"));
+    await act(async()=>{waiting=cameraEvent("9780306406157")});
+    await tap("Before You Buy");
+    await act(async()=>{await waiting});
+    assert(!button("Is This Your Book?")&&!button("Review Scanned Book"));
+    assert(selectedMode("Before You Buy")&&button("Scan History")&&!button("Manual Entry"));
+    assert.equal(ui.root.findAllByType("MockCamera").length,1);
+    const was=global.fetch;let queries=0;
+    global.fetch=async()=>{queries++;throw Error("unexpected remote lookup")};
+    try{await act(async()=>{await cameraEvent("9780306406157")})}finally{global.fetch=was}
+    assert(button("You own this edition")&&!button("Review Scanned Book"));
+    assert.equal(state.books.length,1);assert.equal(queries,0);
+    await tap("Scan Next Book");
+    assert(selectedMode("Before You Buy"));
+    await tap("Add Book");
+    assert(selectedMode("Add Book")&&button("Manual Entry")&&!button("Scan History"));
+    console.log("PASS five-tab shopping selector, one camera, offline check, no automatic save and return to Add");
     await scan();
     const toggle=async title=>act(async()=>ui.root.findAllByType("Switch").find(x=>x.props.accessibilityLabel===title).props.onValueChange(true));
     await toggle("I Own This Book");
@@ -2194,9 +2216,9 @@ async function test() {
         assert.equal(tile.findByType("Svg").props.xml,svg.replaceAll("currentColor",load("ui.jsx").colors({theme:"Lavender"}).accentInk));
       }
       const tabIcons=ui.root.findAllByType("Pressable").filter(n=>n.props.accessibilityRole==="tab");
-      assert.equal(tabIcons.length,6);
+      assert.deepEqual(tabIcons.map(t=>t.props.accessibilityLabel),["Home","Library","Add","Goals","Manage"]);
       for(const tab of tabIcons) assert.equal(tab.findAllByType("Svg").length,1);
-      console.log("PASS published guide Home artwork, six vector tabs and compact streak circles");
+      console.log("PASS published guide Home artwork, five vector tabs and compact streak circles");
       const days=ui.root.findAllByType("Pressable").filter(n=>n.props.accessibilityLabel?.startsWith("Log reading for "));
       assert.equal(days.length,7);
       for(const day of days){
@@ -4679,7 +4701,7 @@ async function test() {
     if (section === "guide") {
       const groups = require("./guide.json");
       assert.equal(groups.length, 13);
-      assert.equal(groups.flatMap(g => g.items).length, 125);
+      assert.equal(groups.flatMap(g => g.items).length, 124);
       const toggleGuide = async title => {
         const get = () => ui.root.findAllByType("Pressable").find(x => x.props.accessibilityLabel === title);
         assert(get(), title);
@@ -4730,7 +4752,7 @@ async function test() {
       assert(button("No matching icons or badges."));
       await searchGuide("");
       assert(button("Reading Progress") && !button("No matching icons or badges."));
-      console.log("PASS compact guide renders all 125 entries with left-aligned symbols, consistent section columns, multi-flame streaks, eight sharing states, progress samples, single accordion and trimmed search");
+      console.log("PASS compact guide renders all 124 entries with left-aligned symbols, consistent section columns, multi-flame streaks, eight sharing states, progress samples, single accordion and trimmed search");
     }
     if (section === "insurance") {
       await tap("Export ⌄");assert(button("Printable PDF")&&button("Spreadsheet (CSV)")&&button("Export Missing Estimates"));await pressLabel("Dismiss popup");
@@ -5881,12 +5903,13 @@ async function verifyLimitedLibraries() {
   await unmount();
   await mount(free);
   await press("Continue");
-  await press("Shop");
-  assert(find("Scan Next Sample")&&!find("Check My Library")&&!find("Add to Cart")&&!find("Scan a Barcode"));
+  await press("Add");
+  await press("Before You Buy");
+  assert(find("Scan Next Sample")&&!find("Check My Library")&&!find("Add to Cart")&&!find("Open Scanner")&&!find("Search Book Databases"));
   await press("Scan Next Sample");
   assert(find("A Garden of Secrets"));
   assert.equal(repo.snapshot().books.length,2);
-  await press("Add");
+  await press("Add Book");
   assert(!find("Add Series / Boxed Set"));
   await press("Enter Book Manually");
   await act(async () =>

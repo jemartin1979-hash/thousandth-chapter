@@ -1,3 +1,6 @@
+import {ShoppingSample} from "./Shop";
+import {recordScan,tripIndex,isbnKey,edition,summary as cartSummary,dollars,cents} from "./shopping";
+import {contrast} from "./palette";
 import {freeMobileLimits} from "./planRules";
 import {PremiumPreview} from "./PremiumPreview";
 import {isbnSearchStatus,SearchISBNStatus} from "../port/ISBNStatus";
@@ -47,7 +50,37 @@ const modes = ["auto", "isbn", "title", "title-author", "author", "asin"].map(
     ][i],
   }),
 );
-export function Add() {
+export function Add(){
+  const {route,remember,limited,t,guard,startupPending,stackDepth,back}=useApp();
+  const shopping=route.shopping===true;
+  const lavender=t.green==="#8969b6"&&t.headerInk==="#ffffff";
+  const [selectedFill,selectedInk]=lavender?["#7652a3","#ffffff"]:
+    contrast(t.green,t.headerInk)>=4.5?[t.green,t.headerInk]:[t.ink,t.paper];
+  function select(value){
+    if(value===shopping||startupPending)return;
+    Keyboard?.dismiss?.();
+    guard.current=null;
+    // Never carry an Add result, automatic lookup or scan-save flag across modes.
+    remember({shopping:value,page:null,index:0,scanned:false,startLookup:false,unmatched:false,
+      scan:route.scan!==false&&!route.text,mode:route.mode||"auto"});
+  }
+  return <View style={{flex:1}}>
+    <View style={{flexDirection:"row",gap:6,paddingHorizontal:7,paddingTop:6}}>
+      {!route.tabRoot&&stackDepth>1&&<Button onPress={()=>back()}>‹ Back</Button>}
+      {["Add Book","Before You Buy"].map((label,i)=>{
+        const active=shopping===(i===1);
+        return <Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
+          accessibilityState={{selected:active}} onPress={()=>select(i===1)}
+          style={{flex:1,minHeight:32,borderRadius:18,paddingHorizontal:4,justifyContent:"center",alignItems:"center",backgroundColor:active?selectedFill:t.action}}>
+          <Text style={{fontWeight:"700",fontSize:13,textAlign:"center",color:active?selectedInk:t.actionInk}}>{label}</Text>
+        </Pressable>
+      })}
+    </View>
+    {shopping&&limited?<ShoppingSample/>:<AddPanel key={shopping?"shopping":"catalog"} shopping={shopping}/>}
+  </View>;
+}
+function AddPanel({shopping}) {
+  const {trip,startupPending}=useApp();
   const { limited, route, open, data, account, t, remember, guard, scrollPositions } = useApp();
   const [mode, choose] = useState(route.mode || "auto"),
     [text, type] = useState(route.text || ""),
@@ -61,9 +94,21 @@ export function Add() {
     [focused,focus]=useState(false);
   const pageScroll=usePageScroll(scrollPositions,pageScrollKey(route),{ready:!busy});
   const seq = useRef(0), pending = useRef(null);
+  const active=useRef(true);
+  React.useLayoutEffect(()=>{active.current=true;return ()=>{active.current=false;pending.current?.abort();seq.current++}},[]);
   const cameraWanted=useRef(scan);
   const canScan=mode==="auto"||mode==="isbn";
   const rows = page?.rows || [];
+  const shopReady=shopping&&!!trip&&!limited&&!startupPending;
+  function inspect(value,source){
+    if(!shopReady||!active.current)return;
+    const code=isbnKey(value);
+    const item=recordScan(trip,code,tripIndex(trip,data.books));
+    if(!item){show(code?"Trip full. End the current trip before checking more books.":"Select an edition with a valid ISBN.");return;}
+    if(source&&!item.book.title&&isbnKey(source.isbn)===code)item.book=edition(code,source);
+    guard.current=null;
+    open("Before You Buy",{shopISBN:code});
+  }
   function cancel() {
     seq.current++;
     pending.current?.abort();
@@ -128,7 +173,7 @@ export function Add() {
     return () => clearTimeout(timer);
   }, [review,session]);
   React.useEffect(()=>{
-    if(!limited&&route.startLookup&&route.text){
+    if(!shopping&&!limited&&route.startLookup&&route.text){
       remember({startLookup:false});
       search(route.text,route.mode||"title");
     }
@@ -166,6 +211,7 @@ export function Add() {
     }
   }
   function edit(seed = {}, rapid = false, onlineEdition = false) {
+    if(shopping)return inspect(seed.isbn,seed);
     if(rapid&&!limited&&seed.cover&&seed.title){
       guard.current=null;
       return open("Review Scanned Book",{seed,rapid:true,onlineEdition,scannedISBN:seed.isbn});
@@ -194,6 +240,7 @@ export function Add() {
     else proceed();
   }
   async function search(q = text, kind = mode, action = "new") {
+    if(!active.current)return;
     Keyboard?.dismiss?.();
     focus(false);scanner(false);
     cancel();
@@ -201,8 +248,14 @@ export function Add() {
     const controller = pending.current = new AbortController();
     const fresh = ["new","scan","outside"].includes(action);
     reviewBooks(null);
-    const rapid = action === "scan" || !!route.scanned;
-    const counts = action === "scan"
+    if(shopping&&!shopReady){pending.current=null;return;}
+    if(shopping&&fresh&&["auto","isbn","asin"].includes(kind)&&isbnKey(q)){
+      pending.current=null;
+      show("");
+      return inspect(q);
+    }
+    const rapid = !shopping&&(action === "scan" || !!route.scanned);
+    const counts = !shopping && action === "scan"
       ? scanned(route.scanned || route.scan ? batch : emptyBatch(), data.books, q)
       : batch;
     const by = kind === "title-author" ? author : "";
@@ -234,7 +287,7 @@ export function Add() {
           if (box) return open("Boxed Set Details", {id:box.id});
         }
         if (kind === "isbn" && !isbn) throw Error("Check the ISBN before searching.");
-        const matches = await session.find(data, [q,kind,by,isbn], controller.signal,
+        const matches = shopping?[]:await session.find(data, [q,kind,by,isbn], controller.signal,
           !limited && AppState.currentState === "active");
         if (seq.current !== id) return;
         if (matches.length) return reviewBooks(matches);
@@ -243,7 +296,7 @@ export function Add() {
       const target = fresh ? 0 : index + Number(action === "more");
       for (let n = 0; n < 3; n++) {
         next = await lookupPage(account, q, kind, by, {
-          review:check && n===0,
+          review:!shopping&&check && n===0,
           expand:true, previous:next, visible:fresh ? 0 : Math.min(rows.length, (index+1)*10), retry:action === "retry", signal:controller.signal,
         });
         if (id !== seq.current) return;
@@ -329,20 +382,26 @@ export function Add() {
    </View>
    {mode==="title-author"&&<Field title="Author" value={author} set={v=>{name(v);revise({author:v})}} onSubmitEditing={()=>search()}/>}
    {busy&&<View style={{flexDirection:"row",alignItems:"center",gap:7}}><ActivityIndicator size="small" color={t.accentInk}/><Label style={{flex:1,fontSize:12}}>Searching for book…</Label><Pressable accessibilityRole="button" onPress={cancel} style={{padding:7}}><Label bold style={{fontSize:12}}>Cancel Search</Label></Pressable></View>}
-   <View style={{flexDirection:"row",gap:6}}>
+   <View style={{flexDirection:"row",gap:6,flexWrap:shopping?"wrap":"nowrap",justifyContent:"center"}}>
+    {shopping?<>
+      <Button disabled={busy} onPress={()=>open("Library",{filters:{mode:"wishlist"}})}>Wishlist</Button>
+      <Button disabled={busy} onPress={()=>open("Shopping History")}>Scan History</Button>
+      <Button disabled={busy} onPress={()=>open("Shopping Trip")}>Trip</Button>
+    </>:<>
     <Pressable accessibilityRole="button" accessibilityLabel="Enter Book Manually" disabled={busy} onPress={()=>edit(mode==="isbn"?{isbn:text}:mode==="asin"?{asin:text}:mode==="author"?{author:text}:{title:text},route.scanned===true&&mode==="isbn")}
       hitSlop={6} style={({pressed})=>({...pillStyle(t,{icon:true,pressed,disabled:busy}),flex:1,minWidth:0})}>
       <Glyph name="manual" color={t.actionInk} size={15}/><Text style={pillText(t)}>Manual Entry</Text></Pressable>
     {!limited&&<Pressable accessibilityRole="button" accessibilityLabel="Add Series / Boxed Set" onPress={()=>open("Series / Boxed Set")} hitSlop={6} style={({pressed})=>({...pillStyle(t,{icon:true,pressed}),flex:1,minWidth:0})}>
       <Glyph name="series" color={t.actionInk} size={15}/><Text style={pillText(t)}>Series / Boxed Set</Text></Pressable>}
+    </>}
    </View>
   </View>;
   return <View style={{flex:1,padding:7,gap:6}}>
-    {summary}{searchPanel}
-    <Button disabled={busy} onPress={()=>open("Shop")}>Before You Buy</Button>
+    {shopReady?<TripBar trip={trip} open={open}/>:summary}
+    {searchPanel}
     {visibleCamera?<View style={{flex:1,minHeight:0,gap:4}}>
     {limited&&<Label style={{fontSize:11}}>{data.used} of {freeMobileLimits.savedIsbnScans} free scans used</Label>}
-    <ISBNScanner accent={t.green} onClose={stop} onScan={q=>{guard.current=null;scanner(false);name("");choose("isbn");type(q);return search(q,"isbn","scan")}}/>
+    <ISBNScanner accent={t.green} onClose={stop} onScan={q=>{if(!active.current||AppState.currentState==="background")return;guard.current=null;scanner(false);name("");choose("isbn");type(q);return search(q,"isbn","scan")}}/>
   </View>:<ScrollView {...pageScroll.props} style={{flex:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:7,paddingBottom:20}}>
       {limited&&<Label>{data.used} of {freeMobileLimits.savedIsbnScans} free scans used</Label>}
       {!!message && <Label>{message}</Label>}
@@ -368,6 +427,14 @@ export function Add() {
         <BookRow key={index*10+i} book={b} action={() => { cancel(); edit(b, !!route.scanned, true); }} />
       ))}
     </ScrollView>}</View>;
+}
+function TripBar({trip,open}){
+  const {amount,unknown}=cartSummary(trip.cart),limit=cents(trip.budget);
+  const remaining=limit===null?null:limit-amount-trip.spent;
+  return <View style={{flexDirection:"row",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:5}}>
+    <Button onPress={()=>open("Shopping Cart")}>Cart ({trip.cart.size}) · {dollars(amount)}{unknown?" + unpriced":""}</Button>
+    <Button onPress={()=>open("Shopping Cart")}>{remaining===null?"Set Budget":dollars(Math.abs(remaining))+(remaining<0?" over":" left")}</Button>
+  </View>;
 }
 export function SetEditor() {
   const { route, save, data, back, guard, busy, account, t } = useApp();

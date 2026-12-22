@@ -59,7 +59,7 @@ export function HomeTile({ name, count, onPress, onLongPress }) {
           fontWeight:"700",textAlign:"center"}}>{short[name] || homeTileLabels[name]}</Label>
       </View>
       <Text numberOfLines={1} adjustsFontSizeToFit style={{...number,color:t.ink,fontSize:19,
-        lineHeight:21,includeFontPadding:false}}>{name==="shop"?"›":count.toLocaleString()}</Text>
+        lineHeight:21,includeFontPadding:false}}>{name==="shop"&&!count?"›":count.toLocaleString()}</Text>
     </Pressable>
   );
 }

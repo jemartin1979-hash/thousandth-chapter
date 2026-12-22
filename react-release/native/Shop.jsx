@@ -8,7 +8,7 @@ import {lookupPage} from "./search";
 import {today} from "./model";
 import {newTrip,recordScan,tripIndex,checkEdition,seriesGaps,edition,isbnKey,cents,dollars,summary} from "./shopping";
 
-function Sample(){
+export function ShoppingSample(){
   const [sample,next]=useState(0);
   const [compare,change]=useState(false);
   return <Body><Card title="Before You Buy · Premium">
@@ -44,11 +44,11 @@ function Gaps({index,settings,book}){
 export function Shop(){
   const {limited,readOnly,startupPending,trip}=useApp();
   if(readOnly||startupPending)return <Body><Label>Waiting for library access.</Label></Body>;
-  if(limited||!trip)return <Sample/>;
+  if(limited||!trip)return <ShoppingSample/>;
   return <Shopping/>;
 }
 function Shopping(){
-  const {trip,account,route,open,remember,data,t}=useApp();
+  const {trip,account,route,open,remember,data,t,nextShoppingScan}=useApp();
   const {items,cart,skipped}=trip;
   const index=tripIndex(trip,data.books);
   const [text,type]=useState(""),[message,say]=useState(""),[loading,wait]=useState(false);
@@ -84,11 +84,11 @@ function Shopping(){
     {!!message&&<Label color={t.negative}>{message}</Label>}
   </>;
   const goCart=()=>open("Shopping Cart");
-  const scanner=()=>open("Before You Buy");
+
   const price=(entry,label="Store price ($)")=><Money title={label} value={entry.price} set={v=>{entry.price=v;refresh()}}/>;
   const cartButton=<Button onPress={goCart}>Cart ({cart.size})</Button>;
-  const scanNext=<Button onPress={()=>{if(route.name==="Before You Buy"){pending.current?.abort();pending.current=null;wait(false);say("");type("");remember({shopISBN:null})}else scanner()}}>Scan Next Book</Button>;
-  const history=route.name==="Shop"||route.name==="Shopping History"?[...items.values()].reverse():[];
+  const scanNext=<Button onPress={nextShoppingScan}>Scan Next Book</Button>;
+  const history=route.name==="Shopping Trip"||route.name==="Shopping History"?[...items.values()].reverse():[];
   const listing=entry=><View key={entry.book.isbn} style={row}><View style={fill}>
       <Label bold>{entry.book.title||entry.book.isbn}</Label><Label>{entry.book.format||"Edition"} · {cart.has(entry.book.isbn)?"In cart":skipped.has(entry.book.isbn)?"Skipped":entry.purchased?"Purchased":"Checked"}</Label>
     </View><Button onPress={()=>show(entry.book.isbn)}>View</Button></View>;
@@ -127,7 +127,7 @@ function Shopping(){
       <Label>{[b.format,b.borrowed?"Borrowed":ownsCopy(b)?"Owned":b.wishlist?"Wishlist":"Recorded",b.shelf,b.signed?"Signed":"",b.status==="Finished"?"Read":"",b.rating?b.rating+" / 5":"",typeof b.price==="number"?dollars(Math.round(b.price*100)):""].filter(Boolean).join(" · ")}</Label>
     </View><Button onPress={()=>open("Book Details",{id:b.id})}>Details</Button></View>;
     return <Body actions={<>{scanNext}{cartButton}</>}>
-      <Card><View style={row}><SymbolIcon name="Shop" size={30} color={t.accentInk}/><View style={fill}>
+      <Card><View style={row}><SymbolIcon name="Before You Buy" size={30} color={t.accentInk}/><View style={fill}>
         <Label big literary>{book.title||"Scanned edition"}</Label>
         {!!book.author&&<Label>{book.author}</Label>}<Label>{book.format||"Format unconfirmed"} · {key}</Label>
       </View></View>
@@ -154,7 +154,7 @@ function Shopping(){
     </Body>;
   }
   return <Body actions={<>{cartButton}<Button onPress={()=>open("Shopping History")}>History ({items.size})</Button></>}>
-    <Card><View style={row}><SymbolIcon name="Shop" size={28} color={t.accentInk}/><View style={fill}><Label big>Before You Buy</Label><Label>Check your collection before buying a copy.</Label></View></View>
+    <Card><View style={row}><SymbolIcon name="Before You Buy" size={28} color={t.accentInk}/><View style={fill}><Label big>Before You Buy</Label><Label>Check your collection before buying a copy.</Label></View></View>
       {field}
     </Card>
     <Card title="Shopping trip"><Totals trip={trip}/>

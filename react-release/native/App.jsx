@@ -115,7 +115,7 @@ import { ReviewFree } from "./UpgradeScreen";
 import { readSource } from "./upgrade";
 import { Inbox } from "./Inbox";
 const screens = {
-  Shop, "Before You Buy":Shop, "Shopping Cart":Shop, "Shopping History":Shop,
+  "Shopping Trip":Shop, "Before You Buy":Shop, "Shopping Cart":Shop, "Shopping History":Shop,
   "Notification History": Inbox,
   "Review Free Library": ReviewFree,
   "Recover Previous Library":LegacyRecoveryScreen,
@@ -145,7 +145,7 @@ const screens = {
   "All Genres": Genres,
   Organization,
 };
-const titles = ["Home", "Library", "Add Book", "Shop", "My Goals", "Manage"];
+const titles = ["Home", "Library", "Add Book", "My Goals", "Manage"];
 const passwordRecoveryService={
   async recover(email){await requestAccountEmail("reset",email)}
 };
@@ -413,7 +413,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
         "Library",
         "Book Details",
         "Cover Photo",
-        "My Goals", "Shop",
+        "My Goals",
         "All Genres",
         "Organization",
         "New Book",
@@ -437,14 +437,27 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     guard.current = null;
     nav((s) => {const next=afterSave(s,scan,added);return [...next.slice(0,-1),{...next.at(-1),navKey:++navSerial.current}]});
   }
+  function nextShoppingScan(){
+    if(limited||startupPending||saving.current)return;
+    let at=stack.length-1;
+    while(at>=0&&["Before You Buy","Shopping Trip","Shopping History","Shopping Cart"].includes(stack[at].name))at--;
+    const prior=stack[at];
+    const reuse=prior?.name==="Add Book"&&prior.shopping;
+    transition([...stack.slice(0,at+(reuse?0:1)),{name:"Add Book",tabRoot:true,
+      shopping:true,scan:true,navKey:++navSerial.current}]);
+  }
   function selectTab(name){
-    if(startupPending&&["Add Book","Shop","Manage"].includes(name)){queuedNavigation.current=()=>selectTabAfterCheck(name);return;}
+    if(startupPending&&["Add Book","Manage"].includes(name)){queuedNavigation.current=()=>selectTabAfterCheck(name);return;}
     queuedNavigation.current=null;return selectTabAfterCheck(name);
   }
   function selectTabAfterCheck(name){
     let latest=-1;
     for(let i=stack.length-1;i>=0;i--)if(stack[i].tabRoot&&stack[i].name===name){latest=i;break;}
     const active=[...stack].reverse().find(r=>titles.includes(r.name))?.name;
+    if(name==="Add Book"&&stack[latest]?.shopping){
+      transition([...stack.slice(0,active===name?latest:stack.length),{name,tabRoot:true,navKey:++navSerial.current}]);
+      return;
+    }
     if(active===name&&latest>=0){
       // A repeated selected tab returns to its root and scrolls to zero.
       // Do not remount the current root or discard filter/form state.
@@ -604,7 +617,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
         guard,
         previewProfile,
         showThoughts,
-        nextScan,replaceScan,
+        nextScan,replaceScan,nextShoppingScan,
         addFromLog: (text) => transition([{ name: "Add Book", text }]),
       }}
     >
@@ -630,7 +643,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
             <Setup stage={stage} preview={preview} />
           ) : (
             <>
-              {!route.tabRoot && !(route.name==="Manage"&&!limited) && route.name!=="Daily Reading Log" && route.name!=="Borrowing & Lending" && <View testID="secondary-page-header" style={{ ...row, paddingHorizontal: 10, minHeight: 43 }}>
+              {!route.tabRoot && route.name!=="Add Book" && !(route.name==="Manage"&&!limited) && route.name!=="Daily Reading Log" && route.name!=="Borrowing & Lending" && <View testID="secondary-page-header" style={{ ...row, paddingHorizontal: 10, minHeight: 43 }}>
                 {stack.length > 1 && (
                   <Button small tone="soft" onPress={() => back()}>
                     ‹ Back
@@ -681,7 +694,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
                 >
                   <SymbolIcon name={label} color={t.headerInk} size={22}/>
                   <RawStartupText numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
-                    style={{color:t.headerInk,fontSize:12,maxWidth:"100%",textAlign:"center"}}>
+                    style={{color:t.headerInk,fontSize:13,maxWidth:"100%",textAlign:"center"}}>
                     {label}
                   </RawStartupText>
                 </Pressable>

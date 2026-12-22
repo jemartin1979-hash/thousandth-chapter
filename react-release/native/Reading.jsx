@@ -202,7 +202,7 @@ export function Home() {
   const year = typeof homeEditor?.key==="number" ? homeEditor.key : choice?.base === now ? choice.year : now;
   const homeGoalProps={editor:homeEditor,setEditor:setHomeEditor};
   const open = (...args) => !blocked.current && navigate(...args);
-  const { data, t, open: navigate, route, save, account, readingDays, startupPending } = useApp(),
+  const { data, t, open: navigate, route, save, account, readingDays, startupPending,trip } = useApp(),
     { settings: s, books } = data;
   const days = readingDays ?? readingCalendar(books),
     streak = readingStreak(days, today());
@@ -305,10 +305,10 @@ export function Home() {
             "missingSetBooks",
           ].includes(k);
           const filters = k === "reading" ? { status: "Reading" } : { mode: k };
-          const n = counts[k];
+          const n = k==="shop"?(trip?.cart.size||0):counts[k];
           return (
             <HomeTile key={"tile:" + k} name={k} count={n}
-              onPress={() => k==="shop"?open("Shop"):other ? open("Organization", {kind:k}) : open("Library", {filters})} />
+              onPress={() => k==="shop"?open("Add Book",{shopping:true,scan:true,tabRoot:true}):other ? open("Organization", {kind:k}) : open("Library", {filters})} />
           );
         })}
         {R.homeRowSelection(s).map(({ source, kind }) => {

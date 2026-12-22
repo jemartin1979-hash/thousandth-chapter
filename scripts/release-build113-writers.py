@@ -45,7 +45,7 @@ def main():
  baseline_isolated=Path(sys.argv[3]).resolve()
  ensure(os.environ.get("TTC_BUILD113_BACKEND_APPROVED")=="writers-first-2026-12-21","Missing deployment authorization")
  ensure(git(candidate,"rev-parse","HEAD").decode().strip()==CANDIDATE,"Wrong review checkout")
- ensure(git(repo,"rev-parse","HEAD^").decode().strip()=="d39e959831c37916947004808499dc5c915543e7" and git(repo,"rev-parse","HEAD^^^").decode().strip()==BASE,"Unexpected backend branch parent")
+ ensure(git(repo,"rev-parse","HEAD^").decode().strip()=="2a5c1f6ca5043ed8475acbd29e991146c2c35ef3" and git(repo,"rev-parse","HEAD^^^^").decode().strip()==BASE,"Unexpected backend branch parent")
  ensure(git(candidate,"diff","--name-only",BASE,CANDIDATE,"--","functions","functions-push").decode().splitlines()==[
  "functions-push/connections.js","functions-push/discovery.js","functions-push/finished-preview.js","functions-push/index.js","functions-push/package.json","functions-push/shared-changes.js","functions/free-scan-usage.js","functions/package.json","functions/test-free-scan-usage.cjs"],"Unexpected source diff")
  expected={"functions-push":files(candidate/"functions-push"),"functions":files(isolated/"functions")}
@@ -112,8 +112,15 @@ def main():
    for path in ("live-session.js","subscription-access.js","maintenance.js","beta-owner.js"):
     ensure(old.get(path,b"").rstrip(b"\n")==new[path].rstrip(b"\n"),"Live entitlement dependency differs: "+path)
    ensure(old.get("free-scan-usage.js",b"").rstrip(b"\n") in {git(repo,"show",BASE+":functions/free-scan-usage.js").rstrip(b"\n"),new["free-scan-usage.js"].rstrip(b"\n")},"Unknown live scan-usage dependency")
-   for key in ("dependencies","engines","main"):
-    ensure(json.loads(old["package.json"]).get(key)==json.loads(new["package.json"]).get(key),"Live entitlement manifest differs: "+key)
+   live_manifest=json.loads(old["package.json"]); reviewed_manifest=json.loads(new["package.json"])
+   # 105 shipped this callable from the older isolated runtime package before
+   # 111 added jpeg-js for the catalog. Only the known historical or current
+   # reviewed dependency map is accepted; all other differences stop the rollout.
+   prior_manifest=json.loads(git(repo,"show","622b89d09667a501a69b9ad9070bc9f76a3f1432:functions/package.json"))
+   ensure(live_manifest.get("dependencies") in (prior_manifest["dependencies"],reviewed_manifest["dependencies"]),"Live entitlement dependencies differ from both verified packages")
+   for key in ("engines","main"):
+    ensure(live_manifest.get(key)==reviewed_manifest.get(key),"Live entitlement manifest differs: "+key)
+   ensure(live_manifest.get("name")==prior_manifest["name"],"Unexpected live entitlement package identity")
    new={**old,**{k:new[k] for k in ("free-scan-usage.js","package.json","package-lock.json")}}
   else:
    for path,v in old.items():

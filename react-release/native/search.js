@@ -78,7 +78,7 @@ async function catalogRead(account,data,signal,fresh=false){
   const active=await policy();
   const scope=data.openISBN?["finna","wikidata","poland","dnb"].filter(k=>active[k]):[];
   if(data.openISBN?!scope.length:!active.catalog)return [];
-  return pageReads.read(account,"catalog",[data.isbn,data.title,data.author,...scope],async child=>{
+  return pageReads.read(account,"catalog",[data.isbn,data.title,data.author,active.google,active.open,active.googleArt,active.openArt,...scope],async child=>{
     const token=await account.getIdToken();
     if(child.aborted)throw Error("Cancelled");
     const response=await firebaseFetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcCatalogLookup",{
@@ -134,7 +134,8 @@ export async function lookupPage(
   if (review && flags.catalog && !key && account?.getIdToken) {
     if(signal?.aborted)throw Error("Search cancelled.");
     const startUID=account.uid;
-    const cached=verifiedEditions.get(account,isbn);
+    const cacheKey=isbn?isbn+":"+[flags.google,flags.open,flags.googleArt,flags.openArt].join(":"):"";
+    const cached=verifiedEditions.get(account,cacheKey);
     if(cached)return {candidates:[cached]};
     let matches = [];
     try {
@@ -147,7 +148,7 @@ export async function lookupPage(
     }
     if(signal?.aborted||startUID!==account.uid)throw Error("Search cancelled.");
     if(matches.length){
-      if(isbn)verifiedEditions.put(account,isbn,matches[0]);
+      if(isbn)verifiedEditions.put(account,cacheKey,matches[0]);
       return {candidates:matches};
     }
   }

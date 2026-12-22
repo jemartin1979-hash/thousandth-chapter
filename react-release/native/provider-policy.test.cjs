@@ -37,6 +37,14 @@ function fixture(flags){
  assert.equal(hit.title,"Found");assert(!hit.cover&&!hit.private&&!hit.matchingLinks);
  assert.equal(hit.referenceSource,"finna");
  assert(!await a.allowedCover("https://books.google.co.uk/books/content?id=x"));
+ const paused={...initial,google:false,open:false,googleArt:false,openArt:false,publisherArt:false};
+ const during=fixture(paused);
+ await during.lookupPage(owner,id,"isbn","",{expand:true});
+ await during.lookupBoxSet(owner,id,new AbortController().signal);
+ await during.shoppingEdition(owner,id);
+ assert(!during.calls.some(u=>/openlibrary|googleapis|books.google|penguinrandomhouse/.test(u)));
+ assert(during.calls.some(u=>u.includes("ttcCatalogLookup")));
+ for(const url of ["https://covers.openlibrary.org/b/id/12-L.jpg","https://images.penguinrandomhouse.com/cover/"+id,"https://books.google.com/books/content?id=1"])assert(!await during.allowedCover(url));
  const b=fixture({...disabled,catalog:true});
  await b.lookupPage(owner,id,"isbn","",{expand:true});
  assert.equal(b.calls.length,2);assert(b.calls[1].endsWith("/ttcCatalogLookup"));
@@ -70,11 +78,29 @@ function fixture(flags){
  await act(async()=>{tree=renderer.create(React.createElement(m.exports.ProviderControl))});
  assert.equal(tree.root.findAllByType("Rocker").length,16);
  const tap=label=>act(async()=>tree.root.findAllByType("Button").find(n=>n.props.children===label).props.onPress());
+ await tap("Pause all five");
+ for(const item of tree.root.findAllByType("Rocker").filter(x=>/Google Books|Open Library|Penguin Random House/.test(x.props.label)))assert.equal(item.props.on,false);
+ await tap("Cancel");
+ assert(tree.root.findAllByType("Rocker").every(x=>x.props.on));
  await tap("Manual entry only");await tap("Cancel");await tap("TTC catalog only");await tap("Apply");
  assert.equal(requests.length,1);
  await act(async()=>tree.root.findByType("Popup").props.actions.props.children[1].props.onPress());
  assert.equal(requests.length,2);assert.equal(requests[1].revision,1);
  assert(!requests[1].flags.external&&requests[1].flags.catalog);
+ await act(async()=>tree.unmount());
+ const seen=[],opened=[],browser={open:(...args)=>opened.push(args)},device={OS:"android"};
+ const ui={exports:{}};
+ const deps={...mocks,"./ui":mocks["../native/ui"],"react-native":{Platform:device,Linking:{openURL:url=>opened.push([url])}},
+  "./releaseChannel":{betaCandidate:true},"./providerPolicy":{policy:async()=>paused},
+  "@react-native-async-storage/async-storage":{getItem:async()=>null,setItem:async k=>seen.push(k)}};
+ new Function("require","module","exports","window",transformSync(fs.readFileSync("native/LookupNotice.jsx","utf8"),{loader:"jsx",format:"cjs"}).code)(n=>deps[n],ui,ui.exports,browser);
+ await act(async()=>{tree=renderer.create(React.createElement(ui.exports.LookupNotice))});
+ await tap("Got it");assert.equal(seen.length,1);assert.equal(tree.toJSON(),null);
+ await act(async()=>tree.update(React.createElement(ui.exports.OnlineBookSearch,{query:"A & B",notes:"private"})));
+ assert.equal(opened.length,0);
+ for(device.OS of ["ios","android","web"])await tap("Find Book Info Online");
+ assert.equal(opened.length,3);assert(opened.every(x=>x[0]==="https://duckduckgo.com/?q=book%20A%20%26%20B"));
+ assert.equal(opened[2][2],"noopener,noreferrer");
  await act(async()=>tree.unmount());
  console.log("PASS provider controls, confirmation and cancellation, catalog only, manual mode, independent covers, fail closed, coalescing and expiry");
 })().catch(e=>{console.error(e);process.exitCode=1});

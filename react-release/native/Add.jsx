@@ -1,3 +1,4 @@
+import {LookupNotice,OnlineBookSearch} from "./LookupNotice";
 import {ShoppingSample} from "./Shop";
 import {recordScan,tripIndex,isbnKey,edition,summary as cartSummary,dollars,cents} from "./shopping";
 import {contrast} from "./palette";
@@ -399,6 +400,7 @@ function AddPanel({shopping}) {
   return <View style={{flex:1,padding:7,gap:6}}>
     {shopReady?<TripBar trip={trip} open={open}/>:summary}
     {searchPanel}
+    <LookupNotice/>
     {visibleCamera?<View style={{flex:1,minHeight:0,gap:4}}>
     {limited&&<Label style={{fontSize:11}}>{data.used} of {limits.savedIsbnScans} free scans used</Label>}
     <ISBNScanner accent={t.green} onClose={stop} onScan={q=>{if(!active.current||AppState.currentState==="background")return;guard.current=null;scanner(false);name("");choose("isbn");type(q);return search(q,"isbn","scan")}}/>
@@ -413,6 +415,7 @@ function AddPanel({shopping}) {
       )}
       {!busy && page && !rows.length && !page.failed.length && !page.more &&
         <Label>{page.paused?"Online lookups are paused. Use Manual Entry to add this book.":"No matching books found."}</Label>}
+      {!busy&&page&&!rows.length&&!page.more&&!page.paused&&<OnlineBookSearch query={text}/>}
       {(!!rows.length || page?.more) && (
         <View style={wrap}>
           <Button disabled={busy || !index} onPress={() => move(index-1)}>Previous</Button>

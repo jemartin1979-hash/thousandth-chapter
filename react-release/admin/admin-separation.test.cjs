@@ -50,7 +50,7 @@ const cfg=JSON.parse(fs.readFileSync(path.join(__dirname,"wrangler.jsonc"),"utf8
  assert.equal((await handle(post("members"),{...env,ADMIN_GATEWAY_SIGNING_KEY:""},gateway)).status,403);
  assert.equal((await handle(post("mode"),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-legacy"},gateway)).status,403);
  assert.equal((await handle(post("mode"),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-strict"},gateway)).status,403);
- for(const action of ["getBookProviders","setBookProviders"])assert.equal((await handle(post(action),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-strict"},gateway)).status,403);
+ for(const action of ["getBookProviders","setBookProviders","providerImpact","providerHistory"])assert.equal((await handle(post(action),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-strict"},gateway)).status,403);
  assert.equal(upstreams,0);
  assert.equal((await handle(post("members"),env,gateway)).status,200);assert.equal(upstreams,1);
  assert.equal((await handle(post("members"),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-strict"},gateway)).status,200);

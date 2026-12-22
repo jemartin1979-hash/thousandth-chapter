@@ -122,8 +122,8 @@ export function useCachedCover(account,data,book){
   }
   return false;
  };
- // A Google-hosted URL remains the source even when the disk cache returns a file.
- const check=coverKey(url)==="googleArt"?url:uri;
+ // The original provider URL remains the source even when the disk cache returns a file.
+ const check=coverKey(url)?url:uri;
  const visible=visibleCover(check);
  const [,refresh]=React.useReducer(n=>n+1,0);
  React.useEffect(()=>{

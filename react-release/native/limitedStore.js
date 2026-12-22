@@ -5,7 +5,7 @@ import * as Crypto from "expo-crypto";
 import { prepareYear } from "./model";
 import { limitedKey, rememberSource } from "./upgrade";
 import { isBetaOwner } from "./owner";
-import { checkEdit, mobileMode } from "./plans";
+import { checkEdit, mobileMode, limitedPayload } from "./plans";
 import {
   validArchive,
   sameArchive,
@@ -132,7 +132,7 @@ export async function openLimited({
     guard();
     const pending=state.pendingScan;
     if(!scanService||!pending||!/^[a-f0-9]{32}$/.test(pending.receipt))throw Error("Invalid saved scan recovery.");
-    const result=await scanService.claim(pending.receipt);guard();
+    const result=await scanService.claim(pending.receipt,plan);guard();
     const used=freeScanCount(result?.savedIsbnScans);
     if(!Number.isSafeInteger(result?.savedIsbnScans)||used!==result.savedIsbnScans||used<1)throw Error("Scan could not be confirmed. Your saved entry is retained.");
     const next={...pending.next,used:Math.max(state.used,used),revision:state.revision+1};
@@ -295,7 +295,7 @@ export function openLimitedOwner(auth, plan, valid, files) {
           Authorization: "Bearer " + token,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ data:{...data,freeVersion:2} }),
+        body: JSON.stringify({ data:limitedPayload(plan,data) }),
       },
     );
     if (!res.ok) throw Error("Reconnect to load your retained books.");
@@ -326,10 +326,10 @@ export function openLimitedBeta(auth,plan,valid,files,legacy,cacheOnly=false){
  const archive=plan.archive||null;
  const legacySeed=archive?legacy?.archive:legacy?.free;
  return openLimited({account,plan,valid:current,files,legacySeed,cacheOnly,
-  page:async data=>(await call("getExpiredLibraryPage",{...data,freeVersion:2})).data,
+  page:async data=>(await call("getExpiredLibraryPage",limitedPayload(plan,data))).data,
   scanService:{
    receipt:()=>Crypto.randomUUID().replace(/-/g,"").toLowerCase(),
-   claim:async receipt=>(await call("claimFreeIsbnScan",{receipt,freeVersion:2})).data
+   claim:async (receipt,currentPlan)=>(await call("claimFreeIsbnScan",limitedPayload(currentPlan,{receipt}))).data
   }
  });
 }

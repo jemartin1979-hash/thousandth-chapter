@@ -759,7 +759,7 @@ export function Details() {
 export function Editor({checklistEntry}={}) {
   const [publication, editPublication] = useState(false);
   const [session, setSession] = useState(null);
-  const { trip, limited, data, account, route:activeRoute, save, back, busy, guard, t, nextScan } = useApp();
+  const { trip, limited, plan, data, account, route:activeRoute, save, back, busy, guard, t, nextScan } = useApp();
   const route=checklistEntry?{seed:checklistEntry.seed,onlineEdition:checklistEntry.onlineEdition}:activeRoute;
   const previous = data.books.find((b) => b.id === route.id);
   const purchase=route.shopPurchase&&trip?.cart.get(route.shopPurchase);
@@ -1141,7 +1141,7 @@ export function Editor({checklistEntry}={}) {
         )}
         {!previous && (
           <Button compact tone="soft"
-            disabled={limited && data.used >= freeMobileLimits.savedIsbnScans}
+            disabled={limited && data.used >= (plan?.limits||freeMobileLimits).savedIsbnScans}
             onPress={() => show("isbn")}
           >
             Open Scanner
@@ -1194,7 +1194,7 @@ export function Editor({checklistEntry}={}) {
           <View style={{gap:4}}>
             <View style={{...row,justifyContent:"space-between"}}><Label bold style={{fontSize:13}}>ISBN</Label>
               {!limited&&!previous&&Platform.OS==="web"&&<Button compact disabled={isbnLooking||!validISBN(cleanISBN(b.isbn||""))} onPress={findManualISBN}>{isbnLooking?"Searching…":"Search ISBN"}</Button>}{isbnLooking&&Platform.OS!=="web"&&<Label style={{fontSize:12}}>Searching…</Label>}</View>
-            <ISBNLine compact value={b.isbn} set={v=>change("isbn",v)} scanAction={()=>show("isbn")} scanDisabled={limited && data.used >= freeMobileLimits.savedIsbnScans} returnKeyType={!limited&&!previous?"search":"done"} enterKeyHint={!limited&&!previous?"search":"done"} keyboardType="default" onSubmitEditing={!limited&&!previous?findManualISBN:undefined}/>
+            <ISBNLine compact value={b.isbn} set={v=>change("isbn",v)} scanAction={()=>show("isbn")} scanDisabled={limited && data.used >= (plan?.limits||freeMobileLimits).savedIsbnScans} returnKeyType={!limited&&!previous?"search":"done"} enterKeyHint={!limited&&!previous?"search":"done"} keyboardType="default" onSubmitEditing={!limited&&!previous?findManualISBN:undefined}/>
           </View>
           <EditorToggle
             title="This Edition Does Not Have An ISBN"

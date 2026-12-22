@@ -135,7 +135,7 @@ export function Archive() {
   );
 }
 export function FreeHome() {
-  const { data, open, t } = useApp(),
+  const { data, open, t, plan } = useApp(),
     year = new Date().getFullYear(),
     a = annual(data, year);
   return (
@@ -143,7 +143,7 @@ export function FreeHome() {
       <YearPrompt />
       <Card title="My Library">
         <Label>
-          {data.books.length} of {freeMobileLimits.books} books · Saved on this
+          {data.books.length} of {(plan?.limits||freeMobileLimits).books} books · Saved on this
           device
         </Label>
         <View style={wrap}>
@@ -359,11 +359,11 @@ export function FreeManage() {
       <Card title="Account & Updates">
         <View style={{flexDirection:"row",alignItems:"center",gap:8}}>
           <View style={fill}><Label>{account.email}</Label>
-            <Label>{plan.archive ? "Monthly Premium ended · " : ""}{data.books.length} of {freeMobileLimits.books} books</Label>
+            <Label>{plan.archive ? "Monthly Premium ended · " : ""}{data.books.length} of {(plan?.limits||freeMobileLimits).books} books</Label>
           </View>
           <MembershipBadge tier="free"/>
         </View>
-        <Label>{data.used} of {freeMobileLimits.savedIsbnScans} saved ISBN scans used</Label>
+        <Label>{data.used} of {(plan?.limits||freeMobileLimits).savedIsbnScans} saved ISBN scans used</Label>
         <PremiumPreview />
         {!dirty && <LimitedActions />}
       </Card>

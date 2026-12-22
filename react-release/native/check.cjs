@@ -5360,6 +5360,24 @@ function verifyPlans() {
     limits: freeMobileLimits,
   };
   assert.equal(mobileMode(free), "free");
+  const {limitedPayload}=load("plans.js");
+  const oldFree={...free,limits:{...freeMobileLimits,books:20,savedIsbnScans:5}};
+  assert.equal(mobileMode(oldFree),"free");
+  const receipt="a".repeat(32);
+  assert.deepEqual(limitedPayload(oldFree,{receipt}),{receipt});
+  assert.deepEqual(limitedPayload(free,{receipt}),{receipt,freeVersion:2});
+  for(const mismatch of [{books:20},{savedIsbnScans:5},{customCollections:2}]){
+    const mixed={...free,limits:{...free.limits,...mismatch}};
+    assert.equal(mobileMode(mixed),"locked");
+    assert.throws(()=>limitedPayload(mixed,{receipt}));
+  }
+  const oldFull={books:Array.from({length:20},(_,i)=>({id:String(i)})),settings:{},used:5};
+  checkEdit(oldFree,oldFull,oldFull,false);
+  assert.throws(()=>checkEdit(oldFree,oldFull,{...oldFull,used:6},true));
+  assert.throws(()=>checkEdit(oldFree,oldFull,{...oldFull,books:[...oldFull.books,{id:"21"}]}));
+  checkEdit(free,oldFull,{...oldFull,used:6},true);
+  assert.deepEqual(limitedPayload(oldFree,{purpose:"view"}),{purpose:"view"});
+  console.log("PASS exact legacy and current limits, fail-closed mixed profiles, receipt and archive formats");
   assert.equal(
     mobileMode({ ...free, limits: { ...freeMobileLimits, books: 21 } }),
     "locked",
@@ -5380,6 +5398,7 @@ function verifyPlans() {
     canExportFullCollectionCsv: true,
   };
   assert.equal(mobileMode(annual), "annual-read-only");
+  assert.deepEqual(limitedPayload(annual,{purpose:"view"}),{purpose:"view"});
   assert.equal(mobileMode({ ...annual, canChangeBooks: true }), "locked");
   const first = { settings: {}, used: 9, books: [] };
   const last = {

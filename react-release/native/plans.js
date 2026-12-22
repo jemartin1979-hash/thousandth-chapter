@@ -5,6 +5,19 @@ import {
   freeScanCount,
   billingNames,
 } from "./planRules";
+// The server owns entitlement decisions. Recognize only the two deployed
+// shapes, never combine their book and receipt limits or infer Premium.
+const legacyLimits=Object.freeze({...freeMobileLimits,books:20,savedIsbnScans:5});
+function confirmedLimits(plan){
+  return [freeMobileLimits,legacyLimits].find(profile=>
+    Object.entries(profile).every(([k,v])=>plan?.limits?.[k]===v));
+}
+export function limitedPayload(plan,data){
+  const mode=mobileMode(plan);
+  if(mode==="annual-read-only")return {...data};
+  if(mode!=="free")throw Error("Reconnect to confirm your plan.");
+  return confirmedLimits(plan)===legacyLimits?{...data}:{...data,freeVersion:2};
+}
 export function mobileMode(plan, now = Date.now()) {
   if (!plan) return "locked";
   if (
@@ -31,7 +44,7 @@ export function mobileMode(plan, now = Date.now()) {
     plan.mobileLibrary === "free" &&
     plan.canChangeBooks === true &&
     (!plan.archive || plan.archive.plan === "monthly") &&
-    Object.entries(freeMobileLimits).every(([k, v]) => plan.limits?.[k] === v)
+    confirmedLimits(plan)
   )
     return "free";
   return "locked";
@@ -55,11 +68,15 @@ export function checkEdit(plan, before, next, savedScan = false) {
         ? "Your annual archive is read-only."
         : "Reconnect to verify your plan.",
     );
+  const limits=confirmedLimits(plan);
+  // A rollback must never truncate an existing collection or consume another scan.
+  if(next.books.length>limits.books&&next.books.length>before.books.length)
+    throw Error("Your Free library holds "+limits.books+" books. You can still edit existing books.");
   checkFreeChanges(before, next);
   const used = freeScanCount(before.used);
   if (
     next.used !== used + Number(savedScan) ||
-    next.used > freeMobileLimits.savedIsbnScans
+    (savedScan&&next.used>limits.savedIsbnScans)
   )
     throw Error("Check the saved scan count.");
 }

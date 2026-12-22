@@ -49,7 +49,8 @@ function resolveSubscriptionAccess(entitlement, now = Date.now()) {
     archive: retainedFree ? {plan:'monthly', endedAtMs:entitlement.freeSinceMs} : expired ? {plan, endedAtMs: entitlement.paidThroughMs} : null,
     tier: active ? 'premium' : 'free',
     plan: active ? plan : 'free',
-    ...(active && tester ? {betaTester:true} : {}),
+    ...(active && tester && entitlement.membershipType === 'betaTester'
+      ? {betaTester:true, membershipType:'betaTester'} : {}),
     mobileLibrary: active ? 'premium' : annualArchive ? 'annual-read-only' : 'free',
     limits: active || annualArchive ? null : freeLimits,
     premiumFeatures: active ? premiumFeatures : [],

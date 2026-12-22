@@ -4,7 +4,8 @@ const {OWNER_UID, OWNERS_EMAIL} = require('./beta-owner');
 const {resolveSubscriptionAccess} = require('./subscription-access');
 
 const hash = value => createHash('sha256').update(value).digest('hex');
-const plans = ['free', 'monthly', 'annual', 'lifetime'];
+const adminPlan = access => access.membershipType === 'betaTester' ? 'betaTester' : access.plan;
+const plans = ['betaTester','free', 'monthly', 'annual', 'lifetime'];
 const grantPath = uid => 'subscriptionEntitlements/' + uid;
 const emailKey = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
 const version = snap => snap.updateTime ? [snap.updateTime.seconds, snap.updateTime.nanoseconds] : null;
@@ -25,6 +26,24 @@ function managed(row) {
     (row.plan === 'lifetime' || (row.ownerAssigned === true &&
       ['monthly','annual'].includes(row.plan) && Number.isSafeInteger(row.paidThroughMs) && row.paidThroughMs > 0));
 }
+// Count the current effective grant once. Never infer payment from the badge,
+// a non-null expiration, or the word 'billing' on an owner-issued grant.
+function classification(raw,access){
+ const plan=adminPlan(access);
+ if(!raw)return {level:'free',funding:'free'};
+ if(raw.environment==='sandbox')return {level:'sandbox',funding:'review'};
+ if(access.tier==='free'){
+  if(raw.revoked===true||access.archive)return {level:'free',funding:'free'};
+  return {level:'unverified',funding:'review'};
+ }
+ if(raw.environment!=='production'||raw.source!=='billing')return {level:plan,funding:'review'};
+ if(raw.store==='ttc-beta')return {level:plan,funding:'complimentary'};
+ if(!['app-store','google-play'].includes(raw.store)||raw.ownerAssigned===true)
+  return {level:plan,funding:'review'};
+ if(raw.funding==='complimentary')return {level:plan,funding:'complimentary'};
+ if(raw.funding!=='paid')return {level:plan,funding:'review'};
+ return {level:plan==='lifetime'&&raw.lifetimeOffer==='founding'?'founding':plan,funding:'paid'};
+}
 function memberPlan(member, email, snap, now) {
   const raw = snap.data(), uid = member.id;
   const access = resolveSubscriptionAccess(raw, now);
@@ -33,7 +52,7 @@ function memberPlan(member, email, snap, now) {
   // This is an optimistic concurrency check. Owner verification is mandatory independently.
   const revision = editable ? hash(JSON.stringify([uid, emailKey(email), version(member),
     version(snap), access.plan, access.paidThroughMs, raw?.revoked])) : null;
-  return {plan:access.plan, paidThroughMs:access.paidThroughMs, archive:access.archive?.plan || null,
+  return {...classification(raw,access),plan:adminPlan(access), paidThroughMs:access.paidThroughMs, archive:access.archive?.plan || null,
     storeManaged:['app-store','google-play'].includes(raw?.store) || !!raw?.recurringStore, revision};
 }
 async function readPlans(db, docs) {
@@ -45,10 +64,12 @@ async function readPlans(db, docs) {
     return snap;
   };
 }
-async function countPlans({db, documentId}) {
+async function countPlans({db, documentId},report=false) {
   // Independent of the displayed page. A single snapshot avoids double-counting changes.
   return db.runTransaction(async tx => {
-    const counts = {free:0, monthly:0, annual:0, lifetime:0}, now = Date.now();
+    const counts = {betaTester:0, free:0, monthly:0, annual:0, lifetime:0}, now = Date.now();
+    const levels=Object.fromEntries(['free','betaTester','monthly','annual','founding','lifetime','sandbox','unverified'].map(k=>
+      [k,{free:0,paid:0,complimentary:0,review:0}]));
     const query = db.collection('approvedUsers').where('enabled','==',true).orderBy(documentId()).select().limit(200);
     let cursor;
     do {
@@ -56,10 +77,20 @@ async function countPlans({db, documentId}) {
       if (!page.size) break;
       const grants = await tx.getAll(...page.docs.map(d=>db.doc(grantPath(d.id))));
       if (grants.length !== page.size) throw Error('Incomplete account lookup.');
-      for (const s of grants) counts[resolveSubscriptionAccess(s.data(), now).plan]++;
+      for (const s of grants) {
+        const raw=s.data(),access=resolveSubscriptionAccess(raw,now);
+        counts[adminPlan(access)]++;
+        if(report){
+          const {level,funding}=classification(raw,access);
+          levels[level][funding]++;
+        }
+      }
       cursor = page.size === 200 ? page.docs.at(-1).id : null;
     } while (cursor);
-    return counts;
+    if(!report)return counts;
+    const sold=(await tx.get(db.doc('billingStats/foundingLifetime'))).data()?.sold ?? 0;
+    if(!Number.isSafeInteger(sold)||sold<0||sold>500)throw Error('Invalid founding count.');
+    return {levels,asOf:now,foundingSold:sold};
   }, {readOnly:true});
 }
 async function setMemberPlan({db, auth, fail, timestamp}, data) {
@@ -90,12 +121,13 @@ async function setMemberPlan({db, auth, fail, timestamp}, data) {
       fail('failed-precondition','Plan changed or unavailable. Refresh App Access.');
     if (all.docs.some(s=>s.id !== receipt.id) ||
         (row && (row.uid !== uid || !managed(row) || row.input != null || row.nextCheckMs != null)) ||
-        (prior && (!row || prior.plan !== row.plan || prior.paidThroughMs !== row.paidThroughMs || prior.revoked !== row.revoked)) ||
+        (prior && (!row || prior.membershipType !== row.membershipType || prior.plan !== row.plan || prior.paidThroughMs !== row.paidThroughMs || prior.revoked !== row.revoked)) ||
         (!prior && row && !row.revoked))
       fail('failed-precondition','A store purchase or conflicting grant needs review. No change was made.');
     const revoked = plan === 'free';
-    const next = {environment:'production', store:'ttc-beta', ownerAssigned:true, revoked,
-      plan:revoked ? prior.plan : plan, paidThroughMs:revoked ? prior.paidThroughMs : termEnd(plan, now),
+    const accessPlan = plan === 'betaTester' ? 'lifetime' : plan;
+    const next = {...(plan === 'betaTester' ? {membershipType:'betaTester'} : {}), environment:'production', store:'ttc-beta', ownerAssigned:true, revoked,
+      plan:revoked ? prior.plan : accessPlan, paidThroughMs:revoked ? prior.paidThroughMs : termEnd(accessPlan, now),
       ...(revoked ? {freeSinceMs:now} : {})};
     tx.set(receipt, {...next, uid, checkedAt:now, input:null, nextCheckMs:null});
     tx.set(grant, {...next, source:'billing', recurringStore:null});

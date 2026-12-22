@@ -23,25 +23,25 @@ function fixture() {
   };
   const reject=(code,message)=>{throw Object.assign(Error(message),{code})};
   const service=freeScanUsage({db,readAccess:subscriptionAccessReader(db),reject});
-  const call=(receipt,uid='a')=>service.claim({auth:{uid},data:{receipt}});
+  const call=(receipt,uid='a')=>service.claim({auth:{uid},data:{receipt,freeVersion:2}});
   return {data,service,call};
 }
 const id=i=>i.toString(16).padStart(32,'0');
 
 test('Five account-wide saves, including simultaneous final-slot requests and a lost reply',async()=>{
   const {data,call,service}=fixture();
-  const access=async pendingScan=>service.access({auth:{uid:'a'},data:{pendingScan}});
+  const access=async pendingScan=>service.access({auth:{uid:'a'},data:{pendingScan,freeVersion:2}});
   assert.equal((await access()).savedIsbnScans,0);
-  for (let i=1;i<=4;i++)assert.equal((await call(id(i))).savedIsbnScans,i);
-  const results=await Promise.allSettled([call(id(5)),call(id(6))]);
-  assert.equal(results[0].value.savedIsbnScans,5);
+  for (let i=1;i<=9;i++)assert.equal((await call(id(i))).savedIsbnScans,i);
+  const results=await Promise.allSettled([call(id(10)),call(id(11))]);
+  assert.equal(results[0].value.savedIsbnScans,10);
   assert.equal(results[1].reason.code,'resource-exhausted');
-  assert.equal((await call(id(5))).savedIsbnScans,5);
-  assert.equal((await access(id(5))).pendingScanClaimed,true);
-  assert.equal((await access(id(6))).pendingScanClaimed,false);
-  assert.equal((await call(id(5),'b')).savedIsbnScans,1);
-  assert.deepEqual(data.get('freeScanUsage/a'),{receipts:[1,2,3,4,5].map(id)});
-  assert.equal((await access()).savedIsbnScans,5);
+  assert.equal((await call(id(10))).savedIsbnScans,10);
+  assert.equal((await access(id(10))).pendingScanClaimed,true);
+  assert.equal((await access(id(11))).pendingScanClaimed,false);
+  assert.equal((await call(id(10),'b')).savedIsbnScans,1);
+  assert.deepEqual(data.get('freeScanUsage/a'),{receipts:[1,2,3,4,5,6,7,8,9,10].map(id)});
+  assert.equal((await access()).savedIsbnScans,10);
 });
 
 test('Only approved Free accounts can claim receipts, with no client UID, plan, count or book fields',async()=>{
@@ -61,4 +61,39 @@ test('Only approved Free accounts can claim receipts, with no client UID, plan, 
   assert.equal((await call(id(1))).savedIsbnScans,1);
   data.set('freeScanUsage/a',{receipts:'invalid'});
   await assert.rejects(call(id(2)),{code:'internal'});
+});
+
+test('A failed book-feed config read emits a non-authorizing transient sentinel; disabled, legacy, and enabled feeds remain compatible',async()=>{
+  const plan={mobileLibrary:'premium',canUseWeb:true,plan:'lifetime'};
+  let status='unavailable',reads=0;
+  const db={doc:path=>{assert.equal(path,'appConfig/bookChangesV1');return {get:async()=>{
+    reads++;
+    if(status==='unavailable')throw Object.assign(Error('synthetic unavailable'),{code:14});
+    return {data:()=>status==='missing'?undefined:{enabled:status==='enabled',epoch:'stable'},readTime:{seconds:2000000000,nanoseconds:1}};
+  }}}};
+  const service=freeScanUsage({db,readAccess:async()=>plan,reject:(code,message)=>{throw Object.assign(Error(message),{code})}});
+  const request={auth:{uid:'synthetic'},data:{bookSync:1}};
+  assert.deepEqual(await service.access(request),{...plan,bookSync:{version:1,unavailable:true}});
+  assert.equal(reads,1);
+  assert.deepEqual(await service.access({...request,data:{}}),plan);
+  assert.equal(reads,1);
+  status='disabled';assert.deepEqual(await service.access(request),plan);
+  status='missing';assert.deepEqual(await service.access(request),plan);
+  status='enabled';assert.deepEqual(await service.access(request),{...plan,bookSync:{version:1,epoch:'stable',seconds:2000000000,nanoseconds:1}});
+  await assert.rejects(service.access({data:{bookSync:1}}),{code:'unauthenticated'});
+});
+
+test('versioned scan allowance retains old receipts across upgrades and downgrades',async()=>{
+ const {service,call,data}=fixture(),auth={uid:'a'};
+ const old=i=>service.claim({auth,data:{receipt:id(i)}});
+ for(let i=1;i<=5;i++)await old(i);
+ await assert.rejects(old(6),{code:'resource-exhausted'});
+ assert.equal((await call(id(6))).savedIsbnScans,6);
+ assert.equal((await service.access({auth,data:{}})).limits.books,20);
+ const upgraded=await service.access({auth,data:{freeVersion:2}});
+ assert.equal(upgraded.savedIsbnScans,6);
+ assert.equal(upgraded.limits.books,25);
+ assert.equal((await old(5)).savedIsbnScans,5);
+ assert.equal(data.get('freeScanUsage/a').receipts.length,6);
+ await assert.rejects(service.claim({auth,data:{receipt:id(7),freeVersion:3}}),{code:'invalid-argument'});
 });

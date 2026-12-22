@@ -3,7 +3,7 @@ const {createHash}=require('node:crypto');
 // No identity, plan, billing, or book details are copied. The existing
 // owner-readable approval document holds only an opaque invalidation revision.
 // Reordered/retried events may cause a redundant check, never a grant of access.
-const keys=['plan','revoked','store','environment','source','paidThroughMs','ownerAssigned','freeSinceMs','inGracePeriod'];
+const keys=['membershipType','plan','revoked','store','environment','source','paidThroughMs','ownerAssigned','freeSinceMs','inGracePeriod'];
 function relevant(before,after){
  if(!before||!after)return before!==after;
  return keys.some(k=>before[k]!==after[k]);

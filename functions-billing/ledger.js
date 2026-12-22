@@ -21,6 +21,9 @@ function selectGrant(rows, now) {
   const recurring = candidates.find(r => r.store !== 'ttc-beta' && r.plan !== 'lifetime' && active(r, now));
   return { source:'billing', environment:'production', store, plan, paidThroughMs, revoked:false,
     ...(store === 'ttc-beta' && winner.ownerAssigned === true ? {ownerAssigned:true} : {}),
+    ...(store==='ttc-beta' && winner.membershipType==='betaTester' ? {membershipType:'betaTester'} : {}),
+    ...(winner.funding ? {funding:winner.funding} : {}),
+    ...(winner.foundingNumber ? {lifetimeOffer:'founding'} : {}),
     // This marker describes the existing access deadline. It can never extend it.
     ...(winner.graceUntilMs > now && plan !== 'lifetime' ? {inGracePeriod:true} : {}),
     recurringStore:recurring?.store || null };
@@ -59,6 +62,21 @@ function ledger(db, clock = Date.now) {
       if (old && (old.superseded || old.checkedAt > checkedAt)) return grant.data();
       const now = clock();
       const rows = new Map(owned.docs.map(s => [s.id,s.data()]));
+      // Count a verified, positive-price founding receipt once, outside the
+      // normal refresh path. Never give away a slot for a sandbox or manual grant.
+      const founding=environment==='production' && entry.plan==='lifetime' &&
+        ['app-store','google-play'].includes(store) && entry.input?.productId==='ttc.premium.founding';
+      let foundingNumber=founding?old?.foundingNumber:null;
+      if(founding&&!entry.revoked&&entry.funding==='paid'&&!foundingNumber&&!old?.overflow){
+        const counter=db.doc('billingStats/foundingLifetime');
+        const state=await tx.get(counter);
+        const sold=state.exists?state.data().sold:0;
+        if(!Number.isSafeInteger(sold)||sold<0||sold>500)throw Error('Invalid founding ledger.');
+        // A completed store charge always retains lifetime access, even on a
+        // last-slot race. Stop presenting the offer once all 500 are issued.
+        if(sold<500){foundingNumber=sold+1;tx.set(counter,{sold:foundingNumber});}
+        else foundingNumber=-1;
+      }
       const displaced = replaces && key(environment,store,replaces);
       if (displaced && displaced !== doc.id) {
         const ancestor = purchases.doc(displaced);
@@ -72,6 +90,10 @@ function ledger(db, clock = Date.now) {
       }
       const { plan, paidThroughMs, revoked, input } = entry;
       const row = { uid, environment, store, checkedAt, plan, paidThroughMs, revoked, input:input || null };
+      if(foundingNumber>0)row.foundingNumber=foundingNumber;
+      if(foundingNumber===-1||old?.overflow)row.overflow=true;
+      if(entry.funding)row.funding=entry.funding;
+      else if(old?.funding&&plan==='lifetime'&&old.input?.productId===input?.productId)row.funding=old.funding;
       if (entry.graceUntilMs != null) row.graceUntilMs = entry.graceUntilMs;
       if (entry.billingRetry === true) row.billingRetry = true;
       row.nextCheckMs = tester || environment !== 'production' ? null : nextCheck(row, now);

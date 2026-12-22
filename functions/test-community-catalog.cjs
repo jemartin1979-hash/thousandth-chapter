@@ -48,6 +48,9 @@ test('catalog checks server access before looking up an ISBN or reading private 
  assert.equal((await lookup({isbn})).books[0].isbn,isbn);
  assert.equal(access.savedIsbnScans,4);
  access={...free,savedIsbnScans:5};
+ assert.equal((await lookup({isbn})).books[0].isbn,isbn);
+ assert.equal(access.savedIsbnScans,5);
+ access={...free,savedIsbnScans:10};
  assert.equal((await lookup({title:'A book'})).books.length,1);
  assert.equal((await lookup({author:'A writer'})).books.length,1);
  await assert.rejects(lookup({isbn,savedIsbnScans:0,tier:'premium'}),{code:'permission-denied'});
@@ -55,7 +58,7 @@ test('catalog checks server access before looking up an ISBN or reading private 
  access=resolveSubscriptionAccess(plan,200);
  await assert.rejects(lookup({isbn}),{code:'permission-denied'});
  await assert.rejects(proposal(),{code:'permission-denied'});
- assert.deepEqual(reads,[isbn]);
+ assert.deepEqual(reads,[isbn,isbn]);
  access=resolveSubscriptionAccess(plan,199);
  assert.equal((await lookup({isbn})).books.length,1);
  assert.equal((await proposal()).status,'underReview');

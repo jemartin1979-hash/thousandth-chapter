@@ -6,6 +6,7 @@ service cloud.firestore {
   match /ttcMatchLookupLimitsV1/{doc=**} { allow read, write: if false; }
   match /subscriptionEntitlements/{uid} { allow read, write: if false; }
   match /ownerPlanHistory/{id} { allow read, write: if false; }
+  match /billingStats/{doc=**} { allow read, write: if false; }
   match /billingPurchases/{id} { allow read, write: if false; }
   match /freeScanUsage/{uid} { allow read, write: if false; }
   function signedIn() { return request.auth != null; }

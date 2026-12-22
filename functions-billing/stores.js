@@ -10,6 +10,7 @@ const catalog = Object.freeze({
   'ttc.premium.monthly': 'monthly',
   'ttc.premium.annual': 'annual',
   'ttc.premium.lifetime': 'lifetime',
+  'ttc.premium.founding': 'lifetime',
 });
 const hash = value => createHash('sha256').update(value).digest('hex');
 
@@ -53,6 +54,11 @@ function appleStore(config, mode) {
     decodeRenewal: jws => verifier.verifyAndDecodeRenewalInfo(jws) };
 }
 
+// Funding never grants access. Missing price evidence stays unclassified.
+function appleFunding(t){
+  return Number.isSafeInteger(t.price)&&t.price>=0&&/^[A-Z]{3}$/.test(t.currency||'')
+    ? {funding:t.price>0?'paid':'complimentary'} : {};
+}
 async function verifyApple({ api, decode, decodeRenewal }, input, uid, mode, now) {
   const environment = mode === 'production' ? Environment.PRODUCTION : Environment.SANDBOX;
   async function verifySigned(jws) {
@@ -70,7 +76,7 @@ async function verifyApple({ api, decode, decodeRenewal }, input, uid, mode, now
   const id = initial.originalTransactionId;
   if (catalog[initial.productId] === 'lifetime') {
     check(initial.type === Type.NON_CONSUMABLE && initial.expiresDate == null);
-    return { id, plan:'lifetime', paidThroughMs:null, revoked:initial.revocationDate != null };
+    return { ...appleFunding(initial), id, plan:'lifetime', paidThroughMs:null, revoked:initial.revocationDate != null };
   }
   // A restored or retried old transaction must not roll back a later renewal or upgrade.
   check(initial.type === Type.AUTO_RENEWABLE_SUBSCRIPTION);
@@ -93,9 +99,9 @@ async function verifyApple({ api, decode, decodeRenewal }, input, uid, mode, now
       renewal.environment === environment && renewal.isInBillingRetryPeriod === true &&
       (renewal.appAccountToken == null || renewal.appAccountToken.toLowerCase() === accountToken(uid)) &&
       Number.isSafeInteger(renewal.gracePeriodExpiresDate) && renewal.gracePeriodExpiresDate > t.expiresDate);
-    return { id, plan, paidThroughMs:t.expiresDate, revoked:false, graceUntilMs:renewal.gracePeriodExpiresDate };
+    return { ...appleFunding(t), id, plan, paidThroughMs:t.expiresDate, revoked:false, graceUntilMs:renewal.gracePeriodExpiresDate };
   }
-  return { id, plan, paidThroughMs:t.expiresDate,
+  return { ...appleFunding(t), id, plan, paidThroughMs:t.expiresDate,
     ...(!revoked && current.status === Status.BILLING_RETRY ? {billingRetry:true} : {}),
     revoked:revoked ||
     (current.status !== Status.ACTIVE && t.expiresDate > now) };
@@ -105,7 +111,7 @@ function playStore() {
   const auth = new GoogleAuth({ scopes:['https://www.googleapis.com/auth/androidpublisher'] });
   return async (path, method='GET') => {
     const client = await auth.getClient();
-    const url = 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications/' + appId + '/purchases/' + path;
+    const url = 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications/' + appId + (path.startsWith('orders/') ? '/' : '/purchases/') + path;
     return (await client.request({ url, method, timeout:12000, ...(method === 'POST' ? {data:{}} : {}) })).data;
   };
 }
@@ -142,7 +148,21 @@ async function verifyPlay(request, input, uid, mode, now) {
   // Play returns an updated expiryTime during grace. Keep that exact deadline,
   // including accelerated test terms. Recovery replaces it with the store's new expiry.
   const grace = !lifetime && data.subscriptionState === 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD';
-  return { id:token, plan, paidThroughMs, revoked,
+  const orderId=lifetime?data.orderId:items[0].latestSuccessfulOrderId;
+  let funding;
+  if(mode==='production'&&!revoked&&typeof orderId==='string'&&orderId){
+    // Only the verified Play response supplies this identifier. Never accept a
+    // price or a funding label from a phone. A reporting outage cannot deny access.
+    try{
+      const order=await request('orders/'+encodeURIComponent(orderId));
+      const money=order.total, units=money?.units??'0', nanos=money?.nanos??0;
+      if(order.orderId===orderId&&order.purchaseToken===token&&order.state==='PROCESSED'&&
+         /^[A-Z]{3}$/.test(money?.currencyCode||'')&&/^\d+$/.test(units)&&
+         Number.isSafeInteger(nanos)&&nanos>=0&&nanos<1000000000)
+        funding=Number(units)>0||nanos>0?'paid':'complimentary';
+    }catch{ /* Keep access independent of the optional order detail. */ }
+  }
+  return { ...(funding?{funding,orderId}:{}), id:token, plan, paidThroughMs, revoked,
     ...(grace ? {graceUntilMs:paidThroughMs} : {}),
     ...(!lifetime && data.subscriptionState === 'SUBSCRIPTION_STATE_ON_HOLD' ? {billingRetry:true} : {}),
     replaces: !lifetime && !revoked && data.linkedPurchaseToken || null,

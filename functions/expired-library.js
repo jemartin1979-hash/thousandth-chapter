@@ -45,8 +45,8 @@ function expiredLibrary({db, FieldPath, readAccess, reject}) {
       reject('permission-denied','Sign in with a verified account.');
     const data = request.data || {};
     const {plan,endedAtMs,purpose,cursor} = data;
-    if (Object.keys(data).some(k => !['purpose','cursor','plan','endedAtMs'].includes(k)) ||
-        !['view','csv'].includes(purpose) || !['monthly','annual'].includes(plan) ||
+    if (Object.keys(data).some(k => !['purpose','cursor','plan','endedAtMs','freeVersion'].includes(k)) ||
+        ('freeVersion' in data && data.freeVersion!==2) || !['view','csv'].includes(purpose) || !['monthly','annual'].includes(plan) ||
         !Number.isSafeInteger(endedAtMs) || endedAtMs <= 0 ||
         (cursor !== undefined && !validCursor(cursor))) reject('invalid-argument','Invalid archive request.');
 
@@ -70,7 +70,7 @@ function expiredLibrary({db, FieldPath, readAccess, reject}) {
         const index = await tx.get(collection.select('added'));
         const first = index.docs.map(doc => ({ref:doc.ref,id:doc.id,added:String(doc.data().added||'')}))
           .sort((a,b) => a.added.localeCompare(b.added) || a.id.localeCompare(b.id))
-          .slice(0,access.limits.books);
+          .slice(0,data.freeVersion===2 ? access.limits.books : Math.min(20,access.limits.books));
         const offset = cursor === undefined ? 0 : first.findIndex(row => row.id === cursor)+1;
         if (cursor !== undefined && !offset) reject('invalid-argument','Unknown archive position.');
         const refs = first.slice(offset).map(row => row.ref);

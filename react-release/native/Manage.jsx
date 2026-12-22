@@ -22,7 +22,7 @@ import { Groups } from "./Groups";
 import { FreeOffer } from "./UpgradeScreen";
 import { cleanProfile } from "./Onboarding";
 import { insuranceDocuments, insuranceFilteredBooks } from "./records";
-import { connectedMethods, planName } from "./plans";
+import { connectedMethods, planName, isBetaTester } from "./plans";
 import { catalogLanguage } from "./ranking";
 import { Select } from "./Books";
 import { Avatar } from "./Avatar";
@@ -339,7 +339,7 @@ export function Manage(){
  const health=name=>go("health",{healthSection:name});
  const active=healthSections.includes(route.healthSection)?route.healthSection:healthSections[0];
  const title=section==="health"?active:section==="guide"?"Icons & Badges":section==="story"?"Our Story":menuGroups.flatMap(g=>g[1]).find(r=>r[0]===section)?.[1]||"Manage";
- const tier=plan.betaTester||plan.store==="ttc-beta"||plan.plan==="lifetime"?"lifetime":plan.tier==="free"?"free":plan.plan||"premium";
+ const tier=plan.plan==="lifetime"?"lifetime":plan.tier==="free"?"free":plan.plan||"premium";
  if(section==="menu")return <Body>
   <Card gap={0} paddingVertical={5}><MenuRow first label={data.settings.userProfile?.firstName||account?.displayName||"My Profile"} description={planName(plan)} press={()=>go("profile")} accessory={<MembershipBadge tier={tier} name={planName(plan).split(" · ")[0]}/>}/></Card>
   {menuGroups.map(([label,items])=><View key={label} style={{gap:3}}>
@@ -378,7 +378,7 @@ function AccountPanel({account,plan,logout}){
   finally{signingOut.current=false;setSignoutBusy(false);}
  }
  const name=planName(plan).split(" · ")[0];
- const tier=plan.betaTester||plan.store==="ttc-beta"||plan.plan==="lifetime"?"lifetime":plan.tier==="free"?"free":plan.plan||"premium";
+ const tier=plan.plan==="lifetime"?"lifetime":plan.tier==="free"?"free":plan.plan||"premium";
  const premium=tier!=="free", badge=membershipStyle(tier).badge;
 
  const features=premium?["Unlimited book storage and ISBN scans","Cloud sync and multi-device access","Connected libraries and borrowing & lending","Reading streaks, collection health and insights","Insurance Center, advanced filters, backup and export"]:["Local book collection","20 initial book slots","5 saved ISBN scans","Basic search and organization"];
@@ -400,7 +400,7 @@ function AccountPanel({account,plan,logout}){
    {features.map(f=><Label key={f} style={{fontSize:14}}>✓ {f}</Label>)}
    {plan.plan==="monthly"&&<Label>Monthly subscription access through the paid period.</Label>}
    {plan.plan==="annual"&&<Label>Annual subscription access through the paid period.</Label>}
-   {(tier==="lifetime")&&<Label>Lifetime access for the life of the app.</Label>}
+   {tier==="lifetime"&&<Label>{isBetaTester(plan)?"Premium features are available during beta testing. Lifetime Premium is awarded separately after review.":"Lifetime access for the life of the app."}</Label>}
  </Popup>}
  <Label style={{fontSize:13}}>{account.email}</Label>
  <MyCatalogCovers/>

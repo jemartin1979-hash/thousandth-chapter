@@ -7,7 +7,7 @@ import {isBetaOwner} from "../native/owner";
 import {adminRequest} from "./transport";
 const groups=[
  ["Lookup controls",{external:"External services",catalog:"TTC catalog",imports:"External metadata imports",covers:"External cover retrieval",enrich:"Automatic enrichment"}],
- ["Book information",{google:"Google Books",open:"Open Library",crossref:"Crossref"}],
+ ["Book information",{google:"Google Books",open:"Open Library",crossref:"Crossref",finna:"Finna · Finland",wikidata:"Wikidata",poland:"National Library of Poland",dnb:"German National Library"}],
  ["Cover images",{googleArt:"Google Books",openArt:"Open Library",publisherArt:"Penguin Random House",otherArt:"Other saved cover URLs"}]
 ];
 const keys=groups.flatMap(([,labels])=>Object.keys(labels));
@@ -48,7 +48,7 @@ export function ProviderControl(){
    {draft&&<>
     <Button disabled={busy} onPress={()=>set({...draft,external:false,catalog:true})}>TTC catalog only</Button>
     <Button disabled={busy} onPress={()=>set({...draft,external:false,catalog:false})}>Manual entry only</Button>
-    <Label>Turning off imports pauses external metadata searches to prevent new imports. Enrichment controls automatic edition completion, recommendations and catalog verification lookups. Bowker is unconfigured.</Label>
+    <Label>Turning off imports pauses external metadata searches to prevent new imports. Enrichment controls automatic edition completion, recommendations and catalog verification lookups. Google Books starts off pending licensing review. Open ISBN sources supply book details only. Bowker is unconfigured.</Label>
    </>}
   </Card>
   {draft&&groups.map(([title,labels],i)=><Card key={title} title={title} compact>

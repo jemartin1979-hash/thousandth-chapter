@@ -4,7 +4,7 @@ const React=require("react"),renderer=require("react-test-renderer"),fs=require(
 const {act}=React;
 global.IS_REACT_ACT_ENVIRONMENT=true;
 const raw=buildSync({stdin:{contents:'export * from "./native/providerPolicy";export * from "./native/search";export * from "./native/boxLookup";',resolveDir:process.cwd()},platform:"node",packages:"external",bundle:true,write:false}).outputFiles[0].text;
-const initial={catalog:true,google:true,googleArt:true,open:true,openArt:true,publisherArt:true,otherArt:true,crossref:true,enrich:true};
+const initial={finna:true,poland:true,wikidata:true,dnb:true,catalog:true,google:true,googleArt:true,open:true,openArt:true,publisherArt:true,otherArt:true,crossref:true,enrich:true};
 function fixture(flags){
  const calls=[],m={exports:{}};
  const fake=async(url,options)=>{
@@ -13,7 +13,11 @@ function fixture(flags){
    assert(!options.headers&&!options.body);assert.equal(options.credentials,"omit");
    return {ok:true,json:async()=>({revision:1,flags})};
   }
-  if(url.endsWith("/ttcCatalogLookup"))return {ok:true,json:async()=>({result:{books:[]}})};
+  if(url.endsWith("/ttcCatalogLookup")){
+   const request=JSON.parse(options.body).data;
+   if(request.openISBN)assert.deepEqual(Object.keys(request).sort(),["freeVersion","isbn","openISBN"]);
+   return {ok:true,json:async()=>({result:{books:request.openISBN?[{isbn:request.isbn,title:"Found",source:"finna",private:"discard",cover:"discard"}]:[]}})};
+  }
   return {ok:true,json:async()=>({items:[],docs:[],totalItems:0})};
  };
  new Function("module","exports","require","fetch","globalThis",raw)(m,m.exports,n=>n==="react-native"?{Platform:{OS:"ios"}}:require(n),fake,{fetch:fake});
@@ -29,6 +33,10 @@ function fixture(flags){
  assert(!a.calls.some(u=>u.includes("googleapis.com")||u.includes("books.google")));
  assert(!await a.allowedCover("https://books.googleusercontent.com/books/content?id=x"));
  assert(await a.allowedCover("https://covers.openlibrary.org/b/id/1-L.jpg"));
+ const hit=await a.shoppingEdition(owner,id);
+ assert.equal(hit.title,"Found");assert(!hit.cover&&!hit.private&&!hit.matchingLinks);
+ assert.equal(hit.referenceSource,"finna");
+ assert(!await a.allowedCover("https://books.google.co.uk/books/content?id=x"));
  const b=fixture({...disabled,catalog:true});
  await b.lookupPage(owner,id,"isbn","",{expand:true});
  assert.equal(b.calls.length,2);assert(b.calls[1].endsWith("/ttcCatalogLookup"));
@@ -60,7 +68,7 @@ function fixture(flags){
  new Function("require","module","exports",transformSync(fs.readFileSync("admin/ProviderControl.jsx","utf8"),{loader:"jsx",format:"cjs"}).code)(n=>mocks[n],m,m.exports);
  let tree;
  await act(async()=>{tree=renderer.create(React.createElement(m.exports.ProviderControl))});
- assert.equal(tree.root.findAllByType("Rocker").length,12);
+ assert.equal(tree.root.findAllByType("Rocker").length,16);
  const tap=label=>act(async()=>tree.root.findAllByType("Button").find(n=>n.props.children===label).props.onPress());
  await tap("Manual entry only");await tap("Cancel");await tap("TTC catalog only");await tap("Apply");
  assert.equal(requests.length,1);

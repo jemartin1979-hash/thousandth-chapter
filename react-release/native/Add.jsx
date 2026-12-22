@@ -407,7 +407,7 @@ function AddPanel({shopping}) {
       {!!message && <Label>{message}</Label>}
       {!busy && !!page?.failed.length && (
         <Card title="Some Databases Were Unavailable">
-          <Label>{page.failed.map(k => ({feed:"Google Books Feed",crossref:"Crossref",openAlt:"Open Library Editions",googleAlt:"Google Books Alternate",catalog:"TTC Catalog",open:"Open Library",editions:"Open Library",google:"Google Books"})[k]).join(", ")}</Label>
+          <Label>{page.failed.map(k => ({openISBN:"Open ISBN sources",feed:"Google Books Feed",crossref:"Crossref",openAlt:"Open Library Editions",googleAlt:"Google Books Alternate",catalog:"TTC Catalog",open:"Open Library",editions:"Open Library",google:"Google Books"})[k]).join(", ")}</Label>
           <Button onPress={() => search(text, mode, "retry")}>Retry Failed Sources</Button>
         </Card>
       )}

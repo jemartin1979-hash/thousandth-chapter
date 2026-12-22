@@ -75,8 +75,10 @@ export async function bounded(task, parent, ms) {
 }
 
 async function catalogRead(account,data,signal,fresh=false){
-  if(!(await policy()).catalog)return [];
-  return pageReads.read(account,"catalog",[data.isbn,data.title,data.author],async child=>{
+  const active=await policy();
+  const scope=data.openISBN?["finna","wikidata","poland","dnb"].filter(k=>active[k]):[];
+  if(data.openISBN?!scope.length:!active.catalog)return [];
+  return pageReads.read(account,"catalog",[data.isbn,data.title,data.author,...scope],async child=>{
     const token=await account.getIdToken();
     if(child.aborted)throw Error("Cancelled");
     const response=await firebaseFetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcCatalogLookup",{
@@ -86,6 +88,11 @@ async function catalogRead(account,data,signal,fresh=false){
     if(!response.ok)throw Error("Catalog unavailable.");
     const {result}=await response.json();
     if(!Array.isArray(result?.books))throw Error("Invalid catalog response.");
+    if(data.openISBN){
+      if(result.incomplete)throw Error("Some open sources unavailable.");
+      return result.books.filter(b=>b?.isbn===data.isbn&&scope.includes(b.source)&&typeof b.title==="string"&&b.title.trim())
+       .map(b=>({isbn:data.isbn,title:b.title,...(typeof b.author==="string"?{author:b.author}:{}),referenceSource:b.source}));
+    }
     return result.books;
   },{signal,ttl:300000,fresh});
 }
@@ -265,7 +272,19 @@ export async function lookupPage(
     rows.splice(0,rows.length,...matches);
   }
   if(catalogUnavailable&&!expand)failed.push("catalog");
-  const paused=!flags.catalog&&!flags.open&&!flags.google&&!flags.crossref;
+  const supplemental=isbn&&account?.getIdToken&&(flags.finna||flags.poland||flags.dnb||flags.wikidata);
+  if(supplemental&&!rows.length&&!offset&&(!previous||retry)){
+    try{
+      const extra=await bounded(child=>catalogRead(account,{isbn,openISBN:true},child,retry),signal,Math.min(timeout,8000));
+      if(signal?.aborted)throw Error("Search cancelled.");
+      mergeSearchBooks(rows,extra);
+      if(evidence)for(const b of extra)evidence.push({...b,reviewSource:b.referenceSource});
+    }catch{
+      if(signal?.aborted)throw Error("Search cancelled.");
+      failed.push("openISBN");
+    }
+  }
+  const paused=!flags.catalog&&!flags.open&&!flags.google&&!(isbn&&flags.crossref)&&!supplemental;
   return {rows, cursors, failed, ...(paused?{paused:true}:{}),
     more:Object.keys(cursors).some(name => !failed.includes(name))};
 }

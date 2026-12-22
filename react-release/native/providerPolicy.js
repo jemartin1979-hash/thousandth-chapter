@@ -1,5 +1,5 @@
 // Public, read-only service availability. Never send account tokens or book data.
-const keys=["catalog","google","open","crossref","googleArt","openArt","publisherArt","otherArt","enrich"];
+const keys=["finna","dnb","poland","wikidata","catalog","google","open","crossref","googleArt","openArt","publisherArt","otherArt","enrich"];
 const closed=Object.freeze(Object.fromEntries(keys.map(k=>[k,false])));
 export function policyCache(request,clock=Date.now){
  let value,expires=0,pending;
@@ -37,7 +37,9 @@ export function coverKey(url){
  try{
   const u=new URL(url);
   if(u.protocol!=="https:"||u.username||u.password||u.port)return "blocked";
-  switch(u.hostname){
+  const host=u.hostname.replace(/\.$/,"");
+  if(/^books\.google\.(?:com|[a-z]{2}|(?:com|co)\.[a-z]{2})$/.test(host))return "googleArt";
+  switch(host){
    case "covers.openlibrary.org":return "openArt";
    case "books.google.com":case "books.googleusercontent.com":return "googleArt";
    case "images.penguinrandomhouse.com":return "publisherArt";

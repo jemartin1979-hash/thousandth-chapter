@@ -3,7 +3,7 @@
 // Only personal-library covers use it; shared/temporary results stay on the
 // platform image cache so revoked grants do not populate persistent storage.
 import React from "react";
-import {allowedCover,visibleCover} from "./providerPolicy";
+import {allowedCover,visibleCover,coverKey} from "./providerPolicy";
 import {Platform} from "react-native";
 import {count} from "../port/usage";
 const pending=new Map(),queue=[];let active=0;
@@ -122,13 +122,15 @@ export function useCachedCover(account,data,book){
   }
   return false;
  };
- const visible=visibleCover(uri);
+ // A Google-hosted URL remains the source even when the disk cache returns a file.
+ const check=coverKey(url)==="googleArt"?url:uri;
+ const visible=visibleCover(check);
  const [,refresh]=React.useReducer(n=>n+1,0);
  React.useEffect(()=>{
-  if(!uri||visible)return;
+  if(!check||visible)return;
   let alive=true;
-  allowedCover(uri).then(ok=>{if(ok&&alive)refresh()});
+  allowedCover(check).then(ok=>{if(ok&&alive)refresh()});
   return ()=>{alive=false};
- },[uri,visible]);
+ },[check,visible]);
  return {uri:visible?uri:null,fail};
 }

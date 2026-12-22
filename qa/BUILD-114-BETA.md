@@ -15,3 +15,7 @@ We’ve temporarily paused some book data sources while we review permissions. Y
 ## Popup revision
 
 The earlier inline candidate is superseded. Check the popup on Add, Before You Buy, boxed sets, book editor, catalog suggestions, matching, metadata and cover audit. Got it acknowledges that screen for the session. Don’t show again suppresses this advisory on the device. Local-only searches do not request a popup. Confirm that scanning starts after acknowledgement, multiple scans do not re-prompt, and restored provider settings suppress the notice.
+
+## Terms and copyright revision
+
+This revision supersedes both previous candidates. Verify Manage → About → App & Website Terms Of Use offline and compare View Online with the published December 22 Terms. Verify a private cover survives sync and that catalog lookup omits historical image bytes. Only test field removal with disposable fixtures. Test no action on cancellation, stale records, unverified or stale authentication, and a mismatched confirmation. Confirm changed cloud data on another device and check offline edits before enabling the live control. The action does not erase offline copies, backups or exports.

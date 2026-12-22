@@ -1,3 +1,4 @@
+import {CopyrightReview} from "../admin/CopyrightReview";
 import {CatalogSubmittedCovers} from "./CatalogSubmittedCovers";
 import {adminRequest} from "../admin/transport";
 import {ProviderControl} from "../admin/ProviderControl";
@@ -339,7 +340,7 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
      {!items.length&&<Label>No Accounts On This Page</Label>}
      {items.map((x,i)=>{
       const plan=planLabel(x.subscription?.plan),canEdit=!!x.subscription?.revision&&x.enabled&&!x.owner&&!x.subscription?.storeManaged&&!x.deleting;
-      return <CompactRow key={x.uid||i} first={!i}><AdminMemberDetails member={x}/><View style={row}><View style={fill}><Label>{memberStatus(x)}{Number.isSafeInteger(x.bookCount)?" · "+x.bookCount+" Cloud Books":""}</Label></View>
+      return <CompactRow key={x.uid||i} first={!i}><AdminMemberDetails member={x}/>{betaCandidate&&x.uid&&!x.deleting&&<CopyrightReview key={x.uid} member={x}/>}<View style={row}><View style={fill}><Label>{memberStatus(x)}{Number.isSafeInteger(x.bookCount)?" · "+x.bookCount+" Cloud Books":""}</Label></View>
        <Pressable accessibilityRole="button" accessibilityLabel={"Membership for "+x.email} disabled={busy||!canEdit} onPress={()=>chooseMembership(x)}><MembershipBadge tier={plan==="Beta Tester"?"lifetime":plan.toLowerCase()||"unknown"} name={x.subscription?.level==="founding"?"Founding Lifetime":plan||"Membership Unavailable"}/></Pressable>
       </View>
       <Label>{sourceLabels[x.subscription?.funding]||"Needs review"}{x.subscription?.archive?" · "+labelize(x.subscription.archive)+" archive":""}</Label>

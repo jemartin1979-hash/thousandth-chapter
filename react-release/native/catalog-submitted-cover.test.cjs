@@ -29,8 +29,8 @@ function action(tree,label){
 (async()=>{
  assert(wire.approvedCoverData(photo));assert(!wire.approvedCoverData("data:image/png;base64,AAAA"));
  assert.equal(search.bookSeed(book,true).cover,undefined);
- assert.equal(search.bookSeed({...book,catalogCoverApproved:true},true).cover,photo);
- assert.equal(search.bookSeed({...book,catalogCoverApproved:true},true).catalogCoverApproved,true);
+ assert.equal(search.bookSeed({...book,catalogCoverApproved:true},true).cover,undefined);
+ assert.equal(search.bookSeed({...book,catalogCoverApproved:true},true).catalogCoverApproved,undefined);
  assert.equal(search.bookSeed({...book,cover:other},true).cover,other);
  const prior={...book,cover:other},rows=[prior];
  catalog.mergeSearchBooks(rows,[{...book,catalogCoverApproved:true}]);

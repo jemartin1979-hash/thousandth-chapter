@@ -88,6 +88,22 @@ function fixture(flags){
  assert.equal(requests.length,2);assert.equal(requests[1].revision,1);
  assert(!requests[1].flags.external&&requests[1].flags.catalog);
  await act(async()=>tree.unmount());
+ const review={exports:{}},calls=[];
+ const reviewDeps={...mocks,"../native/ui":{...mocks["../native/ui"],Field:"Field"},
+  "./transport":{adminRequest:async(u,endpoint,data)=>{
+   assert.equal(endpoint,"betaAdministration");assert.equal(u,account);calls.push(data);
+   return data.action==="reviewLibraryFields"?{matches:[{bookId:"one",title:"Example",isbn:id,revision:"current",fields:["cover"]}]}:{removed:"cover",caseId:data.caseId};
+  }}};
+ new Function("require","module","exports",transformSync(fs.readFileSync("admin/CopyrightReview.jsx","utf8"),{loader:"jsx",format:"cjs"}).code)(n=>reviewDeps[n],review,review.exports);
+ await act(async()=>{tree=renderer.create(React.createElement(review.exports.CopyrightReview,{member:{uid:"reader"}}))});
+ const fillField=(i,v)=>act(async()=>tree.root.findAllByType("Field")[i].props.set(v));
+ await tap("Copyright Review");assert.equal(calls.length,0);
+ await fillField(0,"CASE-1");await fillField(1,id);await tap("Review matching fields");
+ await tap("Review Cover image");await tap("Remove this field");assert.equal(calls.length,1);
+ await tap("Cancel removal");assert.equal(calls.length,1);
+ await tap("Review Cover image");await fillField(0,"REMOVE CASE-1");await tap("Remove this field");
+ assert.deepEqual(calls[1],{uid:"reader",action:"removeLibraryField",caseId:"CASE-1",bookId:"one",field:"cover",expected:"current",confirm:"REMOVE CASE-1"});
+ await act(async()=>tree.unmount());
  const seen=[],opened=[],browser={open:(...args)=>opened.push(args)},device={OS:"android"};
  const ui={exports:{}};
  const deps={...mocks,"./Popup":{Popup:({actions})=>actions},"./ui":mocks["../native/ui"],"react-native":{Platform:device,Linking:{openURL:url=>opened.push([url])}},

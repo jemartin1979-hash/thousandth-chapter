@@ -1,4 +1,35 @@
 import React from "react";
+import {Popup} from "./Popup";
+const terms=[
+ [
+  "Using TTC",
+  "Salt Fork Digital LLC operates The Thousandth Chapter (TTC) app and website. Use TTC lawfully. Do not interfere with the service or try to access another person’s account or library without permission. Beta features and search results may change. Applying does not guarantee access."
+ ],
+ [
+  "Your Books And Images",
+  "You are responsible for having the rights, permission or other lawful basis needed for each use of content you upload or share. This includes cover photos, scans, screenshots and images from your gallery. Owning a book or finding an image online does not by itself give you copyright in the artwork."
+ ],
+ [
+  "Storage And Sharing",
+  "You keep your rights in your content. You authorize Salt Fork Digital LLC to store, resize, display and sync it as needed to provide the features you use, including sharing you choose. Saving a cover to your library does not authorize us to publish it in the shared TTC catalog. User cover submissions to that catalog are paused."
+ ],
+ [
+  "Copyright Reports",
+  "If you believe content on TTC infringes your copyright, email support@thethousandthchapter.com. Identify the work and the material in question, tell us where to find it, and include your contact information. You can use the same address to dispute a removal. Do not send passwords or unrelated library records."
+ ],
+ [
+  "How We Respond",
+  "We may restrict access to or remove infringing content and may suspend or terminate accounts for repeated infringement. If you believe we made a mistake, contact us so we can review it."
+ ],
+ [
+  "Pricing And Store Terms",
+  "Paid checkout is unavailable during the closed beta. These terms do not change applicable store terms or refund policies."
+ ],
+ [
+  "Brand And Content",
+  "The Thousandth Chapter branding and original content belong to their respective rights holders. Third-party names, marks and artwork belong to their owners."
+ ]
+];
 import {Alert, Image, Linking, Pressable, View} from "react-native";
 import {Body, Button, Card, Label, fill, row, useApp} from "./ui";
 import {releaseIdentity,releaseLabel} from "./releaseIdentity";
@@ -7,7 +38,7 @@ import icon from "./aboutIcon.json";
 
 const website="https://thethousandthchapter.com";
 const helpLinks=[["User Guide","/user-guide"],["How To Guides","/how-to"],["Screen Demonstrations","/guide-demos"],["Frequently Asked Questions","/faq"],["Contact & Support","/contact"]];
-const legalLinks=[["Website Privacy Policy","/privacy"],["Website Terms Of Use","/terms"]];
+const legalLinks=[["Website Privacy Policy","/privacy"],["App & Website Terms Of Use","/terms"]];
 const visit=path=>Linking.openURL(website+path).catch(()=>Alert.alert("Unable To Open Website","Check your connection and try again."));
 
 function AboutRow({label,press,first=false}){
@@ -24,6 +55,7 @@ function AboutRow({label,press,first=false}){
 
 export function About({showStory=false}){
   const {t,open}=useApp();
+  const [showTerms,show]=React.useState(false);
   const version=releaseLabel(releaseIdentity());
   const paragraph={fontSize:14,lineHeight:20};
   return <Body actions={<View style={{...row,...fill}}>
@@ -62,9 +94,13 @@ export function About({showStory=false}){
       <View style={{gap:3}}>
         <Label bold color={t.accentInk} style={{fontSize:12,marginHorizontal:4,textTransform:"uppercase"}}>Legal &amp; Information</Label>
         <Card gap={0} paddingVertical={3}>
-          {legalLinks.map(([label,path],i)=><AboutRow key={path} first={i===0} label={label} press={()=>visit(path)}/>)}
+          {legalLinks.map(([label,path],i)=><AboutRow key={path} first={i===0} label={label} press={()=>path==="/terms"?show(true):visit(path)}/>)}
         </Card>
       </View>
+      {showTerms&&<Popup title="Terms Of Use" close={()=>show(false)} actions={<><Button small tone="soft" onPress={()=>visit("/terms")}>View Online</Button><Button small onPress={()=>show(false)}>Close</Button></>}>
+        <Label>Updated December 22, 2026</Label>
+        {terms.map(([heading,body])=><View key={heading} style={{gap:4}}><Label bold>{heading}</Label><Label style={paragraph}>{body}</Label></View>)}
+      </Popup>}
     </>}
   </Body>;
 }

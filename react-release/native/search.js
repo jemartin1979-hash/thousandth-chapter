@@ -1,5 +1,5 @@
 import {policy} from "./providerPolicy";
-import {approvedCoverData} from "./catalogCoverWire";
+
 import {firebaseFetch} from "../port/firebaseTransport";
 import {pageReads} from "../port/readCache";
 import {verifiedEditions} from "./editionCache";
@@ -22,8 +22,7 @@ export function bookSeed(book, catalog = false) {
     if (catalogFieldPresent(book[field])) seed[field] = book[field];
   if (catalog) {
     if (seed.cover && !catalogCoverFromProvider(seed.cover)) {
-      if (book.catalogCoverApproved === true && approvedCoverData(seed.cover)) seed.catalogCoverApproved = true;
-      else delete seed.cover;
+      delete seed.cover;
     }
     if (validISBN(cleanISBN(seed.isbn || "")))
       seed.matchingLinks = [{source:"catalog",id:normISBN(seed.isbn)}];
@@ -93,7 +92,12 @@ async function catalogRead(account,data,signal,fresh=false){
       return result.books.filter(b=>b?.isbn===data.isbn&&scope.includes(b.source)&&typeof b.title==="string"&&b.title.trim())
        .map(b=>({isbn:data.isbn,title:b.title,...(typeof b.author==="string"?{author:b.author}:{}),referenceSource:b.source}));
     }
-    return result.books;
+    // Older catalog servers can return approved community uploads. Hide the pixels
+    // at the network boundary only. Never mutate personal library photos.
+    return result.books.map(book=>{
+      if(!book?.catalogCoverApproved&&!String(book?.cover||"").startsWith("data:"))return book;
+      const {cover,catalogCoverApproved,...metadata}=book;return metadata;
+    });
   },{signal,ttl:300000,fresh});
 }
 export async function findBooks(account,text,mode,author,offset=0) {
@@ -324,7 +328,7 @@ export async function completeEdition(seed, signal) {
       if (normISBN(match.isbn || "") !== normISBN(isbn)) continue;
       for (const key of ttcCatalogFields) {
         if (catalogFieldPresent(result[key]) || !catalogFieldPresent(match[key])) continue;
-        if (key === "cover" && !catalogCoverFromProvider(match[key]) && !(match.catalogCoverApproved === true && approvedCoverData(match[key]))) continue;
+        if (key === "cover" && !catalogCoverFromProvider(match[key])) continue;
         result[key] = match[key];
       }
     }

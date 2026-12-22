@@ -58,8 +58,10 @@ function publicEdition(doc){
 }
 // Filter only the outgoing projection. Do not edit records or infer sources
 // from a shared ISBN, title, owner, or author.
-function readerEdition(doc,flags){
+function readerEdition(doc,flags,allowSharedCovers=false){
  const book=publicEdition(doc);
+ // Suppress publication only. Keep private photos and internal review history.
+ if(book?.catalogCoverApproved&&allowSharedCovers!==true){delete book.cover;delete book.catalogCoverApproved}
  if(!book||!flags)return book;
  for(const field of Object.keys(book)){
   if(field==='isbn'||field==='catalogCoverApproved')continue;
@@ -123,7 +125,7 @@ function proposalKey(record){
  const normalized=Object.entries(record).map(([k,v])=>[k,typeof v==='string'?v.normalize('NFKC').toLowerCase():v]);
  return digest(normalized);
 }
-function service({db,providerPolicy,HttpsError,project,ownerCheck,ownerUid,accountFor,readAccess,fetcher=fetch,now=Date.now,documentId,normalizeCover}){
+function service({db,allowSharedCovers=false,providerPolicy,HttpsError,project,ownerCheck,ownerUid,accountFor,readAccess,fetcher=fetch,now=Date.now,documentId,normalizeCover}){
  const fail=(code,message)=>{throw new HttpsError(code,message)};
  const editions=db.collection('ttcCatalogEditionsV1'),reviews=db.collection('ttcCatalogReviewV1');
  const assertProject=()=>{if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development catalog only.')};
@@ -146,11 +148,11 @@ function service({db,providerPolicy,HttpsError,project,ownerCheck,ownerUid,accou
   }
   const flags=providerPolicy?(await providerPolicy()).flags:null;
   if(flags&&!flags.catalog)return {books:[]};
-  if(isbn){const book=readerEdition((await editions.doc(isbn).get()).data(),flags);return {books:book?[book]:[]}}
+  if(isbn){const book=readerEdition((await editions.doc(isbn).get()).data(),flags,allowSharedCovers);return {books:book?[book]:[]}}
   const title=searchKey(d.title),author=searchKey(d.author),q=title||author;if(q.length<3)return {books:[]};
   const field=title?'titleKey':'authorKey';
   const rows=await editions.where(field,'>=',q).where(field,'<=',q+'\uf8ff').orderBy(field).limit(24).get();
-  return {books:rows.docs.map(x=>readerEdition(x.data(),flags)).filter(x=>x&&(!author||searchKey(x.author).includes(author))).slice(0,8)};
+  return {books:rows.docs.map(x=>readerEdition(x.data(),flags,allowSharedCovers)).filter(x=>x&&(!author||searchKey(x.author).includes(author))).slice(0,8)};
  }
  const roleRef=uid=>db.doc('ttcCatalogRolesV1/'+uid);
  async function access(request){
@@ -233,7 +235,7 @@ function service({db,providerPolicy,HttpsError,project,ownerCheck,ownerUid,accou
   for(let i=0;i<entries.length;i+=4)await Promise.all(entries.slice(i,i+4).map(consider));
   return {processed:editionsInput.length,matches};
  }
- const coverService=coverSubmissions.service({db,HttpsError,ownerCheck,ownerUid,approved,readAccess,now,documentId,normalize:normalizeCover,bibliographic,isbn13,compatibleEdition,proposalKey,publicEdition});
+ const coverService=coverSubmissions.service({db,allowSharedCovers,HttpsError,ownerCheck,ownerUid,approved,readAccess,now,documentId,normalize:normalizeCover,bibliographic,isbn13,compatibleEdition,proposalKey,publicEdition});
  async function proposeOwnBook(request){
   if(coverSubmissions.memberActions.has(request.data?.action))return coverService.member(request);
   if(request.data?.editions!==undefined)return contribute(request,request.data.editions);

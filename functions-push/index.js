@@ -97,7 +97,7 @@ exports.betaAdministration = onCall({region:'us-central1',maxInstances:2,timeout
   const fail=(code,message)=>{throw new HttpsError(code,message)};
   if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev') fail('failed-precondition','Development project only.');
   const gated=adminGateway(request,'betaAdministration',fail,{publicFeature:true});
-  return betaService({auth:getAuth(),db:getFirestore(),fail,timestamp:()=>FieldValue.serverTimestamp(),documentId:()=>FieldPath.documentId()})(gated);
+  return betaService({deleteField:()=>FieldValue.delete(),auth:getAuth(),db:getFirestore(),fail,timestamp:()=>FieldValue.serverTimestamp(),documentId:()=>FieldPath.documentId()})(gated);
 });
 
 // Identity Platform prerequisite: deploy/register this targeted blocking

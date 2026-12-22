@@ -15,7 +15,7 @@ assert(files('functions/index.js').includes("providerPolicy:require('./provider-
  const db={doc:k=>({k,get:async()=>{reads++;return {exists:data.has(k),data:()=>data.get(k)}}}),
  runTransaction:fn=>fn({get:r=>r.get(),create:(r,v)=>{assert(!data.has(r.k));data.set(r.k,v)},set:(r,v)=>data.set(r.k,v)})};
  const call=(action,v={})=>providerAdmin({db,fail,timestamp:()=>123},'owner',action,v);
- for(const action of ['getBookProviders','setBookProviders','providerImpact','providerHistory']){
+ for(const action of ['getBookProviders','setBookProviders','providerImpact','providerHistory','reviewLibraryFields','removeLibraryField']){
   assert.throws(()=>adminGateway({data:{action}},'betaAdministration',fail,{publicFeature:true}),/permission-denied/);
   await assert.rejects(requireOwner({auth:{uid:'reader'},data:{action}},{db,fail}),/permission-denied/);
  }

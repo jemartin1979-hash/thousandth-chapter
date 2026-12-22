@@ -17,7 +17,7 @@ test('server decodes and re-encodes submitted JPEG; strips comments and rejects 
  assert.ok(bytes);assert.equal(bytes.includes(secret),false);assert.equal(jpeg.decode(bytes).width,64);
  for(const invalid of ['data:image/png;base64,AAAA',prefix+'AAAA',photo(20,641,64),prefix+'A'.repeat(92000)])assert.throws(()=>normalizeArtwork(invalid));
 });
-function fixture(){
+function fixture(allowSharedCovers=true){
  const data=new Map(),reads=[];
  for(const uid of ['owner','reader','second','delegate']){data.set('approvedUsers/'+uid,{enabled:true});data.set('users/'+uid+'/books/local',{...book,notes:'PRIVATE',signaturePhoto:'PRIVATE',cover:'PRIVATE',ownerEmail:'private@example.com'});}
  let premium=true,now=1780000000000;
@@ -33,7 +33,7 @@ function fixture(){
   const result=await fn({get:async ref=>{assert.equal(written,false,'transaction reads before writes');reads.push(ref.k);return snapshot(ref.k,staged)},set:(ref,v,opts)=>{written=true;staged.set(ref.k,copy(opts?.merge?{...staged.get(ref.k),...v}:v))},delete:ref=>{written=true;staged.delete(ref.k)},update:(ref,v)=>{written=true;staged.set(ref.k,copy({...staged.get(ref.k),...v}))}});
   data.clear();for(const [k,v] of staged)data.set(k,v);return result;
  }};
- const catalog=service({db,project:()=>'thousandth-chapter-dev',ownerUid:'owner',ownerCheck:r=>{if(r.auth?.uid!=='owner')throw Error('owner only')},readAccess:async()=>({canChangeBooks:premium,premiumFeatures:premium?['fullLookup','cloudBackupAndSync']:[]}),fetcher:async()=>({ok:false}),now:()=>++now,HttpsError:class extends Error{constructor(code,message){super(message);this.code=code}}});
+ const catalog=service({allowSharedCovers,db,project:()=>'thousandth-chapter-dev',ownerUid:'owner',ownerCheck:r=>{if(r.auth?.uid!=='owner')throw Error('owner only')},readAccess:async()=>({canChangeBooks:premium,premiumFeatures:premium?['fullLookup','cloudBackupAndSync']:[]}),fetcher:async()=>({ok:false}),now:()=>++now,HttpsError:class extends Error{constructor(code,message){super(message);this.code=code}}});
  const req=(uid,d,verified=true)=>({auth:{uid,token:{email_verified:verified}},data:d});
  const member=(uid,action,d={},verified=true)=>catalog.proposeOwnBook(req(uid,{action,isbn,...d},verified));
  const owner=(action,d={},uid='owner')=>catalog.review(req(uid,{action,...d}));
@@ -99,4 +99,21 @@ test('submission quota bounds repeated writes and queue paging bounds reads',asy
  for(let i=1;i<=20;i++)data.set('ttcCatalogCoverReviewV1/'+i.toString(16).padStart(64,'0'),sample);
  const page=await owner('listSubmittedCovers',{stage:'pending'});assert.equal(page.items.length,15);assert.ok(page.next);
  const second=await owner('listSubmittedCovers',{stage:'pending',after:page.next});assert.equal(second.items.length,6);assert.equal(second.next,'');
+});
+
+test('pause rejects submissions and approvals and hides historical pixels without changing stored books',async()=>{
+ const {data,owner,submit,lookup}=fixture(false);
+ const before=JSON.stringify([...data]);
+ await assert.rejects(submit('reader'),{code:'failed-precondition'});
+ await assert.rejects(owner('approveSubmittedCover',{id:'a'.repeat(64)}),{code:'failed-precondition'});
+ assert.equal(JSON.stringify([...data]),before);
+ const live=fixture();await live.submit('reader');
+ const item=(await live.owner('listSubmittedCovers',{stage:'pending'})).items[0];
+ await live.owner('verify',{id:(await live.owner('list')).items[0].id});
+ const d=await live.owner('submittedCoverDetails',{id:item.id});
+ await live.owner('approveSubmittedCover',{id:item.id,expected:d.revision});
+ for(const [k,v] of live.data)data.set(k,v);
+ const snapshot=JSON.stringify([...data]);
+ const b=(await lookup()).books[0];assert.equal(b.title,book.title);assert(!b.cover&&!b.catalogCoverApproved);
+ assert.equal(JSON.stringify([...data]),snapshot);
 });

@@ -1,11 +1,35 @@
-const ua={'User-Agent':'TheThousandthChapter/1.0 (+https://thethousandthchapter.com/contact)'};
-const ids=['9780439023481','9781619634442','9780593355275','9781501110368','9780061120084'];
-const req=async (k,url,m=420)=>{try{const r=await fetch(url,{signal:AbortSignal.timeout(40000),headers:ua,redirect:'error'});const s=await r.text();console.log('TTCDATA',k,r.status,s.replace(/\s+/g,' ').slice(0,m));}catch(e){console.log('TTCDATA',k,e.message)}};
-(async()=>{
-await req('inventory','https://data.seattle.gov/resource/6vkj-f5xf.json?$limit=1',750);
-await req('checkouts','https://data.seattle.gov/resource/tmmm-ytt6.json?$limit=2&checkoutyear=2026&materialtype=BOOK',1150);
-await req('finna','https://api.finna.fi/v1/search?lookfor='+ids[0]+'&limit=4&field[]=title&field[]=authors&field[]=cleanIsbn&field[]=isbns',220);
-await req('open','https://openlibrary.org/search.json?'+new URLSearchParams({q:'isbn:('+ids.join(' OR ')+')',fields:'title,author_name,editions,editions.title,editions.key,editions.isbn,editions.cover_i,editions.author_name',limit:20}),1800);
-await req('openbooks','https://openlibrary.org/api/books?jscmd=data&format=json&bibkeys='+ids.map(x=>'ISBN:'+x).join(','),880);
-await req('recent','https://data.seattle.gov/resource/tmmm-ytt6.json?$select=max(checkoutyear)',150);
+const {isbn13}=require('../functions/community-catalog');
+const crypto=require('node:crypto');
+const hash=s=>crypto.createHash('sha256').update('TTC-2026-12-22-'+s).digest('hex');
+const ua={'User-Agent':'TheThousandthChapter/1.0 (https://thethousandthchapter.com/contact; billing@saltforkdigital.com)'};
+async function get(url,t=35000){
+ const r=await fetch(url,{headers:ua,signal:AbortSignal.timeout(t),redirect:'error'});
+ if(!r.ok)throw Error('HTTP '+r.status+' '+(await r.text()).slice(0,100));return r.json()
+}
+async function sample(){
+const unique=new Map();
+for(const month of [4,7,1,9,10,11]){
+ try{
+ const params=new URLSearchParams({checkoutyear:2026,checkoutmonth:month,materialtype:'BOOK',usageclass:'Physical',$select:'title,creator,isbn,publicationyear,publisher,checkouts',$limit:200000,$where:"isbn is not null and publisher is not null and creator is not null"});
+ const list=await get('https://data.seattle.gov/resource/tmmm-ytt6.json?'+params,65000);
+ for(let b of list){
+ let codes=Array.from(new Set(b.isbn.split(',').map(x=>isbn13(x.trim())).filter(Boolean)));if(codes.length!==1||!/^97(8[01]|98)/.test(codes[0]))continue;
+ let id=codes[0],year=+(b.publicationyear?.match(/(?:19|20)\d\d/)?.[0]||0);
+ let title=b.title.split(' / ')[0].replace(/\s+$/,'');if(!year||year>2026||!title||!/[A-Za-z]/.test(title)||title.length>190||!b.creator)continue;
+ if(unique.has(id))continue;
+ const info={id,title,a:b.creator.split(' / ')[0].slice(0,70),y:year,p:b.publisher.slice(0,90),n:+b.checkouts};
+ unique.set(id,info)
+ }
+ let all=[...unique.values()];
+ console.log("TTCDATA",month,list.length,all.length,'indie',all.filter(indie).length,'special',all.filter(special).length,'2026',all.filter(b=>b.y===2026).length);
+ }catch(e){console.log('TTCDATA',month,e.message)}
+}
+return [...unique.values()].sort((a,b)=>hash(a.id).localeCompare(hash(b.id)));
+}
+const indie=b=>/independently published|self[ -]?published|createspace|kindle direct publishing|kdp\b|published by (the )?author/i.test(b.p);
+const special=b=>/\b(deluxe|special|collectors?|collector['’]s|limited|anniversary|illustrated|expanded|annotated|gift)\s+(?:\d+\w+\s+)?edition\b/i.test(b.title);
+
+(async()=>{let src=await sample();
+for(let f of [indie,special])console.log('TTCDATA',JSON.stringify(src.filter(f).slice(0,6)));
+console.log('TTCDATA',JSON.stringify(src.filter(b=>/^9798/.test(b.id)).slice(0,5)));
 })();

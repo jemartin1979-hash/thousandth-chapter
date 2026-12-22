@@ -1,3 +1,5 @@
+import {freeMobileLimits} from "./planRules";
+import {PremiumPreview} from "./PremiumPreview";
 import {isbnSearchStatus,SearchISBNStatus} from "../port/ISBNStatus";
 import {ScanSearchField} from "./ui";
 import {pillStyle,pillText} from "../port/actionStyle";
@@ -55,7 +57,7 @@ export function Add() {
     [index, setIndex] = useState(route.index || 0),
     [busy, wait] = useState(false),
     [message, show] = useState(""),
-    [scan, scanner] = useState(route.scan===true || (route.scan!==false&&!route.page&&!route.startLookup&&!route.scanned&&!route.text&&(!limited||data.used<5))),
+    [scan, scanner] = useState(route.scan===true || (route.scan!==false&&!route.page&&!route.startLookup&&!route.scanned&&!route.text&&(!limited||data.used<freeMobileLimits.savedIsbnScans))),
     [focused,focus]=useState(false);
   const pageScroll=usePageScroll(scrollPositions,pageScrollKey(route),{ready:!busy});
   const seq = useRef(0), pending = useRef(null);
@@ -220,7 +222,7 @@ export function Add() {
           validISBN(raw) ? normISBN(raw) : "";
         if (!q.trim() || (kind === "title-author" && !by.trim()))
           throw Error("Enter the search details.");
-        if (limited && rapid && data.used >= 5) throw Error("All 5 free scans have been used.");
+        if (limited && rapid && data.used >= freeMobileLimits.savedIsbnScans) throw Error("All 10 free scans have been used.");
         if (limited && !rapid) {
           if (isbn) return edit({isbn});
           if (kind === "asin" || kind === "isbn" || searchIdentifier(q.trim(),"auto") ||
@@ -267,14 +269,14 @@ export function Add() {
       }
     }
   }
-  if (limited && data.books.length >= 20)
+  if (limited && data.books.length >= freeMobileLimits.books)
     return (
       <Body>
         <Card title="Free Library">
           <Label>
-            Your Free library holds 20 books. You can still edit existing books.
-            Remove a book to add another.
+            Your Free library holds {freeMobileLimits.books} books. You can still view and edit your books. Remove one to make room or explore Premium.
           </Label>
+          <PremiumPreview />
           <Button onPress={() => open("Library")}>Library</Button>
         </Card>
       </Body>
@@ -302,7 +304,7 @@ export function Add() {
         </Card>
       </Body>
     );
-  const visibleCamera=canScan&&scan&&!focused&&!busy&&(!limited||data.used<5);
+  const visibleCamera=canScan&&scan&&!focused&&!busy&&(!limited||data.used<freeMobileLimits.savedIsbnScans);
   const isbnStatus=canScan?isbnSearchStatus(text,{explicit:mode==="isbn",focused}):null;
   const placeholders={auto:"Title, author, ISBN or ASIN",isbn:"Enter ISBN",asin:"Enter ASIN",title:"Enter title",author:"Enter author","title-author":"Enter title"};
   const searchPanel=<View style={{backgroundColor:t.card,borderColor:t.line,borderWidth:1,borderRadius:12,padding:8,gap:7}}>
@@ -323,7 +325,7 @@ export function Add() {
       style={{flex:1,minWidth:0,fontSize:15,color:t.ink,padding:0,minHeight:42}}/>
     <SearchISBNStatus status={isbnStatus} theme={t}/>
     {mode==="asin"&&validASIN(text)&&<Text accessibilityLabel="Valid ASIN format" style={{color:t.positive,fontSize:16,fontWeight:"700"}}>✓</Text>}
-    {canScan&&<Pressable accessibilityRole="button" accessibilityLabel="Open Scanner" disabled={busy||(limited&&data.used>=5)} style={{width:36,minHeight:40,alignItems:"center",justifyContent:"center",opacity:busy||(limited&&data.used>=5)?.5:1}} onPress={()=>{cameraWanted.current=true;Keyboard?.dismiss?.();focus(false);remember({scan:true});scanner(true)}}><Glyph name="scan" color={t.accentInk}/></Pressable>}
+    {canScan&&<Pressable accessibilityRole="button" accessibilityLabel="Open Scanner" disabled={busy||(limited&&data.used>=freeMobileLimits.savedIsbnScans)} style={{width:36,minHeight:40,alignItems:"center",justifyContent:"center",opacity:busy||(limited&&data.used>=freeMobileLimits.savedIsbnScans)?.5:1}} onPress={()=>{cameraWanted.current=true;Keyboard?.dismiss?.();focus(false);remember({scan:true});scanner(true)}}><Glyph name="scan" color={t.accentInk}/></Pressable>}
    </View>
    {mode==="title-author"&&<Field title="Author" value={author} set={v=>{name(v);revise({author:v})}} onSubmitEditing={()=>search()}/>}
    {busy&&<View style={{flexDirection:"row",alignItems:"center",gap:7}}><ActivityIndicator size="small" color={t.accentInk}/><Label style={{flex:1,fontSize:12}}>Searching for book…</Label><Pressable accessibilityRole="button" onPress={cancel} style={{padding:7}}><Label bold style={{fontSize:12}}>Cancel Search</Label></Pressable></View>}
@@ -338,10 +340,10 @@ export function Add() {
   return <View style={{flex:1,padding:7,gap:6}}>
     {summary}{searchPanel}
     {visibleCamera?<View style={{flex:1,minHeight:0,gap:4}}>
-    {limited&&<Label style={{fontSize:11}}>{data.used} of 5 free scans used</Label>}
+    {limited&&<Label style={{fontSize:11}}>{data.used} of {freeMobileLimits.savedIsbnScans} free scans used</Label>}
     <ISBNScanner accent={t.green} onClose={stop} onScan={q=>{guard.current=null;scanner(false);name("");choose("isbn");type(q);return search(q,"isbn","scan")}}/>
   </View>:<ScrollView {...pageScroll.props} style={{flex:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:7,paddingBottom:20}}>
-      {limited&&<Label>{data.used} of 5 free scans used</Label>}
+      {limited&&<Label>{data.used} of {freeMobileLimits.savedIsbnScans} free scans used</Label>}
       {!!message && <Label>{message}</Label>}
       {!busy && !!page?.failed.length && (
         <Card title="Some Databases Were Unavailable">

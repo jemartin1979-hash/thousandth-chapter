@@ -1114,7 +1114,7 @@ function MainApp() {
   const logout = async () => {const account=auth.currentUser;set({loading:true});if(account)await clearPreviewLease(liveFiles,account.uid).catch(()=>{});return signOut(auth);};
   const t = colors(deviceTheme||{});
   const startupReady=!state.loading&&!state.error&&!state.status;
-  const betaNotice=useBetaParticipationReminder({beta:betaCandidate,ready:startupReady,themeReady:!!deviceTheme});
+  const betaNotice=useBetaParticipationReminder({beta:betaCandidate&&state.plan?.betaTester===true,ready:startupReady,themeReady:!!deviceTheme});
   return (
     <SafeAreaProvider>
       <StartupSurface ready={canRevealStartup({loading:state.loading,repo:state.repo,fallback:showStartupFallback})} onPaint={state.onStartupPaint}>

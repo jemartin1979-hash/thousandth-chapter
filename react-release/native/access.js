@@ -77,7 +77,7 @@ async function requestSubscription(token,bookFeed){
         "Content-Type": "application/json",
         Authorization: "Bearer " + token,
       },
-      body: JSON.stringify({ data: bookFeed?{bookSync:1}:{} }),
+      body: JSON.stringify({ data: {freeVersion:2,...(bookFeed?{bookSync:1}:{})} }),
     },
   );
   if (!response.ok){

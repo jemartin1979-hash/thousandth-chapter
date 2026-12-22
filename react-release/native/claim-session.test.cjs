@@ -46,7 +46,7 @@ async function main(){
    return response(200,{result:{status:endpointStatus}});
   }
   if(url.endsWith("/getSubscriptionAccess")){
-   assert.equal(options.method,"POST");assert.deepEqual(JSON.parse(options.body),{data:{bookSync:1}});
+   assert.equal(options.method,"POST");assert.deepEqual(JSON.parse(options.body),{data:{freeVersion:2,bookSync:1}});
    return response(subscriptionStatus,subscriptionBody);
   }
   assert(url.endsWith("/approvedUsers/a"));assert.equal(options.method,"GET");

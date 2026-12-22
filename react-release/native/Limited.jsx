@@ -1,4 +1,5 @@
 import {userError} from "../port/userError";
+import {PremiumPreview} from "./PremiumPreview";
 import {MembershipBadge} from "./MembershipBadge";
 import {useYearSwipe} from "./useYearSwipe";
 import {GoalDialog} from "./GoalWidgets";
@@ -358,11 +359,12 @@ export function FreeManage() {
       <Card title="Account & Updates">
         <View style={{flexDirection:"row",alignItems:"center",gap:8}}>
           <View style={fill}><Label>{account.email}</Label>
-            <Label>{plan.archive ? "Monthly Premium ended · " : ""}{data.books.length} of 20 books</Label>
+            <Label>{plan.archive ? "Monthly Premium ended · " : ""}{data.books.length} of {freeMobileLimits.books} books</Label>
           </View>
           <MembershipBadge tier="free"/>
         </View>
-        <Label>{data.used} of 5 saved ISBN scans used</Label>
+        <Label>{data.used} of {freeMobileLimits.savedIsbnScans} saved ISBN scans used</Label>
+        <PremiumPreview />
         {!dirty && <LimitedActions />}
       </Card>
       <Card title="Profile & Appearance">

@@ -1,5 +1,5 @@
 const endpoints={
- betaAdministration:new Set(["members","list","getFeatureAvailability","mode","approveTesterEmail","removeTesterEmail","approve","decline","revoke","setMemberPlan","suspendMember","restoreMember","setFeatureAvailability","getMaintenance","setMaintenance"]),
+ betaAdministration:new Set(["members","membershipReport","list","getFeatureAvailability","mode","approveTesterEmail","removeTesterEmail","approve","decline","revoke","setMemberPlan","suspendMember","restoreMember","setFeatureAvailability","getMaintenance","setMaintenance"]),
  ttcCatalogReview:new Set(["list","verify","reject","listSubmittedCovers","submittedCoverDetails","approveSubmittedCover","rejectSubmittedCover","removeSubmittedCover"]),
  adminTesterEmail:new Set(["previewMemberEmail","sendMemberEmail"])
 };

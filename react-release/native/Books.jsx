@@ -1,3 +1,4 @@
+import {freeMobileLimits} from "./planRules";
 import {CatalogCoverContribution} from "./CatalogCoverContribution";
 import {setsForBook,setDetailRoute} from "./BoxedSetDetails";
 import {matchingBoxedSets} from "./boxSearch";
@@ -1125,7 +1126,7 @@ export function Editor({checklistEntry}={}) {
         )}
         {!previous && (
           <Button compact tone="soft"
-            disabled={limited && data.used >= 5}
+            disabled={limited && data.used >= freeMobileLimits.savedIsbnScans}
             onPress={() => show("isbn")}
           >
             Open Scanner
@@ -1178,7 +1179,7 @@ export function Editor({checklistEntry}={}) {
           <View style={{gap:4}}>
             <View style={{...row,justifyContent:"space-between"}}><Label bold style={{fontSize:13}}>ISBN</Label>
               {!limited&&!previous&&Platform.OS==="web"&&<Button compact disabled={isbnLooking||!validISBN(cleanISBN(b.isbn||""))} onPress={findManualISBN}>{isbnLooking?"Searching…":"Search ISBN"}</Button>}{isbnLooking&&Platform.OS!=="web"&&<Label style={{fontSize:12}}>Searching…</Label>}</View>
-            <ISBNLine compact value={b.isbn} set={v=>change("isbn",v)} scanAction={()=>show("isbn")} scanDisabled={limited && data.used >= 5} returnKeyType={!limited&&!previous?"search":"done"} enterKeyHint={!limited&&!previous?"search":"done"} keyboardType="default" onSubmitEditing={!limited&&!previous?findManualISBN:undefined}/>
+            <ISBNLine compact value={b.isbn} set={v=>change("isbn",v)} scanAction={()=>show("isbn")} scanDisabled={limited && data.used >= freeMobileLimits.savedIsbnScans} returnKeyType={!limited&&!previous?"search":"done"} enterKeyHint={!limited&&!previous?"search":"done"} keyboardType="default" onSubmitEditing={!limited&&!previous?findManualISBN:undefined}/>
           </View>
           <EditorToggle
             title="This Edition Does Not Have An ISBN"

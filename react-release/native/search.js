@@ -79,7 +79,7 @@ async function catalogRead(account,data,signal,fresh=false){
     if(child.aborted)throw Error("Cancelled");
     const response=await firebaseFetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcCatalogLookup",{
       signal:child,method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
-      body:JSON.stringify({data}),
+      body:JSON.stringify({data:{...data,freeVersion:2}}),
     });
     if(!response.ok)throw Error("Catalog unavailable.");
     const {result}=await response.json();

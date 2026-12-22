@@ -2,7 +2,7 @@ import {today} from './model'
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function equalCanonical(a,b){const norm=x=>Array.isArray(x)?x.map(norm):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,norm(x[k])])):x;return equal(norm(a),norm(b))}
 const freeMobileLimits=Object.freeze({
- books:20,savedIsbnScans:5,customCollections:1,virtualBookshelves:1,activeAnnualGoals:1,suggestedHealthFixes:1
+ books:25,savedIsbnScans:10,customCollections:1,virtualBookshelves:1,activeAnnualGoals:1,suggestedHealthFixes:1
 });
 const freeStarterThemes=['Classic','Lavender'];
 const freeShelfMessage='Free includes one virtual bookshelf. You can rename it or move a book to it.';
@@ -89,7 +89,7 @@ function checkFreeChanges(before,next){
      last.started&&last.finished&&last.started>last.finished))throw Error('Reading session history requires Premium.');
  }
 }
-const freeBookLimitMessage='Your Free library holds 20 books. You can still edit existing books. Remove a book to add another.';
+const freeBookLimitMessage='Your Free library holds 25 books. You can still edit existing books. Remove a book to add another.';
 const billingNames={monthly:'Monthly Premium',annual:'Annual Premium',lifetime:'Lifetime Premium'};
 function validArchive(archive){
  return ['monthly','annual'].includes(archive?.plan)&&Number.isSafeInteger(archive.endedAtMs)&&archive.endedAtMs>0;

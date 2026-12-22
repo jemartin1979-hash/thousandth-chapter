@@ -1,0 +1,9 @@
+name: TTC ad-free membership and private admin checks
+on:
+  push:
+    branches: ['review/ad-free-memberships-app']
+permissions:
+  contents: read
+jobs:
+  preflight:
+    uses: ./.github/workflows/ttc-release-preflight.yml

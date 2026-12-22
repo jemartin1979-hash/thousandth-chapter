@@ -49,7 +49,7 @@ const app=fs.readFileSync(require.resolve("./App.jsx"),"utf8");
  await unmount();await mount({...base,beta:false});assert(!pending());assert.equal(popup().length,0);await unmount();
  // Root-level lifecycle and sequencing, not a Reader mount or AppState listener.
  assert.match(app,/const startupReady=!state\.loading&&!state\.error&&!state\.status;/);
- assert.match(app,/useBetaParticipationReminder\(\{beta:betaCandidate,ready:startupReady,themeReady:!!deviceTheme\}\)/);
+ assert.match(app,/useBetaParticipationReminder\(\{beta:betaCandidate&&state\.plan\?\.betaTester===true,ready:startupReady,themeReady:!!deviceTheme\}\)/);
  assert.match(app,/startupNoticePending=\{betaNotice\.pending\}/);
  assert.match(app,/!startupNoticePending&&route\.tabRoot/);
  assert.match(app,/startupPending \|\|\s+startupNoticePending \|\|/);

@@ -6,30 +6,13 @@ async function get(url,t=35000){
  const r=await fetch(url,{headers:ua,signal:AbortSignal.timeout(t),redirect:'error'});
  if(!r.ok)throw Error('HTTP '+r.status+' '+(await r.text()).slice(0,100));return r.json()
 }
-async function sample(){
-const unique=new Map();
-for(const month of [4,7,1,9,10,11]){
- try{
- const params=new URLSearchParams({checkoutyear:2026,checkoutmonth:month,materialtype:'BOOK',usageclass:'Physical',$select:'title,creator,isbn,publicationyear,publisher,checkouts',$limit:200000,$where:"isbn is not null and publisher is not null and creator is not null"});
- const list=await get('https://data.seattle.gov/resource/tmmm-ytt6.json?'+params,65000);
- for(let b of list){
- let codes=Array.from(new Set(b.isbn.split(',').map(x=>isbn13(x.trim())).filter(Boolean)));if(codes.length!==1||!/^97(8[01]|98)/.test(codes[0]))continue;
- let id=codes[0],year=+(b.publicationyear?.match(/(?:19|20)\d\d/)?.[0]||0);
- let title=b.title.split(' / ')[0].replace(/\s+$/,'');if(!year||year>2026||!title||!/[A-Za-z]/.test(title)||title.length>190||!b.creator)continue;
- if(unique.has(id))continue;
- const info={id,title,a:b.creator.split(' / ')[0].slice(0,70),y:year,p:b.publisher.slice(0,90),n:+b.checkouts};
- unique.set(id,info)
- }
- let all=[...unique.values()];
- console.log("TTCDATA",month,list.length,all.length,'indie',all.filter(indie).length,'special',all.filter(special).length,'2026',all.filter(b=>b.y===2026).length);
- }catch(e){console.log('TTCDATA',month,e.message)}
-}
-return [...unique.values()].sort((a,b)=>hash(a.id).localeCompare(hash(b.id)));
-}
-const indie=b=>/independently published|self[ -]?published|createspace|kindle direct publishing|kdp\b|published by (the )?author/i.test(b.p);
-const special=b=>/\b(deluxe|special|collectors?|collector['’]s|limited|anniversary|illustrated|expanded|annotated|gift)\s+(?:\d+\w+\s+)?edition\b/i.test(b.title);
-
-(async()=>{let src=await sample();
-for(let f of [indie,special])console.log('TTCDATA',JSON.stringify(src.filter(f).slice(0,6)));
-console.log('TTCDATA',JSON.stringify(src.filter(b=>/^9798/.test(b.id)).slice(0,5)));
-})();
+(async()=>{
+ const ids=['9780439023481','9781619634442','9780593355275','9781501110368','9780061120084'];
+ const tasks={
+ seed:async()=>{const r=await get("https://data.seattle.gov/resource/tmmm-ytt6.json?checkoutyear=2026&checkoutmonth=4&materialtype=BOOK&usageclass=Physical&$limit=12000&$select=title,creator,isbn,publicationyear,publisher,checkouts");return [r.length,r.filter(x=>x.isbn).length]},
+ ol:async()=>Object.values(await get('https://openlibrary.org/api/books?jscmd=data&format=json&bibkeys='+ids.map(x=>'ISBN:'+x).join(','))).map(b=>[b.title,b.identifiers.isbn_13,b.cover?.medium]),
+ po:async()=>{const r=await fetch('https://data.bn.org.pl/api/institutions/bibs.marcxml?boolean=true&limit=10&isbnIssn='+encodeURIComponent('9788365646156 | '+ids[0]),{headers:ua});let s=await r.text();return [r.status,s.slice(0,230),s.includes('9788365646156')]},
+ de:async()=>{let r=await fetch('https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&recordSchema=MARC21-xml&maximumRecords=10&query='+encodeURIComponent('isbn=9783551551672 or isbn='+ids[0]),{headers:ua});let s=await r.text();return [r.status,s.length,s.slice(0,400),s.includes('9783551551672')]},
+ cross:async()=>{let r=await get('https://api.crossref.org/works?filter='+ids.map(id=>'isbn:'+id).join(',')+'&rows=5&select=title,author,ISBN,type');return [r.message['total-results']]}}
+ await Promise.all(Object.entries(tasks).map(async([k,fn])=>{try{console.log('TTCDATA',k,JSON.stringify(await fn()))}catch(e){console.log('TTCDATA',k,e.message)}}))
+})()

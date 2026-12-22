@@ -25,4 +25,27 @@ jobs:
           RELEASE_VERSION: '1.25.8'
           IOS_BUILD_NUMBER: '114'
         run: |
-          python3 check-testflight-062.py --wait-seconds 0 || { result=$?; if [ "$result" = 2 ]; then echo 'Not yet ready'; else exit "$result"; fi; }
+          python3 - <<'PY'
+          import runpy
+          from urllib.error import HTTPError
+          api=runpy.run_path("check-testflight-062.py")
+          get=api['get']
+          bundle=api['BUNDLE']
+          apps=get('/v1/apps',{'filter[bundleId]':bundle,'fields[apps]':'bundleId','limit':2})['data']
+          app,=[a['id'] for a in apps if a['attributes']['bundleId']==bundle]
+          try:
+              rows=get('/v1/apps/'+app+'/buildUploads',{'fields[buildUploads]':'cfBundleShortVersionString,cfBundleVersion,createdDate,state,platform,uploadedDate','limit':100})['data']
+          except HTTPError as e:
+              raise SystemExit('Upload status HTTP '+str(e.code)) from None
+          found=False
+          for row in rows:
+              a=row['attributes']
+              if a.get('cfBundleVersion')=='114' and a.get('cfBundleShortVersionString')=='1.25.8':
+                  found=True
+                  state=a.get('state') or {}
+                  print('Receipt',a.get('platform'),a.get('createdDate'),a.get('uploadedDate'),state.get('state') if isinstance(state,dict) else state)
+                  if isinstance(state,dict):
+                      for error in (state.get('errors') or [])[:5]:
+                          print('Validation',str(error.get('code'))[:60],str(error.get('description'))[:250])
+          if not found:print('Receipt unavailable')
+          PY

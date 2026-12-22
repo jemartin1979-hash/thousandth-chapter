@@ -1,0 +1,408 @@
+name: TTC Build 113 — distribute exact verified combined beta candidates
+on:
+  push:
+    branches: [react-build113-combined-private-publish]
+    paths: ['.github/workflows/build113-combined-private-publish.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ttc-build113-monitor-publish
+  cancel-in-progress: false
+defaults:
+  run:
+    working-directory: .
+env:
+  CI: '1'
+  NODE_ENV: production
+  EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
+  TTC_ANDROID_APPLICATION_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_ANDROID_VERSION_CODE: '125029'
+  TTC_ANDROID_VERSION_CODE: '125031'
+  TTC_IOS_BUNDLE_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_IOS_BUILD_NUMBER: '111'
+  TTC_IOS_BUILD_NUMBER: '113'
+  TTC_UPDATE_CLASSIFICATION: optional
+jobs:
+  monitor-distribution-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs:
+      android-id: ${{ steps.stage.outputs.android-id }}
+      android-digest: ${{ steps.stage.outputs.android-digest }}
+      ios-id: ${{ steps.stage.outputs.ios-id }}
+      ios-digest: ${{ steps.stage.outputs.ios-digest }}
+      web-id: ${{ steps.stage.outputs.web-id }}
+      web-digest: ${{ steps.stage.outputs.web-digest }}
+      previous-web-version: ${{ steps.web_before.outputs.version }}
+    steps:
+      - name: Verify exact signed Build 113 stage, backend activation, and prior private release
+        id: stage
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const {owner,repo}=context.repo,run_id=50970329125;
+            const sha='da0fd9c98e78505ec655fe3e3acbcb20f0387019';
+            const sourceBranch='react-build113-repaired-avrea-signed-stage';
+            if(context.ref!=='refs/heads/react-build113-combined-private-publish')throw Error('Unexpected publication branch');
+            const run=(await github.rest.actions.getWorkflowRun({owner,repo,run_id})).data;
+            if(run.head_sha!==sha||run.head_branch!==sourceBranch||run.status!=='completed'||run.conclusion!=='success'||run.run_attempt!==1)throw Error('Wrong signed candidate');
+            const head=(await github.rest.git.getRef({owner,repo,ref:'heads/'+sourceBranch})).data.object.sha;
+            if(head!==sha)throw Error('Candidate source branch changed');
+            const changes=(await github.rest.repos.compareCommits({owner,repo,base:sha,head:context.sha})).data;
+            const allowed=['.github/workflows/build113-combined-private-publish.yml','publish-play-113-monitor.py'];
+            if(changes.ahead_by!==1||changes.behind_by!==0||changes.files.length!==2||changes.files.some(f=>!allowed.includes(f.filename)||f.status!=='added'))throw Error('Unexpected publication source change');
+            const jobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id,per_page:100})).data.jobs;
+            for(const name of ['source-gate','preflight / regression-and-web','preflight / native-generation (android, ubuntu-latest)','preflight / native-generation (ios, avrea-macos-27-8-vcpu)','preflight / preflight-complete','regression','android','ios','web-build','android-artifact-gate','android-offline-launch'])if(!jobs.some(j=>j.name===name&&j.conclusion==='success'))throw Error('Required signed stage gate missing: '+name);
+            const prior=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:50723148834})).data;
+            if(prior.head_sha!=='f3cfcf6b4280a93cb4132a040b49070ebdf8880e'||prior.head_branch!=='react-build111-private-admin-publish'||prior.conclusion!=='success')throw Error('Build 111 release not confirmed');
+            const previousJobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id:prior.id,per_page:100})).data.jobs;
+            for(const name of ['monitor-distribution-gate','play','apple-upload','apple-confirm','web-release'])if(!previousJobs.some(j=>j.name===name&&j.conclusion==='success'))throw Error('Prior publication missing: '+name);
+            const priorWebJob=previousJobs.find(j=>j.name==='web-release');
+            for(const name of ['Verify matching live beta release marker and optional update policy','Smoke-test real deployed web startup and claim route (no login or mutation)'])if(!priorWebJob.steps?.some(s=>s.name===name&&s.conclusion==='success'))throw Error('Prior web runtime verification missing: '+name);
+            const review=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:50849053464})).data;
+            if(review.head_sha!=='f956164658185caef3dbbcf705b0927d2fe8730c'||review.conclusion!=='success')throw Error('Exact backend review not confirmed.');
+            const writers=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:50979790416})).data;
+            if(writers.head_sha!=='36c3f08f3486283b9ccc0ec06141244d09f1b391'||writers.head_branch!=='backend-release'||writers.conclusion!=='success')throw Error('Backend writers not verified.');
+            const writerJobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id:writers.id,per_page:100})).data.jobs;
+            const writer=writerJobs.find(j=>j.name==='build113-reviewed-writer-cutover');
+            if(writer?.conclusion!=='success'||!writer.steps?.some(s=>s.name==='Deploy exact reviewed writer first; verify active source and drain; apply compatible disabled-reader sources'&&s.conclusion==='success')||!writer.steps?.some(s=>s.name==='Verify live direct unsigned access remains denied and private administrator gateway remains intact'&&s.conclusion==='success'))throw Error('Backend source and direct live permission checks not verified.');
+            let activation;
+            for(let i=0;i<=120;i++){
+              activation=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:51044656494})).data;
+              if(activation.head_sha!=='257ce5f93e840f8662dcc227dbdcf5303efff8e6'||activation.head_branch!=='backend-release')throw Error('Wrong backend activation identity');
+              if(activation.status==='completed')break;
+              if(i===120)throw Error('Backend activation still incomplete after 60 minutes.');
+              core.info('Waiting on verified backend reader activation. No store writes yet.');
+              await new Promise(r=>setTimeout(r,30000));
+            }
+            if(activation.conclusion!=='success')throw Error('Backend reader activation not verified: '+activation.conclusion);
+            const activationJobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id:activation.id,per_page:100})).data.jobs;
+            const activated=activationJobs.find(j=>j.name==='build113-verified-reader-activation');
+            if(activated?.conclusion!=='success'||activationJobs.some(j=>j.name!=='build113-verified-reader-activation'&&j.conclusion!=='skipped'))throw Error('Activation job not passed or unrelated deployment ran.');
+            for(const step of ['Repeat isolated invalidation and permission canaries with exact reviewed sources','Activate only the three exact verified reader functions','Verify live direct unsigned access remains denied and private administrator gateway remains intact'])if(!activated.steps?.some(s=>s.name===step&&s.conclusion==='success'))throw Error('Missing activation step: '+step);
+            const currentBackend=(await github.rest.git.getRef({owner,repo,ref:'heads/backend-release'})).data.object.sha;
+            if(currentBackend!==activation.head_sha)throw Error('Backend release changed after verified activation.');
+            const prevArtifacts=(await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id:50723083070,per_page:100})).data.artifacts;
+            if(prevArtifacts.filter(a=>a.id===17404214362&&a.name==='ttc-react-111-private-admin-monitor-web-candidate'&&!a.expired&&a.workflow_run?.head_sha==='8671e644c20831f5585f8fdbfa95a9121d93eaf5'&&a.digest==='sha256:c2a61d1092c1b89f95905ffa9fe00933191e827fdad01633c74a4584e7fe255f').length!==1)throw Error('Exact prior web artifact missing');
+            const artifacts=(await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id,per_page:100})).data.artifacts;
+            const exact=[["android","ttc-react-113-repaired-combined-monitor-signed-android-candidate",17511223917,"sha256:3e2a3592e1d318615cb1f8c498b6cb5c3ae7d9f4da7a546591f1b424de1cb079"],["ios","ttc-react-113-repaired-combined-monitor-signed-ios-candidate",17510179641,"sha256:f39bf2a4e8aafc9f02d7a6886aa28e0fd4c1d08b8bca8ffb3bfd1f98c4dbb85f"],["web","ttc-react-113-repaired-combined-monitor-web-candidate",17508949917,"sha256:21319dfb191cd893eecf3cb445e0c966941ede238699571fe1cfa029d6c2c914"]];
+            for(const [platform,name,id,digest] of exact){
+              const matches=artifacts.filter(a=>a.name===name&&!a.expired&&a.workflow_run?.id===run_id&&a.workflow_run?.head_sha===sha&&a.id===id&&a.digest===digest);
+              if(matches.length!==1)throw Error('Missing exact artifact or digest: '+name);
+              core.setOutput(platform+'-id',String(id));core.setOutput(platform+'-digest',digest.slice(7));
+            }
+            core.info('Verified existing signed 113 candidates, exact backend writer and reader activation, and 111 prior release. Owner authorized existing private testers only; optional update. No rebuild.');
+      - uses: actions/checkout@v4
+        with:
+          ref: 946a380baec5099449152167a6e9e025185fe1c4
+          persist-credentials: false
+          path: prior-live-verifier
+      - name: Verify live signed-out denial and maintenance disabled (authenticated physical test deferred)
+        run: python3 prior-live-verifier/verify-live-auth-088.py --beta-deferred-authenticated-check
+      - name: Retrieve exact independently verified Build 111 web artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          f=$(mktemp)
+          trap 'rm -f "$f"' EXIT
+          curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/17404214362/zip" -o "$f"
+          printf '%s  %s\n' 'c2a61d1092c1b89f95905ffa9fe00933191e827fdad01633c74a4584e7fe255f' "$f" | sha256sum -c -
+          mkdir -p prior-web
+          unzip -q "$f" -d prior-web
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          create_credentials_file: true
+          export_environment_variables: true
+          cleanup_credentials: true
+      - name: Verify exact live Build 111 bytes and native policy before store writes
+        id: web_before
+        run: |
+          python3 -m pip install --quiet google-auth requests
+          python3 - <<'VERIFY'
+          import google.auth,requests,json,pathlib,hashlib,os,re
+          from urllib.parse import quote
+          from google.auth.transport.requests import AuthorizedSession
+          from concurrent.futures import ThreadPoolExecutor
+          creds,_=google.auth.default(scopes=['https://www.googleapis.com/auth/firebase.hosting','https://www.googleapis.com/auth/cloud-platform'])
+          auth=AuthorizedSession(creds)
+          channel='https://firebasehosting.googleapis.com/v1beta1/sites/thousandth-chapter-dev/channels/live'
+          def live_version():
+              r=auth.get(channel,timeout=30);r.raise_for_status()
+              v=r.json().get('release',{}).get('version',{}).get('name','')
+              assert re.fullmatch(r'(?:projects/thousandth-chapter-dev/)?sites/thousandth-chapter-dev/versions/[A-Za-z0-9_-]+',v), 'Unverified Hosting channel version.'
+              return v
+          version=live_version()
+          assert version.endswith('/versions/ac6bdee4446e64c5'), 'Live channel differs from the verified Build 111 deployment.'
+          site='https://thousandth-chapter-dev.web.app'
+          root=pathlib.Path('prior-web')
+          p=root/'update-policy.json'
+          original=json.loads(p.read_text())
+          expected={'beta':True,'latest':'1.25.6','releaseBuild':'111','updateClassification':'optional','nativeBuilds':{'android':125029,'ios':111},'minimumSupported':{'web':'1.12.4','androidPlay':'1.12.4','androidDev':'1.12.4','ios':'1.12.4'}}
+          assert original==expected, 'Prior signed source artifact policy differs.'
+          assert 'content="1.25.6-111"' in (root/'index.html').read_text()
+          assert 'ttc-react-web-shell-111' in (root/'sw.js').read_text()
+          response=requests.get(site+'/update-policy.json?predecessor=113',headers={'Cache-Control':'no-cache'},timeout=30);response.raise_for_status()
+          assert response.content==p.read_bytes(), 'Live update policy bytes differ from the verified Build 111 release.'
+          # Check every deployable file from the exact previous signed web artifact.
+          def verify_file(path):
+              rel=path.relative_to(root).as_posix()
+              r=requests.get(site+'/'+quote(rel,safe='/')+'?predecessor=113',headers={'Cache-Control':'no-cache'},timeout=45);r.raise_for_status()
+              if hashlib.sha256(r.content).digest()!=hashlib.sha256(path.read_bytes()).digest():raise RuntimeError('Live predecessor artifact mismatch: '+rel)
+          paths=[p for p in root.rglob('*') if p.is_file() and p.relative_to(root).as_posix() not in ('firebase.json',) and not any(k.startswith('.') for k in p.relative_to(root).parts)]
+          assert any(p.relative_to(root).as_posix().startswith('_expo/static/js/') for p in paths)
+          assert root/'index.html' in paths and root/'sw.js' in paths
+          with ThreadPoolExecutor(max_workers=4) as pool:list(pool.map(verify_file,paths))
+          root_page=requests.get(site+'/?predecessor=113',headers={'Cache-Control':'no-cache'},timeout=30);root_page.raise_for_status()
+          assert root_page.content==(root/'index.html').read_bytes(), 'Root route is not verified prior web artifact.'
+          assert live_version()==version, 'Hosting predecessor changed during byte verification.'
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:out.write('version='+version+'\n')
+          print(f'PASS live Build 111 exact verified predecessor: {len(paths)} verified artifact files, unchanged approved native policy, Hosting version {version}.')
+          VERIFY
+  play:
+    runs-on: ubuntu-latest
+    needs: monitor-distribution-gate
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download and verify exact immutable signed android archive
+        env:
+          ARTIFACT_ID: ${{ needs.monitor-distribution-gate.outputs.android-id }}
+          ARTIFACT_SHA256: ${{ needs.monitor-distribution-gate.outputs.android-digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$ARTIFACT_ID" && test -n "$ARTIFACT_SHA256"
+          archive="$(mktemp -t ttc-candidate.XXXXXXXX)"
+          trap 'rm -f "$archive"' EXIT
+          curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/artifacts/${ARTIFACT_ID}/zip" -o "$archive"
+          printf '%s  %s\n' "$ARTIFACT_SHA256" "$archive" | sha256sum -c -
+          mkdir -p candidate-aab
+          unzip -q "$archive" -d candidate-aab
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify exact signed artifact
+        working-directory: .
+        run: |
+          set -euo pipefail
+          aab=candidate-aab/TTC-React-1.25.8-125031-candidate.aab
+          test -s "$aab"
+          sha256sum "$aab"
+          python3 react-release/ci/verify-aab.py "$aab"
+          jarsigner -verify "$aab"
+          keytool -J-Duser.language=en -printcert -jarfile "$aab" | grep -F 'F4:0D:34:48:E9:BE:3C:49:0B:C2:81:52:6A:A8:B4:0E:12:AE:CA:71:0D:7B:F5:35:97:95:CB:60:B3:18:C3:37'
+      - run: pip install 'google-auth[requests]>=2.40,<3'
+        working-directory: .
+      - name: Publish exact signed bundle to existing internal testers
+        working-directory: .
+        env:
+          PLAY_SERVICE_ACCOUNT: ${{ secrets.TTC_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python3 publish-play-113-monitor.py candidate-aab/TTC-React-1.25.8-125031-candidate.aab
+  apple-upload:
+    defaults:
+      run:
+        working-directory: .
+    needs: monitor-distribution-gate
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: da0fd9c98e78505ec655fe3e3acbcb20f0387019
+          persist-credentials: false
+      - name: Download and verify exact immutable signed ios archive
+        env:
+          ARTIFACT_ID: ${{ needs.monitor-distribution-gate.outputs.ios-id }}
+          ARTIFACT_SHA256: ${{ needs.monitor-distribution-gate.outputs.ios-digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$ARTIFACT_ID" && test -n "$ARTIFACT_SHA256"
+          archive="$(mktemp -t ttc-candidate.XXXXXXXX)"
+          trap 'rm -f "$archive"' EXIT
+          curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/artifacts/${ARTIFACT_ID}/zip" -o "$archive"
+          printf '%s  %s\n' "$ARTIFACT_SHA256" "$archive" | shasum -a 256 -c -
+          mkdir -p candidate-ipa
+          unzip -q "$archive" -d candidate-ipa
+      - name: Verify distribution archive and export identity
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode_27.1.app/Contents/Developer ]; then sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer; fi
+          ipa=candidate-ipa/TTC-React-1.25.8-113-candidate.ipa
+          test -s "$ipa"
+          python3 - "$ipa" <<'PY'
+          import zipfile,plistlib,sys
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert z.testzip() is None
+              names=[n for n in z.namelist() if n.startswith('Payload/') and n.count('/')==2 and n.endswith('.app/Info.plist')]
+              assert len(names)==1
+              p=plistlib.loads(z.read(names[0]))
+              assert p['CFBundleIdentifier']=='com.thethousandthchapter.app' and p['CFBundleShortVersionString']=='1.25.8' and p['CFBundleVersion']=='113' and bool(p.get('NSLocationWhenInUseUsageDescription'))
+          PY
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          unzip -q "$ipa" -d "$work"
+          codesign --verify --deep --strict "$work"/Payload/*.app
+          shasum -a 256 "$ipa"
+      - name: Upload verified IPA to the existing TestFlight app
+        env:
+          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$API_KEY" && test -n "$API_KEY_ID" && test -n "$API_ISSUER_ID"
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          p="$HOME/.appstoreconnect/private_keys/AuthKey_$API_KEY_ID.p8"
+          test ! -e "$p"
+          trap 'rm -f "$p"' EXIT
+          printf '%s' "$API_KEY" > "$p"
+          unset API_KEY
+          xcrun altool --upload-app -f candidate-ipa/TTC-React-1.25.8-113-candidate.ipa --type ios --apiKey "$API_KEY_ID" --apiIssuer "$API_ISSUER_ID"
+  apple-confirm:
+    defaults:
+      run:
+        working-directory: .
+    runs-on: ubuntu-latest
+    needs: apple-upload
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: da0fd9c98e78505ec655fe3e3acbcb20f0387019
+          persist-credentials: false
+      - name: Confirm exact build in existing TestFlight tester groups
+        env:
+          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
+          RELEASE_VERSION: '1.25.8'
+          IOS_BUILD_NUMBER: '113'
+        run: python3 check-testflight-062.py --wait-seconds 1800
+
+
+  web-release:
+    needs: [monitor-distribution-gate, play, apple-confirm]
+    concurrency:
+      group: ttc-firebase-hosting-live
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: da0fd9c98e78505ec655fe3e3acbcb20f0387019
+          persist-credentials: false
+      - name: Retrieve exact verified 113 web artifact and check archive digest
+        env:
+          ARTIFACT_ID: ${{ needs.monitor-distribution-gate.outputs.web-id }}
+          ARTIFACT_SHA256: ${{ needs.monitor-distribution-gate.outputs.web-digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$ARTIFACT_ID" && test -n "$ARTIFACT_SHA256"
+          f=$(mktemp)
+          trap 'rm -f "$f"' EXIT
+          curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" -o "$f"
+          printf '%s  %s\n' "$ARTIFACT_SHA256" "$f" | sha256sum -c -
+          mkdir -p react-release/web-dist
+          unzip -q "$f" -d react-release/web-dist
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          create_credentials_file: true
+          export_environment_variables: true
+      - name: Confirm the exact existing Hosting version and release policy; save rollback reference
+        env:
+          EXPECTED_PREVIOUS_HOSTING_VERSION: ${{ needs.monitor-distribution-gate.outputs.previous-web-version }}
+        run: |
+          python3 -m pip install --quiet google-auth requests
+          python3 - <<'VERIFY'
+          import google.auth,requests,json,pathlib,os
+          from google.auth.transport.requests import AuthorizedSession
+          creds,_=google.auth.default(scopes=['https://www.googleapis.com/auth/firebase.hosting','https://www.googleapis.com/auth/cloud-platform'])
+          s=AuthorizedSession(creds)
+          url='https://firebasehosting.googleapis.com/v1beta1/sites/thousandth-chapter-dev/channels/live'
+          r=s.get(url,timeout=30);r.raise_for_status()
+          version=r.json().get('release',{}).get('version',{}).get('name','')
+          assert version and version==os.environ['EXPECTED_PREVIOUS_HOSTING_VERSION'], 'Live Hosting changed since exact Build 111 byte verification; refuse to overwrite.'
+          site='https://thousandth-chapter-dev.web.app'
+          resp=requests.get(site+'/update-policy.json?candidate-check=113',headers={'Cache-Control':'no-cache'},timeout=25);resp.raise_for_status()
+          prior=resp.json()
+          assert prior['beta'] is True and prior['latest']=='1.25.6' and prior['releaseBuild']=='111'
+          assert prior['nativeBuilds']=={'android':125029,'ios':111} and prior['updateClassification']=='optional'
+          assert prior['minimumSupported']=={'web':'1.12.4','androidPlay':'1.12.4','androidDev':'1.12.4','ios':'1.12.4'}
+          html=requests.get(site+'/?candidate-check=113',headers={'Cache-Control':'no-cache'},timeout=25);html.raise_for_status()
+          assert 'content="1.25.6-111"' in html.text
+          root=pathlib.Path('react-release/web-dist')
+          candidate=json.loads((root/'update-policy.json').read_text())
+          assert candidate=={'beta':True,'latest':'1.25.8','releaseBuild':'113','updateClassification':'optional','nativeBuilds':{'android':125031,'ios':113},'minimumSupported':prior['minimumSupported']}
+          assert 'content="1.25.8-113"' in (root/'index.html').read_text()
+          assert 'ttc-react-web-shell-113' in (root/'sw.js').read_text()
+          config=json.loads(pathlib.Path('react-release/firebase.json').read_text())
+          assert set(config)=={'hosting'} and config['hosting']['site']=='thousandth-chapter-dev' and config['hosting']['public']=='web-dist'
+          pathlib.Path('web-113-rollback.json').write_text(json.dumps({'site':'thousandth-chapter-dev','previousVersion':version,'previousPolicy':prior},indent=2))
+          print('Verified old live web release, exact 113 candidate and unchanged minimum versions. Rollback reference saved.')
+          VERIFY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-web-113-before-update
+          path: web-113-rollback.json
+          if-no-files-found: error
+      - name: Deploy the existing verified beta web artifact only after both stores confirm
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          projectId: thousandth-chapter-dev
+          channelId: live
+          entryPoint: react-release
+      - name: Verify matching live beta release marker and optional update policy
+        run: |
+          python3 - <<'VERIFY'
+          import json,pathlib,requests,time
+          expected=json.loads(pathlib.Path('react-release/web-dist/update-policy.json').read_text())
+          for i in range(20):
+              try:
+                  site='https://thousandth-chapter-dev.web.app'
+                  p=requests.get(site+'/update-policy.json?build113='+str(i),headers={'Cache-Control':'no-cache'},timeout=20)
+                  h=requests.get(site+'/?build113='+str(i),headers={'Cache-Control':'no-cache'},timeout=20)
+                  sw=requests.get(site+'/sw.js?build113='+str(i),headers={'Cache-Control':'no-cache'},timeout=20)
+                  if p.ok and p.json()==expected and h.ok and 'content="1.25.8-113"' in h.text and sw.ok and 'ttc-react-web-shell-113' in sw.text:
+                      print('VERIFIED 1.25.8 Build 113 web beta and optional native update announcement; no higher minimum versions.')
+                      break
+              except (requests.RequestException,ValueError): pass
+              time.sleep(5)
+          else: raise RuntimeError('Live web release verification did not complete.')
+          VERIFY
+      - name: Smoke-test real deployed web startup and claim route (no login or mutation)
+        working-directory: .
+        run: |
+          python3 -m pip install --quiet playwright==1.52.0
+          python3 - <<'VERIFY'
+          from playwright.sync_api import sync_playwright
+          import shutil
+          with sync_playwright() as p:
+              executable=shutil.which('google-chrome') or shutil.which('chromium')
+              assert executable, 'Missing installed Chrome'
+              browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+              try:
+                  for path, labels in [('/', ['Welcome to Your Library','Sign In With Google','Create Account']),('/claim',['Claim Your Approved Account','Approved Email Address'])]:
+                      context=browser.new_context()
+                      page=context.new_page()
+                      page.goto('https://thousandth-chapter-dev.web.app'+path+'?build113-smoke=1',wait_until='domcontentloaded',timeout=60000)
+                      for label in labels:page.get_by_text(label,exact=True).first.wait_for(state='visible',timeout=60000)
+                      print('PASS live beta route:',path)
+                      context.close()
+              finally: browser.close()
+          VERIFY

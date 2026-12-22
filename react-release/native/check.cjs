@@ -404,7 +404,7 @@ async function test() {
       };
     }
     if (url.endsWith("/getSubscriptionAccess")) {
-      assert.deepEqual(JSON.parse(req.body), { data: {} });
+      assert.deepEqual(JSON.parse(req.body), { data: {freeVersion:2} });
       return {
         ok: true,
         json: async () => ({
@@ -1465,7 +1465,10 @@ async function test() {
     // Exercise live-screen decisions with fake transport only; review build
     // must never reach a production write, even for a valid owner fixture.
     const prior=ui, {AdminFixture,writeAdmin}=load("adminFixture.jsx"),calls=[];
+    const levels=Object.fromEntries(["free","betaTester","monthly","annual","founding","lifetime","sandbox","unverified"].map(k=>[k,{paid:0,complimentary:0,review:0,free:0}]));
+    levels.founding.paid=1;levels.lifetime.complimentary=2;levels.betaTester.complimentary=3;
     const dataBySection={
+      "Memberships":{levels,foundingSold:4,asOf:Date.now()},
       "Registration Settings":{mode:"invite"},
       "Tester Approvals":{mode:"invite",requests:[{uid:"pending-1",email:"pending@example.invalid"}],roster:[{email:"roster@example.invalid",status:"approved"}]},
       "App Access":{members:[{uid:"member-1",email:"member@example.invalid",enabled:true,subscription:{plan:"monthly",revision:"a".repeat(64)}}]},
@@ -1481,6 +1484,9 @@ async function test() {
     }
     try{
       await assert.rejects(writeAdmin(u,"mode",{mode:"open",previous:"invite"}),/Live owner access required/);
+      await mountAdmin("Memberships");
+      assert(button("Paid · 1")&&button("Complimentary · 5")&&button("4 of 500 issued · 496 remaining"));
+      assert.equal(calls.length,0);
       await mountAdmin("Registration Settings");
       assert(button("Current: Invite")&&button("Refresh")&&!button("Approval"));
       const control=ui.root.findAllByProps({testID:"admin-segment"}).find(x=>x.props.accessibilityLabel==="Invite · Registration Mode");
@@ -5273,14 +5279,14 @@ function verifyPlans() {
   };
   assert.equal(mobileMode(annual), "annual-read-only");
   assert.equal(mobileMode({ ...annual, canChangeBooks: true }), "locked");
-  const first = { settings: {}, used: 4, books: [] };
+  const first = { settings: {}, used: 9, books: [] };
   const last = {
     ...first,
-    used: 5,
-    books: Array.from({ length: 20 }, (_, i) => ({ id: String(i) })),
+    used: 10,
+    books: Array.from({ length: 25 }, (_, i) => ({ id: String(i) })),
   };
   checkEdit(free, first, last, true);
-  assert.throws(() => checkEdit(free, last, { ...last, used: 6 }, true));
+  assert.throws(() => checkEdit(free, last, { ...last, used: 11 }, true));
   assert.throws(() =>
     checkEdit(free, last, { ...last, books: [...last.books, { id: "extra" }] }),
   );
@@ -5296,7 +5302,7 @@ function verifyPlans() {
   assert.throws(() => checkEdit(annual, first, last));
   assert.equal(
     planName({ betaTester: true }),
-    "Lifetime Premium · Beta Tester",
+    "Beta Tester",
   );
   assert.deepEqual(
     connectedMethods({
@@ -5541,7 +5547,7 @@ async function verifyLimitedLibraries() {
     mobileLibrary: "free",
     canChangeBooks: true,
     limits: freeMobileLimits,
-    savedIsbnScans: 4,
+    savedIsbnScans: 9,
   };
   const monthly = {
     ...free,
@@ -5580,7 +5586,7 @@ async function verifyLimitedLibraries() {
     downloads++;
     const { plan, purpose, endedAtMs, cursor } = params;
     const filtered =
-      purpose === "view" && plan === "monthly" ? rows.slice(0, 20) : rows;
+      purpose === "view" && plan === "monthly" ? rows.slice(0, 25) : rows;
     const start = cursor ? filtered.findIndex((x) => x.id === cursor) + 1 : 0;
     const books = filtered.slice(start, start + 11);
     return {
@@ -5642,7 +5648,7 @@ async function verifyLimitedLibraries() {
   );
   assert.equal(records.size, 0);
   let repo = await open(monthly);
-  assert.equal(repo.snapshot().books.length, 20);
+  assert.equal(repo.snapshot().books.length, 25);
   assert.equal(repo.snapshot().books[0].replacementValue, undefined);
   assert.equal(repo.snapshot().books[0].condition, undefined);
   await assert.rejects(repo.edit(0, (d) => d.books.push({ id: "extra" })));
@@ -5694,7 +5700,7 @@ async function verifyLimitedLibraries() {
   assert.equal(draft.books[0].replacementValue, 23);
   assert.equal(draft.books.length, 31);
   assert.equal(upgrade.review(source, draft), null);
-  assert.equal(source.record.books.length, 20);
+  assert.equal(source.record.books.length, 25);
   const initial = {
     token: "free",
     archive: null,
@@ -5734,18 +5740,18 @@ async function verifyLimitedLibraries() {
   fail = true;
   await assert.rejects(repo.edit(0, scan, "saved"));
   fail = false;
-  assert.equal(repo.snapshot().used, 4);
+  assert.equal(repo.snapshot().used, 9);
   await repo.edit(0, scan, "saved");
-  assert.equal(repo.snapshot().used, 5);
+  assert.equal(repo.snapshot().used, 10);
   await assert.rejects(
     repo.edit(
       1,
-      (d) => d.books.push({ id: "sixth", isbn: "9780593405741" }),
-      "sixth",
+      (d) => d.books.push({ id: "eleventh", isbn: "9780593405741" }),
+      "eleventh",
     ),
   );
   await repo.edit(1, (d) => d.books.push({ id: "manual", title: "Typed" }));
-  assert.equal(repo.snapshot().used, 5);
+  assert.equal(repo.snapshot().used, 10);
   assert(!(await repo.exportCsv()).includes("replacementValue"));
   repo.close();
   assert.equal(records.size, 2);

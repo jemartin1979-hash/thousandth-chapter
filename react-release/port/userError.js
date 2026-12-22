@@ -4,7 +4,7 @@ const safeMessages = new Set([
   "A matching copy already exists. Choose it first.",
   "A record is too large. Reduce photo sizes before saving.",
   "A request already exists for this copy.",
-  "All 5 free scans have been used.",
+  "All 10 free scans have been used.",
   "An earlier cloud save must be reviewed before saving again.",
   "Book changed. Review the books again.",
   "Book no longer available.",

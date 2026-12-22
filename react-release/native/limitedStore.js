@@ -295,7 +295,7 @@ export function openLimitedOwner(auth, plan, valid, files) {
           Authorization: "Bearer " + token,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ data }),
+        body: JSON.stringify({ data:{...data,freeVersion:2} }),
       },
     );
     if (!res.ok) throw Error("Reconnect to load your retained books.");
@@ -326,10 +326,10 @@ export function openLimitedBeta(auth,plan,valid,files,legacy,cacheOnly=false){
  const archive=plan.archive||null;
  const legacySeed=archive?legacy?.archive:legacy?.free;
  return openLimited({account,plan,valid:current,files,legacySeed,cacheOnly,
-  page:async data=>(await call("getExpiredLibraryPage",data)).data,
+  page:async data=>(await call("getExpiredLibraryPage",{...data,freeVersion:2})).data,
   scanService:{
    receipt:()=>Crypto.randomUUID().replace(/-/g,"").toLowerCase(),
-   claim:async receipt=>(await call("claimFreeIsbnScan",{receipt})).data
+   claim:async receipt=>(await call("claimFreeIsbnScan",{receipt,freeVersion:2})).data
   }
  });
 }

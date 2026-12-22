@@ -4,7 +4,8 @@ const {OWNER_UID, OWNERS_EMAIL} = require('./beta-owner');
 const {resolveSubscriptionAccess} = require('./subscription-access');
 
 const hash = value => createHash('sha256').update(value).digest('hex');
-const plans = ['free', 'monthly', 'annual', 'lifetime'];
+const adminPlan = access => access.membershipType === 'betaTester' ? 'betaTester' : access.plan;
+const plans = ['betaTester','free', 'monthly', 'annual', 'lifetime'];
 const grantPath = uid => 'subscriptionEntitlements/' + uid;
 const emailKey = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
 const version = snap => snap.updateTime ? [snap.updateTime.seconds, snap.updateTime.nanoseconds] : null;
@@ -33,7 +34,7 @@ function memberPlan(member, email, snap, now) {
   // This is an optimistic concurrency check. Owner verification is mandatory independently.
   const revision = editable ? hash(JSON.stringify([uid, emailKey(email), version(member),
     version(snap), access.plan, access.paidThroughMs, raw?.revoked])) : null;
-  return {plan:access.plan, paidThroughMs:access.paidThroughMs, archive:access.archive?.plan || null,
+  return {plan:adminPlan(access), paidThroughMs:access.paidThroughMs, archive:access.archive?.plan || null,
     storeManaged:['app-store','google-play'].includes(raw?.store) || !!raw?.recurringStore, revision};
 }
 async function readPlans(db, docs) {
@@ -48,7 +49,7 @@ async function readPlans(db, docs) {
 async function countPlans({db, documentId}) {
   // Independent of the displayed page. A single snapshot avoids double-counting changes.
   return db.runTransaction(async tx => {
-    const counts = {free:0, monthly:0, annual:0, lifetime:0}, now = Date.now();
+    const counts = {betaTester:0, free:0, monthly:0, annual:0, lifetime:0}, now = Date.now();
     const query = db.collection('approvedUsers').where('enabled','==',true).orderBy(documentId()).select().limit(200);
     let cursor;
     do {
@@ -56,7 +57,7 @@ async function countPlans({db, documentId}) {
       if (!page.size) break;
       const grants = await tx.getAll(...page.docs.map(d=>db.doc(grantPath(d.id))));
       if (grants.length !== page.size) throw Error('Incomplete account lookup.');
-      for (const s of grants) counts[resolveSubscriptionAccess(s.data(), now).plan]++;
+      for (const s of grants) counts[adminPlan(resolveSubscriptionAccess(s.data(), now))]++;
       cursor = page.size === 200 ? page.docs.at(-1).id : null;
     } while (cursor);
     return counts;
@@ -90,12 +91,13 @@ async function setMemberPlan({db, auth, fail, timestamp}, data) {
       fail('failed-precondition','Plan changed or unavailable. Refresh App Access.');
     if (all.docs.some(s=>s.id !== receipt.id) ||
         (row && (row.uid !== uid || !managed(row) || row.input != null || row.nextCheckMs != null)) ||
-        (prior && (!row || prior.plan !== row.plan || prior.paidThroughMs !== row.paidThroughMs || prior.revoked !== row.revoked)) ||
+        (prior && (!row || prior.membershipType !== row.membershipType || prior.plan !== row.plan || prior.paidThroughMs !== row.paidThroughMs || prior.revoked !== row.revoked)) ||
         (!prior && row && !row.revoked))
       fail('failed-precondition','A store purchase or conflicting grant needs review. No change was made.');
     const revoked = plan === 'free';
-    const next = {environment:'production', store:'ttc-beta', ownerAssigned:true, revoked,
-      plan:revoked ? prior.plan : plan, paidThroughMs:revoked ? prior.paidThroughMs : termEnd(plan, now),
+    const accessPlan = plan === 'betaTester' ? 'lifetime' : plan;
+    const next = {...(plan === 'betaTester' ? {membershipType:'betaTester'} : {}), environment:'production', store:'ttc-beta', ownerAssigned:true, revoked,
+      plan:revoked ? prior.plan : accessPlan, paidThroughMs:revoked ? prior.paidThroughMs : termEnd(accessPlan, now),
       ...(revoked ? {freeSinceMs:now} : {})};
     tx.set(receipt, {...next, uid, checkedAt:now, input:null, nextCheckMs:null});
     tx.set(grant, {...next, source:'billing', recurringStore:null});

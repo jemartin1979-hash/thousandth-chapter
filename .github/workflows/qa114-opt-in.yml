@@ -1,0 +1,30 @@
+name: Verify 114 shared opt-in and migration in isolated emulator
+on:
+  push:
+    branches: [qa/114-opt-in-migration]
+permissions:
+  contents: read
+jobs:
+  beta-migration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm --prefix functions-billing ci
+      - run: npm --prefix functions-billing test
+      - name: Simulate tester grants on isolated sample libraries
+        run: |
+          npm install --prefix functions-billing --no-save firebase-tools@14 @firebase/rules-unit-testing@4 firebase@11
+          export NODE_PATH="$PWD/functions-billing/node_modules"
+          functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node scripts/test-subscription-firestore-rules.cjs && node scripts/test-beta-rules-recovery.cjs && node scripts/test-book-sync-emulator.cjs && node scripts/test-shared-changes-emulator.cjs"
+          functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node functions-billing/migration-emulator.cjs"
+  # Read-only comparison for the existing release, excluding any deployment on this push.

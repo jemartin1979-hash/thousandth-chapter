@@ -58,6 +58,9 @@ async function change(bookId,book){
  const wish=db.doc('users/'+guest+'/books/wished');
  await wish.set({wishlist:true,title:'Another Story',author:'Alice'});
  const wishlistEdit=await change('book-103',{owned:true,title:'Another Story',author:'Alice'});
+ await discover.bookEvent(wishlistEdit);
+ assert.deepEqual(alerts,[],'Missing preference is not consent');
+ await db.doc('users/'+guest+'/preferences/notifications').set({wishlistMatch:true});
  await discover.bookEvent(wishlistEdit);await discover.bookEvent(wishlistEdit);
  assert.deepEqual(alerts.map(x=>x.uid),[guest]);
  await wish.set({wishlist:true,title:'Another Story',author:'Alice',isbn:'9780140328721'});

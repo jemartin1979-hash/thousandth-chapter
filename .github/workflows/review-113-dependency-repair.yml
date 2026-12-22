@@ -1,0 +1,9 @@
+name: TTC Build 113 combined dependency-security repair review (NO DEPLOY)
+on:
+  push:
+    branches: ['review/react-113-combined-dependency-repair']
+permissions:
+  contents: read
+jobs:
+  preflight:
+    uses: ./.github/workflows/ttc-release-preflight.yml

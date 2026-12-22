@@ -36,9 +36,13 @@ export function mobileMode(plan, now = Date.now()) {
     return "free";
   return "locked";
 }
+export function isBetaTester(plan) {
+  return plan?.membershipType === "betaTester" && plan.betaTester === true &&
+    plan.tier === "premium" && plan.plan === "lifetime" && mobileMode(plan) === "premium";
+}
 export function planName(plan) {
-  return plan.betaTester === true || plan.store === "ttc-beta"
-    ? "Lifetime Premium · Beta Tester"
+  return isBetaTester(plan)
+    ? "Beta Tester"
     : billingNames[plan.plan] ||
         (plan.tier === "premium"
           ? "Premium"

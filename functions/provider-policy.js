@@ -2,7 +2,8 @@
 // Identical in both deployable packages. No account or book data in projections.
 const keys=['finna','poland','dnb','wikidata','catalog','external','covers','google','googleArt','open','openArt','otherArt','publisherArt','crossref','enrich','imports'];
 const path='appConfig/bookProvidersV1';
-const defaults=Object.fromEntries(keys.map(k=>[k,k!=='google'&&k!=='googleArt']));
+const hold={google:false,googleArt:false,open:false,openArt:false,publisherArt:false};
+const defaults={...Object.fromEntries(keys.map(k=>[k,true])),...hold};
 function valid(flags){
  return !!flags&&typeof flags==='object'&&!Array.isArray(flags)&&Object.keys(flags).length===keys.length&&keys.every(k=>Object.hasOwn(flags,k)&&typeof flags[k]==='boolean');
 }
@@ -10,7 +11,7 @@ function decode(snapshot){
  if(!snapshot.exists)return {revision:0,flags:{...defaults}};
  const data=snapshot.data();
  if(!valid(data?.flags)||!Number.isSafeInteger(data.revision)||data.revision<1)throw Error('Invalid provider configuration');
- return {revision:data.revision,flags:data.flags};
+ return {revision:data.revision,flags:data.reviewVersion===1?data.flags:{...data.flags,...hold}};
 }
 function effective({flags:f,revision}){
  const result={catalog:f.catalog,enrich:f.external&&f.enrich};

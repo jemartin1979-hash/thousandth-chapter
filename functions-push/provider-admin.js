@@ -2,7 +2,16 @@
 const {path,decode,valid}=require('./provider-policy');
 // Caller must have verified the gateway proof and owner identity.
 async function providerAdmin({db,fail,timestamp},uid,action,data){
+ if(!uid)fail('permission-denied','Owner required.');
  const ref=db.doc(path);
+ if(action==='providerImpact'&&!Object.keys(data).length)return preview(db);
+ if(action==='providerHistory'&&!Object.keys(data).length){
+  const rows=await ref.collection('history').orderBy('revision','desc').limit(10).get();
+  return {history:rows.docs.map(doc=>{
+   const {revision,at,before,flags}=doc.data();
+   return {revision,at:at?.toMillis?.()||null,before,flags};
+  })};
+ }
  if(action==='getBookProviders'&&!Object.keys(data).length)return decode(await ref.get());
  if(!uid||action!=='setBookProviders'||Object.keys(data).length!==2||!valid(data.flags)||
     !Number.isSafeInteger(data.revision)||data.revision<0||data.revision>=Number.MAX_SAFE_INTEGER)
@@ -13,8 +22,42 @@ async function providerAdmin({db,fail,timestamp},uid,action,data){
   if(Object.keys(before.flags).every(k=>before.flags[k]===data.flags[k]))return before;
   const next={revision:before.revision+1,flags:data.flags};
   tx.create(db.doc(path+'/history/'+next.revision),{before:before.flags,...next,actor:uid,at:timestamp()});
-  tx.set(ref,next);
+  tx.set(ref,{...next,reviewVersion:1});
   return next;
  });
 }
 module.exports={providerAdmin};
+// Owner-initiated, bounded projections only. Never send book data or account IDs.
+async function preview(db){
+ const [catalog,library]=await Promise.all([
+  db.collection('ttcCatalogEditionsV1').select('sources','record.cover').limit(201).get(),
+  db.collectionGroup('books').select('cover','referenceSource','matchingLinks').limit(201).get()
+ ]);
+ const accounts=new Set();
+ function tally(rows,personal){
+  const counts={google:0,open:0,publisher:0,unknown:0,checked:0,partial:rows.docs.length>200};
+  for(const doc of rows.docs.slice(0,200)){
+   const path=doc.ref.path.split('/');
+   if(personal&&(path.length!==4||path[0]!=='users'||path[2]!=='books'))continue;
+   const d=doc.data(),hits=new Set();
+   counts.checked++;
+   const sources=personal?[d.referenceSource,...(Array.isArray(d.matchingLinks)?d.matchingLinks.map(x=>x?.source):[])]:Object.values(d.sources||{});
+   for(const source of sources){
+    if(/^google( books)?$/i.test(source))hits.add('google');
+    if(/^open ?library$/i.test(source))hits.add('open');
+   }
+   const cover=personal?d.cover:d.record?.cover;
+   if(typeof cover==='string'&&/^https?:/i.test(cover))try{
+    const host=new URL(cover).hostname.replace(/\.$/,'');
+    if(/^books\.google(?:usercontent\.com|\.(?:com|[a-z]{2}|(?:com|co)\.[a-z]{2}))$/.test(host))hits.add('google');
+    if(host==='covers.openlibrary.org')hits.add('open');
+    if(host==='images.penguinrandomhouse.com')hits.add('publisher');
+   }catch{}
+   if(!hits.size)counts.unknown++;
+   else if(personal)accounts.add(path[1]);
+   for(const hit of hits)counts[hit]++;
+  }
+  return counts;
+ }
+ return {catalog:tally(catalog,false),library:tally(library,true),users:accounts.size};
+}

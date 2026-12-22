@@ -1,7 +1,7 @@
 name: TTC membership fixtures and Firestore emulator
 on:
   push:
-    branches: ['review/ad-free-memberships-backend']
+    branches: ['review/ad-free-memberships-backend','review/book-providers-backend']
 permissions:
   contents: read
 jobs:
@@ -33,3 +33,4 @@ jobs:
           NODE_PATH: ${{ github.workspace }}/functions-billing/node_modules:${{ github.workspace }}/functions-push/node_modules
         run: |
           functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node scripts/test-admin-plans.cjs && node scripts/test-subscription-firestore-rules.cjs"
+

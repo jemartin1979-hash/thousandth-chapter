@@ -64,8 +64,10 @@ function readerEdition(doc,flags){
  for(const field of Object.keys(book)){
   if(field==='isbn'||field==='catalogCoverApproved')continue;
   if(field==='cover'){
-   if(!book.catalogCoverApproved&&doc.sources?.cover==='google'&&!flags.googleArt)delete book.cover;
-  }else if(doc.sources?.[field]==='google'&&!flags.google)delete book[field];
+   if(!book.catalogCoverApproved&&((doc.sources?.cover==='google'&&!flags.googleArt)||
+      (doc.sources?.cover==='openlibrary'&&!flags.openArt)))delete book.cover;
+  }else if((doc.sources?.[field]==='google'&&!flags.google)||
+    (doc.sources?.[field]==='openlibrary'&&!flags.open))delete book[field];
  }
  return book.title&&book.author?book:null;
 }

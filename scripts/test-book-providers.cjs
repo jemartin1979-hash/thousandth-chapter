@@ -15,10 +15,13 @@ assert(files('functions/index.js').includes("providerPolicy:require('./provider-
  const db={doc:k=>({k,get:async()=>{reads++;return {exists:data.has(k),data:()=>data.get(k)}}}),
  runTransaction:fn=>fn({get:r=>r.get(),create:(r,v)=>{assert(!data.has(r.k));data.set(r.k,v)},set:(r,v)=>data.set(r.k,v)})};
  const call=(action,v={})=>providerAdmin({db,fail,timestamp:()=>123},'owner',action,v);
- for(const action of ['getBookProviders','setBookProviders']){
+ for(const action of ['getBookProviders','setBookProviders','providerImpact','providerHistory']){
   assert.throws(()=>adminGateway({data:{action}},'betaAdministration',fail,{publicFeature:true}),/permission-denied/);
   await assert.rejects(requireOwner({auth:{uid:'reader'},data:{action}},{db,fail}),/permission-denied/);
  }
+ const fixture={select(){return this},limit(n){assert.equal(n,201);return this},get:async()=>({docs:[{ref:{path:"users/private/books/1"},data:()=>({cover:"https://covers.openlibrary.org/b/id/123.jpg",referenceSource:"Google Books"})}]})};
+ db.collection=db.collectionGroup=()=>fixture;
+ const report=await call("providerImpact");assert.equal(report.users,1);assert.equal(report.library.google,1);assert.equal(report.library.open,1);assert(!JSON.stringify(report).includes("private"));
  const read=p.reader(db,()=>now);
  await Promise.all(Array.from({length:100},()=>read()));assert.equal(reads,1);
  const original=await call('getBookProviders');
@@ -35,7 +38,12 @@ assert(files('functions/index.js').includes("providerPolicy:require('./provider-
  now=10000;const off=await read();
  assert.deepEqual(Object.keys(off).sort(),['flags','revision']);
  for(const [k,v] of Object.entries(off.flags))assert.equal(v,k==='catalog');
- const only=flag=>p.effective({...original,flags:{...original.flags,[flag]:false}}).flags;
+ for(const key of ['open','openArt','publisherArt'])assert.equal(original.flags[key],false);
+ const restored={...original.flags,open:true,openArt:true,publisherArt:true};
+ const enabled=await call('setBookProviders',{revision:1,flags:restored});
+ assert.deepEqual((await call('getBookProviders')).flags,enabled.flags);
+ assert.equal(p.decode({exists:true,data:()=>({revision:1,flags:restored})}).flags.open,false);
+ const only=flag=>p.effective({...original,flags:{...restored,[flag]:false}}).flags;
  assert(only('google').open&&!only('google').google&&!only('google').googleArt);
  assert(!only('covers').openArt&&only('covers').open&&!only('covers').otherArt);
  assert(!only('imports').google&&!only('imports').open&&!only('imports').crossref);

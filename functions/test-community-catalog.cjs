@@ -255,6 +255,7 @@ test('only exact owner-reviewed public cover becomes searchable; details-only ne
  data.set(key,{status:'verified',record:{...rec,cover:'https://covers.openlibrary.org/b/id/456-L.jpg'},sources:{cover:'openlibrary'}});
  await assert.rejects(verify(approved),{code:'failed-precondition'});
  assert.equal((await lookup()).cover,'https://covers.openlibrary.org/b/id/456-L.jpg');
+ policy={...initial,flags:{...initial.flags,open:false,openArt:false}};assert.equal((await lookup()).cover,undefined);policy=initial;
  await verify({coverApproval:'omit'});assert.equal((await lookup()).cover,'https://covers.openlibrary.org/b/id/456-L.jpg');
 });
 

@@ -1,0 +1,42 @@
+name: TTC Build 113 — iOS native-generation fallback (NO DEPLOY)
+on:
+  push:
+    branches: ['review/113-ios-avrea-fallback']
+    paths: ['.github/workflows/review-113-ios-avrea-fallback.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ttc-113-ios-avrea-fallback
+  cancel-in-progress: false
+defaults:
+  run:
+    working-directory: react-release
+env:
+  CI: '1'
+  NODE_ENV: test
+  EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+  TTC_RELEASE_PLATFORM: ios
+jobs:
+  ios-native-generation:
+    runs-on: avrea-macos-27-8-vcpu
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cbe113bba774f7c50506b523a502785dfc2b9be3
+          persist-credentials: false
+      - name: Verify exact combined candidate
+        run: test "$(git rev-parse HEAD)" = 'cbe113bba774f7c50506b523a502785dfc2b9be3'
+      - name: Record actual Xcode version
+        run: xcodebuild -version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Clean exact-lockfile dependency installation
+        run: npm ci --legacy-peer-deps --include=dev
+      - name: Generate real native project without release credentials
+        run: npx expo prebuild --no-install --platform ios
+      - name: Assert generated platform build files
+        run: |
+          test -s ios/Podfile
+          test -n "$(find ios -name project.pbxproj -print -quit)"

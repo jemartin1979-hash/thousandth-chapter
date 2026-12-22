@@ -1,8 +1,8 @@
 'use strict';
 
 const freeLimits = Object.freeze({
-  books: 20,
-  savedIsbnScans: 5,
+  books: 25,
+  savedIsbnScans: 10,
   customCollections: 1,
   virtualBookshelves: 1,
   activeAnnualGoals: 1,

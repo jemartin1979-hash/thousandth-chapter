@@ -1,6 +1,6 @@
 'use strict';
 
-// The Free library lives on the phone. The server only needs up to five
+// The Free library lives on the phone. The server only needs up to ten
 // random save receipts per account. Never send it the book or its barcode.
 const receiptPattern = /^[a-f0-9]{32}$/;
 function freeScanUsage({ db, readAccess, reject }) {
@@ -38,14 +38,17 @@ function freeScanUsage({ db, readAccess, reject }) {
     if (plan.mobileLibrary !== 'free') return plan;
     const ids = receipts(await db.doc('freeScanUsage/' + uid).get());
     const pending = request.data?.pendingScan;
-    return { ...plan, savedIsbnScans: ids.length, pendingScanClaimed: ids.includes(pending) };
+    // Older apps require the exact 20/5 contract. Never truncate the stored receipts.
+    const limits = request.data?.freeVersion === 2 ? plan.limits : {...plan.limits,books:20,savedIsbnScans:5};
+    return { ...plan, limits, savedIsbnScans: Math.min(ids.length,limits.savedIsbnScans), pendingScanClaimed: ids.includes(pending) };
   }
 
   async function claim(request) {
     const uid = request.auth?.uid;
     if (!uid) reject('unauthenticated', 'Sign in to save a scan.');
     const id = request.data?.receipt;
-    if (typeof id !== 'string' || !receiptPattern.test(id) || Object.keys(request.data).length !== 1)
+    if (typeof id !== 'string' || !receiptPattern.test(id) || Object.keys(request.data).some(k=>!['receipt','freeVersion'].includes(k)) ||
+        ('freeVersion' in request.data && request.data.freeVersion!==2))
       reject('invalid-argument', 'Invalid scan receipt.');
     const usage = db.doc('freeScanUsage/' + uid);
     return db.runTransaction(async tx => {
@@ -56,14 +59,15 @@ function freeScanUsage({ db, readAccess, reject }) {
       if (plan.mobileLibrary !== 'free' || !plan.canChangeBooks)
         reject('failed-precondition', 'Your plan changed. Reopen your library.');
       const ids = receipts(snapshot);
-      // A lost response or a restarted app can retry the fifth save safely.
+      // A lost response or a restarted app can retry the final save safely.
       if (!ids.includes(id)) {
-        if (ids.length >= plan.limits.savedIsbnScans)
-          reject('resource-exhausted', 'All five Free ISBN scans have been saved.', {reason:'free-scan-limit'});
+        const limit=request.data.freeVersion===2 ? plan.limits.savedIsbnScans : 5;
+        if (ids.length >= limit)
+          reject('resource-exhausted', `All ${limit} Free ISBN scans have been saved.`, {reason:'free-scan-limit'});
         ids.push(id);
         tx.set(usage, { receipts: ids });
       }
-      return { savedIsbnScans: ids.length };
+      return { savedIsbnScans: request.data.freeVersion===2 ? ids.length : Math.min(5,ids.length) };
     });
   }
   return { access, claim };

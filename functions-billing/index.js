@@ -52,8 +52,16 @@ exports.getBillingOptions = onCall(options,async req => {
   const enabled = billingEnabled(environment.value(),uid,sandboxAccounts.value());
   const privacyUrl = publicPage(privacy), termsUrl = publicPage(terms);
   const checkout = enabled && (environment.value() === 'sandbox' || !!(privacyUrl && termsUrl));
+  let products={};
+  if(checkout&&!entitled){
+    products={...catalog};
+    const snapshot=environment.value()==='production'?await db.doc('billingStats/foundingLifetime').get():null;
+    const sold=snapshot?.exists?snapshot.data().sold:0;
+    if(Number.isSafeInteger(sold)&&sold>=0&&sold<500)delete products['ttc.premium.lifetime'];
+    else delete products['ttc.premium.founding'];
+  }
   return { enabled, privacyUrl, termsUrl, sandbox:environment.value() === 'sandbox', accountToken:accountToken(uid),
-    products:checkout && !entitled ? catalog : {}, plan:entitled ? current.plan : null,
+    products, plan:entitled ? current.plan : null,
     graceUntilMs:grace ? current.paidThroughMs : null,
     store:entitled ? current.store : null, recurringStore:entitled ?
       current.recurringStore || (current.plan !== 'lifetime' && current.store !== 'ttc-beta' ? current.store : null) : null };

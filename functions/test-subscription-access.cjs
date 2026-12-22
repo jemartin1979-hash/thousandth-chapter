@@ -12,7 +12,7 @@ const access = (plan, paidThroughMs, fields = {}) =>
 test('Free starts locally with the published limits and no paid features', () => {
   const free = resolveSubscriptionAccess(undefined, now);
   assert.deepEqual(free.limits, {
-    books: 20, savedIsbnScans: 5, customCollections: 1, virtualBookshelves: 1,
+    books: 25, savedIsbnScans: 10, customCollections: 1, virtualBookshelves: 1,
     activeAnnualGoals: 1, suggestedHealthFixes: 1,
   });
   assert.equal(free.mobileLibrary, 'free');
@@ -53,7 +53,7 @@ test('Monthly returns to Free and Annual retains a read-only archive at expirati
   const monthly = access('monthly', now);
   const annual = access('annual', now);
   assert.equal(monthly.mobileLibrary, 'free');
-  assert.equal(monthly.limits.books, 20);
+  assert.equal(monthly.limits.books, 25);
   assert.equal(monthly.canChangeBooks, true);
   assert.equal(annual.mobileLibrary, 'annual-read-only');
   assert.equal(annual.canChangeBooks, false);

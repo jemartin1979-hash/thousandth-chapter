@@ -32,6 +32,10 @@ function betaService({auth, db, fail, timestamp, documentId}) {
     if(action==='getMaintenance'){if(Object.keys(data).length)fail('invalid-argument','No parameters accepted.');return readMaintenance(db);}
     if(action==='setMaintenance')return writeMaintenance(db,data,fail,timestamp);
     if (action === 'removeRevoked') return removeRevoked({auth,db,fail},request,validatedEmail(data.email,fail));
+    if(action==='membershipReport'){
+      if(Object.keys(data).length)fail('invalid-argument','Membership report accepts no parameters.');
+      return countPlans({db,documentId},true);
+    }
     if (action === 'planCounts') return countPlans({db, documentId});
     if (action === 'setMemberPlan') return setMemberPlan({db, auth, fail, timestamp}, data);
     if (action === 'setFeatureAvailability') return featureAvailabilityService({auth, db, fail, timestamp}).save(data);

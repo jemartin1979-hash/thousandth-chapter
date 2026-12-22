@@ -56,11 +56,11 @@ async function main(){
     const readBook=()=>getDocFromServer(doc(reader,book));
     await assertSucceeds(readBook());
     assert.equal((await members()).length,50);
-    assert.deepEqual(await counts(),{lifetime:2,monthly:1,annual:0,free:210});
+    assert.deepEqual(await counts(),{betaTester:0,lifetime:2,monthly:1,annual:0,free:210});
     assert.deepEqual((await members()).find(m=>m.uid===uid).profile,prefs.userProfile);
     assert.equal((await details('expired')).archive,'annual');
     const update=await request(uid,'monthly');
-    for(const action of [update,{action:'planCounts'},{action:'members'}]){
+    for(const action of [update,{action:'membershipReport'},{action:'planCounts'},{action:'members'}]){
       await assert.rejects(call(action,{...session,uid}),{code:'permission-denied'});
       await assert.rejects(call(action,{...session,token:{...session.token,auth_time:1}}),{code:'permission-denied'});
     }
@@ -104,9 +104,9 @@ async function main(){
     assert.equal(resolveSubscriptionAccess({...free,ownerAssigned:false}).archive,null);
     const read=expiredLibrary({db,FieldPath,readAccess:subscriptionAccessReader(db),
       reject:(code,msg)=>{throw Object.assign(Error(msg),{code})}});
-    const page=(purpose,cursor)=>read({auth:{uid,token:{email_verified:true}},data:{...view.archive,purpose,cursor}});
+    const page=(purpose,cursor)=>read({auth:{uid,token:{email_verified:true}},data:{...view.archive,purpose,cursor,freeVersion:2}});
     const limited=await page('view');
-    assert.equal(limited.books.length,20);
+    assert.equal(limited.books.length,25);
     assert.equal(limited.books[0].title,prior.title);
     assert.equal(limited.books[19].title,'Saved 19');
     const csv=await page('csv'), csv2=await page('csv',csv.next);
@@ -119,10 +119,10 @@ async function main(){
     assert.deepEqual((await assertSucceeds(readBook())).data(),prior);
     await assert.rejects(page('csv'),{code:'permission-denied'});
     assert.equal((await db.collection('users/active/books').get()).size,73);
-    console.log('PASS owner Free downgrade shows first 20 books, exports 73 CSV records, restores 73 cloud books and blocks stale archive requests');
+    console.log('PASS owner Free downgrade shows first 25 books, exports 73 CSV records, restores 73 cloud books and blocks stale archive requests');
     assert.deepEqual(await data(profile),prefs);
     await call(await request('newuser','annual'));
-    assert.deepEqual(await counts(),{lifetime:2,monthly:1,annual:1,free:209});
+    assert.deepEqual(await counts(),{betaTester:0,lifetime:2,monthly:1,annual:1,free:209});
     assert.equal((await db.collection('ownerPlanHistory').get()).size,5);
     assert.deepEqual(await data('subscriptionEntitlements/store'),paid);
     assert.equal((await details(OWNER_UID)).revision,null);

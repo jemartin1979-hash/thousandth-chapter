@@ -1,3 +1,4 @@
+import {policy} from "./providerPolicy";
 import {approvedCoverData} from "./catalogCoverWire";
 import {firebaseFetch} from "../port/firebaseTransport";
 import {pageReads} from "../port/readCache";
@@ -74,6 +75,7 @@ export async function bounded(task, parent, ms) {
 }
 
 async function catalogRead(account,data,signal,fresh=false){
+  if(!(await policy()).catalog)return [];
   return pageReads.read(account,"catalog",[data.isbn,data.title,data.author],async child=>{
     const token=await account.getIdToken();
     if(child.aborted)throw Error("Cancelled");
@@ -117,8 +119,12 @@ export async function lookupPage(
     const data={isbn,title:isbn?"":parts.title||(!parts.author?q:""),author:isbn?"":parts.author||""};
     return (await catalogRead(account,data,signal,retry)).filter(b=>b?.title).map(b=>bookSeed(b,true));
   }
+  const flags=await policy();
+  if(signal?.aborted)throw Error("Search cancelled.");
+  const catalogOnly=flags.catalog&&!flags.open&&!flags.google;
+  const enabled=name=>!!flags[({catalog:"catalog",editions:"open",open:"open",openAlt:"open",google:"google",googleAlt:"google",feed:"google",crossref:"crossref"})[name]];
   let catalogUnavailable=false;
-  if (review && !key && account?.getIdToken) {
+  if (review && flags.catalog && !key && account?.getIdToken) {
     if(signal?.aborted)throw Error("Search cancelled.");
     const startUID=account.uid;
     const cached=verifiedEditions.get(account,isbn);
@@ -178,7 +184,7 @@ export async function lookupPage(
   }
   const providers = key ? {
     editions: (child, start) => fetchIdentifierEditions(key, start, url => fetchJSON(url, child))
-  } : { ...(account?.getIdToken && !offset && !expand && !review ? {catalog} : {}), open, google };
+  } : { ...(account?.getIdToken && !offset && (!expand||catalogOnly) && !review ? {catalog} : {}), open, google };
   const cursors = {...(previous?.cursors || Object.fromEntries(
     Object.keys(providers).map(name => [name, offset])
   ))};
@@ -195,6 +201,8 @@ export async function lookupPage(
     return copy;
   });
   async function batch(names) {
+    for(const name of names)if(!enabled(name))delete cursors[name];
+    names=names.filter(enabled);
     const responses = await Promise.allSettled(names.map(name =>
       bounded(child => providers[name](child, cursors[name]), signal, timeout)
     ));
@@ -244,7 +252,7 @@ export async function lookupPage(
   }
   // v1.24.3 alternate-title exception, original/app.js lines 2774–2786.
   const paperback = "9798329347371";
-  if (expand && !previous && !key && !offset &&
+  if ((flags.open||flags.google) && expand && !previous && !key && !offset &&
       (isbn === paperback || (!isbn && mode !== "author" && mode !== "asin" &&
         /^dead med(?: freida mcfadden)?$/.test(cleanSearchText(q)))) &&
       !rows.some(b => cleanSearchText(b.title) === "dead med")) {
@@ -257,7 +265,8 @@ export async function lookupPage(
     rows.splice(0,rows.length,...matches);
   }
   if(catalogUnavailable&&!expand)failed.push("catalog");
-  return {rows, cursors, failed,
+  const paused=!flags.catalog&&!flags.open&&!flags.google&&!flags.crossref;
+  return {rows, cursors, failed, ...(paused?{paused:true}:{}),
     more:Object.keys(cursors).some(name => !failed.includes(name))};
 }
 
@@ -285,6 +294,7 @@ export async function completeEdition(seed, signal) {
   const isbn = cleanISBN(seed.isbn || "");
   if (!validISBN(isbn) || seed.matchingLinks?.some(link => link.source === "catalog") ||
       ttcCatalogFields.every(k => catalogFieldPresent(seed[k]))) return seed;
+  if(!(await policy()).enrich)return seed;
   const result = {...seed};
   try {
     const page = await lookupPage(null, normISBN(isbn), "isbn", "", {
@@ -308,6 +318,6 @@ export async function completeEdition(seed, signal) {
 export async function shoppingEdition(account,code,signal) {
   const page=await lookupPage(account,code,"isbn","",{signal,review:true});
   const hit=(page.candidates||page.rows).find(b=>normISBN(b.isbn||"")===normISBN(code)&&typeof b.title==="string"&&b.title.trim());
-  if(!hit&&page.failed?.length)throw Error("Edition lookup unavailable.");
+  if(!hit&&(page.paused||page.failed?.length))throw Error("Edition lookup unavailable.");
   return hit||null;
 }

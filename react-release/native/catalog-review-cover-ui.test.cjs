@@ -10,7 +10,7 @@ function load(file,mocks){
  return mod.exports;
 }
 const real=load("catalogReviewCovers.js",{});
-const {CatalogReviewCover,useReviewCovers}=load("CatalogReviewCover.jsx",{"react":React,"react-native":{View:"View",Image:"Image",Pressable:"Pressable",useWindowDimensions:()=>({width:360,height:740})},"./ui":{Label:"Label",Button:"Button",useApp:()=>({t:{line:"#777",paper:"#fff"}})},"./Popup":{Popup:"Popup"},"./catalogReviewCovers":real});
+const {CatalogReviewCover,useReviewCovers}=load("CatalogReviewCover.jsx",{"./providerPolicy":{visibleCover:()=>true},"react":React,"react-native":{View:"View",Image:"Image",Pressable:"Pressable",useWindowDimensions:()=>({width:360,height:740})},"./ui":{Label:"Label",Button:"Button",useApp:()=>({t:{line:"#777",paper:"#fff"}})},"./Popup":{Popup:"Popup"},"./catalogReviewCovers":real});
 (async()=>{
  let tree;
  function InitiallyLoading(){return React.createElement("Label",null,useReviewCovers(undefined,true)===null?"Waiting for catalog":"Unexpected result")}

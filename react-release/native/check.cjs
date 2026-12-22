@@ -82,6 +82,7 @@ const mocks = {
 function load(file) {
   const js = require("esbuild").buildSync({
     entryPoints: ["native/" + file],
+    inject: [require("path").resolve("native/providerFixture.js")],
     bundle: true,
     platform: "node",
     packages: "external",

@@ -1,0 +1,61 @@
+// Public, read-only service availability. Never send account tokens or book data.
+const keys=["catalog","google","open","crossref","googleArt","openArt","publisherArt","otherArt","enrich"];
+const closed=Object.freeze(Object.fromEntries(keys.map(k=>[k,false])));
+export function policyCache(request,clock=Date.now){
+ let value,expires=0,pending;
+ function current(){
+  const now=clock();
+  return now>=expires-20000&&now<expires?value:null;
+ }
+ async function read(){
+  if(current())return value;
+  if(!pending){
+   const start=clock();
+   pending=Promise.resolve().then(request).then(body=>{
+    if(!Number.isSafeInteger(body?.revision)||body.revision<0||
+       keys.some(k=>typeof body.flags?.[k]!=="boolean"))throw Error("Invalid policy");
+    value=Object.freeze(Object.fromEntries(keys.map(k=>[k,body.flags[k]])));
+    expires=start+20000;
+    return current()||closed;
+   }).catch(()=>{value=closed;expires=clock()+5000;return closed}).finally(()=>{pending=null});
+  }
+  return pending;
+ }
+ return {read,current};
+}
+const service=policyCache(async()=>{
+ const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),4000);
+ try{
+  const r=await fetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcBookProviders",{credentials:"omit",cache:"no-store",signal:ctl.signal});
+  if(!r.ok)throw Error("Provider settings unavailable");
+  return await r.json();
+ }finally{clearTimeout(timer)}
+});
+export const policy=service.read;
+export function coverKey(url){
+ if(!url||/^(data:image\/|file:|blob:|content:)/i.test(url))return null;
+ try{
+  const u=new URL(url);
+  if(u.protocol!=="https:"||u.username||u.password||u.port)return "blocked";
+  switch(u.hostname){
+   case "covers.openlibrary.org":return "openArt";
+   case "books.google.com":case "books.googleusercontent.com":return "googleArt";
+   case "images.penguinrandomhouse.com":return "publisherArt";
+   default:return "otherArt";
+  }
+ }catch{return "blocked"}
+}
+export async function allowedCover(url){
+ const key=coverKey(url);
+ return !key||!!(await policy())[key];
+}
+export function visibleCover(url){
+ const key=coverKey(url);
+ return !key||!!service.current()?.[key];
+}
+export async function allowMetadata(url,signal){
+ const u=new URL(url),flags=await policy();
+ const key=({"www.googleapis.com":"google","books.google.com":"google","openlibrary.org":"open","api.crossref.org":"crossref"})[u.hostname];
+ if(signal?.aborted)throw Error("Search cancelled.");
+ if(u.protocol!=="https:"||u.port||u.username||u.password||flags[key]!==true)throw Error("Book source paused.");
+}

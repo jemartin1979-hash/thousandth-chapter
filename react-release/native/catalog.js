@@ -282,5 +282,5 @@ function searchTerms(query,mode,authorInput){
  return {title,author};
 }
 function nextStarRating(rating,index){const fill=Math.max(0,Math.min(1,quarterRating(rating)-(index-1)));return index-1+(fill===0?1:Math.max(0,fill-.25))}
-async function fetchJSON(url,signal){const r=await fetch(url,{signal});if(!r.ok)throw Error("Lookup failed");return r.json()}
+async function fetchJSON(url,signal){await require("./providerPolicy").allowMetadata(url,signal);const r=await fetch(url,{signal,redirect:"error"});if(!r.ok)throw Error("Lookup failed");return r.json()}
 export {googleBook,openLibraryBook,searchTerms,searchIdentifier,fetchIdentifierEditions,fetchJSON,nextStarRating}

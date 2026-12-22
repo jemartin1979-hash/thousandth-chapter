@@ -1,5 +1,6 @@
 import {CatalogSubmittedCovers} from "./CatalogSubmittedCovers";
 import {adminRequest} from "../admin/transport";
+import {ProviderControl} from "../admin/ProviderControl";
 import {MaintenanceControl} from "../admin/MaintenanceControl";
 import {betaCandidate} from "./releaseChannel";
 import {pageReads} from "../port/readCache";
@@ -23,7 +24,7 @@ const sections = {
   "Feature Availability": "getFeatureAvailability",
   "TTC Catalog": "catalog",
 };
-export const adminSections=[...Object.keys(sections),...(betaCandidate?["Database Maintenance"]:[])];
+export const adminSections=[...Object.keys(sections),...(betaCandidate?["Database Maintenance","Book Data & Providers"]:[])];
 export async function readAdmin(account, section, after = "", fresh=false) {
   if (!isBetaOwner(account) || !Object.hasOwn(sections, section))
     throw Error("Owner access required.");
@@ -99,7 +100,7 @@ function DraftMark({value}){
 }
 const flagNames={emailPassword:"Email / Password",google:"Google",apple:"Apple",pushNotifications:"Push Notifications"};
 export function Admin({section="App Access"}) {
- return section==="Database Maintenance"?<MaintenanceControl/>:betaCandidate?<LiveAdminSection section={section}/>:<AdminSection section={section}/>;
+ return section==="Book Data & Providers"?<ProviderControl/>:section==="Database Maintenance"?<MaintenanceControl/>:betaCandidate?<LiveAdminSection section={section}/>:<AdminSection section={section}/>;
 }
 export function AdminSection({section}) {
   const { account, data, save, t, busy, route, remember, scrollPositions } = useApp();

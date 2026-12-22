@@ -41,7 +41,9 @@ export function matchingReviewCover(record,references){
 async function requestPublic(url){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
  try{
-  const r=await fetch(url,{signal:controller.signal,credentials:"omit",headers:{Accept:"application/json"}});
+  const flags=await require("./providerPolicy").policy();
+  if(!flags.open||!flags.openArt)throw Error("Cover previews paused");
+  const r=await fetch(url,{redirect:"error",signal:controller.signal,credentials:"omit",headers:{Accept:"application/json"}});
   if(!r.ok)throw Error("Public cover lookup unavailable");
   return await r.json();
  }finally{clearTimeout(timer)}

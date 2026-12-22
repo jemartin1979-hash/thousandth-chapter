@@ -412,7 +412,7 @@ function AddPanel({shopping}) {
         </Card>
       )}
       {!busy && page && !rows.length && !page.failed.length && !page.more &&
-        <Label>No matching books found.</Label>}
+        <Label>{page.paused?"Online lookups are paused. Use Manual Entry to add this book.":"No matching books found."}</Label>}
       {(!!rows.length || page?.more) && (
         <View style={wrap}>
           <Button disabled={busy || !index} onPress={() => move(index-1)}>Previous</Button>

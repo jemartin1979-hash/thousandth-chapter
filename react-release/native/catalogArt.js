@@ -54,7 +54,8 @@ export async function straighten(hit,sample,source,signal) {
 }
 
 async function inspect(url,signal) {
-  const response=await fetch(url,{signal,credentials:"omit"});
+  if(!await require("./providerPolicy").allowedCover(url)||signal.aborted)return null;
+  const response=await fetch(url,{signal,credentials:"omit",redirect:"error"});
   const limit=8*1024*1024;
   if(!response.ok || Number(response.headers.get("content-length"))>limit) return null;
   const bytes=new Uint8Array(await response.arrayBuffer());

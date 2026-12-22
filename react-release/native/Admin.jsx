@@ -34,10 +34,12 @@ export async function readAdmin(account, section, after = "", fresh=false) {
   return adminRequest(account,url,{action,...(after&&!catalog?{after}:{})},signal);
   },{ttl:90000,fresh});
 }
-const planOptions=["Free","Monthly","Annual","Lifetime"];
+const planOptions=["Free","Monthly","Annual","Beta Tester","Lifetime"];
 const registrationOptions=[["open","Open"],["invite","Invite"],["approval","Approval"],["closed","Closed"]];
 const labelize=value=>String(value??"").replace(/([a-z0-9])([A-Z])/g,"$1 $2").replace(/[_-]+/g," ").replace(/\b\w/g,c=>c.toUpperCase());
-const planLabel=value=>planOptions.find(x=>x.toLowerCase()===String(value??"").toLowerCase())||"";
+const planKey=label=>label==="Beta Tester"?"betaTester":label.toLowerCase();
+const planLabel=value=>planOptions.find(x=>planKey(x).toLowerCase()===String(value??"").toLowerCase())||"";
+const badgeTier=label=>label==="Beta Tester"?"lifetime":label.toLowerCase()||"unknown";
 const getDraft=(draft,key)=>key!=null&&Object.hasOwn(draft,key)?draft[key]:undefined;
 const memberStatus=x=>x.owner?"Owner":typeof x.enabled==="boolean"?(x.enabled?"Approved":"Access Disabled"):labelize(x.status);
 function CompactGroup({title, count, children}){
@@ -53,12 +55,12 @@ function CompactRow({first=false,children}){
 }
 function Segments({options,value,set,subject,disabled}){
   const {t}=useApp();
-  return <View testID="admin-segments" style={{flexDirection:"row",alignItems:"stretch",gap:2,borderWidth:1,borderColor:t.line,backgroundColor:t.line,borderRadius:15,padding:2}}>
+  return <View testID="admin-segments" style={{flexDirection:"row",flexWrap:"wrap",alignItems:"stretch",gap:2,borderWidth:1,borderColor:t.line,backgroundColor:t.line,borderRadius:15,padding:2}}>
     {options.map(option=>{
       const [id,label]=Array.isArray(option)?option:[option,option],selected=value===id;
       return <Pressable key={id} testID="admin-segment" accessibilityRole="button" accessibilityLabel={label+" · "+subject}
         accessibilityState={{selected,disabled:!!disabled}} disabled={!!disabled} onPress={()=>set(id)}
-        style={{flex:1,minWidth:0,minHeight:26,paddingHorizontal:2,paddingVertical:2,alignItems:"center",justifyContent:"center",borderRadius:13,
+        style={{flex:1,minWidth:options===planOptions?76:0,minHeight:26,paddingHorizontal:2,paddingVertical:2,alignItems:"center",justifyContent:"center",borderRadius:13,
           backgroundColor:selected?t.card:"transparent",borderWidth:1,borderColor:selected?t.green:"transparent",opacity:disabled?.45:1}}>
         <Label bold={selected} style={{fontSize:12,textAlign:"center"}}>{label}</Label>
       </Pressable>;
@@ -135,7 +137,7 @@ export function AdminSection({section}) {
                     </View>
                     {isMembers&&<Pressable accessibilityRole="button" accessibilityLabel={"Membership for "+identity} disabled={busy||!key}
                       onPress={()=>chooseMembership({key,identity,savedPlan})} style={{...row,gap:1}}>
-                      <MembershipBadge tier={savedPlan.toLowerCase()||"unknown"} name={savedPlan||"Membership unavailable"}/>
+                      <MembershipBadge tier={badgeTier(savedPlan)} name={savedPlan||"Membership unavailable"}/>
                       <Label bold style={{fontSize:12}}>⌄</Label>
                     </Pressable>}
                   </View>
@@ -179,7 +181,7 @@ export function AdminSection({section}) {
     {membership&&<Popup title="Membership" close={()=>chooseMembership(null)}>
       <Label bold>{membership.identity}</Label>
       <View style={{...row,justifyContent:"space-between"}}>
-        <Label>Current Membership</Label><MembershipBadge tier={membership.savedPlan.toLowerCase()||"unknown"} name={membership.savedPlan||"Membership unavailable"}/>
+        <Label>Current Membership</Label><MembershipBadge tier={badgeTier(membership.savedPlan)} name={membership.savedPlan||"Membership unavailable"}/>
       </View>
       <Segments options={planOptions} subject={membership.identity} value={getDraft(draft,membership.key)??membership.savedPlan} disabled={busy} set={v=>{stage(membership.key,v);chooseMembership(null)}}/>
       <Button small tone="soft" onPress={()=>chooseMembership(null)}>Cancel</Button>
@@ -309,7 +311,7 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
      {items.map((x,i)=>{
       const plan=planLabel(x.subscription?.plan),canEdit=!!x.subscription?.revision&&x.enabled&&!x.owner&&!x.subscription?.storeManaged&&!x.deleting;
       return <CompactRow key={x.uid||i} first={!i}><AdminMemberDetails member={x}/><View style={row}><View style={fill}><Label>{memberStatus(x)}{Number.isSafeInteger(x.bookCount)?" · "+x.bookCount+" Cloud Books":""}</Label></View>
-       <Pressable accessibilityRole="button" accessibilityLabel={"Membership for "+x.email} disabled={busy||!canEdit} onPress={()=>chooseMembership(x)}><MembershipBadge tier={plan.toLowerCase()||"unknown"} name={plan||"Membership Unavailable"}/></Pressable>
+       <Pressable accessibilityRole="button" accessibilityLabel={"Membership for "+x.email} disabled={busy||!canEdit} onPress={()=>chooseMembership(x)}><MembershipBadge tier={badgeTier(plan)} name={plan||"Membership Unavailable"}/></Pressable>
       </View>
       <View style={{...row,flexWrap:"wrap",gap:4}}>{canEdit&&<Button small tone="soft" disabled={busy} onPress={()=>chooseMembership(x)}>Edit Membership</Button>}
       {!x.owner&&!x.deleting&&x.enabled&&!!x.uid&&!!x.email&&<Button small tone="soft" disabled={busy} icon="email" onPress={()=>chooseEmailMember(x)}>Send Email</Button>}
@@ -350,7 +352,7 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
   {footer}
   {membership&&!decision&&<Popup title="Membership" close={()=>chooseMembership(null)} actions={<Button onPress={()=>chooseMembership(null)}>Cancel</Button>}>
    <Label bold>{membership.email}</Label><Label>Current: {planLabel(membership.subscription?.plan)}</Label>
-   <Segments options={planOptions} subject={membership.email} value={planLabel(membership.subscription?.plan)} disabled={busy} set={v=>{if(v!==planLabel(membership.subscription?.plan)){chooseMembership(null);propose("setMemberPlan",{uid:membership.uid,email:membership.email,plan:v.toLowerCase(),revision:membership.subscription.revision},"Change Membership?","Assign "+v+" to "+membership.email+". Existing store purchases are protected by the server.");}}}/>
+   <Segments options={planOptions} subject={membership.email} value={planLabel(membership.subscription?.plan)} disabled={busy} set={v=>{if(v!==planLabel(membership.subscription?.plan)){chooseMembership(null);propose("setMemberPlan",{uid:membership.uid,email:membership.email,plan:planKey(v),revision:membership.subscription.revision},"Change Membership?","Assign "+v+" to "+membership.email+". Existing store purchases are protected by the server.");}}}/>
   </Popup>}
   {emailMember&&!decision&&<Popup title="Send Preformatted Email" close={()=>{if(!emailPreparing)chooseEmailMember(null)}} actions={<Button tone="soft" disabled={emailPreparing} onPress={()=>chooseEmailMember(null)}>Cancel</Button>}>
    <Label bold>{emailMember.email}</Label>

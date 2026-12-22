@@ -1,0 +1,252 @@
+name: TTC Build 114 — isolated iOS signing recovery (NO PUBLISH)
+on:
+  push:
+    branches: [react-build114-terms-signing-recovery]
+    paths: ['.github/workflows/build114-terms-signing-recovery.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ttc-build114-terms-signing-recovery
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: react-release
+env:
+  CI: '1'
+  NODE_ENV: production
+  EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
+  TTC_ANDROID_APPLICATION_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_ANDROID_VERSION_CODE: '125031'
+  TTC_ANDROID_VERSION_CODE: '125032'
+  TTC_IOS_BUNDLE_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_IOS_BUILD_NUMBER: '113'
+  TTC_IOS_BUILD_NUMBER: '114'
+  TTC_UPDATE_CLASSIFICATION: optional
+  TTC_EXPECTED_RELEASE_VERSION: '1.25.8'
+  EXPO_PUBLIC_TTC_CATALOG_SUBMISSION_ENABLED: 'false'
+jobs:
+  verify-timeouts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    if: github.run_attempt == 1
+    permissions:
+      contents: read
+      actions: write
+      checks: read
+    outputs:
+      eligible: ${{ steps.verify.outputs.eligible }}
+    steps:
+      - uses: actions/github-script@v8
+        id: verify
+        with:
+          script: |
+            const repo={owner:context.repo.owner,repo:context.repo.repo},run_id=51149967206;
+            const sha='6f07bf0075edd8affb995df6e0844e4f63027430',candidate='67bcff3d482a16cb78d8c1f65106f03e8914ab64';
+            const {actions,repos,checks}=github.rest;
+            const job='ios';
+            const current=async()=> (await repos.getBranch({...repo,branch:'react-next-book-providers'})).data.commit.sha===candidate &&
+              (await repos.getBranch({...repo,branch:'react-build114-terms-runner-recovery'})).data.commit.sha===sha &&
+              (await repos.getBranch({...repo,branch:'review/book-providers-backend'})).data.commit.sha==='52604ced13cb9db20857ddb19ccb490099729e8c';
+            const ids=new Set();
+            for(let i=1;i<=3;i++){
+              let r;
+              const until=Date.now()+(i===1?48:19)*60*1000;
+              do{
+                r=(await actions.getWorkflowRun({...repo,run_id})).data;
+                if(r.head_sha!==sha||r.head_branch!=='react-build114-terms-runner-recovery'||r.event!=='push'||r.path!=='.github/workflows/build114-terms-runner-recovery.yml'||r.run_attempt>i)throw Error('Wrong job or concurrent retry');
+                if(r.run_attempt===i&&r.status==='completed')break;
+                if(Date.now()>until)return core.info('Job pending or running. No fallback.');
+                await new Promise(done=>setTimeout(done,20000));
+              }while(true);
+              if(r.conclusion!=='failure'||!await current())return core.info('No active failed candidate');
+              const jobs=(await actions.listJobsForWorkflowRunAttempt({...repo,run_id,attempt_number:i,per_page:100})).data.jobs;
+              if(i===1&&!['verify-timeouts','source-gate','regression','preflight / native-generation (ios, avrea-macos-27-8-vcpu)','preflight / regression-and-web','preflight / native-generation (android, ubuntu-latest)'].every(n=>jobs.some(j=>j.name===n&&j.conclusion==='success')))return core.setFailed('A separate prerequisite failed');
+              if(jobs.some(j=>j.name!==job&&!['success','skipped'].includes(j.conclusion)))return core.setFailed('A separate job failed');
+              const matches=jobs.filter(j=>j.name===job),j=matches[0];
+              if(matches.length!==1||j.head_sha!==sha||j.run_attempt!==i||j.runner_id||j.runner_name||j.steps?.length!==0||j.labels?.join(',')!=='xcode-27'||ids.has(j.id)||!['cancelled','failure','timed_out'].includes(j.conclusion))return core.setFailed('No proven acquisition failure');
+              const seconds=(Date.parse(j.completed_at)-Date.parse(j.created_at))/1000;
+              if(!(seconds>=900&&j.conclusion==='cancelled')){
+                const notes=(await checks.listAnnotations({...repo,check_run_id:j.id})).data;
+                if(!notes.some(n=>/not acquired by a hosted runner|failed to (acquire|provision) (a |the )?(hosted )?runner|no hosted runner.*available/i.test(n.message)))return core.setFailed('Unconfirmed provisioning error');
+              }
+              core.info('Unassigned iOS runner, run '+run_id+' job '+j.id+' attempt '+i+' after '+seconds+'s');
+              ids.add(j.id);
+              if(i<3)await github.request('POST /repos/{owner}/{repo}/actions/jobs/{job_id}/rerun',{...repo,job_id:j.id});
+            }
+            if(ids.size===3&&await current())core.setOutput('eligible','yes');
+  source-gate:
+    needs: verify-timeouts
+    if: needs.verify-timeouts.outputs.eligible == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify exact Build 114 source, backend emulator, and last confirmed store publication
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const owner=context.repo.owner,repo=context.repo.repo;
+            async function gate(run_id,sha,names) {
+              const {data:run}=await github.rest.actions.getWorkflowRun({owner,repo,run_id});
+              if(run.head_sha!==sha||run.conclusion!=='success')throw Error('Missing successful exact source evidence: '+run_id);
+              const {data}=await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id,per_page:100});
+              for(const name of names)if(!data.jobs.some(j=>j.name===name&&j.conclusion==='success'))throw Error('Required job not green: '+name);
+            }
+            const candidate='67bcff3d482a16cb78d8c1f65106f03e8914ab64';
+            await gate(51149256924,'52604ced13cb9db20857ddb19ccb490099729e8c',['memberships']);
+            await gate(51060755922,'4f5eae2d8f92013ad936f2b9547736cf7eef18e8',['play-verify','apple-confirm','web-release']);
+            for(const [branch,sha] of [['react-next-book-providers',candidate],['review/book-providers-backend','52604ced13cb9db20857ddb19ccb490099729e8c'],['backend-release','257ce5f93e840f8662dcc227dbdcf5303efff8e6']]){
+              if((await github.rest.repos.getBranch({owner,repo,branch})).data.commit.sha!==sha)throw Error('Source advanced on '+branch);
+            }
+            const diff=(await github.rest.repos.compareCommits({owner,repo,base:candidate,head:context.sha})).data;
+            if(diff.status!=='ahead'||diff.files.length!==3||diff.files.some(f=>!['.github/workflows/build114-terms-runner-recovery.yml','.github/workflows/build114-terms-signing-recovery.yml','.github/workflows/ttc-release-preflight.yml'].includes(f.filename))||diff.total_commits!==2)throw Error('Unexpected changes in staging');
+            const delta=(await github.rest.repos.compareCommits({owner,repo,base:'6f07bf0075edd8affb995df6e0844e4f63027430',head:context.sha})).data;
+            if(delta.status!=='ahead'||delta.total_commits!==1||delta.files.length!==1||delta.files[0].filename!=='.github/workflows/build114-terms-signing-recovery.yml')throw Error('Unexpected recovery changes');
+            if((await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id:51149967206})).data.artifacts.some(a=>a.name.includes('signed-ios')))throw Error('Existing signed iOS artifact');
+            const source=async ref=>Buffer.from((await github.rest.repos.getContent({owner,repo,ref,path:'.github/workflows/ttc-release-preflight.yml'})).data.content,'base64').toString();
+            if((await source(context.sha))!==(await source(candidate)).replace('os: xcode-27','os: avrea-macos-27-8-vcpu'))throw Error('Unexpected preflight change');
+            core.info('Signed candidates only. Require separate backend, private Admin and store verification before distribution.');
+  preflight:
+    needs: source-gate
+    uses: ./.github/workflows/ttc-release-preflight.yml
+  regression:
+    needs: preflight
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm mandatory reusable preflight passed for this candidate
+        working-directory: .
+        run: echo 'PASS all required reusable source regression, full audit, native generation and web export jobs.'
+  ios:
+    needs: [regression, source-gate]
+    runs-on: avrea-macos-27-8-vcpu
+    timeout-minutes: 60
+    env:
+      TTC_RELEASE_PLATFORM: ios
+      EXPO_PUBLIC_TTC_NATIVE_APP_CHECK_MODE: monitor
+      EXPO_PUBLIC_TTC_APP_CHECK_NATIVE_APP_ID: '1:409262482559:ios:15fd416793d03024594b4a'
+      TTC_XCODE_PATH: /Applications/Xcode_27.1.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify regenerated existing production signing profile before compiling
+        env:
+          PROFILE: ${{ secrets.TTC_IOS_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.TTC_APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tempdir="$(mktemp -d)"
+          trap 'rm -rf "$tempdir"' EXIT
+          printf '%s' "$PROFILE" | base64 -D > "$tempdir/profile"
+          unset PROFILE
+          security cms -D -i "$tempdir/profile" > "$tempdir/decoded.plist"
+          python3 - "$tempdir/decoded.plist" <<'PY'
+          import sys,plistlib,os,datetime
+          p=plistlib.load(open(sys.argv[1],"rb"))
+          assert p["ExpirationDate"]>datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+          e=p["Entitlements"]
+          assert e["application-identifier"]==os.environ["APPLE_TEAM_ID"]+".com.thethousandthchapter.app"
+          assert e["aps-environment"]=="production" and "Default" in e["com.apple.developer.applesignin"]
+          a=e.get("com.apple.developer.devicecheck.appattest-environment")
+          assert a=="production" or isinstance(a,list) and "production" in a, "Signing profile secret does not yet allow production App Attest"
+          print("PASS current signing profile enables production App Attest, push and Apple Sign-In")
+          PY
+      - run: npm ci --legacy-peer-deps --include=dev
+      - name: Select existing Xcode and configure official beta
+        env:
+          FIREBASE_PLIST: ${{ secrets.TTC_IOS_GOOGLE_SERVICE_INFO_PLIST }}
+        run: |
+          set -euo pipefail
+          if [ -d "$TTC_XCODE_PATH" ]; then sudo xcode-select -s "$TTC_XCODE_PATH"; fi
+          xcodebuild -version
+          test -n "$FIREBASE_PLIST"
+          umask 077
+          config="$RUNNER_TEMP/ttc-react-GoogleService-Info.plist"
+          printf '%s' "$FIREBASE_PLIST" > "$config"
+          unset FIREBASE_PLIST
+          python3 ci/verify-registration.py ios "$config"
+          export EXPO_PUBLIC_TTC_GOOGLE_IOS_ID="$(/usr/libexec/PlistBuddy -c 'Print :CLIENT_ID' "$config")"
+          printf 'EXPO_PUBLIC_TTC_GOOGLE_IOS_ID=%s\n' "$EXPO_PUBLIC_TTC_GOOGLE_IOS_ID" >> "$GITHUB_ENV"
+          python3 - "$config" <<'PY'
+          import plistlib,sys,os
+          config=plistlib.load(open(sys.argv[1],"rb"))
+          assert config["GOOGLE_APP_ID"]==os.environ["EXPO_PUBLIC_TTC_APP_CHECK_NATIVE_APP_ID"], "Wrong Firebase App Check iOS registration"
+          PY
+          export TTC_IOS_GOOGLE_CONFIG="$config"
+          printf 'TTC_IOS_GOOGLE_CONFIG=%s\n' "$config" >> "$GITHUB_ENV"
+          npx expo prebuild --no-install --platform ios
+          python3 ci/adopt-ios-scenes.py
+          grep -F '$RNFirebaseDisableSPM = true' ios/Podfile
+          (cd ios && pod install)
+          grep -E '^  - ExpoImagePicker \(' ios/Podfile.lock
+          /usr/libexec/PlistBuddy -c 'Print :NSPhotoLibraryUsageDescription' ios/TheThousandthChapter/Info.plist
+          if /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' ios/TheThousandthChapter/Info.plist 2>/dev/null; then echo 'Unexpected microphone permission'; exit 1; fi
+          ruby - <<'RB'
+          require 'xcodeproj'
+          project=Xcodeproj::Project.open('ios/Pods/Pods.xcodeproj')
+          minimum=Gem::Version.new('15.1')
+          project.targets.each do |target|
+            target.build_configurations.each do |config|
+              previous=config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
+              if !previous || (previous.match?(/^[0-9.]+$/) && Gem::Version.new(previous)<minimum)
+                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']=minimum.to_s
+              end
+            end
+          end
+          project.save
+          puts 'Aligned older pod deployment targets with React Native iOS 15.1 baseline.'
+          RB
+      - name: Launch the actual Release React app in an iOS 27 simulator before signing
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/ttc-sim-devices.json"
+          udid="$(python3 - "$RUNNER_TEMP/ttc-sim-devices.json" <<'PY'
+          import sys,json
+          d=json.load(open(sys.argv[1]))['devices']
+          devices=[x for k,v in d.items() if 'iOS-27' in k for x in v if x.get('isAvailable')]
+          assert devices, 'No iOS 27 simulator; cannot verify the release app startup'
+          devices.sort(key=lambda x:('iPad' not in x['name'],x['state']!='Booted',x['name']))
+          print(devices[0]['udid'])
+          PY
+          )"
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+          simbuild="$RUNNER_TEMP/ttc-ios114-simulator"
+          xcodebuild -workspace ios/TheThousandthChapter.xcworkspace -scheme TheThousandthChapter -configuration Release -sdk iphonesimulator -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$simbuild" CODE_SIGNING_ALLOWED=NO build
+          app="$simbuild/Build/Products/Release-iphonesimulator/TheThousandthChapter.app"
+          test -d "$app"
+          /usr/libexec/PlistBuddy -c 'Print :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName' "$app/Info.plist" | grep -Fx TTCSceneDelegate
+          codesign --force --deep --sign - "$app"
+          xcrun simctl install "$udid" "$app"
+          launch="$(xcrun simctl launch --terminate-running-process "$udid" com.thethousandthchapter.app)"
+          echo "$launch"
+          pid="$(echo "$launch" | sed -n 's/.*: \([0-9][0-9]*\)$/\1/p')"
+          test -n "$pid"
+          for i in {1..5}; do sleep 5; kill -0 "$pid"; done
+          ps -p "$pid" -o comm= | grep -F TheThousandthChapter
+          mkdir -p release-output
+          xcrun simctl io "$udid" screenshot release-output/ios114-launch.png
+          echo "PASS actual React release app remained running 25 seconds on iOS 27 simulator."
+          xcrun simctl terminate "$udid" com.thethousandthchapter.app || true
+      - name: Build and sign archive — only after iOS 27 startup smoke passes
+        env:
+          CERTIFICATE: ${{ secrets.TTC_IOS_DISTRIBUTION_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.TTC_IOS_DISTRIBUTION_P12_PASSWORD }}
+          PROFILE: ${{ secrets.TTC_IOS_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.TTC_APPLE_TEAM_ID }}
+        run: bash ci/sign-ios-candidate.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-react-114-repaired-combined-monitor-signed-ios-candidate
+          path: |
+            react-release/release-output/ios-verification.txt
+            react-release/release-output/ios114-launch.png
+            react-release/release-output/*.ipa
+          retention-days: 30
+      - name: Clean temporary registration
+        if: always()
+        run: rm -f "$RUNNER_TEMP/ttc-react-GoogleService-Info.plist" ios/TheThousandthChapter/GoogleService-Info.plist

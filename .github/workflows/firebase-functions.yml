@@ -54,7 +54,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Deploy Build 111 isolated signed private admin gate' || github.event.head_commit.message == 'Build 111 isolated private gateway metadata audit' || github.event.head_commit.message == 'Retry isolated account-email hotfix with reviewed source-only deployment' || github.event.head_commit.message == 'Deploy isolated reserved account-email recipient hotfix' || github.event.head_commit.message == 'Deploy isolated notification opt-out hotfix' || github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow' || github.event.head_commit.message == 'Build 105 activate verified backend optimization and access signal' || github.event.head_commit.message == 'Build 105 read-only live dependency reconciliation' || github.event.head_commit.message == 'Build 105 reconcile exact audited dependency and resume staged activation' || github.event.head_commit.message == 'Build 105 finish validated entitlement trigger and capability rollout' || github.event.head_commit.message == 'Build 105 rerun verified entitlement canary with package export resolution' || github.event.head_commit.message == 'Build 105 verify live entitlement signal through one-run authenticated server canary' || github.event.head_commit.message == 'Build 105 activate passed live signal after exact callable newline reconciliation')) && (github.ref == 'refs/heads/backend-release' || (github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2')) }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 113 writer cutover through existing authorized Firebase workflow' || github.event.head_commit.message == 'Deploy Build 111 isolated signed private admin gate' || github.event.head_commit.message == 'Build 111 isolated private gateway metadata audit' || github.event.head_commit.message == 'Retry isolated account-email hotfix with reviewed source-only deployment' || github.event.head_commit.message == 'Deploy isolated reserved account-email recipient hotfix' || github.event.head_commit.message == 'Deploy isolated notification opt-out hotfix' || github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow' || github.event.head_commit.message == 'Build 105 activate verified backend optimization and access signal' || github.event.head_commit.message == 'Build 105 read-only live dependency reconciliation' || github.event.head_commit.message == 'Build 105 reconcile exact audited dependency and resume staged activation' || github.event.head_commit.message == 'Build 105 finish validated entitlement trigger and capability rollout' || github.event.head_commit.message == 'Build 105 rerun verified entitlement canary with package export resolution' || github.event.head_commit.message == 'Build 105 verify live entitlement signal through one-run authenticated server canary' || github.event.head_commit.message == 'Build 105 activate passed live signal after exact callable newline reconciliation')) && (github.ref == 'refs/heads/backend-release' || (github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -109,7 +109,7 @@ jobs:
           npm --prefix functions-pricing test
           node -e "require('./functions-pricing')"
   beta-migration:
-    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Deploy Build 111 isolated signed private admin gate' || github.event.head_commit.message == 'Build 111 isolated private gateway metadata audit' || github.event.head_commit.message == 'Retry isolated account-email hotfix with reviewed source-only deployment' || github.event.head_commit.message == 'Deploy isolated reserved account-email recipient hotfix' || github.event.head_commit.message == 'Deploy isolated notification opt-out hotfix' || github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow' || github.event.head_commit.message == 'Build 105 activate verified backend optimization and access signal' || github.event.head_commit.message == 'Build 105 read-only live dependency reconciliation' || github.event.head_commit.message == 'Build 105 reconcile exact audited dependency and resume staged activation' || github.event.head_commit.message == 'Build 105 finish validated entitlement trigger and capability rollout' || github.event.head_commit.message == 'Build 105 rerun verified entitlement canary with package export resolution' || github.event.head_commit.message == 'Build 105 verify live entitlement signal through one-run authenticated server canary' || github.event.head_commit.message == 'Build 105 activate passed live signal after exact callable newline reconciliation')) && ((github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2') || github.ref == 'refs/heads/backend-release') }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 113 writer cutover through existing authorized Firebase workflow' || github.event.head_commit.message == 'Deploy Build 111 isolated signed private admin gate' || github.event.head_commit.message == 'Build 111 isolated private gateway metadata audit' || github.event.head_commit.message == 'Retry isolated account-email hotfix with reviewed source-only deployment' || github.event.head_commit.message == 'Deploy isolated reserved account-email recipient hotfix' || github.event.head_commit.message == 'Deploy isolated notification opt-out hotfix' || github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow' || github.event.head_commit.message == 'Build 105 activate verified backend optimization and access signal' || github.event.head_commit.message == 'Build 105 read-only live dependency reconciliation' || github.event.head_commit.message == 'Build 105 reconcile exact audited dependency and resume staged activation' || github.event.head_commit.message == 'Build 105 finish validated entitlement trigger and capability rollout' || github.event.head_commit.message == 'Build 105 rerun verified entitlement canary with package export resolution' || github.event.head_commit.message == 'Build 105 verify live entitlement signal through one-run authenticated server canary' || github.event.head_commit.message == 'Build 105 activate passed live signal after exact callable newline reconciliation')) && ((github.ref == 'refs/heads/candidate-backend-v1.23.0' || github.ref == 'refs/heads/candidate-backend-v1.23.3' || github.ref == 'refs/heads/candidate-backend-v1.23.4' || github.ref == 'refs/heads/candidate-backend-v1.23.5' || github.ref == 'refs/heads/candidate-backend-v1.23.6' || github.ref == 'refs/heads/candidate-backend-v1.24.0' || github.ref == 'refs/heads/candidate-backend-v1.24.2') || github.ref == 'refs/heads/backend-release') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -133,7 +133,7 @@ jobs:
           functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node functions-billing/migration-emulator.cjs"
   # Read-only comparison for the existing release, excluding any deployment on this push.
   check-admin-profile-read:
-    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Deploy Build 111 isolated signed private admin gate' || github.event.head_commit.message == 'Build 111 isolated private gateway metadata audit' || github.event.head_commit.message == 'Retry isolated account-email hotfix with reviewed source-only deployment' || github.event.head_commit.message == 'Deploy isolated reserved account-email recipient hotfix' || github.event.head_commit.message == 'Deploy isolated notification opt-out hotfix' || github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow' || github.event.head_commit.message == 'Build 105 activate verified backend optimization and access signal' || github.event.head_commit.message == 'Build 105 read-only live dependency reconciliation' || github.event.head_commit.message == 'Build 105 reconcile exact audited dependency and resume staged activation' || github.event.head_commit.message == 'Build 105 finish validated entitlement trigger and capability rollout' || github.event.head_commit.message == 'Build 105 rerun verified entitlement canary with package export resolution' || github.event.head_commit.message == 'Build 105 verify live entitlement signal through one-run authenticated server canary' || github.event.head_commit.message == 'Build 105 activate passed live signal after exact callable newline reconciliation')) && (github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'a248b9491abd502239090f045cf404200a084147') }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 113 writer cutover through existing authorized Firebase workflow' || github.event.head_commit.message == 'Deploy Build 111 isolated signed private admin gate' || github.event.head_commit.message == 'Build 111 isolated private gateway metadata audit' || github.event.head_commit.message == 'Retry isolated account-email hotfix with reviewed source-only deployment' || github.event.head_commit.message == 'Deploy isolated reserved account-email recipient hotfix' || github.event.head_commit.message == 'Deploy isolated notification opt-out hotfix' || github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow' || github.event.head_commit.message == 'Build 105 activate verified backend optimization and access signal' || github.event.head_commit.message == 'Build 105 read-only live dependency reconciliation' || github.event.head_commit.message == 'Build 105 reconcile exact audited dependency and resume staged activation' || github.event.head_commit.message == 'Build 105 finish validated entitlement trigger and capability rollout' || github.event.head_commit.message == 'Build 105 rerun verified entitlement canary with package export resolution' || github.event.head_commit.message == 'Build 105 verify live entitlement signal through one-run authenticated server canary' || github.event.head_commit.message == 'Build 105 activate passed live signal after exact callable newline reconciliation')) && (github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'a248b9491abd502239090f045cf404200a084147') }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -206,7 +206,7 @@ jobs:
               print("Cloud source comparison unavailable")
           PY
   deploy:
-    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Deploy Build 111 isolated signed private admin gate' || github.event.head_commit.message == 'Build 111 isolated private gateway metadata audit' || github.event.head_commit.message == 'Retry isolated account-email hotfix with reviewed source-only deployment' || github.event.head_commit.message == 'Deploy isolated reserved account-email recipient hotfix' || github.event.head_commit.message == 'Deploy isolated notification opt-out hotfix' || github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow' || github.event.head_commit.message == 'Build 105 activate verified backend optimization and access signal' || github.event.head_commit.message == 'Build 105 read-only live dependency reconciliation' || github.event.head_commit.message == 'Build 105 reconcile exact audited dependency and resume staged activation' || github.event.head_commit.message == 'Build 105 finish validated entitlement trigger and capability rollout' || github.event.head_commit.message == 'Build 105 rerun verified entitlement canary with package export resolution' || github.event.head_commit.message == 'Build 105 verify live entitlement signal through one-run authenticated server canary' || github.event.head_commit.message == 'Build 105 activate passed live signal after exact callable newline reconciliation')) && (github.event.before != 'a248b9491abd502239090f045cf404200a084147' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true') }}
+    if: ${{ !(github.event_name == 'push' && (github.event.head_commit.message == 'Build 113 writer cutover through existing authorized Firebase workflow' || github.event.head_commit.message == 'Deploy Build 111 isolated signed private admin gate' || github.event.head_commit.message == 'Build 111 isolated private gateway metadata audit' || github.event.head_commit.message == 'Retry isolated account-email hotfix with reviewed source-only deployment' || github.event.head_commit.message == 'Deploy isolated reserved account-email recipient hotfix' || github.event.head_commit.message == 'Deploy isolated notification opt-out hotfix' || github.event.head_commit.message == 'Build 100 read-only live audit' || github.event.head_commit.message == 'Deploy isolated milestone read-efficiency hotfix' || github.event.head_commit.message == 'Record verified milestone read-efficiency source' || github.event.head_commit.message == 'Deploy isolated book-event read fanout fix' || github.event.head_commit.message == 'Build 105 publish wishlist invalidation marker only' || github.event.head_commit.message == 'Build 105 retry marker with authorized Firebase workflow' || github.event.head_commit.message == 'Build 105 activate verified backend optimization and access signal' || github.event.head_commit.message == 'Build 105 read-only live dependency reconciliation' || github.event.head_commit.message == 'Build 105 reconcile exact audited dependency and resume staged activation' || github.event.head_commit.message == 'Build 105 finish validated entitlement trigger and capability rollout' || github.event.head_commit.message == 'Build 105 rerun verified entitlement canary with package export resolution' || github.event.head_commit.message == 'Build 105 verify live entitlement signal through one-run authenticated server canary' || github.event.head_commit.message == 'Build 105 activate passed live signal after exact callable newline reconciliation')) && (github.event.before != 'a248b9491abd502239090f045cf404200a084147' && github.ref == 'refs/heads/backend-release' && vars.TTC_FUNCTIONS_DEPLOY_ENABLED == 'true') }}
     needs: [verify, beta-migration]
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -1716,3 +1716,119 @@ jobs:
           done
           curl --silent --show-error --fail --max-time 30 --header 'Content-Type: application/json' --data '{"data":{"action":"getFeatureAvailability"}}' "$base/betaAdministration" | jq -e 'has("result") and (.result|type=="object")' >/dev/null
           echo 'Public feature availability request still succeeds without private proof.'
+
+  build113-reviewed-writer-cutover:
+    if: github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == 'd39e959831c37916947004808499dc5c915543e7' && github.event.head_commit.message == 'Build 113 writer cutover through existing authorized Firebase workflow'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f956164658185caef3dbbcf705b0927d2fe8730c
+          path: reviewed
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact approved review and signed artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = d39e959831c37916947004808499dc5c915543e7
+          test "$(git rev-parse HEAD^^^)" = 2b2e78eb447cd6982207baf504cc90289258454b
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50979271907/jobs" | jq -e '[.jobs[]|.steps[]|select(.name=="Deploy exact reviewed writer first; verify active source and drain; apply compatible disabled-reader sources")|.conclusion] == ["skipped"]' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50978650189/jobs" | jq -e '[.jobs[]|.steps[]|select(.name=="Deploy exact reviewed writer first; verify active source and drain; apply compatible disabled-reader sources")|.conclusion] == ["skipped"]' >/dev/null
+          test "$(git -C reviewed rev-parse HEAD)" = f956164658185caef3dbbcf705b0927d2fe8730c
+          test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/firebase-functions.yml scripts/release-build113-writers.py)"
+          for item in 50849053464:f956164658185caef3dbbcf705b0927d2fe8730c 50970329125:da0fd9c98e78505ec655fe3e3acbcb20f0387019; do
+            run="${item%%:*}"; sha="${item#*:}"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$sha" '.head_sha==$sha and .status=="completed" and .conclusion=="success"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" | jq -e '(.jobs|length)>0 and all(.jobs[];.conclusion=="success")' >/dev/null
+          done
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50970329125/artifacts" | jq -e '[.artifacts[]|select(.expired==false)|.id] | contains([17511223917,17510179641,17508949917,17511197172])' >/dev/null
+          python3 -m py_compile scripts/release-build113-writers.py
+      - name: Regenerate and audit exact scoped dependencies; run isolated writer and access canaries
+        run: |
+          set -euo pipefail
+          npm install --prefix functions --package-lock-only --ignore-scripts --no-audit --no-fund
+          mkdir -p "$RUNNER_TEMP/baseline-isolated" "$RUNNER_TEMP/reviewed-isolated"
+          node scripts/stage-subscription-functions.cjs stage "$RUNNER_TEMP/baseline-isolated"
+          cd reviewed
+          for dir in functions functions-push; do
+            npm install --prefix "$dir" --ignore-scripts --no-audit --no-fund
+            npm audit --prefix "$dir" --omit=dev --audit-level=moderate
+            (cd "$dir" && node -e 'const assert=require("node:assert/strict"),{createRequire}=require("node:module");for(const name of ["gaxios","google-gax","teeny-request"]){const req=createRequire(require.resolve(name));assert.equal(req("uuid/package.json").version,"11.1.1");assert.match(req("uuid").v4(),/^[0-9a-f-]{36}$/)}')
+          done
+          node scripts/stage-subscription-functions.cjs stage "$RUNNER_TEMP/reviewed-isolated"
+          # Existing packaging helper predated the catalog and private-admin dependencies.
+          # Copy the exact reviewed modules; add the two exact reviewed gateway declarations.
+          cp functions/community-cover-submissions.js functions/admin-gateway.js "$RUNNER_TEMP/reviewed-isolated/functions/"
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          original=Path("functions/index.js").read_text().splitlines()
+          path=Path(os.environ["RUNNER_TEMP"])/"reviewed-isolated/functions/index.js"
+          index=path.read_text()
+          for prefix in ("const {adminGateway}=", "const privateAdmin="):
+              lines=[line for line in original if line.startswith(prefix)]
+              assert len(lines)==1 and lines[0] not in index
+              marker="const { subscriptionAccessReader } = require('./subscription-access');"
+              assert index.count(marker)==1
+              index=index.replace(marker,lines[0]+"\n"+marker)
+          path.write_text(index)
+          PY
+          npm ci --prefix "$RUNNER_TEMP/reviewed-isolated/functions" --ignore-scripts --no-audit --no-fund
+          node scripts/stage-subscription-functions.cjs verify "$RUNNER_TEMP/reviewed-isolated"
+          node scripts/test-finished-preview.cjs
+          node scripts/test-owned-discovery-projection.cjs "$GITHUB_WORKSPACE"
+          node scripts/test-profile-connections.cjs
+          node --test functions/test-free-scan-usage.cjs
+          node scripts/test-admin-gateway.cjs
+      - name: Confirm existing release authorization
+        env:
+          ENABLED: ${{ vars.TTC_FUNCTIONS_DEPLOY_ENABLED }}
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/backend-release
+          test "$ENABLED" = true
+          test "$WIF_PROVIDER" = projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Deploy exact reviewed writer first; verify active source and drain; apply compatible disabled-reader sources
+        env:
+          TTC_BUILD113_BACKEND_APPROVED: writers-first-2026-12-21
+        run: python3 -B scripts/release-build113-writers.py "$GITHUB_WORKSPACE/reviewed" "$RUNNER_TEMP/reviewed-isolated" "$RUNNER_TEMP/baseline-isolated"
+      - name: Verify live direct unsigned access remains denied and private administrator gateway remains intact
+        run: |
+          set -euo pipefail
+          base=https://us-central1-thousandth-chapter-dev.cloudfunctions.net
+          for endpoint in getSubscriptionAccess libraryProfileConnections; do
+            response="$RUNNER_TEMP/ttc-113-${endpoint}.json"
+            status="$(curl --silent --show-error --max-time 30 --output "$response" --write-out '%{http_code}' --header 'Content-Type: application/json' --data '{"data":{}}' "$base/$endpoint")"
+            test "$status" = 403 || test "$status" = 401
+            jq -e '.error.status=="PERMISSION_DENIED" or .error.status=="UNAUTHENTICATED"' "$response" >/dev/null
+            echo "$endpoint: unsigned access denied."
+          done
+          for endpoint in ttcCatalogReview adminTesterEmail sendInvitation betaAdministration; do
+            response="$RUNNER_TEMP/ttc-admin-${endpoint}.json"
+            status="$(curl --silent --show-error --max-time 30 --output "$response" --write-out '%{http_code}' --header 'Content-Type: application/json' --data '{"data":{"action":"list"}}' "$base/$endpoint")"
+            test "$status" = 403
+            jq -e '.error.status=="PERMISSION_DENIED" and .error.message=="Private administration console required."' "$response" >/dev/null
+            echo "$endpoint: unsigned direct request rejected by existing gateway."
+          done
+          curl --silent --show-error --fail --max-time 30 --header 'Content-Type: application/json' --data '{"data":{"action":"getFeatureAvailability"}}' "$base/betaAdministration" | jq -e 'has("result") and (.result|type=="object")' >/dev/null
+          echo 'Existing public feature availability request still succeeds.'

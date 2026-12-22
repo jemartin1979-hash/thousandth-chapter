@@ -45,7 +45,7 @@ def main():
  baseline_isolated=Path(sys.argv[3]).resolve()
  ensure(os.environ.get("TTC_BUILD113_BACKEND_APPROVED")=="writers-first-2026-12-21","Missing deployment authorization")
  ensure(git(candidate,"rev-parse","HEAD").decode().strip()==CANDIDATE,"Wrong review checkout")
- ensure(git(repo,"rev-parse","HEAD^").decode().strip()=="350e2785de64d128db31318e08e6d080f6fd48a4" and git(repo,"rev-parse","HEAD^^").decode().strip()==BASE,"Unexpected backend branch parent")
+ ensure(git(repo,"rev-parse","HEAD^").decode().strip()=="d39e959831c37916947004808499dc5c915543e7" and git(repo,"rev-parse","HEAD^^^").decode().strip()==BASE,"Unexpected backend branch parent")
  ensure(git(candidate,"diff","--name-only",BASE,CANDIDATE,"--","functions","functions-push").decode().splitlines()==[
  "functions-push/connections.js","functions-push/discovery.js","functions-push/finished-preview.js","functions-push/index.js","functions-push/package.json","functions-push/shared-changes.js","functions/free-scan-usage.js","functions/package.json","functions/test-free-scan-usage.cjs"],"Unexpected source diff")
  expected={"functions-push":files(candidate/"functions-push"),"functions":files(isolated/"functions")}

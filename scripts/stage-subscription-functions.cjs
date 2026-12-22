@@ -19,7 +19,7 @@ function stage(root) {
     'const { getAuth } =', 'const { getFirestore, FieldValue, FieldPath } =',
     'initializeApp();', 'const {requireOwner,testerByEmail} =', 'const db = getFirestore();',
     'const {guardMaintenance,guarded:wrapMaintenance}=', 'const guarded=handler=>',
-    'const reject ='].map(start => {
+    'const {adminGateway}=', 'const privateAdmin=', 'const reject ='].map(start => {
       const hits = lines.filter(line => line.startsWith(start));
       assert.equal(hits.length, 1, 'Check callable dependency '+start);
       return hits[0];
@@ -41,7 +41,7 @@ function stage(root) {
   fs.writeFileSync(path.join(root,'firebase.json'),JSON.stringify({functions:config}));
   fs.writeFileSync(path.join(out,'index.js'),content);
   for (const file of ['package.json','package-lock.json','beta-owner.js','subscription-access.js',
-    'community-catalog.js','free-scan-usage.js','expired-library.js','maintenance.js','live-session.js','member-activity.js']) {
+    'community-catalog.js','admin-gateway.js','provider-policy.js','community-cover-submissions.js','open-editions.js','free-scan-usage.js','expired-library.js','maintenance.js','live-session.js','member-activity.js']) {
     fs.copyFileSync(path.join('functions', file), path.join(out, file));
   }
 }
@@ -59,6 +59,7 @@ async function verify(root) {
       ['claimFreeIsbnScan','permission-denied'],['getExpiredLibraryPage','permission-denied']]) {
     await assert.rejects(async () => entries[name].run({data:{}}), err => err.code === code);
   }
+  await assert.rejects(async()=>entries.ttcCatalogReview.run({data:{action:'list'}}),e=>e.code==='permission-denied'&&e.message==='Private administration console required.');
   console.log('PASS: isolated seven US-central callables, no mail bindings, three signed-out access checks');
 }
 

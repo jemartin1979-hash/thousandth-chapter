@@ -1,0 +1,51 @@
+'use strict';
+const assert=require('node:assert/strict');
+assert.match(process.env.FIRESTORE_EMULATOR_HOST||'',/^(127\.0\.0\.1|localhost):\d+$/);
+const projectId='demo-ttc-subscriptions';
+const {initializeApp,deleteApp}=require('firebase-admin/app');
+const {getFirestore,FieldValue}=require('firebase-admin/firestore');
+const {initializeTestEnvironment,assertFails}=require('@firebase/rules-unit-testing');
+const {doc,getDocFromServer,setDoc}=require('firebase/firestore');
+const {providerAdmin}=require('../functions-push/provider-admin');
+const {copyrightReview}=require('../functions-push/copyright-review');
+const {reader}=require('../functions/provider-policy');
+const app=initializeApp({projectId}),db=getFirestore(app);
+const dep={db,fail:c=>{throw Error(c)},timestamp:()=>FieldValue.serverTimestamp(),deleteField:()=>FieldValue.delete()};
+const policy=(action,x={})=>providerAdmin(dep,'owner-fixture',action,x);
+const account='reader114',isbn='9780306406157',key='users/'+account+'/books/test114';
+const request=data=>copyrightReview(dep,{auth:{uid:'owner-fixture',token:{auth_time:Math.floor(Date.now()/1000)}},data:{uid:account,caseId:'TEST-114',...data}});
+(async()=>{
+ const env=await initializeTestEnvironment({projectId,firestore:{rules:require('fs').readFileSync('firestore.subscriptions.rules','utf8')}});
+ try{
+  await env.clearFirestore();
+  const first=await policy('getBookProviders');
+  const keys=['google','open','openArt','googleArt','publisherArt'];
+  assert(keys.every(k=>first.flags[k]===false));
+  const restored=await policy('setBookProviders',{revision:0,flags:{...first.flags,...Object.fromEntries(keys.map(k=>[k,true]))}});
+  assert(keys.every(k=>restored.flags[k]));
+  await policy('setBookProviders',{revision:1,flags:first.flags});
+  const projection=await reader(db)();
+  assert(keys.every(k=>!projection.flags[k]));assert.equal((await policy('providerHistory')).history.length,2);
+  const book=db.doc(key);
+  await book.set({title:'Private fixture',cover:'https://covers.openlibrary.org/b/id/123-L.jpg',isbn,notes:'do not expose',signaturePhoto:'private-fixture'});
+  const impact=await policy('providerImpact');
+  assert.equal(impact.users,1);assert.equal(impact.library.open,1);
+  const preview=()=>request({action:'reviewLibraryFields',isbn});
+  const report=await preview();
+  assert.equal(report.matches.length,1);
+  assert(!JSON.stringify([impact,report]).includes('private-fixture'));
+  const remove=r=>request({action:'removeLibraryField',bookId:'test114',field:'cover',expected:r.matches[0].revision,confirm:'REMOVE TEST-114'});
+  await book.update({notes:'updated'});
+  await assert.rejects(remove(report),/aborted/);
+  const fresh=await preview();await remove(fresh);await assert.rejects(remove(fresh),/aborted/);
+  assert.deepEqual((await book.get()).data(),{title:'Private fixture',isbn,notes:'updated',signaturePhoto:'private-fixture'});
+  const audit=await db.collection('ttcCopyrightEventsV1').get();assert.equal(audit.size,3);
+  for(const auth of [env.unauthenticatedContext(),env.authenticatedContext('reader114',{email_verified:true,email:'reader@example.com'})]){
+   const client=auth.firestore();
+   for(const name of ['appConfig/bookProvidersV1','appConfig/bookProvidersV1/history/2',audit.docs[0].ref.path]){
+    const r=doc(client,name);await assertFails(getDocFromServer(r));await assertFails(setDoc(r,{enabled:true}));
+   }
+  }
+  console.log('PASS reversible provider hold, aggregate privacy, single-field isolated removal, concurrent edit, audit, anonymous and user access denial');
+ }finally{await env.cleanup();await deleteApp(app)}
+})().catch(e=>{console.error(e);process.exitCode=1});

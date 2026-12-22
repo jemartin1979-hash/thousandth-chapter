@@ -1,0 +1,51 @@
+name: TTC 114 pre-deployment checks (no live writes)
+on:
+  push:
+    branches: ['qa/114-provider-hardened']
+permissions:
+  contents: read
+jobs:
+  memberships:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: |
+          for dir in functions functions-push functions-billing; do
+            npm install --ignore-scripts --prefix "$dir" --no-audit --no-fund
+          done
+          for dir in functions functions-push; do
+            npm audit --prefix "$dir" --omit=dev --audit-level=moderate
+          done
+          stage=$(mktemp -d)
+          node scripts/stage-subscription-functions.cjs stage "$stage"
+          npm ci --prefix "$stage/functions" --ignore-scripts
+          GCLOUD_PROJECT=thousandth-chapter-dev node scripts/stage-subscription-functions.cjs verify "$stage"
+          GCLOUD_PROJECT=thousandth-chapter-dev node - <<'JS'
+          const assert=require('node:assert/strict')
+          const api=require('./functions-push')
+          assert(api.ttcBookProviders.__endpoint.httpsTrigger)
+          for(const name of ['claimTesterApproval','betaAdministration'])assert(api[name].__endpoint.callableTrigger)
+          assert(api.invalidateSubscriptionAccess.__endpoint.eventTrigger)
+          assert.rejects(api.betaAdministration.run({data:{action:'getBookProviders'}}),e=>e.code==='permission-denied'&&e.message==='Private administration console required.')
+          JS
+          node functions-push/check-beta-type.cjs
+          node scripts/test-admin-gateway.cjs
+          npm --prefix functions test
+          npm --prefix functions-billing test
+      - run: npm install --prefix functions-billing --no-save firebase-tools@14 @firebase/rules-unit-testing@4 firebase@11
+      - name: Isolated admin roles, archived libraries and rules
+        env:
+          NODE_PATH: ${{ github.workspace }}/functions-billing/node_modules:${{ github.workspace }}/functions-push/node_modules
+        run: |
+          functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node scripts/qa114.cjs && node scripts/test-admin-plans.cjs && node scripts/test-subscription-firestore-rules.cjs"
+

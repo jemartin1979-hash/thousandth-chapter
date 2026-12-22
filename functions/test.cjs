@@ -12,6 +12,7 @@ const gateway=require('./admin-gateway');
 const fixtureProof=(endpoint,data)=>{const iat=Math.floor(Date.now()/1000);return {iat,sig:sign('sha256',Buffer.from(gateway.signedMessage(endpoint,iat,fixtureAuth,data)),{key:fixtureGateway.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url')}};
 const context={exports:{},process:{env:{GCLOUD_PROJECT:'thousandth-chapter-dev'}},fetch:async(url,opts)=>{sent.push(JSON.parse(opts.body));return {ok:providerCode===200,status:providerCode,json:async()=>({id:'test-id'})}},AbortSignal,require:n=>({
  './admin-gateway':{adminGateway:(request,endpoint,fail,opts)=>gateway.adminGateway(request,endpoint,fail,{...opts,publicKey:fixtureGateway.publicKey})},
+ './provider-policy':require('./provider-policy'),
  './community-catalog':require('./community-catalog'),
  './maintenance':require('./maintenance'),
  './subscription-access':require('./subscription-access'),

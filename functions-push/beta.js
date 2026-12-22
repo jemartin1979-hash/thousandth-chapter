@@ -29,6 +29,7 @@ function betaService({auth, db, fail, timestamp, documentId}) {
       return featureAvailabilityService({auth, db, fail, timestamp}).read();
     }
     await requireOwner(request, {auth, db, fail});
+    if(action==='getBookProviders'||action==='setBookProviders')return require('./provider-admin').providerAdmin({db,fail,timestamp},request.auth.uid,action,data);
     if(action==='getMaintenance'){if(Object.keys(data).length)fail('invalid-argument','No parameters accepted.');return readMaintenance(db);}
     if(action==='setMaintenance')return writeMaintenance(db,data,fail,timestamp);
     if (action === 'removeRevoked') return removeRevoked({auth,db,fail},request,validatedEmail(data.email,fail));

@@ -216,13 +216,24 @@ test('only exact owner-reviewed public cover becomes searchable; details-only ne
   runTransaction:work=>work({get:ref=>ref.get(),set:({k},v,opts)=>data.set(k,opts?.merge?{...data.get(k),...v}:v),update:({k},v)=>data.set(k,{...data.get(k),...v})})};
  const key='ttcCatalogEditionsV1/'+isbn,ref='ttcCatalogReviewV1/'+'c'.repeat(64);
 
- const catalog=service({db,ownerUid:'owner',ownerCheck:r=>{if(r.auth.uid!=='owner')throw Error('owner only')},project:()=>'thousandth-chapter-dev',
-  fetcher:async url=>({ok:url.includes('openlibrary.org'),json:async()=>({['ISBN:'+isbn]:provider})}),
+ let policy={revision:1,flags:{catalog:true,open:true,openArt:true,google:true,enrich:true}},race=false;
+ const requests=[];
+ const catalog=service({db,providerPolicy:async tx=>tx&&race?{...policy,revision:2}:policy,ownerUid:'owner',ownerCheck:r=>{if(r.auth.uid!=='owner')throw Error('owner only')},project:()=>'thousandth-chapter-dev',
+  fetcher:async url=>{requests.push(url);return {ok:url.includes('openlibrary.org'),json:async()=>({['ISBN:'+isbn]:provider})}},
   readAccess:async()=>({canChangeBooks:true,premiumFeatures:['fullLookup']}),HttpsError:class extends Error{constructor(code,m){super(m);this.code=code}}});
  const reset=()=>{data.delete(key);data.set(ref,{status:'underReview',record:rec});};
  const verify=(extra={},uid='owner')=>catalog.review({auth:{...auth,uid},data:{action:'verify',id:'c'.repeat(64),...extra}});
  const approved={coverApproval:{source:'openlibrary',url:'https://covers.openlibrary.org/b/id/123-M.jpg?default=false'}};
  const lookup=async()=> (await catalog.lookup({auth,data:{isbn}})).books[0];
+ const initial=policy;
+ policy={revision:1,flags:{catalog:false,open:false,openArt:false,google:false,enrich:false}};
+ reset();await assert.rejects(verify(approved),{code:'failed-precondition'});
+ await verify();assert.equal(requests.length,0);assert.equal(await lookup(),undefined);
+ policy=initial;assert.equal((await lookup()).title,rec.title);
+ policy={...initial,flags:{...initial.flags,google:false}};
+ reset();await verify();assert.equal(requests.length,1);assert(requests[0].includes('openlibrary.org'));
+ policy=initial;race=true;reset();await assert.rejects(verify(),{code:'aborted'});
+ assert.equal(data.get(ref).status,'underReview');race=false;
  reset();assert.equal(await lookup(),undefined);
  let result=await verify({coverApproval:'omit'});assert.equal(result.coverApproved,false);assert.equal((await lookup()).cover,undefined);
  reset();await verify();assert.equal((await lookup()).cover,undefined,'legacy verify must not add unseen art');
@@ -244,3 +255,4 @@ test('only exact owner-reviewed public cover becomes searchable; details-only ne
  assert.equal((await lookup()).cover,'https://covers.openlibrary.org/b/id/456-L.jpg');
  await verify({coverApproval:'omit'});assert.equal((await lookup()).cover,'https://covers.openlibrary.org/b/id/456-L.jpg');
 });
+

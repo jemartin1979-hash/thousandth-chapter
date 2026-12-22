@@ -108,7 +108,7 @@ function proposalKey(record){
  const normalized=Object.entries(record).map(([k,v])=>[k,typeof v==='string'?v.normalize('NFKC').toLowerCase():v]);
  return digest(normalized);
 }
-function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAccess,fetcher=fetch,now=Date.now,documentId,normalizeCover}){
+function service({db,providerPolicy,HttpsError,project,ownerCheck,ownerUid,accountFor,readAccess,fetcher=fetch,now=Date.now,documentId,normalizeCover}){
  const fail=(code,message)=>{throw new HttpsError(code,message)};
  const editions=db.collection('ttcCatalogEditionsV1'),reviews=db.collection('ttcCatalogReviewV1');
  const assertProject=()=>{if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development catalog only.')};
@@ -123,6 +123,7 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
   if(isbn&&!access.premiumFeatures.includes('fullLookup')&&
      !(access.mobileLibrary==='free'&&access.savedIsbnScans<access.limits.savedIsbnScans))
    fail('permission-denied','No Free scans remaining.');
+  if(providerPolicy&&!(await providerPolicy()).flags.catalog)return {books:[]};
   if(isbn){const book=publicEdition((await editions.doc(isbn).get()).data());return {books:book?[book]:[]}}
   const title=searchKey(d.title),author=searchKey(d.author),q=title||author;if(q.length<3)return {books:[]};
   const field=title?'titleKey':'authorKey';
@@ -325,9 +326,13 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
    selectedReference=referenceCover(approval.url,isbn);
    if(!selectedReference)fail('invalid-argument','Invalid public cover reference.');
   }
+  const policy=providerPolicy?await providerPolicy():null;
+  const flags=policy?.flags;
+  if(selectedReference&&flags&&!(flags.open&&flags.openArt))fail('failed-precondition','Open Library cover approval is disabled.');
   const urls=[['openlibrary','https://openlibrary.org/api/books?bibkeys=ISBN:'+isbn+'&jscmd=data&format=json'],
    ['google','https://books.google.com/books/feeds/volumes?alt=json&q=isbn%3A'+isbn+'&max-results=5']];
-  const sources=await Promise.allSettled(urls.map(async ([provider,url])=>{
+  const enabled=urls.filter(([name])=>!flags||(name==='google'?flags.google&&flags.enrich:flags.open&&(flags.enrich||selectedReference)));
+  const sources=await Promise.allSettled(enabled.map(async ([provider,url])=>{
    const response=await fetcher(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000),redirect:'error'});
    if(!response.ok)return [provider,null];
    const data=await response.json();
@@ -344,11 +349,13 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
   }
   return db.runTransaction(async tx=>{
    await assertReviewer(tx);
+   if(policy&&enabled.length&&(await providerPolicy(tx)).revision!==policy.revision)
+    fail('aborted','Provider settings changed. Refresh the review.');
    const prior=(await tx.get(editions.doc(isbn))).data(),live=(await tx.get(ref)).data();
    if(live?.status!=='underReview')fail('failed-precondition','Proposal already reviewed.');
    // Never replace verified information. Flag conflicting submissions for separate review.
    let merged=mergeMissing(publicEdition(prior)||{isbn},incoming,'community',prior?.sources||{});
-   for(const item of sources)if(item.status==='fulfilled'){
+   for(const item of sources)if(item.status==='fulfilled'&&(!flags||flags.enrich)){
     const [provider,record]=item.value;
     // Do not attach a provider's cover or extra fields to a different title.
     if(record&&(!compatibleEdition(record,merged.record))){

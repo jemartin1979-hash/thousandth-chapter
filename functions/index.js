@@ -379,6 +379,7 @@ const readSubscriptionAccess = subscriptionAccessReader(db);
 const scans = require('./free-scan-usage').freeScanUsage({ db, readAccess: readSubscriptionAccess, reject });
 
 const communityCatalog=require('./community-catalog').service({
+ providerPolicy:require('./provider-policy').reader(db),
  ownerUid:require('./beta-owner').OWNER_UID,accountFor:uid=>getAuth().getUser(uid),
  readAccess:scans.access,documentId:()=>FieldPath.documentId(),
  db,HttpsError,project:()=>process.env.GCLOUD_PROJECT,

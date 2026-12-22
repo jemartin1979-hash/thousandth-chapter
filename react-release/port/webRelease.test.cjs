@@ -1,6 +1,12 @@
 const assert=require("node:assert/strict"),fs=require("node:fs"),os=require("node:os"),path=require("node:path"),{spawnSync}=require("node:child_process");
 const {expo}=require("../app.json");
 const version=expo.version,build=String(Number(expo.ios.buildNumber)).padStart(3,"0");
+// The native label is embedded in Android's About screen as well as the web marker.
+assert.equal(String(expo.android.versionCode),String(expo.ios.buildNumber),"Embedded release labels must match");
+if(process.env.TTC_EXPECTED_RELEASE_VERSION && process.env.TTC_IOS_BUILD_NUMBER){
+ assert.equal(version,process.env.TTC_EXPECTED_RELEASE_VERSION);
+ assert.equal(Number(build),Number(process.env.TTC_IOS_BUILD_NUMBER),"Refuse to stage a stale embedded build");
+}
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),"ttc-web-release-test-"));
 try {
  const web=path.join(dir,"web-dist"),entry=path.join(web,"_expo/static/js/web");

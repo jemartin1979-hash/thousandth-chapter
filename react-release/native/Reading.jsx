@@ -308,7 +308,7 @@ export function Home() {
           const n = counts[k];
           return (
             <HomeTile key={"tile:" + k} name={k} count={n}
-              onPress={() => other ? open("Organization", {kind:k}) : open("Library", {filters})} />
+              onPress={() => k==="shop"?open("Shop"):other ? open("Organization", {kind:k}) : open("Library", {filters})} />
           );
         })}
         {R.homeRowSelection(s).map(({ source, kind }) => {

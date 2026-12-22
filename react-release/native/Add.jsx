@@ -339,6 +339,7 @@ export function Add() {
   </View>;
   return <View style={{flex:1,padding:7,gap:6}}>
     {summary}{searchPanel}
+    <Button disabled={busy} onPress={()=>open("Shop")}>Before You Buy</Button>
     {visibleCamera?<View style={{flex:1,minHeight:0,gap:4}}>
     {limited&&<Label style={{fontSize:11}}>{data.used} of {freeMobileLimits.savedIsbnScans} free scans used</Label>}
     <ISBNScanner accent={t.green} onClose={stop} onScan={q=>{guard.current=null;scanner(false);name("");choose("isbn");type(q);return search(q,"isbn","scan")}}/>

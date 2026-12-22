@@ -1200,6 +1200,86 @@ async function test() {
     for(const label of paths[name]||[name])await tap(label);
   }
   assert(!button("Create Your Profile"));
+  {
+    const shop=load("shopping.js"),key="9780306406157",trip=shop.newTrip();
+    const saved={id:"local",title:"Print",author:"A. Reader",isbn:"0306406152",wishlist:true,owned:false,notes:"keep private",format:"Paperback"};
+    const idx=shop.shopIndex([saved,{...saved,id:"borrow",wishlist:false,borrowed:true,owned:true},{...saved,id:"share",sourceId:"other",wishlist:false,owned:true},{id:"ebook",title:"PRINT",author:"a. reader",owned:true,format:"Kindle eBook"}]);
+    const entry=shop.recordScan(trip,"0-306-40615-2",idx);
+    assert.equal(entry,shop.recordScan(trip,key,idx));
+    assert.equal(trip.items.size,1);
+    assert.equal(shop.recordScan(trip,"bad"+key,idx),null);
+    assert.equal(shop.recordScan(trip,"9780306406156",idx),null);
+    assert.equal(entry.book.notes,undefined);
+    assert.equal(entry.book.id,undefined);
+    const result=shop.checkEdition(idx,entry.book);
+    assert.equal(result.owned.length,0);
+    assert.equal(result.exact.length,2);
+    assert.equal(result.wish.id,"local");
+    assert.deepEqual(result.related.map(b=>b.id),["ebook"]);
+    assert.equal(shop.seriesGaps(idx,{seriesSets:[{id:"1",name:"Series",kind:"series",members:[{isbn:key,title:"Print"},{bookId:"ebook"}]}]},entry.book)[0].missing.length,1);
+    for(const p of ["-1","1.234","Infinity","7e2","", "10000000"])assert.equal(shop.cents(p),null);
+    assert.equal(shop.cents("0.09"),9);
+    assert.equal(shop.cents("14.5"),1450);
+    trip.cart.set(key,entry);
+    shop.settle(trip,key,{...saved});assert.equal(trip.cart.size,1);
+    shop.settle(trip,key,{...saved,owned:true,wishlist:false});assert.equal(trip.cart.size,0);
+    assert.equal(trip.unpriced,1);assert.equal(trip.purchases,1);
+    assert.equal(shop.newTrip().items.size,0);
+    const snapshot=[saved];
+    assert.equal(shop.tripIndex(trip,snapshot),shop.tripIndex(trip,snapshot));
+    assert.notEqual(shop.tripIndex(trip,snapshot),shop.tripIndex(trip,snapshot.slice()));
+    assert.notEqual(shop.tripIndex(trip,snapshot),shop.tripIndex(shop.newTrip(),snapshot));
+    const beforeUI=ui;
+    const state={...structuredClone(data),books:[saved]};
+    state.settings={...state.settings,hideRecommendations:true,homeRows:[],homeTiles:["shop"],showReadingStreak:false,readingAnswers:{[model.today()]:"skip"}};
+    let writes=0;
+    const store={snapshot:()=>structuredClone(state),edit:async(_,fn)=>{writes++;fn(state);return structuredClone(state)}};
+    await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:store,account:u,plan:{plan:"lifetime"}}))});
+    const typeField=(name,value)=>act(async()=>{ui.root.findAllByType("TextInput").find(n=>n.props.accessibilityLabel===name).props.onChangeText(value)});
+    await tap("Before You Buy");
+    assert(button("Scan a Barcode"));
+    await typeField("Scan or enter ISBN",key);
+    await tap("Check My Library");
+    assert(button("In your records · no owned ISBN match"));
+    await typeField("Store price ($)","8.99");
+    await tap("Add to Cart");
+    await tap("Shop");
+    await tap("Cart & Budget");
+    assert(button("$8.99"));
+    assert.equal(writes,0);
+    await tap("Review Wishlist Purchase");
+    const originalAlert=stub.Alert.alert;
+    stub.Alert.alert=(title,_,choices)=>{assert.equal(title,"Discard unsaved changes?");choices.find(c=>c.text==="Discard").onPress()};
+    try{await tap("‹ Back")}finally{stub.Alert.alert=originalAlert}
+    assert.equal(writes,0);
+    assert(button("Review Wishlist Purchase"));
+    await tap("Review Wishlist Purchase");
+    const edit=store.edit;
+    store.edit=async()=>{throw Error("offline")};
+    let denied=false;
+    stub.Alert.alert=title=>{assert.equal(title,"Unable To Save");denied=true};
+    try{await tap("Save")}finally{stub.Alert.alert=originalAlert;store.edit=edit}
+    assert(denied&&button("Save"));
+    assert.equal(state.books[0].wishlist,true);
+    assert.equal(writes,0);
+    await tap("Save");
+    assert.equal(writes,1);
+    assert.equal(state.books.length,1);
+    assert.equal(state.books[0].owned,true);
+    assert.equal(state.books[0].wishlist,false);
+    assert.equal(state.books[0].notes,"keep private");
+    assert.equal(state.books[0].price,8.99);
+    assert(button("Your cart is empty.")&&button("Purchased · 1 · $8.99"));
+    await typeField("Trip budget ($)","10.00");
+    assert(button("$1.01 remaining before tax"));
+    await tap("Scan Next Book");
+    await typeField("Scan or enter ISBN",key);
+    await tap("Check My Library");
+    assert(button("You own this edition"));
+    assert.equal(writes,1);
+    await act(async()=>ui.unmount());ui=beforeUI;
+    console.log("PASS Shop ISBN equivalence, privacy, price validation, trip isolation, cart review and wishlist promotion");
+  }
   const {segmentFill}=load("GoalWidgets.jsx");
   assert.deepEqual([[11,10,15],[135,20,250],[750,500,1000],[11,5,10],[11,15,20]].map(args=>segmentFill(...args)),[20,50,50,100,0]);
   const {rankColor}=load("HealthSections.jsx");
@@ -2114,9 +2194,9 @@ async function test() {
         assert.equal(tile.findByType("Svg").props.xml,svg.replaceAll("currentColor",load("ui.jsx").colors({theme:"Lavender"}).accentInk));
       }
       const tabIcons=ui.root.findAllByType("Pressable").filter(n=>n.props.accessibilityRole==="tab");
-      assert.equal(tabIcons.length,5);
+      assert.equal(tabIcons.length,6);
       for(const tab of tabIcons) assert.equal(tab.findAllByType("Svg").length,1);
-      console.log("PASS published guide Home artwork, five vector tabs and compact streak circles");
+      console.log("PASS published guide Home artwork, six vector tabs and compact streak circles");
       const days=ui.root.findAllByType("Pressable").filter(n=>n.props.accessibilityLabel?.startsWith("Log reading for "));
       assert.equal(days.length,7);
       for(const day of days){
@@ -4599,7 +4679,7 @@ async function test() {
     if (section === "guide") {
       const groups = require("./guide.json");
       assert.equal(groups.length, 13);
-      assert.equal(groups.flatMap(g => g.items).length, 123);
+      assert.equal(groups.flatMap(g => g.items).length, 125);
       const toggleGuide = async title => {
         const get = () => ui.root.findAllByType("Pressable").find(x => x.props.accessibilityLabel === title);
         assert(get(), title);
@@ -4650,7 +4730,7 @@ async function test() {
       assert(button("No matching icons or badges."));
       await searchGuide("");
       assert(button("Reading Progress") && !button("No matching icons or badges."));
-      console.log("PASS compact guide renders all 123 entries with left-aligned symbols, consistent section columns, multi-flame streaks, eight sharing states, progress samples, single accordion and trimmed search");
+      console.log("PASS compact guide renders all 125 entries with left-aligned symbols, consistent section columns, multi-flame streaks, eight sharing states, progress samples, single accordion and trimmed search");
     }
     if (section === "insurance") {
       await tap("Export ⌄");assert(button("Printable PDF")&&button("Spreadsheet (CSV)")&&button("Export Missing Estimates"));await pressLabel("Dismiss popup");
@@ -5801,6 +5881,11 @@ async function verifyLimitedLibraries() {
   await unmount();
   await mount(free);
   await press("Continue");
+  await press("Shop");
+  assert(find("Scan Next Sample")&&!find("Check My Library")&&!find("Add to Cart")&&!find("Scan a Barcode"));
+  await press("Scan Next Sample");
+  assert(find("A Garden of Secrets"));
+  assert.equal(repo.snapshot().books.length,2);
   await press("Add");
   assert(!find("Add Series / Boxed Set"));
   await press("Enter Book Manually");

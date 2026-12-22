@@ -279,12 +279,13 @@ export function Field({ title, value, set, numeric, inputRef, compact=false, sca
     </View>
   );
 }
-export function ScanSearchField({onScan, ...props}) {
+export function ScanSearchField({onScan,scanLabel, ...props}) {
   const {limited,t}=useApp();
   const [scanning,scan]=React.useState(false);
   const close=()=>scan(false);
   useBackOverlay(scanning,close);
   return <>
+    {!!scanLabel&&!limited&&props.editable!==false&&<Button onPress={()=>{Keyboard?.dismiss?.();scan(true)}}>{scanLabel}</Button>}
     <Field {...props} isbnSearch={!limited} scanAction={!limited&&props.editable!==false?()=>scan(true):undefined}/>
     {scanning&&<SafeModal visible onRequestClose={close} areaStyle={{backgroundColor:"#19171c"}} animationType="none"><ISBNScanner accent={t.green} onClose={close} onScan={isbn=>{close();(onScan||props.set)(isbn)}}/></SafeModal>}
   </>;

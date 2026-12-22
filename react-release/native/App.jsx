@@ -99,6 +99,8 @@ import {
   fill,
   row,
 } from "./ui";
+import {Shop} from "./Shop";
+import {newTrip} from "./shopping";
 import { tabs } from "./rules";
 import {configureTtcAppCheck} from "./appCheckSetup";
 import { Library, Editor, Details } from "./Books";
@@ -113,6 +115,7 @@ import { ReviewFree } from "./UpgradeScreen";
 import { readSource } from "./upgrade";
 import { Inbox } from "./Inbox";
 const screens = {
+  Shop, "Before You Buy":Shop, "Shopping Cart":Shop, "Shopping History":Shop,
   "Notification History": Inbox,
   "Review Free Library": ReviewFree,
   "Recover Previous Library":LegacyRecoveryScreen,
@@ -142,7 +145,7 @@ const screens = {
   "All Genres": Genres,
   Organization,
 };
-const titles = ["Home", "Library", "Add Book", "My Goals", "Manage"];
+const titles = ["Home", "Library", "Add Book", "Shop", "My Goals", "Manage"];
 const passwordRecoveryService={
   async recover(email){await requestAccountEmail("reset",email)}
 };
@@ -309,6 +312,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
   },[account,stage,startupPending]);
   // Retain one short-lived inventory across Save & Next, scoped to this reader.
   const grantsKey = JSON.stringify(data.connectionDrafts || {});
+  const trip=React.useMemo(()=>limited?null:newTrip(),[repo,account?.uid,limited]);
   const inventorySearch = React.useMemo(
     () => sharedSearch(account),
     [account, repo, grantsKey],
@@ -409,7 +413,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
         "Library",
         "Book Details",
         "Cover Photo",
-        "My Goals",
+        "My Goals", "Shop",
         "All Genres",
         "Organization",
         "New Book",
@@ -434,7 +438,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     nav((s) => {const next=afterSave(s,scan,added);return [...next.slice(0,-1),{...next.at(-1),navKey:++navSerial.current}]});
   }
   function selectTab(name){
-    if(startupPending&&["Add Book","Manage"].includes(name)){queuedNavigation.current=()=>selectTabAfterCheck(name);return;}
+    if(startupPending&&["Add Book","Shop","Manage"].includes(name)){queuedNavigation.current=()=>selectTabAfterCheck(name);return;}
     queuedNavigation.current=null;return selectTabAfterCheck(name);
   }
   function selectTabAfterCheck(name){
@@ -576,7 +580,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
   return (
     <Context.Provider
       value={{
-        repo,startupPending,
+        repo,startupPending,trip,
         feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery,
         limited,
         readOnly,
@@ -663,6 +667,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
                 <Pressable
                   key={id}
                   accessibilityRole="tab"
+                  accessibilityLabel={label}
                   accessibilityState={{ selected: activeTab === titles[i] }}
                   style={{
                     ...fill,
@@ -675,9 +680,10 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
                   onPress={() => selectTab(titles[i])}
                 >
                   <SymbolIcon name={label} color={t.headerInk} size={22}/>
-                  <Label color={t.headerInk} style={{ fontSize: 13 }}>
+                  <RawStartupText numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
+                    style={{color:t.headerInk,fontSize:12,maxWidth:"100%",textAlign:"center"}}>
                     {label}
-                  </Label>
+                  </RawStartupText>
                 </Pressable>
               ))}
             </View>

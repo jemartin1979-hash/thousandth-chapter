@@ -48,7 +48,7 @@ export function HomeShelfCard({title,children,count}) {
 export function HomeTile({ name, count, onPress, onLongPress }) {
   const { t } = useApp();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={homeTileLabels[name]+", "+count}
+    <Pressable accessibilityRole="button" accessibilityLabel={name==="shop"?"Before You Buy":homeTileLabels[name]+", "+count}
       onPress={onPress} onLongPress={onLongPress}
       style={({pressed})=>({ flexGrow:1, alignItems:"center", justifyContent:"center",
         minHeight:72, borderRadius:10, paddingVertical:2, paddingHorizontal:2, gap:0,
@@ -59,7 +59,7 @@ export function HomeTile({ name, count, onPress, onLongPress }) {
           fontWeight:"700",textAlign:"center"}}>{short[name] || homeTileLabels[name]}</Label>
       </View>
       <Text numberOfLines={1} adjustsFontSizeToFit style={{...number,color:t.ink,fontSize:19,
-        lineHeight:21,includeFontPadding:false}}>{count.toLocaleString()}</Text>
+        lineHeight:21,includeFontPadding:false}}>{name==="shop"?"›":count.toLocaleString()}</Text>
     </Pressable>
   );
 }

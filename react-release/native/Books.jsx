@@ -55,6 +55,7 @@ import {
 } from "./ui";
 import * as R from "./rules";
 import { library, updateBook, removeBook, today } from "./model";
+import {isbnKey,recordScan,tripIndex,cents,settle} from "./shopping";
 import { media, validISBN, cleanISBN, normISBN } from "../port/core";
 import { documentPhoto } from "./documentPhoto";
 import CoverCamera, { BookCoverEditor } from "../port/camera/CoverCamera";
@@ -587,7 +588,7 @@ function ReadingHistorySession({book:b,session:r,limited,current}){
 export function Details() {
   const { route, open, data, limited, readOnly, t,startupPending } = useApp(),
     b = route.snapshot || data.books.find((x) => x.id === route.id);
-  const {back}=useApp();
+  const {back,trip}=useApp();
   const closeShared=React.useRef(back);
   closeShared.current=back;
   React.useEffect(()=>{
@@ -645,6 +646,11 @@ export function Details() {
           </View>
         </View>
         <Badges book={b} />
+        {personal&&trip&&!startupPending&&!!isbnKey(b.isbn)&&<Button onPress={()=>{
+          const entry=recordScan(trip,b.isbn,tripIndex(trip,data.books));
+          if(entry)open("Before You Buy",{shopISBN:entry.book.isbn});
+          else Alert.alert("End the current shopping trip before checking more books.");
+        }}>Before You Buy</Button>}
         {personal&&<CatalogCoverContribution book={b}/>}
       </Card>
       {!route.shared&&<><Card compact gap={5}>
@@ -753,9 +759,11 @@ export function Details() {
 export function Editor({checklistEntry}={}) {
   const [publication, editPublication] = useState(false);
   const [session, setSession] = useState(null);
-  const { limited, data, account, route:activeRoute, save, back, busy, guard, t, nextScan } = useApp();
+  const { trip, limited, data, account, route:activeRoute, save, back, busy, guard, t, nextScan } = useApp();
   const route=checklistEntry?{seed:checklistEntry.seed,onlineEdition:checklistEntry.onlineEdition}:activeRoute;
   const previous = data.books.find((b) => b.id === route.id);
+  const purchase=route.shopPurchase&&trip?.cart.get(route.shopPurchase);
+  const amount=purchase?cents(purchase.price):null;
   const init = () => ({
     id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2),
     added: new Date().toISOString(),
@@ -766,6 +774,7 @@ export function Editor({checklistEntry}={}) {
     readings: [],
     ...route.seed,
     ...previous,
+    ...(purchase&&previous?.wishlist?{owned:true,wishlist:false,acquired:today(),...(amount===null?{}:{price:amount/100})}:{}),
   });
   const [collectionsOpen, setCollectionsOpen] = useState(false);
   const [scanned, setScanned] = useState(route.scannedISBN || "");
@@ -791,7 +800,7 @@ export function Editor({checklistEntry}={}) {
   const attemptedCover = React.useRef(false);
   const baseline = React.useRef({ b, members });
   const dirty =
-    !!route.seed?.title ||
+    !!purchase || !!route.seed?.title ||
     b !== baseline.current.b ||
     members !== baseline.current.members;
   guard.current = document
@@ -860,6 +869,11 @@ export function Editor({checklistEntry}={}) {
   }
   async function commit(again = false) {
     const draft = { ...b };
+    if(route.shopPurchase&&draft.price!==undefined&&draft.price!==""&&draft.price!==null&&cents(String(draft.price))===null)
+      return Alert.alert("Check price","Use dollars and up to two decimal places.");
+    if(route.shopPurchase&&(!purchase||!R.ownsCopy(draft)||draft.wishlist||
+       isbnKey(draft.isbn)!==route.shopPurchase||(route.id&&(!previous?.wishlist||previous.borrowed||previous.owned||isbnKey(previous.isbn)!==route.shopPurchase))))
+      return Alert.alert("Check purchase","Confirm ownership and the original ISBN, or go back to the cart and review this item again.");
     if (media(draft) === "audio") {
       for (const k of ["durationMinutes", "listeningMinutes"]) {
         if (
@@ -916,6 +930,7 @@ export function Editor({checklistEntry}={}) {
         : undefined,
     );
     if (ok) {
+      if(route.shopPurchase)settle(trip,route.shopPurchase,draft);
       guard.current = null;
       if (!limited && (again || route.rapid)) nextScan(again);
       else back(true);
@@ -1087,7 +1102,7 @@ export function Editor({checklistEntry}={}) {
         >
           {previous ? "Save" : "Save & Finish"}
         </Button>
-        {!limited && !previous && !route.memberLink && (
+        {!limited && !previous && !route.memberLink && !route.shopPurchase && (
           <Button compact icon="plus" tone="save"
             disabled={!!session || busy || !dirty}
             onPress={() => commit(true)}

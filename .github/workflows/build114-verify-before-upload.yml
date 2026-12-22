@@ -1,0 +1,151 @@
+name: TTC Build 114 — verify signed evidence and predecessor (NO UPLOAD)
+on:
+  push:
+    branches: [react-build114-verify-before-upload]
+    paths: ['.github/workflows/build114-verify-before-upload.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ttc-build114-pre-upload-check
+  cancel-in-progress: false
+defaults:
+  run:
+    working-directory: .
+env:
+  CI: '1'
+  NODE_ENV: production
+  EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
+  TTC_ANDROID_APPLICATION_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_ANDROID_VERSION_CODE: '125031'
+  TTC_ANDROID_VERSION_CODE: '125032'
+  TTC_IOS_BUNDLE_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_IOS_BUILD_NUMBER: '113'
+  TTC_IOS_BUILD_NUMBER: '114'
+  TTC_UPDATE_CLASSIFICATION: recommended
+jobs:
+  monitor-distribution-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs:
+      android-id: ${{ steps.stage.outputs.android-id }}
+      android-digest: ${{ steps.stage.outputs.android-digest }}
+      ios-id: ${{ steps.stage.outputs.ios-id }}
+      ios-digest: ${{ steps.stage.outputs.ios-digest }}
+      web-id: ${{ steps.stage.outputs.web-id }}
+      web-digest: ${{ steps.stage.outputs.web-digest }}
+      previous-web-version: ${{ steps.web_before.outputs.version }}
+    steps:
+      - name: Verify exact signed Build 114 stage, backend activation, and prior private release
+        id: stage
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const {owner,repo}=context.repo;
+            if(context.ref!=='refs/heads/react-build114-verify-before-upload')throw Error('Wrong publication branch');
+            const changes=(await github.rest.repos.compareCommits({owner,repo,base:'d3f14fbcef540089f6b72bb9b9379a19dd81671b',head:context.sha})).data;
+            const allowed=['.github/workflows/build114-verify-before-upload.yml','publish-play-114-monitor.py'];
+            if(changes.ahead_by!==1||changes.behind_by!==0||changes.files.length!==2||changes.files.some(f=>!allowed.includes(f.filename)||f.status!=='added'))throw Error('Unexpected release files');
+            const activation=await confirmed(51168178555,'85392173bff12fa9e2f97b35e19a9b50a923cef6','backend-release',['build114-provider-activation'],1,'failure');
+            const isolated=await confirmed(51168626392,'c932b3179d571ebff2e53f17afc18561f80d8284','qa/114-opt-in-migration',['beta-migration']);
+            if(!isolated.find(j=>j.name==='beta-migration').steps.some(s=>s.name==='Simulate tester grants on isolated sample libraries'&&s.conclusion==='success'))throw Error('Corrected migration not verified');
+            const fixture=(await github.rest.repos.compareCommits({owner,repo,base:'85392173bff12fa9e2f97b35e19a9b50a923cef6',head:'c932b3179d571ebff2e53f17afc18561f80d8284'})).data;
+            if(fixture.total_commits!==1||fixture.status!=='ahead'||fixture.files.length!==2||fixture.files.some(f=>!['scripts/test-shared-changes-emulator.cjs','.github/workflows/qa114-opt-in.yml'].includes(f.filename)))throw Error('Migration recheck changed runtime');
+            const original=activation.find(j=>j.name==='beta-migration');
+            if(original?.id!==158030859964||original.conclusion!=='failure'||!original.steps.some(s=>s.name==='Simulate tester grants on isolated sample libraries'&&s.conclusion==='failure'))throw Error('Unidentified failure');
+            if(activation.some(j=>j.id!==158030859964&&j.name!=='build114-provider-activation'&&j.conclusion!=='skipped'))throw Error('Unrelated deployment');
+            for(const name of ['Repeat isolated package, permission and dependency checks','Activate exact Build 114 provider and membership functions','Verify live direct unsigned access remains denied and private administrator gateway remains intact'])if(!activation.find(j=>j.name==='build114-provider-activation').steps.some(s=>s.name===name&&s.conclusion==='success'))throw Error('Backend check missing '+name);
+            async function confirmed(run_id,sha,branch,names,attempt=1,conclusion='success'){
+              const r=(await github.rest.actions.getWorkflowRun({owner,repo,run_id})).data;
+              if(r.status!=='completed'||r.head_sha!==sha||r.head_branch!==branch||r.run_attempt!==attempt||r.conclusion!==conclusion)throw Error('Unverified run '+run_id);
+              if((await github.rest.repos.getBranch({owner,repo,branch})).data.commit.sha!==sha)throw Error('Head changed: '+branch);
+              const jobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id,per_page:100})).data.jobs;
+              for(const name of names)if(jobs.filter(j=>j.name===name&&j.conclusion==='success').length!==1)throw Error('Required job missing: '+name);
+              return jobs;
+            }
+            await confirmed(51149256924,'52604ced13cb9db20857ddb19ccb490099729e8c','review/book-providers-backend',['memberships']);
+            await confirmed(51158017884,'577f32a00bb1ec263b45fd7511bd8fcc5ced0f4c','qa/114-provider-hardened',['memberships']);
+            await confirmed(51060755922,'4f5eae2d8f92013ad936f2b9547736cf7eef18e8','react-build113-private-publish-ios-avrea',['play-verify','apple-upload','apple-confirm','web-release']);
+            if((await github.rest.repos.getBranch({owner,repo,branch:'review/114-svg-security'})).data.commit.sha!=='45fd51c5af680f396fc451ab40bf1f84e3aae84d')throw Error('App source changed');
+            const hardened=(await github.rest.repos.compareCommits({owner,repo,base:'52604ced13cb9db20857ddb19ccb490099729e8c',head:'577f32a00bb1ec263b45fd7511bd8fcc5ced0f4c'})).data;
+            const paths=["scripts/stage-subscription-functions.cjs","scripts/qa114.cjs",".github/workflows/qa114-pack.yml","functions/package.json","functions-push/package.json"];
+            if(hardened.status!=='ahead'||hardened.total_commits!==1||hardened.files.length!==paths.length||hardened.files.some(f=>!paths.includes(f.filename)))throw Error('Unexpected rollout source');
+            const preflight=['source-gate','preflight / regression-and-web','preflight / native-generation (android, ubuntu-latest)','preflight / native-generation (ios, avrea-macos-27-8-vcpu)','preflight / preflight-complete','regression'];
+            await confirmed(51163910712,'d3f14fbcef540089f6b72bb9b9379a19dd81671b','react-build114-secure-avrea',[...preflight,'ios','android','android-artifact-gate','android-offline-launch','web-build']);
+            const exact=[["android","ttc-react-114-repaired-combined-monitor-signed-android-candidate",17591903445,"sha256:712cfe3acd0d0600af8775417874629926e7dfafd990cf9fbbb5f565b206d704",51163910712,"d3f14fbcef540089f6b72bb9b9379a19dd81671b"],["ios","ttc-react-114-repaired-combined-monitor-signed-ios-candidate",17592723397,"sha256:5cdbf4e56bfec01076d3acd5593d282a5355d90f0ca3a4f27090e877cc41a0e2",51163910712,"d3f14fbcef540089f6b72bb9b9379a19dd81671b"],["web","ttc-react-114-repaired-combined-monitor-web-candidate",17592456196,"sha256:121111a310da97e836efbe79f35c050478540caac68f1b28d912d7e01baa61c4",51163910712,"d3f14fbcef540089f6b72bb9b9379a19dd81671b"]];
+            for(const [platform,name,id,digest,run_id,sha] of exact){
+              const artifacts=(await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id,per_page:100})).data.artifacts;
+              const a=artifacts.filter(a=>a.name===name);
+              if(a.length!==1||a[0].expired||a[0].workflow_run?.head_sha!==sha||a[0].workflow_run?.id!==run_id||a[0].id!==id||a[0].digest!==digest||!/^sha256:[0-9a-f]{64}$/.test(digest))throw Error('Artifact mismatch: '+name);
+              core.setOutput(platform+'-id',String(id));core.setOutput(platform+'-digest',digest.slice(7));
+            }
+            const prev=(await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id:50970329125,per_page:100})).data.artifacts;
+            if(prev.filter(a=>a.id===17508949917&&a.name==='ttc-react-113-repaired-combined-monitor-web-candidate'&&!a.expired&&a.workflow_run?.head_sha==='da0fd9c98e78505ec655fe3e3acbcb20f0387019'&&a.digest==='sha256:21319dfb191cd893eecf3cb445e0c966941ede238699571fe1cfa029d6c2c914').length!==1)throw Error('Missing live rollback artifact');
+      - uses: actions/checkout@v4
+        with:
+          ref: 946a380baec5099449152167a6e9e025185fe1c4
+          persist-credentials: false
+          path: prior-live-verifier
+      - name: Verify live signed-out denial and maintenance disabled (authenticated physical test deferred)
+        run: python3 prior-live-verifier/verify-live-auth-088.py --beta-deferred-authenticated-check
+      - name: Retrieve exact independently verified Build 113 web artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          f=$(mktemp)
+          trap 'rm -f "$f"' EXIT
+          curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/17508949917/zip" -o "$f"
+          printf '%s  %s\n' '21319dfb191cd893eecf3cb445e0c966941ede238699571fe1cfa029d6c2c914' "$f" | sha256sum -c -
+          mkdir -p prior-web
+          unzip -q "$f" -d prior-web
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          create_credentials_file: true
+          export_environment_variables: true
+          cleanup_credentials: true
+      - name: Verify exact live Build 113 bytes and native policy before store writes
+        id: web_before
+        run: |
+          python3 -m pip install --quiet google-auth requests
+          python3 - <<'VERIFY'
+          import google.auth,requests,json,pathlib,hashlib,os,re
+          from urllib.parse import quote
+          from google.auth.transport.requests import AuthorizedSession
+          from concurrent.futures import ThreadPoolExecutor
+          creds,_=google.auth.default(scopes=['https://www.googleapis.com/auth/firebase.hosting','https://www.googleapis.com/auth/cloud-platform'])
+          auth=AuthorizedSession(creds)
+          channel='https://firebasehosting.googleapis.com/v1beta1/sites/thousandth-chapter-dev/channels/live'
+          def live_version():
+              r=auth.get(channel,timeout=30);r.raise_for_status()
+              v=r.json().get('release',{}).get('version',{}).get('name','')
+              assert re.fullmatch(r'(?:projects/thousandth-chapter-dev/)?sites/thousandth-chapter-dev/versions/[A-Za-z0-9_-]+',v), 'Unverified Hosting channel version.'
+              return v
+          version=live_version()
+          assert version.endswith('/versions/2c6bfc033b2b2f8e'), 'Live channel differs from the verified Build 113 deployment.'
+          site='https://thousandth-chapter-dev.web.app'
+          root=pathlib.Path('prior-web')
+          p=root/'update-policy.json'
+          original=json.loads(p.read_text())
+          expected={'beta':True,'latest':'1.25.8','releaseBuild':'113','updateClassification':'optional','nativeBuilds':{'android':125031,'ios':113},'minimumSupported':{'web':'1.12.4','androidPlay':'1.12.4','androidDev':'1.12.4','ios':'1.12.4'}}
+          assert original==expected, 'Prior signed source artifact policy differs.'
+          assert 'content="1.25.8-113"' in (root/'index.html').read_text()
+          assert 'ttc-react-web-shell-113' in (root/'sw.js').read_text()
+          response=requests.get(site+'/update-policy.json?predecessor=114',headers={'Cache-Control':'no-cache'},timeout=30);response.raise_for_status()
+          assert response.content==p.read_bytes(), 'Live update policy bytes differ from the verified Build 113 release.'
+          # Check every deployable file from the exact previous signed web artifact.
+          def verify_file(path):
+              rel=path.relative_to(root).as_posix()
+              r=requests.get(site+'/'+quote(rel,safe='/')+'?predecessor=114',headers={'Cache-Control':'no-cache'},timeout=45);r.raise_for_status()
+              if hashlib.sha256(r.content).digest()!=hashlib.sha256(path.read_bytes()).digest():raise RuntimeError('Live predecessor artifact mismatch: '+rel)
+          paths=[p for p in root.rglob('*') if p.is_file() and p.relative_to(root).as_posix() not in ('firebase.json',) and not any(k.startswith('.') for k in p.relative_to(root).parts)]
+          assert any(p.relative_to(root).as_posix().startswith('_expo/static/js/') for p in paths)
+          assert root/'index.html' in paths and root/'sw.js' in paths
+          with ThreadPoolExecutor(max_workers=4) as pool:list(pool.map(verify_file,paths))
+          root_page=requests.get(site+'/?predecessor=114',headers={'Cache-Control':'no-cache'},timeout=30);root_page.raise_for_status()
+          assert root_page.content==(root/'index.html').read_bytes(), 'Root route is not verified prior web artifact.'
+          assert live_version()==version, 'Hosting predecessor changed during byte verification.'
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:out.write('version='+version+'\n')
+          print(f'PASS live Build 113 exact verified predecessor: {len(paths)} verified artifact files, unchanged approved native policy, Hosting version {version}.')
+          VERIFY

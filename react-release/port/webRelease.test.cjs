@@ -42,3 +42,12 @@ try {
  assert.equal(corrected.match(/data-ttc-brand-font/g).length,1);
  console.log("PASS source-derived web version, service worker and update policy match; mismatched distribution counters rejected before stamping.");
 }finally{fs.rmSync(dir,{recursive:true,force:true});}
+
+// Exercise the SVG selector chain after the domutils security update.
+{
+ const css=require("css-select"),{Element}=require("domhandler");
+ const e=new Element("path",{class:"a"}),root=new Element("svg",{},[e]);
+ e.parent=root;
+ assert.equal(css.selectOne("svg > path.a",root),e);
+ assert.equal(css.default("svg > path.b",root).length,0);
+}

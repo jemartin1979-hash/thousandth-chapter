@@ -47,10 +47,12 @@ test('catalog checks server access before looking up an ISBN or reading private 
  const lookup=data=>catalog.lookup({auth,data}),proposal=()=>catalog.proposeOwnBook({auth,data:{bookId:'book'}});
  assert.equal((await lookup({isbn})).books[0].isbn,isbn);
  assert.equal(access.savedIsbnScans,4);
+ await assert.rejects(lookup({openISBN:true,isbn,extra:1}),{code:'invalid-argument'});
  access={...free,savedIsbnScans:5};
  assert.equal((await lookup({isbn})).books[0].isbn,isbn);
  assert.equal(access.savedIsbnScans,5);
  access={...free,savedIsbnScans:10};
+ await assert.rejects(lookup({isbn,openISBN:true}),{code:'permission-denied'});
  assert.equal((await lookup({title:'A book'})).books.length,1);
  assert.equal((await lookup({author:'A writer'})).books.length,1);
  await assert.rejects(lookup({isbn,savedIsbnScans:0,tier:'premium'}),{code:'permission-denied'});

@@ -56,6 +56,19 @@ function publicEdition(doc){
  else{const cover=providerCover(doc.record?.cover,doc.sources?.cover);if(cover)book.cover=cover;}
  return book;
 }
+// Filter only the outgoing projection. Do not edit records or infer sources
+// from a shared ISBN, title, owner, or author.
+function readerEdition(doc,flags){
+ const book=publicEdition(doc);
+ if(!book||!flags)return book;
+ for(const field of Object.keys(book)){
+  if(field==='isbn'||field==='catalogCoverApproved')continue;
+  if(field==='cover'){
+   if(!book.catalogCoverApproved&&doc.sources?.cover==='google'&&!flags.googleArt)delete book.cover;
+  }else if(doc.sources?.[field]==='google'&&!flags.google)delete book[field];
+ }
+ return book.title&&book.author?book:null;
+}
 function providerRecord(provider,payload,isbn){
  isbn=isbn13(isbn);if(!isbn)return null;let raw,cover;
  if(provider==='openlibrary'){
@@ -113,6 +126,7 @@ function service({db,providerPolicy,HttpsError,project,ownerCheck,ownerUid,accou
  const editions=db.collection('ttcCatalogEditionsV1'),reviews=db.collection('ttcCatalogReviewV1');
  const assertProject=()=>{if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development catalog only.')};
  async function approved(request){assertProject();const uid=request.auth?.uid;if(!uid||request.auth.token?.email_verified!==true||(await db.doc('approvedUsers/'+uid).get()).data()?.enabled!==true)fail('permission-denied','Verified approved account required.');return uid}
+ const openEdition=require('./open-editions').create({normalize:isbn13,fetcher,now});
  async function lookup(request){
   await approved(request);const d=request.data||{},isbn=isbn13(d.isbn);
   if(d.isbn&&!isbn)fail('invalid-argument','Valid ISBN required.');
@@ -123,12 +137,18 @@ function service({db,providerPolicy,HttpsError,project,ownerCheck,ownerUid,accou
   if(isbn&&!access.premiumFeatures.includes('fullLookup')&&
      !(access.mobileLibrary==='free'&&access.savedIsbnScans<access.limits.savedIsbnScans))
    fail('permission-denied','No Free scans remaining.');
-  if(providerPolicy&&!(await providerPolicy()).flags.catalog)return {books:[]};
-  if(isbn){const book=publicEdition((await editions.doc(isbn).get()).data());return {books:book?[book]:[]}}
+  if(d.openISBN!==undefined){
+   if(!providerPolicy||d.openISBN!==true||!isbn||d.isbn!==isbn||Object.keys(d).some(k=>!['isbn','freeVersion','openISBN'].includes(k)))
+    fail('invalid-argument','Only a canonical ISBN is supported.');
+   return openEdition(isbn,providerPolicy);
+  }
+  const flags=providerPolicy?(await providerPolicy()).flags:null;
+  if(flags&&!flags.catalog)return {books:[]};
+  if(isbn){const book=readerEdition((await editions.doc(isbn).get()).data(),flags);return {books:book?[book]:[]}}
   const title=searchKey(d.title),author=searchKey(d.author),q=title||author;if(q.length<3)return {books:[]};
   const field=title?'titleKey':'authorKey';
   const rows=await editions.where(field,'>=',q).where(field,'<=',q+'\uf8ff').orderBy(field).limit(24).get();
-  return {books:rows.docs.map(x=>publicEdition(x.data())).filter(x=>x&&(!author||searchKey(x.author).includes(author))).slice(0,8)};
+  return {books:rows.docs.map(x=>readerEdition(x.data(),flags)).filter(x=>x&&(!author||searchKey(x.author).includes(author))).slice(0,8)};
  }
  const roleRef=uid=>db.doc('ttcCatalogRolesV1/'+uid);
  async function access(request){
@@ -387,4 +407,4 @@ function service({db,providerPolicy,HttpsError,project,ownerCheck,ownerUid,accou
  }
  return {lookup,proposeOwnBook,review};
 }
-module.exports={compatibleEdition,proposalKey,isbn13,bibliographic,publicFeedRecord,providerCover,publicEdition,providerRecord,mergeMissing,service};
+module.exports={readerEdition,compatibleEdition,proposalKey,isbn13,bibliographic,publicFeedRecord,providerCover,publicEdition,providerRecord,mergeMissing,service};

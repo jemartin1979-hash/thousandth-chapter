@@ -1,8 +1,8 @@
 'use strict';
 // Identical in both deployable packages. No account or book data in projections.
-const keys=['catalog','external','covers','google','googleArt','open','openArt','otherArt','publisherArt','crossref','enrich','imports'];
+const keys=['finna','poland','dnb','wikidata','catalog','external','covers','google','googleArt','open','openArt','otherArt','publisherArt','crossref','enrich','imports'];
 const path='appConfig/bookProvidersV1';
-const defaults=Object.fromEntries(keys.map(k=>[k,true]));
+const defaults=Object.fromEntries(keys.map(k=>[k,k!=='google'&&k!=='googleArt']));
 function valid(flags){
  return !!flags&&typeof flags==='object'&&!Array.isArray(flags)&&Object.keys(flags).length===keys.length&&keys.every(k=>Object.hasOwn(flags,k)&&typeof flags[k]==='boolean');
 }
@@ -14,7 +14,7 @@ function decode(snapshot){
 }
 function effective({flags:f,revision}){
  const result={catalog:f.catalog,enrich:f.external&&f.enrich};
- for(const k of ['google','open','crossref'])result[k]=f.external&&f.imports&&f[k];
+ for(const k of ['google','open','crossref','finna','poland','dnb','wikidata'])result[k]=f.external&&f.imports&&f[k];
  for(const k of ['googleArt','openArt','otherArt','publisherArt'])result[k]=f.external&&f.covers&&f[k];
  return {revision,flags:result};
 }

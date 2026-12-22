@@ -22,6 +22,7 @@ assert(files('functions/index.js').includes("providerPolicy:require('./provider-
  const read=p.reader(db,()=>now);
  await Promise.all(Array.from({length:100},()=>read()));assert.equal(reads,1);
  const original=await call('getBookProviders');
+ assert(!original.flags.google&&!original.flags.googleArt);
  const draft={revision:0,flags:{...original.flags,external:false}};
  for(const v of [{...draft,extra:true},{...draft,flags:{...draft.flags,google:1}},{...draft,flags:{...draft.flags,x:true}},{revision:0,flags:{}},{}])
   await assert.rejects(call('setBookProviders',v),/invalid-argument/);
@@ -35,7 +36,7 @@ assert(files('functions/index.js').includes("providerPolicy:require('./provider-
  assert.deepEqual(Object.keys(off).sort(),['flags','revision']);
  for(const [k,v] of Object.entries(off.flags))assert.equal(v,k==='catalog');
  const only=flag=>p.effective({...original,flags:{...original.flags,[flag]:false}}).flags;
- assert(only('google').open&&!only('google').google&&only('google').googleArt);
+ assert(only('google').open&&!only('google').google&&!only('google').googleArt);
  assert(!only('covers').openArt&&only('covers').open&&!only('covers').otherArt);
  assert(!only('imports').google&&!only('imports').open&&!only('imports').crossref);
  data.set(p.path,{revision:2,flags:{}});now+=10000;await assert.rejects(read(),/Invalid/);

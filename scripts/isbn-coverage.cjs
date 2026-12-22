@@ -1,12 +1,11 @@
-const {create}=require('../functions/open-editions');
-const {isbn13}=require('../functions/community-catalog');
-const id='9780439023481';
+const ua={'User-Agent':'TheThousandthChapter/1.0 (+https://thethousandthchapter.com/contact)'};
+const ids=['9780439023481','9781619634442','9780593355275','9781501110368','9780061120084'];
+const req=async (k,url,m=420)=>{try{const r=await fetch(url,{signal:AbortSignal.timeout(40000),headers:ua,redirect:'error'});const s=await r.text();console.log('TTCDATA',k,r.status,s.replace(/\s+/g,' ').slice(0,m));}catch(e){console.log('TTCDATA',k,e.message)}};
 (async()=>{
-for(const provider of ['finna','wikidata','poland','dnb']){
- const lookup=create({normalize:isbn13,fetcher:async (url,options)=>{const result=await fetch(url,options);console.log('Provider status',provider,result.status);return result}});
- const result=await lookup(id,async()=>({revision:1,flags:{[provider]:true}}));console.log('ISBN result',provider,result.books.length,result.incomplete);
-}
-for(const [name,url] of Object.entries({open:'https://openlibrary.org/api/books?jscmd=data&format=json&bibkeys=ISBN:'+id,crossref:'https://api.crossref.org/works?filter=isbn:'+id+'&rows=1',cover:'https://covers.openlibrary.org/b/isbn/'+id+'-M.jpg?default=false'})){
- try{let r=await fetch(url,{signal:AbortSignal.timeout(10000),headers:{'User-Agent':'TheThousandthChapter/1.0 (+https://thethousandthchapter.com/contact)'},redirect:'manual'});console.log('Edition service',name,r.status,r.headers.get('content-type'));await r.body?.cancel()}catch{console.log('Unavailable',name)}
-}
+await req('inventory','https://data.seattle.gov/resource/6vkj-f5xf.json?$limit=1',750);
+await req('checkouts','https://data.seattle.gov/resource/tmmm-ytt6.json?$limit=2&checkoutyear=2026&materialtype=BOOK',1150);
+await req('finna','https://api.finna.fi/v1/search?lookfor='+ids[0]+'&limit=4&field[]=title&field[]=authors&field[]=cleanIsbn&field[]=isbns',220);
+await req('open','https://openlibrary.org/search.json?'+new URLSearchParams({q:'isbn:('+ids.join(' OR ')+')',fields:'title,author_name,editions,editions.title,editions.key,editions.isbn,editions.cover_i,editions.author_name',limit:20}),1800);
+await req('openbooks','https://openlibrary.org/api/books?jscmd=data&format=json&bibkeys='+ids.map(x=>'ISBN:'+x).join(','),880);
+await req('recent','https://data.seattle.gov/resource/tmmm-ytt6.json?$select=max(checkoutyear)',150);
 })();

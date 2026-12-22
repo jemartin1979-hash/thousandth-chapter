@@ -1,0 +1,88 @@
+  build114-provider-activation:
+    if: github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == '257ce5f93e840f8662dcc227dbdcf5303efff8e6' && github.event.head_commit.message == 'Build 114 scoped beta provider and membership activation' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify signed beta evidence and deployment scope
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const {owner,repo}=context.repo;
+            if((await github.rest.repos.getBranch({owner,repo,branch:'backend-release'})).data.commit.sha!==context.sha)throw Error('Stale deployment');
+            const act=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:51044656494})).data;
+            if(act.head_sha!=='257ce5f93e840f8662dcc227dbdcf5303efff8e6'||act.conclusion!=='success')throw Error('Previous activation unavailable');
+            __GATE__
+      - run: |
+          test "$(git rev-parse HEAD^)" = 257ce5f93e840f8662dcc227dbdcf5303efff8e6
+          test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/firebase-functions.yml scripts/release-build114.py)"
+          python3 -m py_compile scripts/release-build114.py
+      - uses: actions/checkout@v4
+        with:
+          ref: 577f32a00bb1ec263b45fd7511bd8fcc5ced0f4c
+          path: reviewed
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Repeat isolated package, permission and dependency checks
+        working-directory: reviewed
+        run: |
+          set -euo pipefail
+          for dir in functions functions-push; do
+            npm install --prefix "$dir" --ignore-scripts --no-audit --no-fund
+            npm audit --prefix "$dir" --omit=dev --audit-level=moderate
+          done
+          stage="$RUNNER_TEMP/isolated114"
+          mkdir "$stage"
+          node scripts/stage-subscription-functions.cjs stage "$stage"
+          npm ci --prefix "$stage/functions" --ignore-scripts
+          GCLOUD_PROJECT=thousandth-chapter-dev node scripts/stage-subscription-functions.cjs verify "$stage"
+          node scripts/test-admin-gateway.cjs
+          node functions-push/check-beta-type.cjs
+          npm --prefix functions test
+      - name: Confirm exact approved activation and existing deployment authorization
+        env:
+          ENABLED: ${{ vars.TTC_FUNCTIONS_DEPLOY_ENABLED }}
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/backend-release
+          test "$ENABLED" = true
+          test "$WIF_PROVIDER" = projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Activate exact Build 114 provider and membership functions
+        env:
+          TTC_114: limited-beta-114
+        run: python3 -B scripts/release-build114.py
+      - name: Verify live direct unsigned access remains denied and private administrator gateway remains intact
+        run: |
+          set -euo pipefail
+          base=https://us-central1-thousandth-chapter-dev.cloudfunctions.net
+          for endpoint in getSubscriptionAccess libraryProfileConnections claimFreeIsbnScan getExpiredLibraryPage; do
+            response="$RUNNER_TEMP/ttc-114-${endpoint}.json"
+            status="$(curl --silent --show-error --max-time 30 --output "$response" --write-out '%{http_code}' --header 'Content-Type: application/json' --data '{"data":{}}' "$base/$endpoint")"
+            test "$status" = 403 || test "$status" = 401
+            jq -e '.error.status=="PERMISSION_DENIED" or .error.status=="UNAUTHENTICATED"' "$response" >/dev/null
+            echo "$endpoint: unsigned access denied."
+          done
+          for endpoint in ttcCatalogReview adminTesterEmail sendInvitation betaAdministration; do
+            response="$RUNNER_TEMP/ttc-admin-${endpoint}.json"
+            status="$(curl --silent --show-error --max-time 30 --output "$response" --write-out '%{http_code}' --header 'Content-Type: application/json' --data '{"data":{"action":"list"}}' "$base/$endpoint")"
+            test "$status" = 403
+            jq -e '.error.status=="PERMISSION_DENIED" and .error.message=="Private administration console required."' "$response" >/dev/null
+            echo "$endpoint: unsigned direct request rejected by existing gateway."
+          done
+          curl --silent --show-error --fail --max-time 30 --header 'Content-Type: application/json' --data '{"data":{"action":"getFeatureAvailability"}}' "$base/betaAdministration" | jq -e 'has("result") and (.result|type=="object")' >/dev/null
+          echo 'Existing public feature availability request still succeeds.'

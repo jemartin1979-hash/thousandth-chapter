@@ -1,0 +1,24 @@
+async function confirmed(run_id,sha,branch,names,attempt=1,conclusion='success'){
+  const r=(await github.rest.actions.getWorkflowRun({owner,repo,run_id})).data;
+  if(r.status!=='completed'||r.head_sha!==sha||r.head_branch!==branch||r.run_attempt!==attempt||r.conclusion!==conclusion)throw Error('Unverified run '+run_id);
+  if((await github.rest.repos.getBranch({owner,repo,branch})).data.commit.sha!==sha)throw Error('Head changed: '+branch);
+  const jobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id,per_page:100})).data.jobs;
+  for(const name of names)if(jobs.filter(j=>j.name===name&&j.conclusion==='success').length!==1)throw Error('Required job missing: '+name);
+  return jobs;
+}
+await confirmed(51149256924,'52604ced13cb9db20857ddb19ccb490099729e8c','review/book-providers-backend',['memberships']);
+await confirmed(51158017884,'577f32a00bb1ec263b45fd7511bd8fcc5ced0f4c','qa/114-provider-hardened',['memberships']);
+await confirmed(51060755922,'4f5eae2d8f92013ad936f2b9547736cf7eef18e8','react-build113-private-publish-ios-avrea',['play-verify','apple-upload','apple-confirm','web-release']);
+if((await github.rest.repos.getBranch({owner,repo,branch:'review/114-embedded-release'})).data.commit.sha!=='f844398eb1ed434679ad4876e61e1593d84da8ce')throw Error('App source changed');
+const hardened=(await github.rest.repos.compareCommits({owner,repo,base:'52604ced13cb9db20857ddb19ccb490099729e8c',head:'577f32a00bb1ec263b45fd7511bd8fcc5ced0f4c'})).data;
+const paths=["scripts/stage-subscription-functions.cjs","scripts/qa114.cjs",".github/workflows/qa114-pack.yml","functions/package.json","functions-push/package.json"];
+if(hardened.status!=='ahead'||hardened.total_commits!==1||hardened.files.length!==paths.length||hardened.files.some(f=>!paths.includes(f.filename)))throw Error('Unexpected rollout source');
+const preflight=['source-gate','preflight / regression-and-web','preflight / native-generation (android, ubuntu-latest)','preflight / native-generation (ios, avrea-macos-27-8-vcpu)','preflight / preflight-complete','regression'];
+__SIGNING__
+const exact=__ARTIFACTS__;
+for(const [platform,name,id,digest,run_id,sha] of exact){
+  const artifacts=(await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id,per_page:100})).data.artifacts;
+  const a=artifacts.filter(a=>a.name===name);
+  if(a.length!==1||a[0].expired||a[0].workflow_run?.head_sha!==sha||a[0].workflow_run?.id!==run_id||a[0].id!==id||a[0].digest!==digest||!/^sha256:[0-9a-f]{64}$/.test(digest))throw Error('Artifact mismatch: '+name);
+  core.setOutput(platform+'-id',String(id));core.setOutput(platform+'-digest',digest.slice(7));
+}

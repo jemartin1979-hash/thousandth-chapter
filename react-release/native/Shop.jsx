@@ -4,7 +4,7 @@ import {View,Alert} from "react-native";
 import {Body,Card,Label,Button,Field,ScanSearchField,wrap,row,fill,useApp} from "./ui";
 import {SymbolIcon} from "./Symbols";
 import {PremiumPreview} from "./PremiumPreview";
-import {lookupPage} from "./search";
+import {shoppingEdition} from "./search";
 import {today} from "./model";
 import {newTrip,recordScan,tripIndex,checkEdition,seriesGaps,edition,isbnKey,cents,dollars,summary} from "./shopping";
 
@@ -70,9 +70,8 @@ function Shopping(){
     const ctl=pending.current=new AbortController();
     wait(true);say("");
     try{
-      const page=await lookupPage(account,key,"isbn","",{signal:ctl.signal});
+      const hit=await shoppingEdition(account,key,ctl.signal);
       if(ctl.signal.aborted||items.get(key)!==item)return;
-      const hit=page.rows.find(b=>isbnKey(b.isbn)===key&&typeof b.title==="string"&&b.title.trim());
       if(!hit)return say("No confirmed edition. Enter the title and author to compare locally.");
       item.book=edition(key,hit);refresh();
     }catch{if(!ctl.signal.aborted)say("Lookup unavailable. You can still check your personal library.")}

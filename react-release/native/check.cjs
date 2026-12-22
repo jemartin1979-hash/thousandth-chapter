@@ -663,7 +663,7 @@ async function test() {
     "approved",
   );
   assert.equal(searchIdentifier("B000000001", "asin").field, "amazon");
-  const {lookupPage} = load("search.js");
+  const {lookupPage,shoppingEdition} = load("search.js");
   {
     let at=0;
     const {editionCache}=load("editionCache.js"),cache=editionCache(()=>at);
@@ -688,6 +688,31 @@ async function test() {
     await lookupPage({...a,uid:"b"},"0306406152","isbn","",{review:true});
     assert.equal(queries,2);
     global.fetch=prior;
+    try {
+      const calls=[];
+      global.fetch=async url=>{
+        calls.push(String(url));
+        return {ok:true,json:async()=>({result:{books:[{isbn:"9780306406157",title:"Edition"}]}})};
+      };
+      await Promise.all(Array.from({length:100},async(_,i)=>{
+        const user={...a,uid:"shop"+i};
+        for(const id of ["0306406152","9780306406157"])
+          assert.equal((await shoppingEdition(user,id)).title,"Edition");
+      }));
+      assert.equal(calls.length,100);
+      assert(calls.every(url=>url.includes("ttcCatalogLookup")));
+      calls.length=0;
+      global.fetch=async url=>{
+        calls.push(String(url));
+        return {ok:true,json:async()=>({result:{books:[]},items:[],totalItems:0})};
+      };
+      assert.equal(await shoppingEdition({...a},"0306406152"),null);
+      assert.equal(calls.length,3);
+      assert.equal(new Set(calls).size,3);
+      global.fetch=async()=>{throw Error("offline")};
+      await assert.rejects(shoppingEdition({...a},"0306406152"),/unavailable/);
+      console.log("PASS shopping lookup across 100 simulated accounts, cache reuse, catalog miss and outage");
+    } finally {global.fetch=prior}
     console.log("PASS verified edition reuse across ISBN forms, five-minute expiry, 100-entry eviction, cancellation and user isolation");
   }
   const dbCalls = [];

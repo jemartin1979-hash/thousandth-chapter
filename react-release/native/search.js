@@ -117,6 +117,7 @@ export async function lookupPage(
     const data={isbn,title:isbn?"":parts.title||(!parts.author?q:""),author:isbn?"":parts.author||""};
     return (await catalogRead(account,data,signal,retry)).filter(b=>b?.title).map(b=>bookSeed(b,true));
   }
+  let catalogUnavailable=false;
   if (review && !key && account?.getIdToken) {
     if(signal?.aborted)throw Error("Search cancelled.");
     const startUID=account.uid;
@@ -128,6 +129,7 @@ export async function lookupPage(
         .filter(b => validISBN(cleanISBN(b.isbn || "")) && (!isbn || normISBN(b.isbn) === isbn))
         .slice(0,8);
     } catch {
+      catalogUnavailable=true;
       if (signal?.aborted) throw Error("Search cancelled.");
     }
     if(signal?.aborted||startUID!==account.uid)throw Error("Search cancelled.");
@@ -176,7 +178,7 @@ export async function lookupPage(
   }
   const providers = key ? {
     editions: (child, start) => fetchIdentifierEditions(key, start, url => fetchJSON(url, child))
-  } : { ...(account?.getIdToken && !offset && !expand ? {catalog} : {}), open, google };
+  } : { ...(account?.getIdToken && !offset && !expand && !review ? {catalog} : {}), open, google };
   const cursors = {...(previous?.cursors || Object.fromEntries(
     Object.keys(providers).map(name => [name, offset])
   ))};
@@ -254,6 +256,7 @@ export async function lookupPage(
     mergeSearchBooks(matches,rows);
     rows.splice(0,rows.length,...matches);
   }
+  if(catalogUnavailable&&!expand)failed.push("catalog");
   return {rows, cursors, failed,
     more:Object.keys(cursors).some(name => !failed.includes(name))};
 }
@@ -300,4 +303,11 @@ export async function completeEdition(seed, signal) {
     // An offline provider must not prevent editing an already confirmed book.
   }
   return result;
+}
+
+export async function shoppingEdition(account,code,signal) {
+  const page=await lookupPage(account,code,"isbn","",{signal,review:true});
+  const hit=(page.candidates||page.rows).find(b=>normISBN(b.isbn||"")===normISBN(code)&&typeof b.title==="string"&&b.title.trim());
+  if(!hit&&page.failed?.length)throw Error("Edition lookup unavailable.");
+  return hit||null;
 }

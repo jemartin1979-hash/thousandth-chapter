@@ -1,0 +1,87 @@
+name: TTC Build 113 — authorized matching backend writer cutover (readers disabled)
+on:
+  push:
+    branches: [backend-release]
+    paths: ['.github/workflows/build113-backend-writer-cutover.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ttc-dev-functions-deploy
+  cancel-in-progress: false
+jobs:
+  deploy-reviewed-writers:
+    if: github.event.before == '2b2e78eb447cd6982207baf504cc90289258454b' && github.event.head_commit.message == 'Build 113 authorized narrow backend writer cutover'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f956164658185caef3dbbcf705b0927d2fe8730c
+          path: reviewed
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact approved review and signed artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 2b2e78eb447cd6982207baf504cc90289258454b
+          test "$(git -C reviewed rev-parse HEAD)" = f956164658185caef3dbbcf705b0927d2fe8730c
+          test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/build113-backend-writer-cutover.yml scripts/release-build113-writers.py)"
+          for item in 50849053464:f956164658185caef3dbbcf705b0927d2fe8730c 50970329125:da0fd9c98e78505ec655fe3e3acbcb20f0387019; do
+            run="${item%%:*}"; sha="${item#*:}"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$sha" '.head_sha==$sha and .status=="completed" and .conclusion=="success"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" | jq -e '(.jobs|length)>0 and all(.jobs[];.conclusion=="success")' >/dev/null
+          done
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50970329125/artifacts" | jq -e '[.artifacts[]|select(.expired==false)|.id] | contains([17511223917,17510179641,17508949917,17511197172])' >/dev/null
+          python3 -m py_compile scripts/release-build113-writers.py
+      - name: Regenerate and audit exact scoped dependencies; run isolated writer and access canaries
+        run: |
+          set -euo pipefail
+          npm install --prefix functions --package-lock-only --ignore-scripts --no-audit --no-fund
+          mkdir -p "$RUNNER_TEMP/baseline-isolated" "$RUNNER_TEMP/reviewed-isolated"
+          node scripts/stage-subscription-functions.cjs stage "$RUNNER_TEMP/baseline-isolated"
+          cd reviewed
+          for dir in functions functions-push; do
+            npm install --prefix "$dir" --ignore-scripts --no-audit --no-fund
+            npm audit --prefix "$dir" --omit=dev --audit-level=moderate
+            (cd "$dir" && node -e 'const assert=require("node:assert/strict"),{createRequire}=require("node:module");for(const name of ["gaxios","google-gax","teeny-request"]){const req=createRequire(require.resolve(name));assert.equal(req("uuid/package.json").version,"11.1.1");assert.match(req("uuid").v4(),/^[0-9a-f-]{36}$/)}')
+          done
+          node scripts/stage-subscription-functions.cjs stage "$RUNNER_TEMP/reviewed-isolated"
+          npm ci --prefix "$RUNNER_TEMP/reviewed-isolated/functions" --ignore-scripts --no-audit --no-fund
+          node scripts/stage-subscription-functions.cjs verify "$RUNNER_TEMP/reviewed-isolated"
+          node scripts/test-finished-preview.cjs
+          node scripts/test-owned-discovery-projection.cjs "$GITHUB_WORKSPACE"
+          node scripts/test-profile-connections.cjs
+          node --test functions/test-free-scan-usage.cjs
+          node scripts/test-admin-gateway.cjs
+      - name: Confirm existing release authorization
+        env:
+          ENABLED: ${{ vars.TTC_FUNCTIONS_DEPLOY_ENABLED }}
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/backend-release
+          test "$ENABLED" = true
+          test "$WIF_PROVIDER" = projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Deploy exact reviewed writer first; verify active source and drain; apply compatible disabled-reader sources
+        env:
+          TTC_BUILD113_BACKEND_APPROVED: writers-first-2026-12-21
+        run: python3 -B scripts/release-build113-writers.py "$GITHUB_WORKSPACE/reviewed" "$RUNNER_TEMP/reviewed-isolated" "$RUNNER_TEMP/baseline-isolated"

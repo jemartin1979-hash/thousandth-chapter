@@ -14,7 +14,7 @@ const mod={exports:{}},mocks={"react":React,"./ui":mockUI,"./Popup":{Popup}};
 new Function("require","module","exports",src)(name=>{assert(Object.hasOwn(mocks,name),"Unexpected dependency "+name);return mocks[name]},mod,mod.exports);
 const {useBetaParticipationReminder,BetaParticipationReminder}=mod.exports;
 const lavender={card:"#ffffff",ink:"#241b2e",action:"#d4c6df"},midnight={card:"#1b1b27",ink:"#ffffff",action:"#3f3e53"};
-const base={beta:true,ready:true,themeReady:true,t:lavender};
+const base={beta:true,assigned:true,ready:true,themeReady:true,t:lavender};
 let session;
 function Session(props){
  const reminder=useBetaParticipationReminder(props);
@@ -29,6 +29,10 @@ const pending=()=>session.root.findByType("Session").props.pending;
 const text=()=>session.root.findAllByType("Label").map(n=>n.children.join("")).join(" ");
 const app=fs.readFileSync(require.resolve("./App.jsx"),"utf8");
 (async()=>{
+ for(const assigned of [false,undefined,"true"]){
+  await mount({...base,assigned});assert(!pending());assert.equal(popup().length,0);await unmount();
+ }
+ await mount(base);await update({...base,assigned:false});assert(!pending());assert.equal(popup().length,0);await unmount();
  await mount({...base,ready:false});assert(pending());assert.equal(popup().length,0);
  await update({...base,themeReady:false});assert(pending());assert.equal(popup().length,0);
  await update(base);assert.equal(popup().length,1);assert.equal(popup()[0].props.theme.t,lavender);
@@ -49,7 +53,15 @@ const app=fs.readFileSync(require.resolve("./App.jsx"),"utf8");
  await unmount();await mount({...base,beta:false});assert(!pending());assert.equal(popup().length,0);await unmount();
  // Root-level lifecycle and sequencing, not a Reader mount or AppState listener.
  assert.match(app,/const startupReady=!state\.loading&&!state\.error&&!state\.status;/);
- assert.match(app,/useBetaParticipationReminder\(\{beta:betaCandidate,ready:startupReady,themeReady:!!deviceTheme\}\)/);
+ assert(app.includes("assigned:!!state.repo&&!!state.account&&!state.startupPending&&isBetaTester(state.plan)"));
+ const planCode=transformSync(fs.readFileSync(require.resolve("./plans.js"),"utf8"),{format:"cjs"}).code;
+ const plans={exports:{}};
+ new Function("require","module","exports",planCode)(()=>({billingNames:{lifetime:"Lifetime Premium"}}),plans,plans.exports);
+ const {isBetaTester,planName}=plans.exports;
+ const tester={tier:"premium",plan:"lifetime",mobileLibrary:"premium",canChangeBooks:true,paidThroughMs:null,betaTester:true,membershipType:"betaTester"};
+ assert(isBetaTester(tester));assert.equal(planName(tester),"Beta Tester");
+ for(const patch of [{membershipType:undefined},{betaTester:false},{tier:"free"},{plan:"annual"},{plan:"monthly"},{canChangeBooks:false}])assert(!isBetaTester({...tester,...patch}));
+ assert.equal(planName({...tester,membershipType:undefined,store:"ttc-beta"}),"Lifetime Premium");
  assert.match(app,/startupNoticePending=\{betaNotice\.pending\}/);
  assert.match(app,/!startupNoticePending&&route\.tabRoot/);
  assert.match(app,/startupPending \|\|\s+startupNoticePending \|\|/);

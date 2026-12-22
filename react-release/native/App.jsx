@@ -41,6 +41,7 @@ import { afterSave } from "./batch";
 import { matchesOwnerEmail,isBetaOwner } from "./owner";
 import {watchMaintenance,watchApproval} from "./maintenancePolicy";
 import {MaintenanceScreen} from "./Maintenance";
+import {isBetaTester} from "./plans";
 import {betaCandidate} from "./releaseChannel";
 import {liveServices} from "./liveServices";
 import {liveFiles} from "./liveStorage";
@@ -1114,7 +1115,7 @@ function MainApp() {
   const logout = async () => {const account=auth.currentUser;set({loading:true});if(account)await clearPreviewLease(liveFiles,account.uid).catch(()=>{});return signOut(auth);};
   const t = colors(deviceTheme||{});
   const startupReady=!state.loading&&!state.error&&!state.status;
-  const betaNotice=useBetaParticipationReminder({beta:betaCandidate,ready:startupReady,themeReady:!!deviceTheme});
+  const betaNotice=useBetaParticipationReminder({beta:betaCandidate,assigned:!!state.repo&&!!state.account&&!state.startupPending&&isBetaTester(state.plan),ready:startupReady,themeReady:!!deviceTheme});
   return (
     <SafeAreaProvider>
       <StartupSurface ready={canRevealStartup({loading:state.loading,repo:state.repo,fallback:showStartupFallback})} onPaint={state.onStartupPaint}>

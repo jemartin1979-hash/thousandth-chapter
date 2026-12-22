@@ -4,10 +4,10 @@ import {Popup} from "./Popup";
 
 // MainApp owns this in-memory state for its entire cold-start session.
 // No persistence, network, AppState listener, or account/membership mutation.
-export function useBetaParticipationReminder({beta,ready,themeReady}){
+export function useBetaParticipationReminder({beta,assigned,ready,themeReady}){
  const [dismissed,setDismissed]=useState(false);
  const dismiss=useCallback(()=>setDismissed(true),[]);
- const pending=!!beta&&!dismissed;
+ const pending=!!beta&&assigned===true&&!dismissed;
  return {pending,visible:pending&&!!ready&&!!themeReady,dismiss};
 }
 

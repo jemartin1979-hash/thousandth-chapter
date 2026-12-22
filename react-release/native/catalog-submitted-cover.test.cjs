@@ -19,7 +19,7 @@ delete process.env.EXPO_PUBLIC_TTC_CATALOG_SUBMISSION_ENABLED;
 const {CatalogCoverContribution,MyCatalogCovers}=load("CatalogCoverContribution.jsx",{...defaults,"./prepareCatalogCover":{},"../port/core":core,"./releaseChannel":{betaCandidate:true}});
 const {CatalogSubmittedCovers}=load("CatalogSubmittedCovers.jsx",{...defaults,"../admin/transport":{},"./catalog":{catalogCoverFromProvider:provider}});
 const catalog=load("catalog.js",{"./catalogCoverWire":wire,"../port/core":core,"./rules":{},"./model":{},"../port/camera/geometry":{}});
-const search=load("search.js",{"./catalogCoverWire":wire,"../port/firebaseTransport":{},"../port/readCache":{},"./editionCache":{},"../port/core":core,"./catalog":catalog,"./ranking":{}});
+const search=load("search.js",{"./providerPolicy":{},"./catalogCoverWire":wire,"../port/firebaseTransport":{},"../port/readCache":{},"./editionCache":{},"../port/core":core,"./catalog":catalog,"./ranking":{}});
 function action(tree,label){
  const p=tree.root.findByType("Popup").props.actions;
  const flatten=v=>v==null||v===false?[]:Array.isArray(v)?v.flatMap(flatten):v.type===React.Fragment?flatten(v.props.children):[v];
@@ -29,8 +29,8 @@ function action(tree,label){
 (async()=>{
  assert(wire.approvedCoverData(photo));assert(!wire.approvedCoverData("data:image/png;base64,AAAA"));
  assert.equal(search.bookSeed(book,true).cover,undefined);
- assert.equal(search.bookSeed({...book,catalogCoverApproved:true},true).cover,photo);
- assert.equal(search.bookSeed({...book,catalogCoverApproved:true},true).catalogCoverApproved,true);
+ assert.equal(search.bookSeed({...book,catalogCoverApproved:true},true).cover,undefined);
+ assert.equal(search.bookSeed({...book,catalogCoverApproved:true},true).catalogCoverApproved,undefined);
  assert.equal(search.bookSeed({...book,cover:other},true).cover,other);
  const prior={...book,cover:other},rows=[prior];
  catalog.mergeSearchBooks(rows,[{...book,catalogCoverApproved:true}]);

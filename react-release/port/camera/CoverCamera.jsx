@@ -349,6 +349,8 @@ export default function CoverCamera({
   }
   async function open(uri, turn = 0, outline, captured=false) {
     let next;
+    if(/^https?:/i.test(uri)&&!await require("../../native/providerPolicy").allowedCover(uri))
+      throw Error("Online cover access is paused. Choose a photo instead.");
     if(Platform.OS==="ios"&&/^https:\/\//i.test(uri)){
       const controller=new AbortController();
       opening.current=controller;

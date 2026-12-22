@@ -1,3 +1,4 @@
+import {LookupNotice} from "./LookupNotice";
 import {userError} from "../port/userError";
 import {RankedSection} from "../port/RankChart";
 import { chooseSets } from "./setLinks";
@@ -385,6 +386,7 @@ export function Metadata() {
   const locked = busy || saving;
   return (
     <Body>
+      <LookupNotice screen="metadata"/>
       <Card title="Book Metadata">
         <Label>{todo.length} books to check. Reviews are saved locally.</Label>
         <Label>{status}</Label>

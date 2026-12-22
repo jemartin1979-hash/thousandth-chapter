@@ -53,7 +53,9 @@ export function addSuggestion(d, book, wishlist, tbr) {
 async function cover(url, signal) {
   if (!/^https:\/\/covers\.openlibrary\.org\/b\/id\/\d+-[SML]\.jpg$/.test(url))
     return "";
-  const response = await fetch(url + "?default=false", { signal });
+  const flags=await require("./providerPolicy").policy();
+  if(!flags.openArt||!flags.enrich||signal.aborted)return null;
+  const response = await fetch(url + "?default=false", { signal,redirect:"error" });
   if (!response.ok || Number(response.headers.get("content-length")) > 1500000)
     return "";
   const bytes = new Uint8Array(await response.arrayBuffer());
@@ -149,7 +151,9 @@ export async function recommend(uid, profile, paint, signal, services = {}) {
   const query =
     services.query ||
     (async (term) => {
-      const r = await fetch(queryURL(term, profile.language), { signal });
+      const flags=await require("./providerPolicy").policy();
+      if(!flags.open||!flags.enrich||signal.aborted)throw Error("Discovery paused");
+      const r = await fetch(queryURL(term, profile.language), { signal,redirect:"error" });
       if (!r.ok) throw Error("Search unavailable");
       return (await r.json()).docs.flatMap((w) =>
         searchEditionRows(w, profile.language),

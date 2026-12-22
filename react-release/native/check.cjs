@@ -82,6 +82,7 @@ const mocks = {
 function load(file) {
   const js = require("esbuild").buildSync({
     entryPoints: ["native/" + file],
+    inject: [require("path").resolve("native/providerFixture.js")],
     bundle: true,
     platform: "node",
     packages: "external",
@@ -4688,7 +4689,7 @@ async function test() {
       const original = require("node:fs").readFileSync("original/app.js","utf8").split("function aboutPanel(){")[1].split("function feedbackPanel(){")[0];
       const exactStory = Array.from(original.matchAll(/<(h4|p|blockquote)(?: class="about-tagline")?>([^<]+)<\/(?:h4|p|blockquote)>/g), m => m[2]);
       assert.equal(exactStory.length, 10);
-      const aboutLinks=[["User Guide","/user-guide"],["How To Guides","/how-to"],["Screen Demonstrations","/guide-demos"],["Frequently Asked Questions","/faq"],["Contact & Support","/contact"],["Website Privacy Policy","/privacy"],["Website Terms Of Use","/terms"]];
+      const aboutLinks=[["User Guide","/user-guide"],["How To Guides","/how-to"],["Screen Demonstrations","/guide-demos"],["Frequently Asked Questions","/faq"],["Contact & Support","/contact"],["Website Privacy Policy","/privacy"],["App & Website Terms Of Use","/terms"]];
       const assertAboutMenu=()=>{for(const label of ["Our Story","Icons & Badges","Visit Our Website",...aboutLinks.map(x=>x[0])])assert(button(label),label+" missing from About");};
       assertAboutMenu();
       const aboutRows=ui.root.findAllByProps({testID:"about-menu-row"});
@@ -4709,7 +4710,14 @@ async function test() {
       assert.equal(storyAction.props.style.width,"36%");
       assert.equal(storyAction.props.style.maxWidth,240);
       let url;const priorLinking=stub.Linking;stub.Linking={openURL:async value=>{url=value}};
-      for(const [label,path] of aboutLinks){await tap(label);assert.equal(url,"https://thethousandthchapter.com"+path);}
+      for(const [label,path] of aboutLinks){
+        await tap(label);
+        if(path==="/terms"){
+          assert(button("Copyright Reports"));assert(button("Storage And Sharing"));
+          await tap("View Online");await tap("Close");
+        }
+        assert.equal(url,"https://thethousandthchapter.com"+path);
+      }
       await tap("Icons & Badges");assert(button("Icons & Badges"));await tap("‹ Back");assertAboutMenu();
       await tap("Our Story");
       for (const text of exactStory) assert(button(text), text);

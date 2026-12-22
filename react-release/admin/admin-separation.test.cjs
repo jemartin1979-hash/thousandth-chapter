@@ -7,7 +7,7 @@ const inputs=entry=>Object.keys(buildSync({absWorkingDir:root,entryPoints:[entry
 const reader=inputs("native/index.js");
 for(const file of reader)assert(!/^(admin\/|native\/(Admin(?:MemberDetails)?\.jsx|adminFixture\.jsx|CatalogSubmittedCovers\.jsx|CatalogReviewCover\.jsx|catalogReviewCovers\.js))/.test(file),"Privileged code in reader bundle: "+file);
 const admin=inputs("admin/index.js");
-for(const file of ["native/Admin.jsx","native/AdminMemberDetails.jsx","native/CatalogSubmittedCovers.jsx","admin/MaintenanceControl.jsx","admin/transport.js"])assert(admin.includes(file),"Missing private control: "+file);
+for(const file of ["native/Admin.jsx","native/AdminMemberDetails.jsx","native/CatalogSubmittedCovers.jsx","admin/MaintenanceControl.jsx","admin/ProviderControl.jsx","admin/transport.js"])assert(admin.includes(file),"Missing private control: "+file);
 assert(!admin.includes("native/App.jsx"),"Private console must not initialize a reader or sync its library");
 const member=fs.readFileSync(path.join(root,"native/catalogCoverRequest.js"),"utf8");
 assert(!/ttcCatalogReview|approveSubmittedCover|removeSubmittedCover|isBetaOwner/.test(member));
@@ -50,6 +50,7 @@ const cfg=JSON.parse(fs.readFileSync(path.join(__dirname,"wrangler.jsonc"),"utf8
  assert.equal((await handle(post("members"),{...env,ADMIN_GATEWAY_SIGNING_KEY:""},gateway)).status,403);
  assert.equal((await handle(post("mode"),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-legacy"},gateway)).status,403);
  assert.equal((await handle(post("mode"),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-strict"},gateway)).status,403);
+ for(const action of ["getBookProviders","setBookProviders","providerImpact","providerHistory","reviewLibraryFields","removeLibraryField"])assert.equal((await handle(post(action),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-strict"},gateway)).status,403);
  assert.equal(upstreams,0);
  assert.equal((await handle(post("members"),env,gateway)).status,200);assert.equal(upstreams,1);
  assert.equal((await handle(post("members"),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-strict"},gateway)).status,200);

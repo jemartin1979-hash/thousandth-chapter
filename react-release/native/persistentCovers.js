@@ -3,6 +3,7 @@
 // Only personal-library covers use it; shared/temporary results stay on the
 // platform image cache so revoked grants do not populate persistent storage.
 import React from "react";
+import {allowedCover,visibleCover,coverKey} from "./providerPolicy";
 import {Platform} from "react-native";
 import {count} from "../port/usage";
 const pending=new Map(),queue=[];let active=0;
@@ -58,6 +59,7 @@ async function localCover(uid,url){
  const temp=new File(dir,hash+".part");
  try{
   if(temp.exists)temp.delete();
+  if(!await allowedCover(url))return null;
   count("covers.downloads");await File.downloadFileAsync(url,temp,{idempotent:true});
   if(!temp.exists||!temp.size||temp.size>MAX_FILE)throw Error("Invalid cover size.");
   temp.move(file);
@@ -71,7 +73,7 @@ function cached(uid,url){
  const hit=lookup(key);
  if(hit){count("covers.sessionHits");return Promise.resolve(hit);}
  if(!pending.has(key)){
-  const task=localCover(uid,url).then(uri=>remember(key,uri))
+  const task=localCover(uid,url).then(uri=>uri?remember(key,uri):null)
    .catch(()=>remember(key,url,false)).finally(()=>pending.delete(key));
   pending.set(key,task);
  }
@@ -120,5 +122,15 @@ export function useCachedCover(account,data,book){
   }
   return false;
  };
- return {uri,fail};
+ // The original provider URL remains the source even when the disk cache returns a file.
+ const check=coverKey(url)?url:uri;
+ const visible=visibleCover(check);
+ const [,refresh]=React.useReducer(n=>n+1,0);
+ React.useEffect(()=>{
+  if(!check||visible)return;
+  let alive=true;
+  allowedCover(check).then(ok=>{if(ok&&alive)refresh()});
+  return ()=>{alive=false};
+ },[check,visible]);
+ return {uri:visible?uri:null,fail};
 }

@@ -1,3 +1,4 @@
+import {LookupNotice,OnlineBookSearch} from "./LookupNotice";
 import {ShoppingSample} from "./Shop";
 import {recordScan,tripIndex,isbnKey,edition,summary as cartSummary,dollars,cents} from "./shopping";
 import {contrast} from "./palette";
@@ -399,20 +400,22 @@ function AddPanel({shopping}) {
   return <View style={{flex:1,padding:7,gap:6}}>
     {shopReady?<TripBar trip={trip} open={open}/>:summary}
     {searchPanel}
-    {visibleCamera?<View style={{flex:1,minHeight:0,gap:4}}>
+    <LookupNotice screen={shopping?"shopping":"add"}>{visibleCamera?<View style={{flex:1,minHeight:0,gap:4}}>
     {limited&&<Label style={{fontSize:11}}>{data.used} of {limits.savedIsbnScans} free scans used</Label>}
     <ISBNScanner accent={t.green} onClose={stop} onScan={q=>{if(!active.current||AppState.currentState==="background")return;guard.current=null;scanner(false);name("");choose("isbn");type(q);return search(q,"isbn","scan")}}/>
-  </View>:<ScrollView {...pageScroll.props} style={{flex:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:7,paddingBottom:20}}>
+  </View>:null}</LookupNotice>
+  {!visibleCamera&&<ScrollView {...pageScroll.props} style={{flex:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:7,paddingBottom:20}}>
       {limited&&<Label>{data.used} of {limits.savedIsbnScans} free scans used</Label>}
       {!!message && <Label>{message}</Label>}
       {!busy && !!page?.failed.length && (
         <Card title="Some Databases Were Unavailable">
-          <Label>{page.failed.map(k => ({feed:"Google Books Feed",crossref:"Crossref",openAlt:"Open Library Editions",googleAlt:"Google Books Alternate",catalog:"TTC Catalog",open:"Open Library",editions:"Open Library",google:"Google Books"})[k]).join(", ")}</Label>
+          <Label>{page.failed.map(k => ({openISBN:"Open ISBN sources",feed:"Google Books Feed",crossref:"Crossref",openAlt:"Open Library Editions",googleAlt:"Google Books Alternate",catalog:"TTC Catalog",open:"Open Library",editions:"Open Library",google:"Google Books"})[k]).join(", ")}</Label>
           <Button onPress={() => search(text, mode, "retry")}>Retry Failed Sources</Button>
         </Card>
       )}
       {!busy && page && !rows.length && !page.failed.length && !page.more &&
-        <Label>No matching books found.</Label>}
+        <Label>{page.paused?"Online lookups are paused. Use Manual Entry to add this book.":"No matching books found."}</Label>}
+      {!busy&&page&&!rows.length&&!page.more&&!page.paused&&<OnlineBookSearch query={text}/>}
       {(!!rows.length || page?.more) && (
         <View style={wrap}>
           <Button disabled={busy || !index} onPress={() => move(index-1)}>Previous</Button>
@@ -626,6 +629,7 @@ export function SetEditor() {
   }
   return (
       <Body actions={<Button tone="save" onPress={submit} disabled={!draft.name.trim() || !dirty || busy || boxBusy}>Save</Button>}>
+        {draft.kind==="box"&&<LookupNotice screen="box"/>}
         <Card title={route.name==="Edit Boxed Set"?"Boxed Set Information":"Series / Boxed Set"}>
           <Choices
             options={["Series", "Boxed Set"]}

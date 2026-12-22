@@ -9,7 +9,11 @@ export default function CoverCamera({onApply,onClose,source,detectEdges=true,sta
  const [image,setImage]=useState(null),[bounds,setBounds]=useState([0,0,1,1]),[busy,wait]=useState(false),[error,message]=useState(""),[editingCrop,editCrop]=useState(detectEdges||startInCrop);
  const original=useRef(null);
  const [freeform,setFreeform]=useState(false),[points,setPoints]=useState(fullPhotoFrame()),[preview,setPreview]=useState(null);
- async function open(uri){original.current=uri;wait(true);message("");try{const photo=await load(uri,0,detectEdges);setImage(photo);setFreeform(false);setPreview(null);let p=photo.points||fullPhotoFrame();setBounds([Math.min(...p.map(x=>x.x)),Math.min(...p.map(x=>x.y)),Math.max(...p.map(x=>x.x)),Math.max(...p.map(x=>x.y))]);}catch{message("Unable to open this photo.")}finally{wait(false)}}
+ async function permittedPhoto(uri,turn,detect){
+  if(/^https?:/i.test(uri)&&!await require("../../native/providerPolicy").allowedCover(uri))throw Error("Online covers are paused.");
+  return load(uri,turn,detect);
+ }
+ async function open(uri){original.current=uri;wait(true);message("");try{const photo=await permittedPhoto(uri,0,detectEdges);setImage(photo);setFreeform(false);setPreview(null);let p=photo.points||fullPhotoFrame();setBounds([Math.min(...p.map(x=>x.x)),Math.min(...p.map(x=>x.y)),Math.max(...p.map(x=>x.x)),Math.max(...p.map(x=>x.y))]);}catch{message("Unable to open this photo.")}finally{wait(false)}}
  useEffect(()=>{if(source)open(source)},[source]);
  async function select(e){const f=e.target.files?.[0];if(!f)return;const reader=new FileReader();reader.onload=()=>open(reader.result);reader.readAsDataURL(f)}
  async function save(){wait(true);message("");try{
@@ -21,7 +25,7 @@ export default function CoverCamera({onApply,onClose,source,detectEdges=true,sta
  async function rotate(){wait(true);message("");try{
    if(preview){setPreview(await rotatePreview(preview));return;}
    const [l,t,r,b]=bounds;
-   const next=await load(original.current,(image.turn+90)%360,detectEdges);
+   const next=await permittedPhoto(original.current,(image.turn+90)%360,detectEdges);
    setImage(next);setBounds([1-b,l,1-t,r]);setPoints(points.map(p=>({x:1-p.y,y:p.x})));
  }catch{message("Unable to rotate this photo. Try again.")}finally{wait(false)}}
  return <View style={{flex:1,padding:12,gap:8,backgroundColor:"#19171c"}}>

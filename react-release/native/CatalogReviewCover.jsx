@@ -1,3 +1,4 @@
+import {allowedCover,visibleCover} from "./providerPolicy";
 import React,{useEffect,useState} from "react";
 import {View,Image,Pressable,useWindowDimensions} from "react-native";
 import {Label,Button,useApp} from "./ui";
@@ -17,7 +18,14 @@ export function CatalogReviewCover({record,references,disabled=false,approve}){
  const {t}=useApp(),{width:windowWidth,height:windowHeight}=useWindowDimensions();
  const cover=matchingReviewCover(record,references),uri=cover?.thumbnail||"";
  const [failed,setFailed]=useState(""),[preview,setPreview]=useState(""),[largeFailed,setLargeFailed]=useState(""),[largeLoaded,setLargeLoaded]=useState("");
- const show=!!uri&&failed!==uri;
+ const visible=visibleCover(uri);
+ const [,refresh]=React.useReducer(n=>n+1,0);
+ useEffect(()=>{
+  if(!uri||visible)return;
+  let alive=true;allowedCover(uri).then(ok=>{if(ok&&alive)refresh()});
+  return ()=>{alive=false};
+ },[uri,visible]);
+ const show=!!uri&&failed!==uri&&visibleCover(uri);
  const style={width:62,height:91,borderRadius:6,borderWidth:1,borderColor:t.line,backgroundColor:t.paper,alignItems:"center",justifyContent:"center",overflow:"hidden"};
  const title=record?.title||"Book";
  const placeholder=references?"No matching public cover":"Checking cover…";

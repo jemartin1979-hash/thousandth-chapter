@@ -1,4 +1,5 @@
-import {approvedCoverData} from "./catalogCoverWire";
+import {policy} from "./providerPolicy";
+
 import {firebaseFetch} from "../port/firebaseTransport";
 import {pageReads} from "../port/readCache";
 import {verifiedEditions} from "./editionCache";
@@ -21,8 +22,7 @@ export function bookSeed(book, catalog = false) {
     if (catalogFieldPresent(book[field])) seed[field] = book[field];
   if (catalog) {
     if (seed.cover && !catalogCoverFromProvider(seed.cover)) {
-      if (book.catalogCoverApproved === true && approvedCoverData(seed.cover)) seed.catalogCoverApproved = true;
-      else delete seed.cover;
+      delete seed.cover;
     }
     if (validISBN(cleanISBN(seed.isbn || "")))
       seed.matchingLinks = [{source:"catalog",id:normISBN(seed.isbn)}];
@@ -74,7 +74,10 @@ export async function bounded(task, parent, ms) {
 }
 
 async function catalogRead(account,data,signal,fresh=false){
-  return pageReads.read(account,"catalog",[data.isbn,data.title,data.author],async child=>{
+  const active=await policy();
+  const scope=data.openISBN?["finna","wikidata","poland","dnb"].filter(k=>active[k]):[];
+  if(data.openISBN?!scope.length:!active.catalog)return [];
+  return pageReads.read(account,"catalog",[data.isbn,data.title,data.author,active.google,active.open,active.googleArt,active.openArt,...scope],async child=>{
     const token=await account.getIdToken();
     if(child.aborted)throw Error("Cancelled");
     const response=await firebaseFetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcCatalogLookup",{
@@ -84,7 +87,17 @@ async function catalogRead(account,data,signal,fresh=false){
     if(!response.ok)throw Error("Catalog unavailable.");
     const {result}=await response.json();
     if(!Array.isArray(result?.books))throw Error("Invalid catalog response.");
-    return result.books;
+    if(data.openISBN){
+      if(result.incomplete)throw Error("Some open sources unavailable.");
+      return result.books.filter(b=>b?.isbn===data.isbn&&scope.includes(b.source)&&typeof b.title==="string"&&b.title.trim())
+       .map(b=>({isbn:data.isbn,title:b.title,...(typeof b.author==="string"?{author:b.author}:{}),referenceSource:b.source}));
+    }
+    // Older catalog servers can return approved community uploads. Hide the pixels
+    // at the network boundary only. Never mutate personal library photos.
+    return result.books.map(book=>{
+      if(!book?.catalogCoverApproved&&!String(book?.cover||"").startsWith("data:"))return book;
+      const {cover,catalogCoverApproved,...metadata}=book;return metadata;
+    });
   },{signal,ttl:300000,fresh});
 }
 export async function findBooks(account,text,mode,author,offset=0) {
@@ -117,11 +130,16 @@ export async function lookupPage(
     const data={isbn,title:isbn?"":parts.title||(!parts.author?q:""),author:isbn?"":parts.author||""};
     return (await catalogRead(account,data,signal,retry)).filter(b=>b?.title).map(b=>bookSeed(b,true));
   }
+  const flags=await policy();
+  if(signal?.aborted)throw Error("Search cancelled.");
+  const catalogOnly=flags.catalog&&!flags.open&&!flags.google;
+  const enabled=name=>!!flags[({catalog:"catalog",editions:"open",open:"open",openAlt:"open",google:"google",googleAlt:"google",feed:"google",crossref:"crossref"})[name]];
   let catalogUnavailable=false;
-  if (review && !key && account?.getIdToken) {
+  if (review && flags.catalog && !key && account?.getIdToken) {
     if(signal?.aborted)throw Error("Search cancelled.");
     const startUID=account.uid;
-    const cached=verifiedEditions.get(account,isbn);
+    const cacheKey=isbn?isbn+":"+[flags.google,flags.open,flags.googleArt,flags.openArt].join(":"):"";
+    const cached=verifiedEditions.get(account,cacheKey);
     if(cached)return {candidates:[cached]};
     let matches = [];
     try {
@@ -134,7 +152,7 @@ export async function lookupPage(
     }
     if(signal?.aborted||startUID!==account.uid)throw Error("Search cancelled.");
     if(matches.length){
-      if(isbn)verifiedEditions.put(account,isbn,matches[0]);
+      if(isbn)verifiedEditions.put(account,cacheKey,matches[0]);
       return {candidates:matches};
     }
   }
@@ -178,7 +196,7 @@ export async function lookupPage(
   }
   const providers = key ? {
     editions: (child, start) => fetchIdentifierEditions(key, start, url => fetchJSON(url, child))
-  } : { ...(account?.getIdToken && !offset && !expand && !review ? {catalog} : {}), open, google };
+  } : { ...(account?.getIdToken && !offset && (!expand||catalogOnly) && !review ? {catalog} : {}), open, google };
   const cursors = {...(previous?.cursors || Object.fromEntries(
     Object.keys(providers).map(name => [name, offset])
   ))};
@@ -195,6 +213,8 @@ export async function lookupPage(
     return copy;
   });
   async function batch(names) {
+    for(const name of names)if(!enabled(name))delete cursors[name];
+    names=names.filter(enabled);
     const responses = await Promise.allSettled(names.map(name =>
       bounded(child => providers[name](child, cursors[name]), signal, timeout)
     ));
@@ -244,7 +264,7 @@ export async function lookupPage(
   }
   // v1.24.3 alternate-title exception, original/app.js lines 2774–2786.
   const paperback = "9798329347371";
-  if (expand && !previous && !key && !offset &&
+  if ((flags.open||flags.google) && expand && !previous && !key && !offset &&
       (isbn === paperback || (!isbn && mode !== "author" && mode !== "asin" &&
         /^dead med(?: freida mcfadden)?$/.test(cleanSearchText(q)))) &&
       !rows.some(b => cleanSearchText(b.title) === "dead med")) {
@@ -257,7 +277,20 @@ export async function lookupPage(
     rows.splice(0,rows.length,...matches);
   }
   if(catalogUnavailable&&!expand)failed.push("catalog");
-  return {rows, cursors, failed,
+  const supplemental=isbn&&account?.getIdToken&&(flags.finna||flags.poland||flags.dnb||flags.wikidata);
+  if(supplemental&&!rows.length&&!offset&&(!previous||retry)){
+    try{
+      const extra=await bounded(child=>catalogRead(account,{isbn,openISBN:true},child,retry),signal,Math.min(timeout,8000));
+      if(signal?.aborted)throw Error("Search cancelled.");
+      mergeSearchBooks(rows,extra);
+      if(evidence)for(const b of extra)evidence.push({...b,reviewSource:b.referenceSource});
+    }catch{
+      if(signal?.aborted)throw Error("Search cancelled.");
+      failed.push("openISBN");
+    }
+  }
+  const paused=!flags.catalog&&!flags.open&&!flags.google&&!(isbn&&flags.crossref)&&!supplemental;
+  return {rows, cursors, failed, ...(paused?{paused:true}:{}),
     more:Object.keys(cursors).some(name => !failed.includes(name))};
 }
 
@@ -285,6 +318,7 @@ export async function completeEdition(seed, signal) {
   const isbn = cleanISBN(seed.isbn || "");
   if (!validISBN(isbn) || seed.matchingLinks?.some(link => link.source === "catalog") ||
       ttcCatalogFields.every(k => catalogFieldPresent(seed[k]))) return seed;
+  if(!(await policy()).enrich)return seed;
   const result = {...seed};
   try {
     const page = await lookupPage(null, normISBN(isbn), "isbn", "", {
@@ -294,7 +328,7 @@ export async function completeEdition(seed, signal) {
       if (normISBN(match.isbn || "") !== normISBN(isbn)) continue;
       for (const key of ttcCatalogFields) {
         if (catalogFieldPresent(result[key]) || !catalogFieldPresent(match[key])) continue;
-        if (key === "cover" && !catalogCoverFromProvider(match[key]) && !(match.catalogCoverApproved === true && approvedCoverData(match[key]))) continue;
+        if (key === "cover" && !catalogCoverFromProvider(match[key])) continue;
         result[key] = match[key];
       }
     }
@@ -308,6 +342,6 @@ export async function completeEdition(seed, signal) {
 export async function shoppingEdition(account,code,signal) {
   const page=await lookupPage(account,code,"isbn","",{signal,review:true});
   const hit=(page.candidates||page.rows).find(b=>normISBN(b.isbn||"")===normISBN(code)&&typeof b.title==="string"&&b.title.trim());
-  if(!hit&&page.failed?.length)throw Error("Edition lookup unavailable.");
+  if(!hit&&(page.paused||page.failed?.length))throw Error("Edition lookup unavailable.");
   return hit||null;
 }

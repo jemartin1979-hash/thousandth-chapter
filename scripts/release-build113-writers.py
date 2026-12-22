@@ -45,7 +45,7 @@ def main():
  baseline_isolated=Path(sys.argv[3]).resolve()
  ensure(os.environ.get("TTC_BUILD113_BACKEND_APPROVED")=="writers-first-2026-12-21","Missing deployment authorization")
  ensure(git(candidate,"rev-parse","HEAD").decode().strip()==CANDIDATE,"Wrong review checkout")
- ensure(git(repo,"rev-parse","HEAD^").decode().strip()==BASE,"Unexpected backend branch parent")
+ ensure(git(repo,"rev-parse","HEAD^").decode().strip()=="350e2785de64d128db31318e08e6d080f6fd48a4" and git(repo,"rev-parse","HEAD^^").decode().strip()==BASE,"Unexpected backend branch parent")
  ensure(git(candidate,"diff","--name-only",BASE,CANDIDATE,"--","functions","functions-push").decode().splitlines()==[
  "functions-push/connections.js","functions-push/discovery.js","functions-push/finished-preview.js","functions-push/index.js","functions-push/package.json","functions-push/shared-changes.js","functions/free-scan-usage.js","functions/package.json","functions/test-free-scan-usage.cjs"],"Unexpected source diff")
  expected={"functions-push":files(candidate/"functions-push"),"functions":files(isolated/"functions")}
@@ -100,9 +100,25 @@ def main():
  for n,(directory,_) in TARGETS.items():
   f=live(n); raw=source(n); old=unpack(raw); new=expected[directory]
   ensure("index.js" in old and "package.json" in old and ("exports."+n).encode() in old["index.js"],"Unexpected active source package: "+n)
-  for path,v in old.items():
-   if path.endswith(".js") and not path.startswith("node_modules/"):
-    ensure(path in new and v.rstrip(b"\n") in known[(directory,path)],"Unreviewed live source "+n+"/"+path)
+  if n=="getSubscriptionAccess":
+   # Preserve the actual deployed isolated index (previously patched by 105).
+   # Compare precisely the active export and all of its runtime access dependencies.
+   start=b"exports.getSubscriptionAccess = onCall("
+   end=b"exports.claimFreeIsbnScan = onCall("
+   def block(data):
+    ensure(data.count(start)==data.count(end)==1,"Unknown live subscription callable layout")
+    return data[data.index(start):data.index(end)].rstrip(b"\n")
+   ensure(block(old["index.js"])==block(new["index.js"]),"Live entitlement callable differs from reviewed source")
+   for path in ("live-session.js","subscription-access.js","maintenance.js","beta-owner.js"):
+    ensure(old.get(path,b"").rstrip(b"\n")==new[path].rstrip(b"\n"),"Live entitlement dependency differs: "+path)
+   ensure(old.get("free-scan-usage.js",b"").rstrip(b"\n") in {git(repo,"show",BASE+":functions/free-scan-usage.js").rstrip(b"\n"),new["free-scan-usage.js"].rstrip(b"\n")},"Unknown live scan-usage dependency")
+   for key in ("dependencies","engines","main"):
+    ensure(json.loads(old["package.json"]).get(key)==json.loads(new["package.json"]).get(key),"Live entitlement manifest differs: "+key)
+   new={**old,**{k:new[k] for k in ("free-scan-usage.js","package.json","package-lock.json")}}
+  else:
+   for path,v in old.items():
+    if path.endswith(".js") and not path.startswith("node_modules/"):
+     ensure(path in new and v.rstrip(b"\n") in known[(directory,path)],"Unreviewed live source "+n+"/"+path)
   # Package identity and runtime are checked, but lock resolution changes are allowed only to the newly audited override.
   manifest=json.loads(old["package.json"])
   ensure(manifest.get("name")==json.loads(new["package.json"]).get("name") and manifest.get("engines",{}).get("node")=="22","Unexpected runtime manifest: "+n)

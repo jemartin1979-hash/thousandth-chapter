@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy-reviewed-writers:
-    if: github.event.before == '2b2e78eb447cd6982207baf504cc90289258454b' && github.event.head_commit.message == 'Build 113 authorized narrow backend writer cutover'
+    if: github.event.before == '350e2785de64d128db31318e08e6d080f6fd48a4' && github.event.head_commit.message == 'Build 113 repair isolated backend packaging and resume approved cutover'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -37,7 +37,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 2b2e78eb447cd6982207baf504cc90289258454b
+          test "$(git rev-parse HEAD^)" = 350e2785de64d128db31318e08e6d080f6fd48a4
+          test "$(git rev-parse HEAD^^)" = 2b2e78eb447cd6982207baf504cc90289258454b
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50978650189/jobs" | jq -e '[.jobs[]|.steps[]|select(.name=="Deploy exact reviewed writer first; verify active source and drain; apply compatible disabled-reader sources")|.conclusion] == ["skipped"]' >/dev/null
           test "$(git -C reviewed rev-parse HEAD)" = f956164658185caef3dbbcf705b0927d2fe8730c
           test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/build113-backend-writer-cutover.yml scripts/release-build113-writers.py)"
           for item in 50849053464:f956164658185caef3dbbcf705b0927d2fe8730c 50970329125:da0fd9c98e78505ec655fe3e3acbcb20f0387019; do
@@ -60,6 +62,23 @@ jobs:
             (cd "$dir" && node -e 'const assert=require("node:assert/strict"),{createRequire}=require("node:module");for(const name of ["gaxios","google-gax","teeny-request"]){const req=createRequire(require.resolve(name));assert.equal(req("uuid/package.json").version,"11.1.1");assert.match(req("uuid").v4(),/^[0-9a-f-]{36}$/)}')
           done
           node scripts/stage-subscription-functions.cjs stage "$RUNNER_TEMP/reviewed-isolated"
+          # Existing packaging helper predated the catalog and private-admin dependencies.
+          # Copy the exact reviewed modules; add the two exact reviewed gateway declarations.
+          cp functions/community-cover-submissions.js functions/admin-gateway.js "$RUNNER_TEMP/reviewed-isolated/functions/"
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          original=Path("functions/index.js").read_text().splitlines()
+          path=Path(os.environ["RUNNER_TEMP"])/"reviewed-isolated/functions/index.js"
+          index=path.read_text()
+          for prefix in ("const {adminGateway}=", "const privateAdmin="):
+              lines=[line for line in original if line.startswith(prefix)]
+              assert len(lines)==1 and lines[0] not in index
+              marker="const { subscriptionAccessReader } = require('./subscription-access');"
+              assert index.count(marker)==1
+              index=index.replace(marker,lines[0]+"\n"+marker)
+          path.write_text(index)
+          PY
           npm ci --prefix "$RUNNER_TEMP/reviewed-isolated/functions" --ignore-scripts --no-audit --no-fund
           node scripts/stage-subscription-functions.cjs verify "$RUNNER_TEMP/reviewed-isolated"
           node scripts/test-finished-preview.cjs

@@ -49,7 +49,7 @@ jobs:
           - platform: android
             os: ubuntu-latest
           - platform: ios
-            os: xcode-27
+            os: avrea-macos-27-8-vcpu
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:

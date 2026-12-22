@@ -36,14 +36,10 @@ async function flushTesterRequests(db,deliverAlert){
  const list=await db.collection('accessRequests').where('ownerAlertPending','==',true).limit(50).get();
  for(const item of list.docs){const current=(await item.ref.get()).data();if(current?.status==='pending'&&current.ownerAlertPending===true)await deliverAlert({uid:OWNER_UID,kind:'testerRequest',eventId:'tester-request:'+item.id,allowEmail:false});await item.ref.set({ownerAlertPending:false},{merge:true})}
 }
-// Deploy the new invalidation writer first with both projection readers
-// disabled. Enable only after the old trigger revision drains and isolated
-// read/permission canaries pass. No per-request Firestore feature-flag read.
-const projectionsEnabled=()=>process.env.TTC_DB_112_PROJECTIONS==='enabled';
 function alertJobs(cacheDiscoveryDeltas=false,persistDiscoveryDeltas=false) {
  const alerts=service(), project=()=>process.env.GCLOUD_PROJECT;
  const common={db:getFirestore(), deliverAlert:alerts.deliverAlert, project};
- return {alerts,loans:borrowedReminders(common),releases:releaseAlerts(common),goals:milestoneService(common),discovery:discoveryAlerts({...common,cacheDeltas:cacheDiscoveryDeltas,persistDeltas:persistDiscoveryDeltas,cacheOwnedBaselines:projectionsEnabled(),readAccess:readSubscriptionAccess})};
+ return {alerts,loans:borrowedReminders(common),releases:releaseAlerts(common),goals:milestoneService(common),discovery:discoveryAlerts({...common,cacheDeltas:cacheDiscoveryDeltas,persistDeltas:persistDiscoveryDeltas})};
 }
 async function finishJobs(tasks) {
  const results=await Promise.allSettled(tasks);
@@ -53,7 +49,6 @@ async function finishJobs(tasks) {
 const {retiredFieldsOnlyChange,migrate}=require('./retired-book-field');
 const {matchingEvent,service:matchingService}=require('./private-book-matching');
 const indexBookMatch=matchingEvent(getFirestore);
-const {invalidateFinishedPreview}=require('./finished-preview');
 const recordBookChange=require('./book-changes').bookChangeRecorder({
  db:getFirestore,serverTimestamp:()=>FieldValue.serverTimestamp()
 });
@@ -66,7 +61,7 @@ exports.notifySharedBookPush=onDocumentWritten({region:'us-central1',maxInstance
  // connection/permission snapshots across events or bypass their live checks.
  let ownerLinks;
  const readOwnerLinks=()=>ownerLinks??=getFirestore().collection('libraryConnectionsV1').where('ownerUid','==',event.params.uid).limit(200).get();
- await finishJobs([recordBookChange(event),invalidateFinishedPreview(getFirestore(),event),indexBookMatch(event),alerts.bookEvent(event,readOwnerLinks),loans.bookEvent(event),goals.bookEvent(event),discovery.bookEvent(event,readOwnerLinks),betaSync('book',event,readOwnerLinks)]);
+ await finishJobs([recordBookChange(event),indexBookMatch(event),alerts.bookEvent(event,readOwnerLinks),loans.bookEvent(event),goals.bookEvent(event),discovery.bookEvent(event,readOwnerLinks),betaSync('book',event,readOwnerLinks)]);
 });
 exports.trackLibraryAlertPreferences=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:120,retry:true,document:'users/{uid}/preferences/{preferenceId}'},async event=>{
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;
@@ -94,7 +89,7 @@ exports.getBookMatchStatus=onCall({region:'us-central1',maxInstances:3,timeoutSe
 }));
 
 const lending=()=>lendingService({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT,documentId:()=>FieldPath.documentId(),readSubscriptionAccess});
-exports.libraryProfileConnections=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:45},guarded(request=>typeof request.data?.action==='string'&&request.data.action.startsWith('loan')?lending().callable(request):profileConnections({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT,readSubscriptionAccess,finishedPreviewEnabled:projectionsEnabled()})(request)));
+exports.libraryProfileConnections=onCall({region:'us-central1',maxInstances:3,timeoutSeconds:45},guarded(request=>typeof request.data?.action==='string'&&request.data.action.startsWith('loan')?lending().callable(request):profileConnections({db:getFirestore(),HttpsError,project:()=>process.env.GCLOUD_PROJECT,readSubscriptionAccess})(request)));
 
 const {betaService} = require('./beta');
 const {FieldPath,FieldValue} = require('firebase-admin/firestore');
@@ -133,4 +128,3 @@ exports.githubLibraryAlertTimer=onRequest({...workerOptions,invoker:'public'},gi
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')throw Error('Wrong project');
  await migrate(getFirestore(),FieldPath.documentId(),()=>FieldValue.delete());
 }));
-

@@ -1,6 +1,5 @@
 'use strict';
 const {createHash}=require('node:crypto');
-const {finishedPreview}=require('./finished-preview');
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const disconnectKey=(id,row)=>hash(id+':'+row.createdAt+':'+row.acceptedAt);
 const validPhoto=value=>typeof value==='string'&&value.length<=24000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
@@ -49,7 +48,7 @@ function selectHomeSharedBooks(rows,kind,limit,shareReading=kind==='reading'){co
  return {books,truncated:data.length>limit,...(coversTruncated?{coversTruncated:true}:{})}
 }
 
-function profileConnections({db,HttpsError,project,readSubscriptionAccess,finishedPreviewEnabled=false,now=()=>Date.now()}){
+function profileConnections({db,HttpsError,project,readSubscriptionAccess,now=()=>Date.now()}){
  const fail=(code,message)=>{throw new HttpsError(code,message)};
  const approved=uid=>db.doc('approvedUsers/'+uid);
  const hasConnectionAccess=async(uid,tx)=>!readSubscriptionAccess||
@@ -58,7 +57,7 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,finish
  return async request=>{
   if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development project only.');
   const uid=request.auth?.uid,email=String(request.auth?.token?.email||'').trim().toLowerCase(),data=request.data||{};
-  if(!uid||request.auth.token.email_verified!==true||!email||(data.action!=='homeRow'&&(await approved(uid).get()).data()?.enabled!==true))fail('permission-denied','Verified approved account required.');
+  if(!uid||request.auth.token.email_verified!==true||!email||(await approved(uid).get()).data()?.enabled!==true)fail('permission-denied','Verified approved account required.');
   const emailHash=hash(email),stamp=now();
   if(data.action==='list'){
    if(!await hasConnectionAccess(uid))fail('permission-denied','Connected Libraries requires Premium.');
@@ -111,13 +110,6 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,finish
     if(!await hasConnectionAccess(uid,tx)||!await hasConnectionAccess(r.ownerUid,tx))
      fail('permission-denied','Shared Home rows require Premium for both accounts.');
     const source=db.collection('users/'+r.ownerUid+'/books');let query=source;
-    if(finishedPreviewEnabled&&data.kind==='finished'&&data.preview===true&&data.all===true){
-     const preview=await finishedPreview({db,tx,uid:r.ownerUid,source,now:stamp});
-     const pref=await tx.get(db.doc('users/'+r.ownerUid+'/preferences/library'));
-     const picked=selectHomeSharedBooks(preview.rows,'finished',20,r.collections.includes('readingStatus'));
-     preview.persist?.();
-     return {...picked,truncated:preview.truncated||picked.truncated,libraryName:String(pref.data()?.libraryName||r.libraryName||'Personal Library').slice(0,100)};
-    }
     if(data.kind==='recent')query=query.orderBy('added','desc');
     if(data.kind==='reading')query=query.where('status','==','Reading');
     if(data.kind==='tbr'||data.kind==='wishlist')query=query.where(data.kind,'==',true);
@@ -184,5 +176,4 @@ function profileConnections({db,HttpsError,project,readSubscriptionAccess,finish
  };
 }
 module.exports={profileConnections,publicProfile,disconnectKey,homeSharedProjection,selectHomeSharedBooks};
-
 

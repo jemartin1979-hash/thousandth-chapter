@@ -21,6 +21,7 @@ const session = {uid:OWNER_UID,token:{email:ownerEmail,email_verified:true,auth_
 const email = uid=>uid===OWNER_UID ? ownerEmail : uid+'@example.test';
 const auth = {getUser:async uid=>({uid,email:email(uid),emailVerified:uid!=='unverified',disabled:uid==='locked',
   tokensValidAfterTime:'2024-01-01T00:00:00Z'})};
+auth.getUsers=async ids=>({users:await Promise.all(ids.map(({uid})=>auth.getUser(uid))),notFound:[]});
 const service = betaService({db,auth,fail:(code,msg)=>{throw Object.assign(Error(msg),{code})},
   timestamp:()=>FieldValue.serverTimestamp(), documentId:()=>FieldPath.documentId()});
 const call = (data, auth=session)=>service({auth,data});
@@ -45,7 +46,7 @@ async function main(){
     batch.set(db.doc(book),prior);
     for(let i=1;i<=72;i++)batch.set(db.doc('users/active/books/book'+i),{added:String(i).padStart(3,'0'),title:'Saved '+i});
     batch.set(db.doc(profile),prefs);
-    const paid={source:'billing',environment:'production',store:'google-play',plan:'monthly',revoked:false,paidThroughMs:Date.now()+3600000};
+    const paid={funding:'paid',source:'billing',environment:'production',store:'google-play',plan:'monthly',revoked:false,paidThroughMs:Date.now()+3600000};
     batch.set(db.doc('subscriptionEntitlements/store'),paid);
     batch.set(db.doc('subscriptionEntitlements/expired'),{...paid,plan:'annual',paidThroughMs:1});
     batch.set(db.doc('billingPurchases/external'),{uid:'conflict',...paid});
@@ -57,6 +58,12 @@ async function main(){
     await assertSucceeds(readBook());
     assert.equal((await members()).length,50);
     assert.deepEqual(await counts(),{betaTester:0,lifetime:2,monthly:1,annual:0,free:210});
+    const report=await call({action:'membershipReport'});
+    assert.equal(report.levels.lifetime.complimentary,2);
+    assert.equal(report.levels.lifetime.paid,0);
+    assert.equal(report.levels.monthly.paid,1);
+    assert.equal(report.levels.free.free,210);
+    assert.equal(report.foundingSold,0);
     assert.deepEqual((await members()).find(m=>m.uid===uid).profile,prefs.userProfile);
     assert.equal((await details('expired')).archive,'annual');
     const update=await request(uid,'monthly');

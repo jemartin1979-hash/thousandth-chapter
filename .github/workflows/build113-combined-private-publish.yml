@@ -1,7 +1,7 @@
-name: TTC Build 113 — distribute exact verified combined beta candidates
+name: TTC Build 113 — approved iOS upload-only Avrea fallback
 on:
   push:
-    branches: [react-build113-combined-private-publish]
+    branches: [react-build113-private-publish-ios-avrea]
     paths: ['.github/workflows/build113-combined-private-publish.yml']
 permissions:
   contents: read
@@ -44,14 +44,33 @@ jobs:
             const {owner,repo}=context.repo,run_id=50970329125;
             const sha='da0fd9c98e78505ec655fe3e3acbcb20f0387019';
             const sourceBranch='react-build113-repaired-avrea-signed-stage';
-            if(context.ref!=='refs/heads/react-build113-combined-private-publish')throw Error('Unexpected publication branch');
+            if(context.ref!=='refs/heads/react-build113-private-publish-ios-avrea')throw Error('Unexpected publication branch');
             const run=(await github.rest.actions.getWorkflowRun({owner,repo,run_id})).data;
             if(run.head_sha!==sha||run.head_branch!==sourceBranch||run.status!=='completed'||run.conclusion!=='success'||run.run_attempt!==1)throw Error('Wrong signed candidate');
             const head=(await github.rest.git.getRef({owner,repo,ref:'heads/'+sourceBranch})).data.object.sha;
             if(head!==sha)throw Error('Candidate source branch changed');
-            const changes=(await github.rest.repos.compareCommits({owner,repo,base:sha,head:context.sha})).data;
+            const changes=(await github.rest.repos.compareCommits({owner,repo,base:sha,head:'5b56faf1524b02505d9d735cad59894585661155'})).data;
             const allowed=['.github/workflows/build113-combined-private-publish.yml','publish-play-113-monitor.py'];
             if(changes.ahead_by!==1||changes.behind_by!==0||changes.files.length!==2||changes.files.some(f=>!allowed.includes(f.filename)||f.status!=='added'))throw Error('Unexpected publication source change');
+            // Owner approved one paid fallback after these three exact acquisition cancellations:
+            // attempt 1: 157602981362, attempt 2: 157620367638, attempt 3: 157631653994.
+            // All were cancelled with no runner or steps; no Apple upload took place.
+            const originalSha='5b56faf1524b02505d9d735cad59894585661155';
+            const fallbackChange=(await github.rest.repos.compareCommits({owner,repo,base:originalSha,head:context.sha})).data;
+            if(fallbackChange.ahead_by!==1||fallbackChange.behind_by!==0||fallbackChange.files.length!==1||fallbackChange.files[0].filename!=='.github/workflows/build113-combined-private-publish.yml'||fallbackChange.files[0].status!=='modified')throw Error('Unexpected fallback source change');
+            const oldRelease=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:51044992382})).data;
+            if(oldRelease.head_sha!==originalSha||oldRelease.head_branch!=='react-build113-combined-private-publish'||oldRelease.status!=='completed'||oldRelease.conclusion!=='failure'||oldRelease.run_attempt!==3)throw Error('Original release not in verified terminal state.');
+            const originalHead=(await github.rest.git.getRef({owner,repo,ref:'heads/react-build113-combined-private-publish'})).data.object.sha;
+            if(originalHead!==originalSha)throw Error('Original release branch changed.');
+            const failedIds=[157602981362,157620367638,157631653994];
+            for(let i=1;i<=3;i++){
+              const attempt=(await github.request('GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/jobs',{owner,repo,run_id:51044992382,attempt_number:i,per_page:100})).data.jobs;
+              const upload=attempt.find(j=>j.name==='apple-upload');
+              if(upload?.id!==failedIds[i-1]||upload.status!=='completed'||upload.conclusion!=='cancelled'||upload.runner_name!==''||!Array.isArray(upload.steps)||upload.steps.length!==0)throw Error('Unverified prestart cancellation in attempt '+i);
+              for(const name of ['monitor-distribution-gate','play'])if(!attempt.some(j=>j.name===name&&j.conclusion==='success'))throw Error('Prior completed gate missing: '+name);
+              for(const name of ['apple-confirm','web-release'])if(!attempt.some(j=>j.name===name&&j.conclusion==='skipped'))throw Error('Unexpected downstream state: '+name);
+            }
+            core.info('Owner-approved Avrea upload only after three documented prestart cancellations; original Play release retained. No rebuild or republish.');
             const jobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id,per_page:100})).data.jobs;
             for(const name of ['source-gate','preflight / regression-and-web','preflight / native-generation (android, ubuntu-latest)','preflight / native-generation (ios, avrea-macos-27-8-vcpu)','preflight / preflight-complete','regression','android','ios','web-build','android-artifact-gate','android-offline-launch'])if(!jobs.some(j=>j.name===name&&j.conclusion==='success'))throw Error('Required signed stage gate missing: '+name);
             const prior=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:50723148834})).data;
@@ -161,65 +180,61 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'],'a') as out:out.write('version='+version+'\n')
           print(f'PASS live Build 111 exact verified predecessor: {len(paths)} verified artifact files, unchanged approved native policy, Hosting version {version}.')
           VERIFY
-  play:
+  play-verify:
     runs-on: ubuntu-latest
     needs: monitor-distribution-gate
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: 5b56faf1524b02505d9d735cad59894585661155
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Download and verify exact immutable signed android archive
-        env:
-          ARTIFACT_ID: ${{ needs.monitor-distribution-gate.outputs.android-id }}
-          ARTIFACT_SHA256: ${{ needs.monitor-distribution-gate.outputs.android-digest }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test -n "$ARTIFACT_ID" && test -n "$ARTIFACT_SHA256"
-          archive="$(mktemp -t ttc-candidate.XXXXXXXX)"
-          trap 'rm -f "$archive"' EXIT
-          curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/artifacts/${ARTIFACT_ID}/zip" -o "$archive"
-          printf '%s  %s\n' "$ARTIFACT_SHA256" "$archive" | sha256sum -c -
-          mkdir -p candidate-aab
-          unzip -q "$archive" -d candidate-aab
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Verify exact signed artifact
-        working-directory: .
-        run: |
-          set -euo pipefail
-          aab=candidate-aab/TTC-React-1.25.8-125031-candidate.aab
-          test -s "$aab"
-          sha256sum "$aab"
-          python3 react-release/ci/verify-aab.py "$aab"
-          jarsigner -verify "$aab"
-          keytool -J-Duser.language=en -printcert -jarfile "$aab" | grep -F 'F4:0D:34:48:E9:BE:3C:49:0B:C2:81:52:6A:A8:B4:0E:12:AE:CA:71:0D:7B:F5:35:97:95:CB:60:B3:18:C3:37'
       - run: pip install 'google-auth[requests]>=2.40,<3'
-        working-directory: .
-      - name: Publish exact signed bundle to existing internal testers
-        working-directory: .
+      - name: Verify existing committed internal track and exact AAB digest without republishing
         env:
           PLAY_SERVICE_ACCOUNT: ${{ secrets.TTC_PLAY_SERVICE_ACCOUNT_JSON }}
-        run: python3 publish-play-113-monitor.py candidate-aab/TTC-React-1.25.8-125031-candidate.aab
+        run: |
+          python3 - <<'PY'
+          import runpy
+          m=runpy.run_path('publish-play-113-monitor.py')
+          req=m['request']
+          with m['authorized_session']() as session:
+              edit=req(session,'POST',m['API'],json={})['id']
+              base=m['API']+'/'+edit
+              try:
+                  tracks=req(session,'GET',base+'/tracks')['tracks']
+                  internal=next(t for t in tracks if t['track']=='internal')
+                  assert m['state'](internal['releases'])==[('completed',('125031',))], 'Current internal track is not exact Build 113.'
+                  assert all('125031' not in r.get('versionCodes',[]) for t in tracks if t['track']!='internal' for r in t.get('releases',[])), 'Candidate is on another track.'
+                  bundles=req(session,'GET',base+'/bundles')['bundles']
+                  assert any(str(b.get('versionCode'))=='125031' and b.get('sha256','').lower()=='da382d0f2274d5880ce4794b8577db4707365c866274e76c1262c3048b95154d' for b in bundles), 'Existing bundle hash differs.'
+                  print('GOOGLE PLAY VERIFIED: exact previously published 1.25.8 code 125031 on existing internal track only. No upload or commit.')
+              finally:
+                  req(session,'DELETE',base)
+          PY
+
   apple-upload:
     defaults:
       run:
         working-directory: .
-    needs: monitor-distribution-gate
-    runs-on: xcode-27
+    needs: [monitor-distribution-gate, play-verify]
+    runs-on: avrea-macos-27-8-vcpu
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           ref: da0fd9c98e78505ec655fe3e3acbcb20f0387019
           persist-credentials: false
+      - name: Verify pinned checkout and Xcode identity
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = da0fd9c98e78505ec655fe3e3acbcb20f0387019
+          if [ -d /Applications/Xcode_27.1.app/Contents/Developer ]; then sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer; fi
+          xcodebuild -version
+          xcodebuild -version | grep -E '^Xcode 27([.]|$)'
       - name: Download and verify exact immutable signed ios archive
         env:
           ARTIFACT_ID: ${{ needs.monitor-distribution-gate.outputs.ios-id }}
@@ -254,6 +269,24 @@ jobs:
           unzip -q "$ipa" -d "$work"
           codesign --verify --deep --strict "$work"/Payload/*.app
           shasum -a 256 "$ipa"
+      - name: Check exact Apple build does not already exist before upload
+        env:
+          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
+          RELEASE_VERSION: '1.25.8'
+          IOS_BUILD_NUMBER: '113'
+        run: |
+          python3 - <<'PY'
+          import runpy
+          m=runpy.run_path('check-testflight-062.py')
+          apps=m['complete_resources'](m['get']('/v1/apps',{'filter[bundleId]':m['BUNDLE'],'fields[apps]':'bundleId','limit':2}),'apps',2)
+          matching=[a['id'] for a in apps if a['attributes']['bundleId']==m['BUNDLE']]
+          assert len(matching)==1
+          builds=m['complete_resources'](m['get']('/v1/builds',{'filter[app]':matching[0],'filter[version]':'113','filter[preReleaseVersion.platform]':'IOS','limit':200}),'builds',200)
+          assert not builds, 'Build 113 already exists; stop before uploading to avoid duplication.'
+          print('Confirmed no existing iOS Build 113 before upload.')
+          PY
       - name: Upload verified IPA to the existing TestFlight app
         env:
           API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
@@ -293,7 +326,7 @@ jobs:
 
 
   web-release:
-    needs: [monitor-distribution-gate, play, apple-confirm]
+    needs: [monitor-distribution-gate, play-verify, apple-confirm]
     concurrency:
       group: ttc-firebase-hosting-live
       cancel-in-progress: false
@@ -357,7 +390,7 @@ jobs:
           VERIFY
       - uses: actions/upload-artifact@v4
         with:
-          name: ttc-web-113-before-update
+          name: ttc-web-113-before-update-ios-fallback
           path: web-113-rollback.json
           if-no-files-found: error
       - name: Deploy the existing verified beta web artifact only after both stores confirm

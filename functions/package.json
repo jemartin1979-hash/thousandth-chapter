@@ -6,11 +6,12 @@
     "node": "22"
   },
   "scripts": {
-    "test": "node test.cjs && node test-optional-alerts.cjs && node test-shared-cover-projection.cjs && node test-community-catalog.cjs && node --test test-community-cover-submissions.cjs && node test-connections-122.cjs && node test-contributor-122.cjs && node --test test-subscription-access.cjs test-free-scan-usage.cjs test-expired-library.cjs live-session.test.cjs"
+    "test": "node test.cjs && node test-optional-alerts.cjs && node test-shared-cover-projection.cjs && node test-community-catalog.cjs && node test-open-editions.cjs && node ../scripts/test-book-providers.cjs && node ../scripts/test-copyright-review.cjs && node --test test-community-cover-submissions.cjs && node test-connections-122.cjs && node test-contributor-122.cjs && node --test test-subscription-access.cjs test-free-scan-usage.cjs test-expired-library.cjs live-session.test.cjs"
   },
   "dependencies": {
     "firebase-admin": "^13.0.0",
     "firebase-functions": "^6.0.0",
-    "jpeg-js": "0.4.4"
+    "jpeg-js": "0.4.4",
+    "sax": "1.6.1"
   }
 }

@@ -16,7 +16,7 @@ function validatedEmail(raw, fail) {
   if (email.length > 254 || !emailPattern.test(email) || OWNERS_EMAIL(email)) fail('invalid-argument', 'Choose a valid tester email.');
   return email;
 }
-function betaService({auth, db, fail, timestamp, documentId}) {
+function betaService({auth, db, fail, timestamp, documentId, deleteField}) {
   const registration = db.doc('appConfig/registration');
   const invitations = db.collection('invitations');
   const requests = db.collection('accessRequests');
@@ -29,6 +29,8 @@ function betaService({auth, db, fail, timestamp, documentId}) {
       return featureAvailabilityService({auth, db, fail, timestamp}).read();
     }
     await requireOwner(request, {auth, db, fail});
+    if(action==='reviewLibraryFields'||action==='removeLibraryField')return require('./copyright-review').copyrightReview({db,fail,timestamp,deleteField},request);
+    if(action==='getBookProviders'||action==='setBookProviders'||action==='providerImpact'||action==='providerHistory')return require('./provider-admin').providerAdmin({db,fail,timestamp},request.auth.uid,action,data);
     if(action==='getMaintenance'){if(Object.keys(data).length)fail('invalid-argument','No parameters accepted.');return readMaintenance(db);}
     if(action==='setMaintenance')return writeMaintenance(db,data,fail,timestamp);
     if (action === 'removeRevoked') return removeRevoked({auth,db,fail},request,validatedEmail(data.email,fail));

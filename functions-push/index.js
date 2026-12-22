@@ -97,7 +97,7 @@ exports.betaAdministration = onCall({region:'us-central1',maxInstances:2,timeout
   const fail=(code,message)=>{throw new HttpsError(code,message)};
   if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev') fail('failed-precondition','Development project only.');
   const gated=adminGateway(request,'betaAdministration',fail,{publicFeature:true});
-  return betaService({auth:getAuth(),db:getFirestore(),fail,timestamp:()=>FieldValue.serverTimestamp(),documentId:()=>FieldPath.documentId()})(gated);
+  return betaService({deleteField:()=>FieldValue.delete(),auth:getAuth(),db:getFirestore(),fail,timestamp:()=>FieldValue.serverTimestamp(),documentId:()=>FieldPath.documentId()})(gated);
 });
 
 // Identity Platform prerequisite: deploy/register this targeted blocking
@@ -128,3 +128,12 @@ exports.githubLibraryAlertTimer=onRequest({...workerOptions,invoker:'public'},gi
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')throw Error('Wrong project');
  await migrate(getFirestore(),FieldPath.documentId(),()=>FieldValue.delete());
 }));
+
+// Public switches only. No identifiers, parameters, account lookups or writes.
+const readBookProviders=require('./provider-policy').reader(getFirestore());
+exports.ttcBookProviders=onRequest({region:'us-central1',maxInstances:3,timeoutSeconds:8,cors:true},async(req,res)=>{
+ res.set('Cache-Control','no-store');
+ if(req.method!=='GET'||Object.keys(req.query).length)return res.status(400).end();
+ try{return res.json(await readBookProviders())}
+ catch{return res.status(503).end()}
+});

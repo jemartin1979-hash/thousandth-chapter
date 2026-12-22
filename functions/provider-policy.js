@@ -1,0 +1,35 @@
+'use strict';
+// Identical in both deployable packages. No account or book data in projections.
+const keys=['finna','poland','dnb','wikidata','catalog','external','covers','google','googleArt','open','openArt','otherArt','publisherArt','crossref','enrich','imports'];
+const path='appConfig/bookProvidersV1';
+const hold={google:false,googleArt:false,open:false,openArt:false,publisherArt:false};
+const defaults={...Object.fromEntries(keys.map(k=>[k,true])),...hold};
+function valid(flags){
+ return !!flags&&typeof flags==='object'&&!Array.isArray(flags)&&Object.keys(flags).length===keys.length&&keys.every(k=>Object.hasOwn(flags,k)&&typeof flags[k]==='boolean');
+}
+function decode(snapshot){
+ if(!snapshot.exists)return {revision:0,flags:{...defaults}};
+ const data=snapshot.data();
+ if(!valid(data?.flags)||!Number.isSafeInteger(data.revision)||data.revision<1)throw Error('Invalid provider configuration');
+ return {revision:data.revision,flags:data.reviewVersion===1?data.flags:{...data.flags,...hold}};
+}
+function effective({flags:f,revision}){
+ const result={catalog:f.catalog,enrich:f.external&&f.enrich};
+ for(const k of ['google','open','crossref','finna','poland','dnb','wikidata'])result[k]=f.external&&f.imports&&f[k];
+ for(const k of ['googleArt','openArt','otherArt','publisherArt'])result[k]=f.external&&f.covers&&f[k];
+ return {revision,flags:result};
+}
+function reader(db,clock=Date.now){
+ let until=0,pending,value;
+ return async function read(tx){
+  const ref=db.doc(path);
+  if(tx)return effective(decode(await tx.get(ref)));
+  const start=clock();
+  if(value&&start<until&&start>=until-10000)return value;
+  if(!pending)pending=ref.get().then(s=>{
+   value=effective(decode(s));until=start+10000;return value;
+  }).finally(()=>{pending=null});
+  return pending;
+ };
+}
+module.exports={path,valid,decode,effective,reader};

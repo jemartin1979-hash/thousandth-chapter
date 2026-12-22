@@ -56,6 +56,23 @@ function publicEdition(doc){
  else{const cover=providerCover(doc.record?.cover,doc.sources?.cover);if(cover)book.cover=cover;}
  return book;
 }
+// Filter only the outgoing projection. Do not edit records or infer sources
+// from a shared ISBN, title, owner, or author.
+function readerEdition(doc,flags,allowSharedCovers=false){
+ const book=publicEdition(doc);
+ // Suppress publication only. Keep private photos and internal review history.
+ if(book?.catalogCoverApproved&&allowSharedCovers!==true){delete book.cover;delete book.catalogCoverApproved}
+ if(!book||!flags)return book;
+ for(const field of Object.keys(book)){
+  if(field==='isbn'||field==='catalogCoverApproved')continue;
+  if(field==='cover'){
+   if(!book.catalogCoverApproved&&((doc.sources?.cover==='google'&&!flags.googleArt)||
+      (doc.sources?.cover==='openlibrary'&&!flags.openArt)))delete book.cover;
+  }else if((doc.sources?.[field]==='google'&&!flags.google)||
+    (doc.sources?.[field]==='openlibrary'&&!flags.open))delete book[field];
+ }
+ return book.title&&book.author?book:null;
+}
 function providerRecord(provider,payload,isbn){
  isbn=isbn13(isbn);if(!isbn)return null;let raw,cover;
  if(provider==='openlibrary'){
@@ -108,11 +125,12 @@ function proposalKey(record){
  const normalized=Object.entries(record).map(([k,v])=>[k,typeof v==='string'?v.normalize('NFKC').toLowerCase():v]);
  return digest(normalized);
 }
-function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAccess,fetcher=fetch,now=Date.now,documentId,normalizeCover}){
+function service({db,allowSharedCovers=false,providerPolicy,HttpsError,project,ownerCheck,ownerUid,accountFor,readAccess,fetcher=fetch,now=Date.now,documentId,normalizeCover}){
  const fail=(code,message)=>{throw new HttpsError(code,message)};
  const editions=db.collection('ttcCatalogEditionsV1'),reviews=db.collection('ttcCatalogReviewV1');
  const assertProject=()=>{if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development catalog only.')};
  async function approved(request){assertProject();const uid=request.auth?.uid;if(!uid||request.auth.token?.email_verified!==true||(await db.doc('approvedUsers/'+uid).get()).data()?.enabled!==true)fail('permission-denied','Verified approved account required.');return uid}
+ const openEdition=require('./open-editions').create({normalize:isbn13,fetcher,now});
  async function lookup(request){
   await approved(request);const d=request.data||{},isbn=isbn13(d.isbn);
   if(d.isbn&&!isbn)fail('invalid-argument','Valid ISBN required.');
@@ -123,11 +141,18 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
   if(isbn&&!access.premiumFeatures.includes('fullLookup')&&
      !(access.mobileLibrary==='free'&&access.savedIsbnScans<access.limits.savedIsbnScans))
    fail('permission-denied','No Free scans remaining.');
-  if(isbn){const book=publicEdition((await editions.doc(isbn).get()).data());return {books:book?[book]:[]}}
+  if(d.openISBN!==undefined){
+   if(!providerPolicy||d.openISBN!==true||!isbn||d.isbn!==isbn||Object.keys(d).some(k=>!['isbn','freeVersion','openISBN'].includes(k)))
+    fail('invalid-argument','Only a canonical ISBN is supported.');
+   return openEdition(isbn,providerPolicy);
+  }
+  const flags=providerPolicy?(await providerPolicy()).flags:null;
+  if(flags&&!flags.catalog)return {books:[]};
+  if(isbn){const book=readerEdition((await editions.doc(isbn).get()).data(),flags,allowSharedCovers);return {books:book?[book]:[]}}
   const title=searchKey(d.title),author=searchKey(d.author),q=title||author;if(q.length<3)return {books:[]};
   const field=title?'titleKey':'authorKey';
   const rows=await editions.where(field,'>=',q).where(field,'<=',q+'\uf8ff').orderBy(field).limit(24).get();
-  return {books:rows.docs.map(x=>publicEdition(x.data())).filter(x=>x&&(!author||searchKey(x.author).includes(author))).slice(0,8)};
+  return {books:rows.docs.map(x=>readerEdition(x.data(),flags,allowSharedCovers)).filter(x=>x&&(!author||searchKey(x.author).includes(author))).slice(0,8)};
  }
  const roleRef=uid=>db.doc('ttcCatalogRolesV1/'+uid);
  async function access(request){
@@ -210,7 +235,7 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
   for(let i=0;i<entries.length;i+=4)await Promise.all(entries.slice(i,i+4).map(consider));
   return {processed:editionsInput.length,matches};
  }
- const coverService=coverSubmissions.service({db,HttpsError,ownerCheck,ownerUid,approved,readAccess,now,documentId,normalize:normalizeCover,bibliographic,isbn13,compatibleEdition,proposalKey,publicEdition});
+ const coverService=coverSubmissions.service({db,allowSharedCovers,HttpsError,ownerCheck,ownerUid,approved,readAccess,now,documentId,normalize:normalizeCover,bibliographic,isbn13,compatibleEdition,proposalKey,publicEdition});
  async function proposeOwnBook(request){
   if(coverSubmissions.memberActions.has(request.data?.action))return coverService.member(request);
   if(request.data?.editions!==undefined)return contribute(request,request.data.editions);
@@ -325,9 +350,13 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
    selectedReference=referenceCover(approval.url,isbn);
    if(!selectedReference)fail('invalid-argument','Invalid public cover reference.');
   }
+  const policy=providerPolicy?await providerPolicy():null;
+  const flags=policy?.flags;
+  if(selectedReference&&flags&&!(flags.open&&flags.openArt))fail('failed-precondition','Open Library cover approval is disabled.');
   const urls=[['openlibrary','https://openlibrary.org/api/books?bibkeys=ISBN:'+isbn+'&jscmd=data&format=json'],
    ['google','https://books.google.com/books/feeds/volumes?alt=json&q=isbn%3A'+isbn+'&max-results=5']];
-  const sources=await Promise.allSettled(urls.map(async ([provider,url])=>{
+  const enabled=urls.filter(([name])=>!flags||(name==='google'?flags.google&&flags.enrich:flags.open&&(flags.enrich||selectedReference)));
+  const sources=await Promise.allSettled(enabled.map(async ([provider,url])=>{
    const response=await fetcher(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000),redirect:'error'});
    if(!response.ok)return [provider,null];
    const data=await response.json();
@@ -344,11 +373,13 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
   }
   return db.runTransaction(async tx=>{
    await assertReviewer(tx);
+   if(policy&&enabled.length&&(await providerPolicy(tx)).revision!==policy.revision)
+    fail('aborted','Provider settings changed. Refresh the review.');
    const prior=(await tx.get(editions.doc(isbn))).data(),live=(await tx.get(ref)).data();
    if(live?.status!=='underReview')fail('failed-precondition','Proposal already reviewed.');
    // Never replace verified information. Flag conflicting submissions for separate review.
    let merged=mergeMissing(publicEdition(prior)||{isbn},incoming,'community',prior?.sources||{});
-   for(const item of sources)if(item.status==='fulfilled'){
+   for(const item of sources)if(item.status==='fulfilled'&&(!flags||flags.enrich)){
     const [provider,record]=item.value;
     // Do not attach a provider's cover or extra fields to a different title.
     if(record&&(!compatibleEdition(record,merged.record))){
@@ -380,4 +411,4 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
  }
  return {lookup,proposeOwnBook,review};
 }
-module.exports={compatibleEdition,proposalKey,isbn13,bibliographic,publicFeedRecord,providerCover,publicEdition,providerRecord,mergeMissing,service};
+module.exports={readerEdition,compatibleEdition,proposalKey,isbn13,bibliographic,publicFeedRecord,providerCover,publicEdition,providerRecord,mergeMissing,service};

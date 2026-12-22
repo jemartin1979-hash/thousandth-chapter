@@ -34,7 +34,7 @@ function approvedArtwork(edition){
  const value=edition?.record?.cover,marker=edition?.approvedCover;
  return activeSubmission(edition,marker?.submissionId)&&validId(marker?.submissionId)&&validId(marker?.digest)&&checkedJPEG(value)&&artDigest(value)===marker.digest?value:'';
 }
-function service({db,HttpsError,ownerCheck,ownerUid,approved,readAccess,documentId=()=> '__name__',now=Date.now,normalize=normalizeArtwork,bibliographic,isbn13,compatibleEdition,proposalKey,publicEdition}){
+function service({db,allowSharedCovers=false,HttpsError,ownerCheck,ownerUid,approved,readAccess,documentId=()=> '__name__',now=Date.now,normalize=normalizeArtwork,bibliographic,isbn13,compatibleEdition,proposalKey,publicEdition}){
  const fail=(code,message)=>{throw new HttpsError(code,message)};
  const submissions=db.collection('ttcCatalogCoverReviewV1'),editions=db.collection('ttcCatalogEditionsV1'),metadata=db.collection('ttcCatalogReviewV1');
  const ownerKey=uid=>digest(['catalog-cover-contributor-v1',uid]);
@@ -52,6 +52,7 @@ function service({db,HttpsError,ownerCheck,ownerUid,approved,readAccess,document
  }
  async function member(request){
   const uid=await approved(request),d=request.data||{},action=d.action,submitter=ownerKey(uid);
+  if(action==='submitCatalogCover'&&allowSharedCovers!==true)fail('failed-precondition','Shared catalog covers are paused.');
   if(action==='listMyCatalogCovers')return page(submissions.where('submitter','==',submitter),d.after,false);
   const isbn=checkIsbn(d.isbn),id=key(uid,isbn),ref=submissions.doc(id),editionRef=editions.doc(isbn);
   if(action==='catalogCoverStatus'){
@@ -103,6 +104,7 @@ function service({db,HttpsError,ownerCheck,ownerUid,approved,readAccess,document
   if(!ownerUid||request.auth?.uid!==ownerUid)fail('permission-denied','Catalog owner required.');
   await ownerCheck(request);
   const d=request.data||{},action=d.action;
+  if(action==='approveSubmittedCover'&&allowSharedCovers!==true)fail('failed-precondition','Shared catalog covers are paused.');
   if(action==='listSubmittedCovers'){
    if(!['pending','published'].includes(d.stage))fail('invalid-argument','Choose a review queue.');
    return page(submissions.where('status','==',d.stage==='pending'?'underReview':'approved'),d.after,d.stage==='pending');
@@ -111,7 +113,7 @@ function service({db,HttpsError,ownerCheck,ownerUid,approved,readAccess,document
   if(action==='submittedCoverDetails'){
    const p=(await ref.get()).data();if(!p)fail('not-found','Cover submission unavailable.');
    const edition=(await editions.doc(p.record.isbn).get()).data(),verified=publicEdition(edition);
-   return {item:publicItem(id,p,true),verified,canApprove:p.status==='underReview'&&compatibleEdition(verified,p.record),active:activeSubmission(edition,id),revision:revision(id,p,edition)};
+   return {item:publicItem(id,p,true),verified,canApprove:allowSharedCovers===true&&p.status==='underReview'&&compatibleEdition(verified,p.record),active:activeSubmission(edition,id),revision:revision(id,p,edition)};
   }
   return db.runTransaction(async tx=>{
    const p=(await tx.get(ref)).data();if(!p)fail('not-found','Cover submission unavailable.');

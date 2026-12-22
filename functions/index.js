@@ -84,6 +84,20 @@ const reservedAccountEmail=email=>{
   const domain=String(email).slice(String(email).lastIndexOf('@')+1).toLowerCase().replace(/\.$/,'');
   return ['example.com','example.net','example.org','example.edu','example','invalid','test','localhost','local','onion','alt','home.arpa'].some(name=>domain===name||domain.endsWith('.'+name));
 };
+// Send a first-party reset URL without changing any other Firebase action.
+function ttcPasswordResetUrl(generated){
+  const source=new URL(generated);
+  const codes=source.searchParams.getAll('oobCode');
+  if(!['https://thousandth-chapter-dev.firebaseapp.com/__/auth/action',
+       'https://thousandth-chapter-dev.web.app/__/auth/action',
+       'https://thethousandthchapter.com/reset-password'].includes(source.origin+source.pathname) ||
+     source.searchParams.get('mode')!=='resetPassword'||codes.length!==1||!codes[0])
+    throw Error('Unexpected password reset link');
+  const target=new URL('https://thethousandthchapter.com/reset-password');
+  target.searchParams.set('mode','resetPassword');
+  target.searchParams.set('oobCode',codes[0]);
+  return target.href;
+}
 exports.sendAccountEmail = onCall({region:'us-central1',secrets:[apiKey],maxInstances:2,timeoutSeconds:30},async request=>{
   if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev') reject('failed-precondition','Development project only.');
   const action=request.data?.action;
@@ -124,7 +138,7 @@ exports.sendAccountEmail = onCall({region:'us-central1',secrets:[apiKey],maxInst
       });
       if(!reserved)return {status:'requested'};
     }
-    const link=verification?await admin.generateEmailVerificationLink(user.email):await admin.generatePasswordResetLink(user.email);
+    const link=verification?await admin.generateEmailVerificationLink(user.email):ttcPasswordResetUrl(await admin.generatePasswordResetLink(user.email));
     const subject=verification?'Verify your email — The Thousandth Chapter':'Reset your password — The Thousandth Chapter';
     const instruction=verification?'Verify your email address to open your library.':'Use this secure link to reset your password.';
     const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-account-'+randomUUID()},body:JSON.stringify({from:'The Thousandth Chapter <accounts@thethousandthchapter.com>',to:[user.email],subject,text:instruction+'\n'+link+'\nIf you did not request this, ignore this email.'}),signal:AbortSignal.timeout(12000)});

@@ -1,0 +1,28 @@
+name: Check TestFlight receipt for 114 (read only)
+on:
+  push:
+    branches: [qa/114-testflight-receipt-check]
+    paths: ['.github/workflows/114-receipt.yml']
+permissions:
+  contents: read
+jobs:
+  apple-confirm:
+    defaults:
+      run:
+        working-directory: .
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d3f14fbcef540089f6b72bb9b9379a19dd81671b
+          persist-credentials: false
+      - name: Confirm exact build in existing TestFlight tester groups
+        env:
+          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
+          RELEASE_VERSION: '1.25.8'
+          IOS_BUILD_NUMBER: '114'
+        run: |
+          python3 check-testflight-062.py --wait-seconds 0 || { result=$?; if [ "$result" = 2 ]; then echo 'Not yet ready'; else exit "$result"; fi; }

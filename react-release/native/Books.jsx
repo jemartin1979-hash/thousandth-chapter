@@ -1,3 +1,4 @@
+import {LookupNotice} from "./LookupNotice";
 import {freeMobileLimits} from "./planRules";
 import {CatalogCoverContribution} from "./CatalogCoverContribution";
 import {setsForBook,setDetailRoute} from "./BoxedSetDetails";
@@ -428,6 +429,7 @@ export function Library() {
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={limited?"Browse":"Filters"} onPress={()=>{closeSuggestions();setDraftFilters({...f});expand(true)}} style={{width:42,height:40,borderRadius:10,backgroundColor:active.length?t.line:t.card,borderWidth:1,borderColor:t.border,alignItems:"center",justifyContent:"center"}}>{icon("filter")}</Pressable>
       </View>
+      {!startupPending&&!limited&&typing&&f.search?.trim().length>=3&&account?.getIdToken&&<LookupNotice screen="suggestions"/>}
       {!startupPending && typing && f.search?.trim().length >= 2 && (
         <LibrarySuggest
           text={f.search}
@@ -1149,6 +1151,7 @@ export function Editor({checklistEntry}={}) {
         )}
         <Card compact gap={5}>
           <View style={row}>
+            {!limited&&<LookupNotice screen="editor"/>}
             <Cover book={b} width={74} />
             <View style={{ ...fill, gap: 4 }}>
               <PhotoButtons compact book={b} patch={patch} show={show} />

@@ -11,3 +11,7 @@ We’ve temporarily paused some book data sources while we review permissions. Y
 - Upgrade retained copies on Android and iOS. Verify a scanned miss and text search show the temporary notice, dismissal survives cold start and the browser opens only by request. Check no requests to paused providers on fresh lookup, saved books, thumbnails, recommendations, cover review or boxed sets. Check offline startup, personal photos, history, plan access, ad-free limits and Before You Buy.
 - Never release a build that clears existing records. The impact sample is voluntary, read-only and incomplete. Existing untagged data is not proof of origin. Do not clear caches or alter private libraries to enable the pause.
 - Verify older versions separately. They do not observe these switches. Record the time each surface is confirmed live.
+
+## Popup revision
+
+The earlier inline candidate is superseded. Check the popup on Add, Before You Buy, boxed sets, book editor, catalog suggestions, matching, metadata and cover audit. Got it acknowledges that screen for the session. Don’t show again suppresses this advisory on the device. Local-only searches do not request a popup. Confirm that scanning starts after acknowledgement, multiple scans do not re-prompt, and restored provider settings suppress the notice.

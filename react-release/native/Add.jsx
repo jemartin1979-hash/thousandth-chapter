@@ -400,11 +400,11 @@ function AddPanel({shopping}) {
   return <View style={{flex:1,padding:7,gap:6}}>
     {shopReady?<TripBar trip={trip} open={open}/>:summary}
     {searchPanel}
-    <LookupNotice/>
-    {visibleCamera?<View style={{flex:1,minHeight:0,gap:4}}>
+    <LookupNotice screen={shopping?"shopping":"add"}>{visibleCamera?<View style={{flex:1,minHeight:0,gap:4}}>
     {limited&&<Label style={{fontSize:11}}>{data.used} of {limits.savedIsbnScans} free scans used</Label>}
     <ISBNScanner accent={t.green} onClose={stop} onScan={q=>{if(!active.current||AppState.currentState==="background")return;guard.current=null;scanner(false);name("");choose("isbn");type(q);return search(q,"isbn","scan")}}/>
-  </View>:<ScrollView {...pageScroll.props} style={{flex:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:7,paddingBottom:20}}>
+  </View>:null}</LookupNotice>
+  {!visibleCamera&&<ScrollView {...pageScroll.props} style={{flex:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:7,paddingBottom:20}}>
       {limited&&<Label>{data.used} of {limits.savedIsbnScans} free scans used</Label>}
       {!!message && <Label>{message}</Label>}
       {!busy && !!page?.failed.length && (
@@ -629,6 +629,7 @@ export function SetEditor() {
   }
   return (
       <Body actions={<Button tone="save" onPress={submit} disabled={!draft.name.trim() || !dirty || busy || boxBusy}>Save</Button>}>
+        {draft.kind==="box"&&<LookupNotice screen="box"/>}
         <Card title={route.name==="Edit Boxed Set"?"Boxed Set Information":"Series / Boxed Set"}>
           <Choices
             options={["Series", "Boxed Set"]}

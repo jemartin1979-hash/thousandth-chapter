@@ -1,3 +1,4 @@
+import {LookupNotice} from "./LookupNotice";
 import {MyCatalogCovers} from "./CatalogCoverContribution";
 import {ScanSearchField} from "./ui";
 import {AppearanceLayout} from "./AppearanceLayout";
@@ -155,6 +156,7 @@ function CoverAudit({field,review}){
  return <Card gap={5}>
   <View style={row}><Label bold style={{...fill,fontSize:18}}>Book Covers</Label><Label bold color={missing.length?t.ink:t.positive}>{missing.length?"":"✓ "}{done} of {field?.total||0}</Label></View>
   <View style={{height:6,borderRadius:4,backgroundColor:t.line}}><View style={{height:6,borderRadius:4,width:(field?.total?100*done/field.total:0)+"%",backgroundColor:t.positive}}/></View>
+  {!!eligible.length&&<LookupNotice screen="health"/>}
   {!missing.length?<Label style={{fontSize:12}}>All book covers present.</Label>:<>
    <Pressable style={row} onPress={review}><Label style={fill}>Missing Covers</Label><Label bold>{missing.length} ›</Label></Pressable>
    <View style={row}><Label style={{...fill,fontSize:12}}>Eligible for ISBN Lookup</Label><Label bold>{eligible.length}</Label></View>

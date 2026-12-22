@@ -3,25 +3,41 @@ import {Linking,Platform,Alert} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {Label,Button} from "./ui";
 import {betaCandidate} from "./releaseChannel";
+import {Popup} from "./Popup";
 import {policy} from "./providerPolicy";
 
 const key="ttc:beta:temporary-lookup-notice:1";
-let dismissed=false;
-export function LookupNotice(){
- const [visible,show]=useState(false);
+const acknowledged=new Set();
+let muted=false;
+export function LookupNotice({screen,children=null}){
+ const [state,set]=useState({screen,phase:"checking"});
+ const done=!betaCandidate||muted||acknowledged.has(screen);
  useEffect(()=>{
+  if(done)return;
   let active=true;
-  if(betaCandidate&&!dismissed)Promise.all([policy(),AsyncStorage.getItem(key).catch(()=>null)]).then(([f,seen])=>{
-    if(active&&!dismissed&&!seen&&(!f.google||!f.open||!f.publisherArt))show(true);
-  });
+  async function check(){
+   const seen=await AsyncStorage.getItem(key).catch(()=>null);
+   if(!active)return;
+   if(seen==="seen"){muted=true;set({screen,phase:"done"});return}
+   const f=await policy();
+   if(active)set({screen,phase:(!f.google||!f.open||!f.googleArt||!f.openArt||!f.publisherArt)?"show":"done"});
+  }
+  check().catch(()=>{if(active)set({screen,phase:"done"})});
   return ()=>{active=false};
- },[]);
- if(!visible)return null;
- return <>
-  <Label bold>Temporary beta change</Label>
-  <Label>We’ve paused some book sources while we review permissions. Scans and searches may find fewer matches or covers. Your saved books and reading history are unchanged. You can still enter details manually.</Label>
-  <Button small onPress={()=>{dismissed=true;show(false);AsyncStorage.setItem(key,"seen").catch(()=>{})}}>Got it</Button>
- </>;
+ },[screen,done]);
+ if(done||(state.screen===screen&&state.phase==="done"))return children;
+ if(state.screen!==screen||state.phase==="checking")return null;
+ function close(){acknowledged.add(screen);set({screen,phase:"done"})}
+ function silence(){muted=true;close();AsyncStorage.setItem(key,"seen").catch(()=>{})}
+ return <Popup title="Temporary change to book searches" close={close} actions={<>
+   <Button small tone="soft" onPress={silence}>Don’t show again</Button>
+   <Button small onPress={close}>Got it</Button>
+  </>}>
+  <Label bold>You can still scan and search.</Label>
+  <Label>We’ve temporarily paused some book sources while we review permissions. You may see fewer matches or missing covers, even for books you found before.</Label>
+  <Label>Your saved books and reading history are unchanged. You can still add a book manually.</Label>
+  <Label>If we miss a book, send us its ISBN through Manage → Feedback &amp; Support.</Label>
+ </Popup>;
 }
 export function OnlineBookSearch({query}){
  const q=String(query||"").trim().slice(0,180);

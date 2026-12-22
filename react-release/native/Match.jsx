@@ -1,3 +1,4 @@
+import {LookupNotice} from "./LookupNotice";
 import {AutomaticMatchStatus} from "./AutomaticMatchStatus";
 import {identity,confidence} from "./matchConfidence";
 import {Alert} from "react-native";
@@ -99,6 +100,7 @@ export function Match() {
   const links = validLinks(book);
   return (
     <Body>
+      <LookupNotice screen="match"/>
       <Card title={book.title}>
         <AutomaticMatchStatus book={book} sharedRows={shared.rows} showRefresh/>
       </Card>

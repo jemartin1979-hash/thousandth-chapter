@@ -90,12 +90,18 @@ function fixture(flags){
  await act(async()=>tree.unmount());
  const seen=[],opened=[],browser={open:(...args)=>opened.push(args)},device={OS:"android"};
  const ui={exports:{}};
- const deps={...mocks,"./ui":mocks["../native/ui"],"react-native":{Platform:device,Linking:{openURL:url=>opened.push([url])}},
+ const deps={...mocks,"./Popup":{Popup:({actions})=>actions},"./ui":mocks["../native/ui"],"react-native":{Platform:device,Linking:{openURL:url=>opened.push([url])}},
   "./releaseChannel":{betaCandidate:true},"./providerPolicy":{policy:async()=>paused},
   "@react-native-async-storage/async-storage":{getItem:async()=>null,setItem:async k=>seen.push(k)}};
  new Function("require","module","exports","window",transformSync(fs.readFileSync("native/LookupNotice.jsx","utf8"),{loader:"jsx",format:"cjs"}).code)(n=>deps[n],ui,ui.exports,browser);
- await act(async()=>{tree=renderer.create(React.createElement(ui.exports.LookupNotice))});
- await tap("Got it");assert.equal(seen.length,1);assert.equal(tree.toJSON(),null);
+ await act(async()=>{tree=renderer.create(React.createElement(ui.exports.LookupNotice,{screen:"add"},"camera"))});
+ assert(!JSON.stringify(tree.toJSON()).includes("camera"));
+ await tap("Got it");assert.equal(seen.length,0);assert.equal(tree.toJSON(),"camera");
+ const screen=async name=>act(async()=>tree.update(React.createElement(ui.exports.LookupNotice,{screen:name},"content")));
+ await screen("shopping");assert.equal(tree.root.findAllByType("Button").length,2);
+ await screen("add");assert.equal(tree.toJSON(),"content");
+ await screen("metadata");await tap("Don’t show again");assert.equal(seen.length,1);
+ await screen("editor");assert.equal(tree.toJSON(),"content");
  await act(async()=>tree.update(React.createElement(ui.exports.OnlineBookSearch,{query:"A & B",notes:"private"})));
  assert.equal(opened.length,0);
  for(device.OS of ["ios","android","web"])await tap("Find Book Info Online");

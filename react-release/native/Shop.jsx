@@ -118,7 +118,7 @@ function Shopping(){
     })}
   </Body>;
   if(route.name==="Before You Buy"){
-    if(!book)return <Body actions={cartButton}><Card title="Check a book">{field}
+    if(!book)return <Body actions={cartButton}><Card title="Check a book"><LookupNotice screen="shopping"/>{field}
       <Label>Checking a book never adds it to your library.</Label>
     </Card></Body>;
     const {exact,related,owned,wish}=checkEdition(index,book);
@@ -133,7 +133,7 @@ function Shopping(){
         {!!book.author&&<Label>{book.author}</Label>}<Label>{book.format||"Format unconfirmed"} · {key}</Label>
       </View></View>
       <Label bold color={owned.length?t.negative:t.accentInk}>{local}</Label>
-      {!book.title&&<><LookupNotice/><Button disabled={loading} onPress={lookup}>{loading?"Checking…":"Look Up Edition Online"}</Button>
+      {!book.title&&<><LookupNotice screen="shopping"/><Button disabled={loading} onPress={lookup}>{loading?"Checking…":"Look Up Edition Online"}</Button>
         {miss===key&&<OnlineBookSearch query={key}/>}
         <Label>Online lookup sends this ISBN to book search services. Enter details below to stay offline.</Label></>}
       {(!book.title||item.manual)&&<Field title="Book title" value={book.title||""} editable={!loading} maxLength={300} set={v=>{item.manual=true;book.title=v;refresh()}}/>}
@@ -164,6 +164,7 @@ function Shopping(){
       {!!(items.size||trip.budget)&&<Button tone="mutedDanger" onPress={()=>Alert.alert("End this trip?","Clear the cart, budget and scan history? Saved books will stay in your library.",[{text:"Cancel",style:"cancel"},{text:"End Trip",onPress:()=>{Object.assign(trip,newTrip());refresh()}}])}>End Trip</Button>}
       <Label>Trip details stay in memory until you close the app, sign out or end the trip.</Label>
     </Card>
+    <LookupNotice screen="shopping"/>
     <Card title="Find your next book">
       <View style={wrap}><Button onPress={()=>open("Library",{filters:{mode:"wishlist"}})}>My Wishlist</Button>
       <Button onPress={()=>open("Organization",{kind:"missingSetBooks"})}>Complete My Series</Button></View>

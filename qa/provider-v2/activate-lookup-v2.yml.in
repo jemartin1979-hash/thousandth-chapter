@@ -1,0 +1,108 @@
+name: TTC private lookup controls deployment
+on:
+  push:
+    branches: [backend-release]
+    paths: ['.github/workflows/activate-lookup-v2.yml']
+permissions:
+  contents: read
+jobs:
+  lookup:
+    if: github.ref == 'refs/heads/backend-release' && github.event_name == 'push' && github.event.before == '85392173bff12fa9e2f97b35e19a9b50a923cef6' && github.event.head_commit.message == 'Activate reviewed private ISBN controls and guarded free routing' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify signed beta evidence and deployment scope
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const {owner,repo}=context.repo;
+            if((await github.rest.repos.getBranch({owner,repo,branch:'backend-release'})).data.commit.sha!==context.sha)throw Error('Stale deployment');
+            async function confirmed(run_id,sha,branch,names,attempt=1,conclusion='success'){
+              const r=(await github.rest.actions.getWorkflowRun({owner,repo,run_id})).data;
+              if(r.status!=='completed'||r.head_sha!==sha||r.head_branch!==branch||r.run_attempt!==attempt||r.conclusion!==conclusion)throw Error('Unverified run '+run_id);
+              if((await github.rest.repos.getBranch({owner,repo,branch})).data.commit.sha!==sha)throw Error('Head changed: '+branch);
+              const jobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id,per_page:100})).data.jobs;
+              for(const name of names)if(jobs.filter(j=>j.name===name&&j.conclusion==='success').length!==1)throw Error('Required job missing: '+name);
+              return jobs;
+            }
+            await confirmed(51236918048,'889a3a84fb7fc06d9b2862ba7341b15af98f3f05','qa/lookup-routing-v2',['memberships']);
+            await confirmed(51236909122,'9d7166a0c3244b56d66025a2c8467a88d0852280','review/lookup-console-v2',['console']);
+            await confirmed(51178453112,'eb2b72092fb028c80aaac16125b7809abfd9e19d','react-build114-combined-private-publish',['monitor-distribution-gate','play','apple-upload','apple-confirm','web-release']);
+            const delta=(await github.rest.repos.compareCommits({owner,repo,base:'577f32a00bb1ec263b45fd7511bd8fcc5ced0f4c',head:'889a3a84fb7fc06d9b2862ba7341b15af98f3f05'})).data;
+            const approved=["functions/provider-policy.js","functions-push/provider-policy.js","functions/provider-routing.js","functions-push/provider-routing.js","functions-push/provider-admin.js","functions/open-editions.js","functions/community-catalog.js","functions/test-open-editions.cjs","scripts/qa114.cjs","scripts/stage-subscription-functions.cjs",".github/workflows/qa-lookup-routing.yml"];
+            if(delta.status!=='ahead'||delta.files.length!==approved.length||delta.files.some(f=>!approved.includes(f.filename)))throw Error('Unexpected diff');
+      - run: |
+          test "$(git rev-parse HEAD^)" = 85392173bff12fa9e2f97b35e19a9b50a923cef6
+          test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/activate-lookup-v2.yml scripts/activate-lookup-v2.py)"
+          python3 -m py_compile scripts/activate-lookup-v2.py
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: 889a3a84fb7fc06d9b2862ba7341b15af98f3f05
+          path: reviewed
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Repeat isolated package, permission and dependency checks
+        working-directory: reviewed
+        run: |
+          set -euo pipefail
+          for dir in functions functions-push; do
+            npm install --prefix "$dir" --ignore-scripts --no-audit --no-fund
+            npm audit --prefix "$dir" --omit=dev --audit-level=moderate
+          done
+          stage="$RUNNER_TEMP/isolated114"
+          mkdir "$stage"
+          node scripts/stage-subscription-functions.cjs stage "$stage"
+          npm ci --prefix "$stage/functions" --ignore-scripts
+          GCLOUD_PROJECT=thousandth-chapter-dev node scripts/stage-subscription-functions.cjs verify "$stage"
+          node scripts/test-admin-gateway.cjs
+          node functions-push/check-beta-type.cjs
+          npm --prefix functions test
+      - name: Confirm exact approved activation and existing deployment authorization
+        env:
+          ENABLED: ${{ vars.TTC_FUNCTIONS_DEPLOY_ENABLED }}
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/backend-release
+          test "$ENABLED" = true
+          test "$WIF_PROVIDER" = projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Activate only lookup, availability and private administration
+        env:
+          TTC_ROUTE: lookup-v2
+        run: python3 -B scripts/activate-lookup-v2.py
+      - name: Verify live direct unsigned access remains denied and private administrator gateway remains intact
+        run: |
+          set -euo pipefail
+          base=https://us-central1-thousandth-chapter-dev.cloudfunctions.net
+          for endpoint in ttcCatalogLookup getSubscriptionAccess libraryProfileConnections claimFreeIsbnScan getExpiredLibraryPage; do
+            response="$RUNNER_TEMP/ttc-114-${endpoint}.json"
+            status="$(curl --silent --show-error --max-time 30 --output "$response" --write-out '%{http_code}' --header 'Content-Type: application/json' --data '{"data":{}}' "$base/$endpoint")"
+            test "$status" = 403 || test "$status" = 401
+            jq -e '.error.status=="PERMISSION_DENIED" or .error.status=="UNAUTHENTICATED"' "$response" >/dev/null
+            echo "$endpoint: unsigned access denied."
+          done
+          for endpoint in ttcCatalogReview adminTesterEmail sendInvitation betaAdministration; do
+            response="$RUNNER_TEMP/ttc-admin-${endpoint}.json"
+            status="$(curl --silent --show-error --max-time 30 --output "$response" --write-out '%{http_code}' --header 'Content-Type: application/json' --data '{"data":{"action":"list"}}' "$base/$endpoint")"
+            test "$status" = 403
+            jq -e '.error.status=="PERMISSION_DENIED" and .error.message=="Private administration console required."' "$response" >/dev/null
+            echo "$endpoint: unsigned direct request rejected by existing gateway."
+          done
+          curl --silent --show-error --fail --max-time 30 --header 'Content-Type: application/json' --data '{"data":{"action":"getFeatureAvailability"}}' "$base/betaAdministration" | jq -e 'has("result") and (.result|type=="object")' >/dev/null
+          echo 'Existing public feature availability request still succeeds.'

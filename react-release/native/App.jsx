@@ -101,7 +101,7 @@ import {
 } from "./ui";
 import {Shop} from "./Shop";
 import {newTrip} from "./shopping";
-import { tabs } from "./rules";
+import { tabs, SHOPPING_ENABLED } from "./rules";
 import {configureTtcAppCheck} from "./appCheckSetup";
 import { Library, Editor, Details } from "./Books";
 import { Home, Goals, Log, Genres } from "./Reading";
@@ -115,7 +115,7 @@ import { ReviewFree } from "./UpgradeScreen";
 import { readSource } from "./upgrade";
 import { Inbox } from "./Inbox";
 const screens = {
-  "Shopping Trip":Shop, "Before You Buy":Shop, "Shopping Cart":Shop, "Shopping History":Shop,
+  ...(SHOPPING_ENABLED?{"Shopping Trip":Shop,"Before You Buy":Shop,"Shopping Cart":Shop,"Shopping History":Shop}:{}),
   "Notification History": Inbox,
   "Review Free Library": ReviewFree,
   "Recover Previous Library":LegacyRecoveryScreen,
@@ -312,7 +312,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
   },[account,stage,startupPending]);
   // Retain one short-lived inventory across Save & Next, scoped to this reader.
   const grantsKey = JSON.stringify(data.connectionDrafts || {});
-  const trip=React.useMemo(()=>limited?null:newTrip(),[repo,account?.uid,limited]);
+  const trip=React.useMemo(()=>!SHOPPING_ENABLED||limited?null:newTrip(),[repo,account?.uid,limited]);
   const inventorySearch = React.useMemo(
     () => sharedSearch(account),
     [account, repo, grantsKey],
@@ -394,6 +394,11 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     queuedNavigation.current=null;return openAfterCheck(name,params);
   }
   function openAfterCheck(name,params={}) {
+    // A retired route must not mount or start any retailer/collection lookup.
+    if(!SHOPPING_ENABLED){
+      if(["Shopping Trip","Before You Buy","Shopping Cart","Shopping History"].includes(name))return;
+      if(name==="Add Book"&&params.shopping)params={...params,shopping:false};
+    }
     // Route older Collection Intelligence links into the unified Manage
     // hierarchy rather than resurrecting a second section selector.
     if(name==="Collection Intelligence"){
@@ -438,7 +443,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     nav((s) => {const next=afterSave(s,scan,added);return [...next.slice(0,-1),{...next.at(-1),navKey:++navSerial.current}]});
   }
   function nextShoppingScan(){
-    if(limited||startupPending||saving.current)return;
+    if(!SHOPPING_ENABLED||limited||startupPending||saving.current)return;
     let at=stack.length-1;
     while(at>=0&&["Before You Buy","Shopping Trip","Shopping History","Shopping Cart"].includes(stack[at].name))at--;
     const prior=stack[at];

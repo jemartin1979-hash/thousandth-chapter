@@ -1255,8 +1255,26 @@ async function test() {
     assert.equal(shop.tripIndex(trip,snapshot),shop.tripIndex(trip,snapshot));
     assert.notEqual(shop.tripIndex(trip,snapshot),shop.tripIndex(trip,snapshot.slice()));
     assert.notEqual(shop.tripIndex(trip,snapshot),shop.tripIndex(shop.newTrip(),snapshot));
-    assert(rules.homeTileSelection({}).includes("shop"));
+    assert.equal(rules.homeTileSelection({}).includes("shop"),rules.SHOPPING_ENABLED);
     assert.deepEqual(rules.homeTileSelection({homeTiles:["read"]}),["read"]);
+    if(!rules.SHOPPING_ENABLED){
+      assert.deepEqual(rules.homeTileSelection({homeTiles:["physical","shop","wishlist"]}),["physical","wishlist"]);
+      assert(!Object.hasOwn(rules.homeTileLabels,"shop"));
+      const beforeUI=ui;
+      const state={...structuredClone(data),books:[saved]};
+      state.settings={...state.settings,hideRecommendations:true,homeRows:[],homeTiles:["physical","shop"],showReadingStreak:false,readingAnswers:{[model.today()]:"skip"}};
+      let writes=0;
+      const store={snapshot:()=>structuredClone(state),edit:async(_,fn)=>{writes++;fn(state);return structuredClone(state)}};
+      await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:store,account:u,plan:{plan:"lifetime"}}))});
+      assert(!button("Before You Buy"));
+      await tap("Add");
+      assert(!button("Before You Buy")&&!button("Scan History")&&button("Manual Entry"));
+      assert.equal(writes,0);
+      assert.equal(state.books[0].notes,"keep private");
+      assert.deepEqual(state.settings.homeTiles,["physical","shop"]);
+      await act(async()=>ui.unmount());ui=beforeUI;
+      console.log("PASS Phase 2 shopping hidden; legacy Home settings and library retained");
+    }else{
     const beforeUI=ui;
     const state={...structuredClone(data),books:[saved]};
     state.settings={...state.settings,hideRecommendations:true,homeRows:[],homeTiles:["shop"],showReadingStreak:false,readingAnswers:{[model.today()]:"skip"}};
@@ -1309,6 +1327,7 @@ async function test() {
     assert.equal(writes,1);
     await act(async()=>ui.unmount());ui=beforeUI;
     console.log("PASS Shop ISBN equivalence, privacy, price validation, trip isolation, cart review and wishlist promotion");
+    }
   }
   const {segmentFill}=load("GoalWidgets.jsx");
   assert.deepEqual([[11,10,15],[135,20,250],[750,500,1000],[11,5,10],[11,15,20]].map(args=>segmentFill(...args)),[20,50,50,100,0]);
@@ -1938,6 +1957,7 @@ async function test() {
     assert.equal(pulses.length,3);
     await tap("Skip");
     assert.equal(state.books.length,1);
+    if(rules.SHOPPING_ENABLED){
     const selectedMode=label=>ui.root.findAllByType("Pressable").some(x=>x.props.accessibilityLabel===label&&x.props.accessibilityState.selected);
     assert(selectedMode("Add Book"));
     await act(async()=>{waiting=cameraEvent("9780306406157")});
@@ -1956,6 +1976,11 @@ async function test() {
     await tap("Add Book");
     assert(selectedMode("Add Book")&&button("Manual Entry")&&!button("Scan History"));
     console.log("PASS five-tab shopping selector, one camera, offline check, no automatic save and return to Add");
+    }else{
+      assert(!button("Before You Buy")&&!button("Scan History")&&button("Manual Entry"));
+      assert.equal(ui.root.findAllByType("MockCamera").length,1);
+      console.log("PASS normal scanner preserved without shopping mode");
+    }
     await scan();
     const toggle=async title=>act(async()=>ui.root.findAllByType("Switch").find(x=>x.props.accessibilityLabel===title).props.onValueChange(true));
     await toggle("I Own This Book");
@@ -4734,7 +4759,8 @@ async function test() {
     if (section === "guide") {
       const groups = require("./guide.json");
       assert.equal(groups.length, 13);
-      assert.equal(groups.flatMap(g => g.items).length, 124);
+      assert.equal(groups.flatMap(g => g.items).length, 123);
+      assert(!groups.flatMap(g=>g.items).some(([name,description])=>/Before You Buy/i.test(name)||/shopping scanner|sample shopping check/i.test(description)));
       const toggleGuide = async title => {
         const get = () => ui.root.findAllByType("Pressable").find(x => x.props.accessibilityLabel === title);
         assert(get(), title);
@@ -4785,7 +4811,7 @@ async function test() {
       assert(button("No matching icons or badges."));
       await searchGuide("");
       assert(button("Reading Progress") && !button("No matching icons or badges."));
-      console.log("PASS compact guide renders all 124 entries with left-aligned symbols, consistent section columns, multi-flame streaks, eight sharing states, progress samples, single accordion and trimmed search");
+      console.log("PASS compact guide renders all 123 prelaunch entries with left-aligned symbols, consistent section columns, multi-flame streaks, eight sharing states, progress samples, single accordion and trimmed search");
     }
     if (section === "insurance") {
       await tap("Export ⌄");assert(button("Printable PDF")&&button("Spreadsheet (CSV)")&&button("Export Missing Estimates"));await pressLabel("Dismiss popup");
@@ -5956,12 +5982,17 @@ async function verifyLimitedLibraries() {
   await mount(free);
   await press("Continue");
   await press("Add");
-  await press("Before You Buy");
-  assert(find("Scan Next Sample")&&!find("Check My Library")&&!find("Add to Cart")&&!find("Open Scanner")&&!find("Search Book Databases"));
-  await press("Scan Next Sample");
-  assert(find("A Garden of Secrets"));
-  assert.equal(repo.snapshot().books.length,2);
-  await press("Add Book");
+  if(rules.SHOPPING_ENABLED){
+    await press("Before You Buy");
+    assert(find("Scan Next Sample")&&!find("Check My Library")&&!find("Add to Cart")&&!find("Open Scanner")&&!find("Search Book Databases"));
+    await press("Scan Next Sample");
+    assert(find("A Garden of Secrets"));
+    assert.equal(repo.snapshot().books.length,2);
+    await press("Add Book");
+  }else{
+    assert(!find("Before You Buy")&&!find("Scan Next Sample")&&!find("Add to Cart"));
+    assert.equal(repo.snapshot().books.length,2);
+  }
   assert(!find("Add Series / Boxed Set"));
   await press("Enter Book Manually");
   await act(async () =>

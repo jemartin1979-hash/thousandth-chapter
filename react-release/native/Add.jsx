@@ -37,7 +37,7 @@ import ISBNScanner from "../port/camera/ISBNScanner";
 import { lookupPage, completeEdition, bookSeed } from "./search";
 import { searchIdentifier } from "./catalog";
 import { normISBN, validISBN, cleanISBN, isbnSearchMatch } from "../port/core";
-import { seriesState,setKind } from "./rules";
+import { seriesState,setKind,SHOPPING_ENABLED } from "./rules";
 const modes = ["auto", "isbn", "title", "title-author", "author", "asin"].map(
   (id, i) => ({
     id,
@@ -53,6 +53,7 @@ const modes = ["auto", "isbn", "title", "title-author", "author", "asin"].map(
 );
 export function Add(){
   const {route,remember,limited,t,guard,startupPending,stackDepth,back}=useApp();
+  if(!SHOPPING_ENABLED)return <AddPanel key="catalog" shopping={false}/>;
   const shopping=route.shopping===true;
   const lavender=t.green==="#8969b6"&&t.headerInk==="#ffffff";
   const [selectedFill,selectedInk]=lavender?["#7652a3","#ffffff"]:

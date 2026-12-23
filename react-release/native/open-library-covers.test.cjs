@@ -1,0 +1,81 @@
+const assert=require('node:assert/strict');
+const {SourceTextModule}=require('node:vm');
+const fs=require('node:fs'),path=require('node:path');
+const modules=new Map();
+async function moduleAt(file){
+  if(modules.has(file))return modules.get(file);
+  const m=new SourceTextModule(fs.readFileSync(file,'utf8'),{identifier:file});
+  modules.set(file,m);
+  await m.link((specifier,parent)=>moduleAt(path.resolve(path.dirname(parent.identifier),specifier+'.js')));
+  return m;
+}
+const tick=()=>new Promise(r=>setImmediate(r));
+(async()=>{
+ const m=await moduleAt(path.join(__dirname,'openLibraryCovers.js'));await m.evaluate();
+ const {coverISBN,isbnCover,coverAttribution,editionCoverIDs,qualityCover,openLibraryCover,canSuggestCover,applyOpenLibraryCover,createCoverService}=m.namespace;
+ const isbn='9780306406157',book={isbn:'0306406152',title:'Fixture',author:'Author',format:'Paperback'};
+ const url=isbnCover(book),a='https://covers.openlibrary.org/b/id/11-L.jpg?default=false',b=a.replace('/11-','/12-');
+ assert.equal(coverISBN(book),isbn);
+ for(const wrong of [{isbn:'9780306406158'},{isbn:'prefix0306406152'},{...book,noISBN:true},{}])assert.equal(coverISBN(wrong),'');
+ assert.equal(url,'https://covers.openlibrary.org/b/isbn/'+isbn+'-L.jpg?default=false');
+ assert.equal(coverAttribution({...book,cover:a}),'https://openlibrary.org/isbn/'+isbn);
+ for(const bad of ['http://covers.openlibrary.org/b/id/11-L.jpg','https://covers.openlibrary.org.attacker.invalid/b/id/11-L.jpg','https://evil@covers.openlibrary.org/b/id/11-L.jpg','https://covers.openlibrary.org/a/id/11-L.jpg'])assert(!openLibraryCover(bad));
+ const record={key:'/books/OL12M',isbn_10:[book.isbn],covers:[11,12,12,-1,0,'13',null]};
+ assert.deepEqual(editionCoverIDs(record,isbn),[11,12]);
+ assert.deepEqual(editionCoverIDs({...record,isbn_10:['9780439023481']},isbn),[]);
+ assert.deepEqual(editionCoverIDs({...record,key:'/works/OL12W'},isbn),[]);
+ assert.deepEqual(editionCoverIDs({...record,isbn_10:[]},isbn),[]);
+ assert(qualityCover(500,800));assert(!qualityCover(1,1));assert(!qualityCover(100,200));assert(!qualityCover(10000,10000));
+ let allow=true,probes=[],editionRequests=[],now=0;
+ const service=createCoverService({readPolicy:async()=>({openLibraryCoverDisplay:allow}),clock:()=>now,
+   probe:async u=>{probes.push(u);return u===b?{width:800,height:1200}:{width:500,height:800};},
+   fetchEdition:async id=>{editionRequests.push(id);return record;}});
+ assert.equal((await service.findDefault(book)).url,url);
+ assert.equal((await service.findDefault({...book,isbn})).url,url);
+ assert.equal(probes.length,1,'equivalent ISBNs share one image lookup');
+ assert.deepEqual((await service.findChoices(book)).map(x=>x.url),[b,a]);
+ assert.deepEqual(editionRequests,[isbn]);
+ assert.deepEqual((await service.findChoices(book)).map(x=>x.url),[b,a]);
+ assert.equal(probes.length,3);
+ allow=false;
+ assert.equal(await service.findDefault(book),null);assert.deepEqual(await service.findChoices(book),[]);
+ assert.equal(probes.length,3,'paused provider cannot use cached results or make a request');
+ assert.deepEqual(await service.enrich([book]),[book]);
+ allow=true;
+ const photo={...book,cover:'data:image/jpeg;base64,custom'};
+ assert(!canSuggestCover(photo,{openLibraryCoverDisplay:true}));
+ assert.deepEqual(await service.enrich([photo]),[photo]);
+ const chosen=applyOpenLibraryCover(photo,photo,b);
+ assert.equal(chosen.cover,b);assert.equal(photo.cover,'data:image/jpeg;base64,custom');
+ for(const patch of [{isbn:'9780439023481'},{title:'Changed'},{author:'Changed'},{cover:'file:///new.jpg'},{noISBN:true}]){
+  const changed={...photo,...patch};assert.equal(applyOpenLibraryCover(changed,photo,b),changed);
+ }
+ let calls=0;
+ const missing=createCoverService({readPolicy:async()=>({openLibraryCoverDisplay:true}),probe:async()=>{calls++;return {width:1,height:1};},fetchEdition:async()=>null,clock:()=>now});
+ assert.equal(await missing.findDefault(book),null);assert.equal(await missing.findDefault(book),null);assert.equal(calls,1);
+ now+=61_000;await missing.findDefault(book);assert.equal(calls,2);
+ const mismatch=createCoverService({readPolicy:async()=>({openLibraryCoverDisplay:true}),probe:async u=>{assert.equal(u,url);return {width:500,height:800};},fetchEdition:async()=>({...record,isbn_10:['9780439023481']})});
+ assert.deepEqual((await mismatch.findChoices(book)).map(x=>x.url),[url]);
+ let release,enabled=true,sharedCalls=0;
+ const shared=createCoverService({readPolicy:async()=>({openLibraryCoverDisplay:enabled}),probe:()=>{sharedCalls++;return new Promise(r=>release=r)},fetchEdition:async()=>record});
+ const abort=new AbortController(),first=shared.findDefault(book,abort.signal),second=shared.findDefault(book);
+ await tick();abort.abort();assert.equal(await first,null);assert.equal(sharedCalls,1);release({width:500,height:800});assert.equal((await second).url,url);
+ let revokedRelease;
+ const revoked=createCoverService({readPolicy:async()=>({openLibraryCoverDisplay:enabled}),probe:()=>new Promise(r=>revokedRelease=r),fetchEdition:async()=>record});
+ const waiting=revoked.findDefault(book);await tick();enabled=false;revokedRelease({width:500,height:800});assert.equal(await waiting,null);
+ let concurrent=0,peak=0;const finishes=[];
+ const concurrentService=createCoverService({readPolicy:async()=>({openLibraryCoverDisplay:true}),probe:()=>{concurrent++;peak=Math.max(peak,concurrent);return new Promise(resolve=>finishes.push(()=>{concurrent--;resolve({width:500,height:800})}));},fetchEdition:async()=>({...record,covers:[1,2,3,4,5]})});
+ const pending=concurrentService.findChoices(book);await tick();assert.equal(peak,3);
+ while(finishes.length){finishes.shift()();await tick();}
+ assert.equal((await pending).length,5);assert.equal(peak,3);
+ let rateCalls=0;
+ const rate=createCoverService({readPolicy:async()=>({openLibraryCoverDisplay:true}),probe:async()=>{rateCalls++;return {width:500,height:800}},fetchEdition:async()=>record,clock:()=>now});
+ // Generate checksum-valid public-shaped ISBN fixtures; no network calls.
+ const sample=Array.from({length:45},(_,i)=>{const p='97800000'+String(i).padStart(4,'0');const digit=(10-[...p].reduce((sum,c,j)=>sum+Number(c)*(j%2?3:1),0)%10)%10;return {isbn:p+digit,title:'Fixture '+i};});
+ for(const row of sample)await rate.findDefault(row);
+ assert.equal(rateCalls,40);
+ now+=300_001;await rate.findDefault(sample[44]);assert.equal(rateCalls,41);
+ const slow=createCoverService({readPolicy:async()=>({openLibraryCoverDisplay:true}),probe:()=>new Promise(()=>{}),fetchEdition:async()=>record});
+ const start=Date.now();assert.equal(await slow.findDefault(book,undefined,40),null);assert(Date.now()-start<250);
+ console.log('PASS Open Library exact-ISBN covers, variants, quality, source links, policy, private photo preservation, shared cancellation, revocation, bounds, rate limits and cached misses');
+})().catch(e=>{console.error(e);process.exitCode=1;});

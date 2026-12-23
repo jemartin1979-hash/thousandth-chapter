@@ -8,6 +8,7 @@ import {validISBN,cleanISBN,normISBN} from "../port/core";
 import {withCover} from "../port/camera/draft";
 import {bounded,lookupPage} from "./search";
 import {validASIN} from "../port/asin";
+import {coverKey} from "./providerPolicy";
 import {media} from "../port/core";
 import {cleanSearchText} from "./catalog";
 import {catalogPerspectiveQuad,imageChoices,catalogCoverFromProvider,largerCatalogCover,
@@ -94,7 +95,7 @@ export async function recoverArt(book,signal,probe=inspect){
   const seen=new Set();
   let best=null;
   async function check(url){
-    if(!url || seen.has(url) || signal.aborted || seen.size>=8)return;
+    if(!url || coverKey(url)==="openArt" || seen.has(url) || signal.aborted || seen.size>=8)return;
     seen.add(url);
     const hit=await bounded(child=>probe(url,child),signal,4000).catch(()=>null);
     if(!signal.aborted && hit && (!best || hit.size>best.size)) best=hit;
@@ -111,7 +112,6 @@ export async function recoverArt(book,signal,probe=inspect){
   const isbn=cleanISBN(book.isbn||"");
   if(!book.noISBN && validISBN(isbn) && !signal.aborted && (!best || best.size<240000)){
     const id=normISBN(isbn);
-    await check("https://covers.openlibrary.org/b/isbn/"+id+"-L.jpg?default=false");
     if(!best)await check(publisher+id);
   }
   return signal.aborted?null:best;
@@ -166,4 +166,5 @@ export function applyArt(current,original,choice){
   if(choice.frame)next.catalogCoverFrame=choice.frame;
   return next;
 }
+
 

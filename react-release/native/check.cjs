@@ -1073,19 +1073,22 @@ async function test() {
     }
     const requests=[];
     const controller=new AbortController();
+    // Build 117 routes Open Library to direct, exact-ISBN display. The
+    // legacy decoder must never crop, download or rehost that provider.
     const upgraded=await recoverArt(original,controller.signal,async url=>{
       requests.push(url);
-      return choice;
+      return {...choice,url};
     });
-    assert.deepEqual(requests,[large]);
-    assert.equal(upgraded,choice);
+    const publisher="https://images.penguinrandomhouse.com/cover/9780306406157";
+    assert.deepEqual(requests,[publisher]);
+    assert.equal(upgraded.url,publisher);
     const recovered=await recoverArt({isbn:original.isbn,cover:"https://invalid.example/photo"},controller.signal,async url=>{
       requests.push(url);
       return url.includes("penguinrandomhouse")?{...choice,url}:null;
     });
     assert.equal(recovered.url,"https://images.penguinrandomhouse.com/cover/9780306406157");
-    assert.equal(requests.length,3);
-    assert(!requests.some(url=>url.includes("invalid.example")));
+    assert.equal(requests.length,2);
+    assert(!requests.some(url=>url.includes("invalid.example")||url.includes("openlibrary.org")));
     const late=await recoverArt(original,controller.signal,async ()=>{
       controller.abort();
       return choice;
@@ -2867,12 +2870,16 @@ async function test() {
     const initialImage=stub.Image;
     const deletes=[];
     const jpg=require("jpeg-js").encode({width:80,height:120,data:Buffer.alloc(80*120*4,100)},92).data;
-    const calls=[];
+    const calls=[],sizeCalls=[];
     global.fetch=async (url,opts)=>{
       calls.push(url);
+      if(url==="https://openlibrary.org/isbn/9780306406157.json"){
+        assert.equal(opts.credentials,"omit");
+        return new Response(JSON.stringify({key:"/books/OL12M",isbn_10:["0306406152"],covers:[123,456]}));
+      }
       return new Response(jpg);
     };
-    stub.Image=Object.assign(props=>React.createElement("Image",props),{getSize:async()=>({width:640,height:960})});
+    stub.Image=Object.assign(props=>React.createElement("Image",props),{getSize:async url=>{sizeCalls.push(url);return {width:640,height:960};}});
     mocks["expo-file-system"]={Paths:{cache:"cache"},File:class{
       constructor(...parts){this.uri=parts.join("/")}
       create(){}
@@ -2911,28 +2918,35 @@ async function test() {
     });
     assert.equal(calls.length,0);
     await tap("Find Cover Online");
-    assert(button("Use This Cover"));
+    assert(button("Choose Cover"));
+    assert(button("Use cover 1")&&button("Use cover 2"));
     assert.equal(saved,draft);
     await tap("Cancel");
     assert.equal(saved,draft);
     await tap("Find Cover Online");
-    await tap("Use This Cover");
-    assert.equal(draft.cover,"https://covers.openlibrary.org/b/isbn/9780306406157-L.jpg?default=false");
+    await tap("Use cover 2");
+    assert.equal(draft.cover,"https://covers.openlibrary.org/b/id/456-L.jpg?default=false");
     assert.equal(saved.cover,"data:image/jpeg;base64,custom");
-    assert.equal(deletes.length,4);
+    assert.equal(calls.filter(url=>url.includes("openlibrary.org/isbn/")).length,1);
+    assert.equal(deletes.length,0,"direct Open Library covers must not be copied into temporary images");
     await act(async()=>ui.unmount());
     draft={...saved,cover:""};
     await act(async()=>{
       ui=renderer.create(React.createElement(CoverFixture,{book:draft,set:fn=>draft=fn(draft),automatic:true}));
     });
-    assert.equal(draft.cover,calls[2]);
+    assert.equal(draft.cover,"https://covers.openlibrary.org/b/isbn/9780306406157-L.jpg?default=false");
+    assert(sizeCalls.includes(draft.cover));
+    // Retain the earlier cleanup regression for the separate legacy provider.
+    const legacy=await art.recoverArt({isbn:"0306406152"},new AbortController().signal);
+    assert.equal(legacy.url,"https://images.penguinrandomhouse.com/cover/9780306406157");
+    assert.equal(deletes.length,2);
     await act(async()=>ui.unmount());
     delete mocks["expo-file-system"];
     delete mocks["expo-image-manipulator"];
     stub.Image=initialImage;
     global.fetch=initialFetch;
     ui=originalUI;
-    console.log("PASS simulated cover preview, cancel, explicit selection, JPEG decoding, temporary cleanup and automatic recovery");
+    console.log("PASS simulated direct large cover variants, cancel, explicit choice, no copies, legacy JPEG cleanup and automatic recovery");
   }
 
   {

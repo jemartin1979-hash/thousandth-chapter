@@ -9,13 +9,15 @@ import {updateBook} from "./model";
 import {catalogCoverFromProvider} from "./catalog";
 import {recoverArt,applyArt} from "./catalogArt";
 import {bounded} from "./search";
+import {openLibraryCover} from "./openLibraryCovers";
+import {CoverLookup,CoverSourceLink} from "./Photos";
 
 export function QuickScan(){
  const {route,data,save,busy,guard,nextScan,replaceScan}=useApp();
  const seed=route.seed;
  const [book,set]=useState(()=>({...seed,format:formats.includes(seed.format)?seed.format:"Paperback",
    owned:false,signed:false,arc:false,tbr:false,wishlist:false,acquired:"",language:seed.language||"English",readings:[],status:"Not started",rating:0}));
- const [checking,wait]=useState(()=>!!(route.onlineEdition&&catalogCoverFromProvider(seed.cover)));
+ const [checking,wait]=useState(()=>!!(route.onlineEdition&&catalogCoverFromProvider(seed.cover)&&!openLibraryCover(seed.cover)));
  const [dirty,mark]=useState(false);
  const live=useRef(true),lock=useRef(false),request=useRef(null);
  guard.current=dirty?"dirty":null;
@@ -58,8 +60,10 @@ export function QuickScan(){
  <Card>
  <View style={row}><Cover book={book} width={105}/><View style={fill}>
  <Label big>{book.title}</Label><Label>{book.author}</Label>{!!book.isbn && <ISBNLine boxed value={book.isbn}/>}
+ <CoverSourceLink book={book}/>
  {checking&&<Label>Checking Cover…</Label>}
  </View></View>
+ {!checking&&<CoverLookup compact book={book} set={set} automatic={false}/>}
  {duplicate&&<Label bold>This ISBN is already in your library. Save another copy only if intended.</Label>}
  <Select title="Format" options={formats.slice(1)} all={formats[0]} value={book.format===formats[0]?"":book.format} set={v=>change({format:v||formats[0]})}/>
  <Toggle title="I Own This Book" on={book.owned} set={owned=>change(owned?{owned}:{owned,signed:false,arc:false})}/>
@@ -79,3 +83,4 @@ export function QuickScan(){
  <Button tone="save" disabled={busy||checking} onPress={()=>commit(false)}>Save &amp; Finish</Button>
  </View></>
 }
+

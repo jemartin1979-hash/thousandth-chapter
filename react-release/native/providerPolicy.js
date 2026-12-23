@@ -18,6 +18,9 @@ export function policyCache(request,clock=Date.now){
     if(["isbnio","datacite"].every(k=>typeof body.flags[k]==="boolean")){
      next.isbnio=body.flags.isbnio;next.datacite=body.flags.datacite;next.routerRevision=body.revision;
     }
+    // Build 117 direct-display capability. Legacy Open Library policy remains
+    // unchanged, and older servers cannot enable this new route.
+    if(typeof body.flags.openLibraryCoverDisplay==="boolean")next.openLibraryCoverDisplay=body.flags.openLibraryCoverDisplay;
     value=Object.freeze(next);
     expires=start+20000;
     return current()||closed;
@@ -51,13 +54,25 @@ export function coverKey(url){
   }
  }catch{return "blocked"}
 }
+function directOpenLibrary(url){
+ try{
+  const u=new URL(url);
+  return u.origin==="https://covers.openlibrary.org"&&!u.username&&!u.password&&
+    /^\/b\/(?:isbn\/97[89]\d{10}|id\/[1-9]\d*)-L\.jpg$/.test(u.pathname)&&
+    u.search==="?default=false"&&!u.hash;
+ }catch{return false}
+}
+function coverAllowed(key,url,flags){
+ return !key||!!flags?.[key]||
+  (key==="openArt"&&directOpenLibrary(url)&&flags?.openLibraryCoverDisplay===true);
+}
 export async function allowedCover(url){
  const key=coverKey(url);
- return !key||!!(await policy())[key];
+ return !key||coverAllowed(key,url,await policy());
 }
 export function visibleCover(url){
  const key=coverKey(url);
- return !key||!!service.current()?.[key];
+ return coverAllowed(key,url,service.current());
 }
 export async function allowMetadata(url,signal){
  const u=new URL(url),flags=await policy();
@@ -65,3 +80,4 @@ export async function allowMetadata(url,signal){
  if(signal?.aborted)throw Error("Search cancelled.");
  if(u.protocol!=="https:"||u.port||u.username||u.password||flags[key]!==true)throw Error("Book source paused.");
 }
+

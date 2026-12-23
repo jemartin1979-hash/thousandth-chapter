@@ -41,6 +41,17 @@ function fixture(flags, row={source:"finna"}){
  assert.equal(hit.title,"Found");assert(!hit.cover&&!hit.private&&!hit.matchingLinks);
  assert.equal(hit.referenceSource,"finna");
  assert(!await a.allowedCover("https://books.google.co.uk/books/content?id=x"));
+ // The new display-only flag cannot enable Open Library metadata, small
+ // covers, arbitrary URLs, or older client policy.
+ const display=fixture({...initial,open:false,openArt:false,openLibraryCoverDisplay:true});
+ const direct="https://covers.openlibrary.org/b/isbn/"+id+"-L.jpg?default=false";
+ assert(await display.allowedCover(direct));
+ assert(await display.allowedCover("https://covers.openlibrary.org/b/id/1-L.jpg?default=false"));
+ for(const bad of [direct.replace("-L","-S"),direct.replace("?default=false",""),direct+"&other=1","https://covers.openlibrary.org/b/id/1-L.jpg"]){
+  assert(!await display.allowedCover(bad));
+ }
+ await display.lookupPage(owner,id,"isbn","",{expand:true});
+ assert(!display.calls.some(url=>url.includes("openlibrary.org")));
  const paused={...initial,google:false,open:false,googleArt:false,openArt:false,publisherArt:false};
  const during=fixture(paused);
  await during.lookupPage(owner,id,"isbn","",{expand:true});
@@ -176,3 +187,4 @@ function fixture(flags, row={source:"finna"}){
  assert.equal(changed.rules.isbnio.daily,80);
  console.log("PASS Admin routing order, limit and cache edits");
 })();
+

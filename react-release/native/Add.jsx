@@ -35,6 +35,8 @@ import { Select, Editor } from "./Books";
 import {Glyph} from "../port/camera/Controls";
 import ISBNScanner from "../port/camera/ISBNScanner";
 import { lookupPage, completeEdition, bookSeed } from "./search";
+import {openLibraryCovers} from "./openLibraryCoverService";
+import {openLibraryCover} from "./openLibraryCovers";
 import { searchIdentifier } from "./catalog";
 import { normISBN, validISBN, cleanISBN, isbnSearchMatch } from "../port/core";
 import { seriesState,setKind,SHOPPING_ENABLED } from "./rules";
@@ -95,9 +97,9 @@ function AddPanel({shopping}) {
     [scan, scanner] = useState(route.scan===true || (route.scan!==false&&!route.page&&!route.startLookup&&!route.scanned&&!route.text&&(!limited||data.used<limits.savedIsbnScans))),
     [focused,focus]=useState(false);
   const pageScroll=usePageScroll(scrollPositions,pageScrollKey(route),{ready:!busy});
-  const seq = useRef(0), pending = useRef(null);
+  const seq = useRef(0), pending = useRef(null), coverRequest=useRef(null);
   const active=useRef(true);
-  React.useLayoutEffect(()=>{active.current=true;return ()=>{active.current=false;pending.current?.abort();seq.current++}},[]);
+  React.useLayoutEffect(()=>{active.current=true;return ()=>{active.current=false;pending.current?.abort();coverRequest.current?.abort();seq.current++}},[]);
   const cameraWanted=useRef(scan);
   const canScan=mode==="auto"||mode==="isbn";
   const rows = page?.rows || [];
@@ -111,7 +113,9 @@ function AddPanel({shopping}) {
     guard.current=null;
     open("Before You Buy",{shopISBN:code});
   }
+  function cancelCovers(){coverRequest.current?.abort();coverRequest.current=null;}
   function cancel() {
+    cancelCovers();
     seq.current++;
     pending.current?.abort();
     pending.current = null;
@@ -127,10 +131,44 @@ function AddPanel({shopping}) {
     setIndex(0);
     remember({ ...patch, page:null, index:0, scanned:false, scan:false });
   }
+  // Do not probe a saved library or run a cover fetch on component mount.
+  // Only explicit external search / result pagination starts discovery.
+  function discoverCovers(base,position){
+    cancelCovers();
+    if(shopping||!base?.rows?.length)return;
+    const controller=coverRequest.current=new AbortController();
+    const start=position*10, visibleRows=base.rows.slice(start,start+10);
+    openLibraryCovers.enrich(visibleRows,controller.signal).then(books=>{
+      if(!active.current||controller.signal.aborted||coverRequest.current!==controller)return;
+      if(!books.some((b,i)=>b!==visibleRows[i]))return;
+      const next={...base,rows:base.rows.slice()};
+      next.rows.splice(start,books.length,...books);
+      // Route remembers only the already-resolved references. Back/navigation
+      // never repeats a discovery request.
+      setPage(next);remember({page:next});
+    }).catch(()=>{}).finally(()=>{if(coverRequest.current===controller)coverRequest.current=null;});
+  }
+  function reviewCatalog(candidates){
+    cancelCovers();
+    const books=candidates.map(book=>({source:"TTC Catalog",book:externalResult(book)}));
+    reviewBooks(books);
+    const controller=coverRequest.current=new AbortController();
+    openLibraryCovers.enrich(books.map(hit=>hit.book),controller.signal).then(enriched=>{
+      if(!active.current||controller.signal.aborted||coverRequest.current!==controller)return;
+      reviewBooks(books.map((hit,i)=>({...hit,book:enriched[i]})));
+    }).catch(()=>{}).finally(()=>{if(coverRequest.current===controller)coverRequest.current=null;});
+  }
+  function externalResult(book){
+    // Open Library metadata may contain an S/M image or a work-level ID.
+    // Never render these unverified images in new search results.
+    if(!openLibraryCover(book.cover))return book;
+    const {cover,catalogCoverFrame,...rest}=book;return rest;
+  }
   function move(next) {
     pageScroll.reset();
     setIndex(next);
     remember({index:next});
+    discoverCovers(page,next);
   }
   const batch = route.batch || emptyBatch();
   const summary =
@@ -161,6 +199,7 @@ function AddPanel({shopping}) {
       sub.remove();
       seq.current++;
       pending.current?.abort();
+      cancelCovers();
     };
   }, [session]);
   React.useEffect(() => {
@@ -184,6 +223,7 @@ function AddPanel({shopping}) {
   guard.current = review ? dismiss : null;
   async function accept(hit) {
     if (busy || pending.current) return;
+    cancelCovers();
     if (!hit.proof && (limited || !hit.book.isbn || hit.book.matchingLinks)) {
       guard.current = null;
       return edit(hit.book, !!route.scanned, !!hit.book.matchingLinks);
@@ -302,9 +342,13 @@ function AddPanel({shopping}) {
           expand:true, previous:next, visible:fresh ? 0 : Math.min(rows.length, (index+1)*10), retry:action === "retry", signal:controller.signal,
         });
         if (id !== seq.current) return;
-        if (next.candidates) return reviewBooks(next.candidates.map(book => ({source:"TTC Catalog",book})));
+        if (next.candidates) return reviewCatalog(next.candidates);
         if (action === "retry" || !next.more || next.rows.length > (target+1)*10) break;
       }
+      if(!shopping)next={...next,rows:next.rows.map(book=>{
+        // Already resolved page rows retain their direct reference.
+        return page?.rows?.some(old=>old.cover===book.cover&&old.isbn===book.isbn)?book:externalResult(book);
+      })};
       const position = Math.min(target, Math.max(0, Math.ceil(next.rows.length/10)-1));
       const unmatched = rapid && !next.rows.length && !next.failed.length && !next.more;
       remember({...query, page:next, index:position,
@@ -313,8 +357,14 @@ function AddPanel({shopping}) {
       });
       setPage(next);
       setIndex(position);
-      if (rapid && next.rows.length === 1 && next.rows[0].isbn && normISBN(next.rows[0].isbn)===normISBN(q) && (fresh || !rows.length))
+      if (rapid && next.rows.length === 1 && next.rows[0].isbn && normISBN(next.rows[0].isbn)===normISBN(q) && (fresh || !rows.length)){
+        const enriched=await openLibraryCovers.enrich(next.rows,controller.signal,3200);
+        if(id!==seq.current||controller.signal.aborted)return;
+        if(enriched[0]!==next.rows[0]){
+          next={...next,rows:enriched};setPage(next);remember({page:next});
+        }
         edit(next.rows[0], true, true);
+      }else discoverCovers(next,position);
     } catch (e) {
       if (id === seq.current) show(userError(e));
     } finally {
@@ -715,3 +765,4 @@ export function SetEditor() {
       </Body>
   );
 }
+

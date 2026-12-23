@@ -29,7 +29,7 @@ import { publicationDateLabel } from "./publication";
 import { ASINLine, ISBNLine } from "./ISBNLine";
 import { AudioPosition, AudioDetails } from "./AudioPosition";
 import { listeningText } from "./readingText";
-import { Preview, PhotoButtons, CoverLookup } from "./Photos";
+import { Preview, PhotoButtons, CoverLookup, CoverSourceLink } from "./Photos";
 import { SupportingRecords } from "./Collection";
 import { attachMember } from "./model";
 import { History } from "./History";
@@ -647,6 +647,7 @@ export function Details() {
           <View style={fill}>
             <Label big literary style={{fontSize:18}}>{b.title}</Label>
             <Label style={{fontSize:14,marginTop:3}}>{b.author || "Unknown author"}</Label>
+            <CoverSourceLink book={b}/>
           </View>
         </View>
         <Badges book={b} />
@@ -1158,6 +1159,7 @@ export function Editor({checklistEntry}={}) {
             <Cover book={b} width={74} />
             <View style={{ ...fill, gap: 4 }}>
               <PhotoButtons compact book={b} patch={patch} show={show} />
+              <CoverSourceLink book={b}/>
               {!limited && (
                 <CoverLookup compact
                   book={b}
@@ -1318,4 +1320,5 @@ export function Editor({checklistEntry}={}) {
     </Body>
   );
 }
+
 

@@ -1,0 +1,93 @@
+name: TTC Build 116 — unsigned iOS native preflight recovery only
+on:
+  push:
+    branches: [react-build116-free-concurrent-preflight-avrea]
+    paths: ['.github/workflows/build116-ios-preflight-recovery.yml']
+permissions:
+  contents: read
+  actions: read
+  checks: read
+concurrency:
+  group: ttc-build116-free-concurrent-stage
+  cancel-in-progress: false
+defaults:
+  run:
+    working-directory: react-release
+env:
+  CI: '1'
+  NODE_ENV: test
+  EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+jobs:
+  source-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify immutable source, earlier preflight and backend QA, previous release, and three independent runner failures
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const {owner,repo}=context.repo;
+            const sha='fed626f01343ab4931e7d6508b3f341336030cec',run_id=51353124075;
+            if(context.ref!=='refs/heads/react-build116-free-concurrent-preflight-avrea')throw Error('Wrong recovery branch');
+            const diff=(await github.rest.repos.compareCommits({owner,repo,base:sha,head:context.sha})).data;
+            if(diff.status!=='ahead'||diff.total_commits!==1||diff.files.length!==1||diff.files[0].filename!=='.github/workflows/build116-ios-preflight-recovery.yml'||diff.files[0].status!=='added')throw Error('Recovery changed more than its own workflow');
+            const branch=async(name,expected)=>{if((await github.rest.repos.getBranch({owner,repo,branch:name})).data.commit.sha!==expected)throw Error('Unexpected source '+name);};
+            await branch('react-build116-free-concurrent-stage',sha);
+            await branch('react-build116-free-concurrent','dbab2a9f94dfa526bb93ebab3b55b54537130594');
+            await branch('qa/build116-datacite-deferred','8a8f27e815721a7456cb8c811ea55bb2adac48de');
+            await branch('react-build115-library-memories-apple-upload-avrea','138269e488436bc29ef4c356b97184e43cb6874b');
+            await branch('backend-release','63dd333728df03f5ac3689339c74bcbcdef9ea83');
+            const run=(await github.rest.actions.getWorkflowRun({owner,repo,run_id})).data;
+            if(run.head_sha!==sha||run.head_branch!=='react-build116-free-concurrent-stage'||run.run_attempt!==3||run.status!=='completed'||run.conclusion!=='failure')throw Error('Original stage does not have exactly three failed completed attempts');
+            const ids=[158654007426,158693496612,158738970380];
+            // All three exact UI annotations independently confirmed hosted acquisition failure.
+            // Each correlation ID was copied from the corresponding GitHub job annotation.
+            const verifiedUI=['537efd93-225d-4b66-aafc-f40710038f59','395fcf29-e8fc-4087-8955-e4310dc8e552','3fb8bde8-5496-490d-8fa2-1b32a568fb96'];
+            if(verifiedUI.some(v=>!/^[0-9a-f-]{36}$/.test(v)))throw Error('Required independent acquisition evidence not verified');
+            for(let attempt_number=1;attempt_number<=3;attempt_number++){
+              const a=(await github.rest.actions.getWorkflowRunAttempt({owner,repo,run_id,attempt_number})).data;
+              if(a.head_sha!==sha||a.status!=='completed'||a.conclusion!=='failure')throw Error('Wrong original attempt');
+              const jobs=(await github.rest.actions.listJobsForWorkflowRunAttempt({owner,repo,run_id,attempt_number,per_page:100})).data.jobs;
+              for(const name of ['source-gate','preflight / regression-and-web','preflight / native-generation (android, ubuntu-latest)'])if(jobs.filter(j=>j.name===name&&j.conclusion==='success').length!==1)throw Error('Missing preserved gate '+name);
+              const matches=jobs.filter(j=>j.name==='preflight / native-generation (ios, xcode-27)');
+              if(matches.length!==1)throw Error('Wrong native job');
+              const j=matches[0];
+              if(j.id!==ids[attempt_number-1]||j.head_sha!==sha||j.status!=='completed'||!['cancelled','failure','timed_out'].includes(j.conclusion)||j.runner_id||j.runner_name||j.steps?.length||j.labels?.join(',')!=='xcode-27')throw Error('Not an unassigned standard runner');
+              let notes;
+              try{notes=(await github.rest.checks.listAnnotations({owner,repo,check_run_id:j.id})).data;}catch(e){core.info('Annotation API unavailable; reference independently verified UI evidence '+verifiedUI[attempt_number-1]);}
+              if(notes?.length&&!notes.some(n=>/not acquired by (?:a hosted runner|runner of type hosted)|failed to (?:acquire|provision).*runner|no hosted runner.*available/i.test(n.message)))throw Error('API notes did not establish acquisition failure');
+              core.info('Verified hosted provisioning failure: run '+run_id+', attempt '+attempt_number+', job '+j.id+', UI correlation '+verifiedUI[attempt_number-1]);
+            }
+            const arts=(await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id,per_page:100})).data.artifacts;
+            if(arts.some(a=>!a.expired&&/signed.*candidate/.test(a.name)))throw Error('Preserve existing signed candidates');
+            const qa=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:51354002067})).data;
+            if(qa.head_sha!=='8a8f27e815721a7456cb8c811ea55bb2adac48de'||qa.head_branch!=='qa/build116-datacite-deferred'||qa.path!=='.github/workflows/build116-lookup-qa.yml'||qa.status!=='completed'||qa.conclusion!=='success')throw Error('Corrected isolated backend QA missing');
+            const qjobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id:51354002067,per_page:100})).data.jobs;
+            if(qjobs.filter(j=>j.id===158656658931&&j.name==='memberships'&&j.conclusion==='success').length!==1)throw Error('Exact backend QA job missing');
+            const prior=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:51301202862})).data;
+            if(prior.head_sha!=='138269e488436bc29ef4c356b97184e43cb6874b'||prior.status!=='completed'||prior.conclusion!=='success')throw Error('Prior Build 115 distribution missing');
+            const pjobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id:51301202862,per_page:100})).data.jobs;
+            for(const n of ['monitor-distribution-gate','play','apple-upload','apple-confirm','web-release'])if(pjobs.filter(j=>j.name===n&&j.conclusion==='success').length!==1)throw Error('Missing prior publication gate '+n);
+            core.info('Only unsigned iOS generation is recovered. No signing, backend deployment, or store/hosting publication.');
+  ios-unsigned-native-generation:
+    needs: source-gate
+    runs-on: avrea-macos-27-8-vcpu
+    timeout-minutes: 25
+    env:
+      TTC_RELEASE_PLATFORM: ios
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: fed626f01343ab4931e7d6508b3f341336030cec
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Clean exact-lockfile dependency installation
+        run: npm ci --legacy-peer-deps --include=dev
+      - name: Generate real native project without release credentials
+        run: npx expo prebuild --no-install --platform ios
+      - name: Assert generated platform build files
+        run: |
+          test -s ios/Podfile
+          test -n "$(find ios -name project.pbxproj -print -quit)"

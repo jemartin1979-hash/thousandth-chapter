@@ -1,7 +1,7 @@
 name: TTC Build 116 lookup routing QA (no live writes)
 on:
   push:
-    branches: ['qa/build116-lookup-routing-toolchain']
+    branches: ['qa/build116-lookup-routing-latency']
 permissions:
   contents: read
 jobs:

@@ -11,3 +11,14 @@ calls in the fixture). Neither fixture toolchain changes the deployed billing
 service. High or critical findings block the gate. New or changed moderate
 findings must be reviewed before release. Do not use this fixture toolchain for
 deployment.
+
+## Provider latency recovery
+The initial exact Crossref smoke timed out at 2800ms, but the same public ISBN
+returned an exact book in 3401ms (diagnostic run 51325932226). The scholarly
+per-provider cap is 4800ms with the previously approved 5500ms total lookup
+budget unchanged. All exact-match, provenance, quota, caching and permission
+checks remain. DataCite exact DOI metadata passed, but the ISBN search timed
+out at 12s (run 51330828774); restrict its search to book type, no facets and
+only the four parser fields as documented by DataCite. Fixed public examples
+replace broad discovery requests. The ISBN search must still return an actual
+exact validated positive book match for release; a DOI-only hit cannot pass.

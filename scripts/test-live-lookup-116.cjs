@@ -4,12 +4,6 @@
 const assert=require('node:assert/strict');
 const {create}=require('../functions/open-editions');
 const {isbn13}=require('../functions/community-catalog');
-const headers={'User-Agent':'TheThousandthChapter/1.0 (+https://thethousandthchapter.com/contact)',Accept:'application/json'};
-async function json(url){
- const r=await fetch(url,{headers,redirect:'error',credentials:'omit',signal:AbortSignal.timeout(12000)});
- assert.equal(r.status,200,'Public fixture discovery failed');
- return r.json();
-}
 async function lookup(source,ids){
  for(const id of [...new Set(ids.map(v=>typeof v==='string'?isbn13(v):null).filter(v=>/^97[89]\d{10}$/.test(v||'')))].slice(0,3)){
   let status=0;
@@ -25,9 +19,12 @@ async function lookup(source,ids){
 }
 (async()=>{
  await lookup('isbnio',['9781567921236']);
- const cr=await json('https://api.crossref.org/works?filter=type:book&select=ISBN,title,author,type&rows=20');
- await lookup('crossref',cr.message.items.filter(v=>v.title?.length&&v.author?.length).flatMap(v=>v.ISBN||[]));
- const dc=await json('https://api.datacite.org/dois?query='+encodeURIComponent('types.resourceTypeGeneral:Book AND identifiers.identifierType:ISBN')+'&page%5Bsize%5D=30');
- await lookup('datacite',dc.data.map(v=>v.attributes).filter(v=>v.titles?.length&&v.creators?.length&&v.types?.resourceTypeGeneral==='Book').flatMap(v=>(v.identifiers||[]).filter(i=>/^ISBN(-1[03])?$/i.test(i.identifierType)).map(i=>i.identifier)));
+ // Fixed public exact-match fixture verified in diagnostic 51325932226.
+ await lookup('crossref',['9789292307622','9789292567903','9780203989913']);
+ // Published book ISBNs from Monash University Press, with the first exact
+ // alternate identifier verified on the direct DataCite DOI record by
+ // diagnostic 51330828774. The mandatory gate uses the real ISBN search
+ // endpoint, not the faster DOI record.
+ await lookup('datacite',['9780645755442','9780645755411','9780645755435']);
  console.log('PASS: positive public exact ISBN lookup by all three new providers.');
 })().catch(e=>{console.error(e.message);process.exitCode=1});

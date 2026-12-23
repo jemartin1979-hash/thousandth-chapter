@@ -50,7 +50,7 @@ function endpoint(source,id){
  switch(source){
   case 'isbnio':return 'https://isbn.io/'+id+'.json?claims=1';
   case 'crossref':return 'https://api.crossref.org/works?filter=isbn:'+id+'&rows=4&select=title,author,ISBN,type';
-  case 'datacite':return 'https://api.datacite.org/dois?query=identifiers.identifier%3A'+id+'&page%5Bsize%5D=4';
+  case 'datacite':return 'https://api.datacite.org/dois?query=identifiers.identifier%3A'+id+'&resource-type-id=book&disable-facets=true&page%5Bsize%5D=4&fields%5Bdois%5D=types,titles,creators,identifiers';
   case 'wikidata':return wikiQuery(id);
   case 'finna':return 'https://api.finna.fi/v1/search?lookfor='+id+'&limit=4&field[]=title&field[]=authors&field[]=cleanIsbn&field[]=isbns';
   case 'poland':return 'https://data.bn.org.pl/api/institutions/bibs.marcxml?limit=4&isbnIssn='+id;
@@ -142,7 +142,10 @@ function create({normalize,fetcher=fetch,now=Date.now,db,credential=async()=>pro
     if(source==='isbnio'&&auth)headers.Authorization='Bearer '+auth;
     const left=deadline-now();
     if(left<=0)throw Error('Deadline');
-    const response=await fetcher(endpoint(source,id),{signal:AbortSignal.timeout(Math.min(left,source==='crossref'||source==='datacite'?2800:1800)),redirect:'error',credentials:'omit',headers});
+    // Scholarly indexes can take 3–4 seconds on exact identifiers. Keep
+    // the same global 5.5-second deadline and the existing fast-source cap.
+    const sourceTimeout=source==='crossref'||source==='datacite'?4800:1800;
+    const response=await fetcher(endpoint(source,id),{signal:AbortSignal.timeout(Math.min(left,sourceTimeout)),redirect:'error',credentials:'omit',headers});
     if(!response.ok){
      const retry=response.headers.get('retry-after');
      const wait=retry&&/^\d+$/.test(retry)?Number(retry)*1000:Date.parse(retry)-now();

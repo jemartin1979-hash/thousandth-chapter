@@ -73,11 +73,55 @@ assert.deepEqual(original,before);assert(readerEdition(original,{google:true,goo
  const query=create({normalize:isbn13,db,now:()=>time,credential:async()=>'test-credential',fetcher:async(url,o)=>{
   calls++;assert.equal(o.redirect,'error');
   if(url.startsWith('https://isbn.io/')){assert.equal(o.headers.Authorization,'Bearer test-credential');return new Response(JSON.stringify({...record,claims:[{...claim,source:'openlibrary'}]}))}
-  assert(!o.headers.Authorization);return new Response(scholarly);
+  assert(!o.headers.Authorization);
+  const u=new URL(url);
+  assert.equal(u.hostname,'api.datacite.org');
+  assert.equal(u.searchParams.get('query'),'identifiers.identifier:'+id);
+  assert.equal(u.searchParams.get('resource-type-id'),'book');
+  assert.equal(u.searchParams.get('fields[dois]'),'types,titles,creators,identifiers');
+  assert.equal(u.searchParams.get('disable-facets'),'true');
+  return new Response(scholarly);
  }});
  assert.equal((await query(id,read)).books.length,0);
  assert.equal((await query(id,read,true)).books[0].source,'datacite');
  assert.equal((await query(id,read,true)).books[0].source,'datacite');assert.equal(calls,2);
  assert(!JSON.stringify([...mem]).includes(id));
  console.log('PASS claims, rights, malformed inputs, key isolation, quotas, fallback, cache, legacy support');
+})().catch(e=>{console.error(e);process.exitCode=1});
+
+// Regression: an exact scholarly result arriving after the old 2.8s cap
+// but before the existing global lookup budget is accepted. The total
+// deadline remains the upper bound, including after an earlier provider.
+;(async()=>{
+ const doc=JSON.stringify({message:{items:[{type:'book',ISBN:[id],title:['Sample'],author:[{family:'Name'}]}]}});
+ const read=async()=>({flags:{crossref:true},revision:0});
+ const query=create({normalize:isbn13,fetcher:async(url,{signal})=>{
+  assert.equal(new URL(url).hostname,'api.crossref.org');
+  await new Promise((resolve,reject)=>{
+   const timer=setTimeout(resolve,3400);
+   signal.addEventListener('abort',()=>{clearTimeout(timer);reject(signal.reason)},{once:true});
+  });
+  assert(!signal.aborted);
+  return new Response(doc);
+ }});
+ const result=await query(id,read,true);
+ assert.equal(result.books[0]?.source,'crossref');
+ let time=1700000000000;
+ const route=require('./provider-routing').initial();
+ const readBoth=async()=>({flags:{isbnio:true,crossref:true},routing:route,revision:0});
+ const nearDeadline=create({normalize:isbn13,now:()=>time,credential:async()=>null,fetcher:async(url,{signal})=>{
+   if(new URL(url).hostname==='isbn.io'){
+    time+=5100;return new Response(JSON.stringify({isbn13:id,valid:true,assigned:false}));
+   }
+   // Only 400ms remains, even though the provider-specific cap is 4800.
+   // Keep the short test timer referenced, because AbortSignal.timeout is unref'd.
+   await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(Error('Global deadline not enforced')),900);
+    signal.addEventListener('abort',()=>{clearTimeout(timer);resolve()},{once:true});
+   });
+   assert(signal.aborted);throw signal.reason;
+ }});
+ const miss=await nearDeadline(id,readBoth,true);
+ assert(miss.incomplete&&miss.books.length===0);
+ console.log('PASS slower exact scholarly result and unchanged global lookup deadline');
 })().catch(e=>{console.error(e);process.exitCode=1});

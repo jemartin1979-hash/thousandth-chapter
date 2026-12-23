@@ -2,15 +2,22 @@
 // Private server policy. No caller-supplied endpoints, prices or credentials.
 const sources=['isbnio','finna','wikidata','dnb','poland','crossref','datacite'];
 const limits={isbnio:5000,wikidata:5000,finna:5000,dnb:5000,poland:5000,crossref:5000,datacite:5000};
+// A nonzero cost must be supported by a separately reviewed billing integration.
+// Today's services have no paid request path, even with a nonzero ceiling.
+const rate=Object.freeze({isbnio:0,finna:0,dnb:0,poland:0,crossref:0,wikidata:0,datacite:0});
+function eligible(k,r){
+ return r.enabled&&r.rules[k]?.commercial&&r.rules[k].daily>0&&Object.hasOwn(rate,k)&&
+  rate[k]===0&&rate[k]<=(r.freeOnly?0:r.budget);
+}
 const path='appConfig/bookProvidersV1';
 const shape=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===keys.length&&keys.every(k=>Object.hasOwn(obj,k));
 const initial=()=>({order:[...sources],freeOnly:true,budget:0,enabled:true,
- rules:Object.fromEntries(sources.map(k=>[k,{commercial:true,cache:true,daily:limits[k]}]))});
+ rules:Object.fromEntries(sources.map(k=>[k,{commercial:true,cache:true,retain:false,daily:limits[k]}]))});
 function valid(r){
  return !!(shape(r,['order','freeOnly','budget','enabled','rules'])&&Array.isArray(r.order)&&r.order.length===sources.length&&
  sources.every(k=>r.order.includes(k))&&typeof r.enabled==='boolean'&&typeof r.freeOnly==='boolean'&&Number.isSafeInteger(r.budget)&&r.budget>=0&&r.budget<=10000&&
  shape(r.rules,sources)&&sources.every(k=>{
- const v=r.rules[k];return shape(v,['commercial','cache','daily'])&&typeof v.commercial==='boolean'&&typeof v.cache==='boolean'&&Number.isSafeInteger(v.daily)&&v.daily>=0&&v.daily<=limits[k];
+ const v=r.rules[k];return shape(v,['commercial','cache','retain','daily'])&&typeof v.commercial==='boolean'&&typeof v.cache==='boolean'&&typeof v.retain==='boolean'&&Number.isSafeInteger(v.daily)&&v.daily>=0&&v.daily<=limits[k];
  }));
 }
 function state(raw,time){
@@ -34,7 +41,7 @@ function accounting(db,now){
     if((policy.exists?policy.data().revision:0)!==revision)return false;
     const time=now(),s=state(row.data(),time);
     if(s.today>=cap||s.until>time||s.next>time)return false;
-    s.next=time+(k==='isbnio'?1000:3100);s.today++;s.total++;
+    s.cap=cap;s.next=time+(k==='isbnio'?1000:3100);s.today++;s.total++;
     tx.set(ref,s);return s.month;
    });
   },
@@ -53,4 +60,4 @@ function accounting(db,now){
   }
  };
 }
-module.exports={initial,valid,report,accounting,sources,state};
+module.exports={eligible,initial,valid,report,accounting,sources,state};

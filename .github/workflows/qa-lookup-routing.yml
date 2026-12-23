@@ -49,3 +49,19 @@ jobs:
         run: |
           functions-billing/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ttc-subscriptions --config firebase.subscriptions.json "node scripts/qa114.cjs && node scripts/test-admin-plans.cjs && node scripts/test-subscription-firestore-rules.cjs"
 
+      - name: Public ISBN service compatibility check (one public example per source)
+        run: |
+          node - <<'JS'
+          const {create}=require('./functions/open-editions');
+          const {isbn13}=require('./functions/community-catalog');
+          (async()=>{
+            for(const name of ['isbnio','datacite','crossref']){
+              let status=0;
+              const query=create({normalize:isbn13,credential:async()=>null,fetcher:async(url,options)=>{
+                const r=await fetch(url,options);status=r.status;return r;
+              }});
+              const r=await query('9781567921236',async()=>({flags:{[name]:true},revision:0}),true);
+              console.log('Public smoke',name,status,r.books.length,r.incomplete?'incomplete':'complete');
+            }
+          })().catch(()=>process.exitCode=1)
+          JS

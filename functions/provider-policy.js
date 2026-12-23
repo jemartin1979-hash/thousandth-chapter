@@ -20,7 +20,7 @@ function effective({flags:f,revision,routing:r=routing.initial()}){
  const result={catalog:f.catalog,enrich:f.external&&f.enrich};
  for(const k of ['google','open','crossref','finna','poland','dnb','wikidata'])result[k]=f.external&&f.imports&&f[k];
  for(const k of ['googleArt','openArt','otherArt','publisherArt'])result[k]=f.external&&f.covers&&f[k];
- for(const k of routing.sources)result[k]=!!(f.external&&f.imports&&r.enabled&&f[k]!==false&&r.rules[k].commercial&&r.rules[k].daily);
+ for(const k of routing.sources)result[k]=!!(f.external&&f.imports&&f[k]!==false&&routing.eligible(k,r));
  return Object.defineProperty({revision,flags:result},'routing',{value:r});
 }
 function reader(db,clock=Date.now){

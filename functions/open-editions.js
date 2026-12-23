@@ -112,7 +112,7 @@ async function smallBody(response){
  }
  return Buffer.concat(parts).toString('utf8');
 }
-function create({normalize,fetcher=fetch,now=Date.now,db,credential=async()=>null}){
+function create({normalize,fetcher=fetch,now=Date.now,db,credential=async()=>process.env.TTC_ISBNIO_KEY||null}){
  const recent=new Map(),running=new Map(),next=new Map();
  const meter=db?routing.accounting(db,now):null;
  async function one(source,id,deadline,policy){
@@ -122,6 +122,15 @@ function create({normalize,fetcher=fetch,now=Date.now,db,credential=async()=>nul
   if(next.get(source)>now())throw Error('Cooling down');
   next.set(source,now()+(source==='isbnio'?1000:3100));
   const task=(async()=>{
+   // Optional shared metadata is kept separate from reader books and verified editions.
+   const ref=db&&rule.retain?db.doc('ttcLookupFactsV1/'+source+'-'+id):null;
+   if(ref){
+    const saved=(await ref.get()).data();
+    if(saved?.version===1&&saved.isbn===id&&saved.source===source&&text(saved.title)&&
+     (source!=='isbnio'||Object.hasOwn(approved,saved.origin)))return {
+      isbn:id,source,title:text(saved.title),...(text(saved.author)?{author:text(saved.author)}:{}),
+      ...(source==='isbnio'?{origin:saved.origin}:{})};
+   }
    const auth=source==='isbnio'?await credential():null;
    const cap=source==='isbnio'&&!auth?Math.min(rule.daily,100):rule.daily;
    if(now()>=deadline)throw Error('Deadline');
@@ -142,6 +151,11 @@ function create({normalize,fetcher=fetch,now=Date.now,db,credential=async()=>nul
     }
     const book=parse(source,await smallBody(response),id,normalize);
     result=book?'hit':'miss';
+    if(ref&&book&&book.author)await db.runTransaction(async tx=>{
+     const current=await tx.get(db.doc('appConfig/bookProvidersV1'));
+     if(current.data()?.revision!==policy.revision)throw Error('Policy changed');
+     tx.set(ref,{...book,version:1,savedAt:now()});
+    });
     if(rule.cache){
      if(recent.size>=512)recent.delete(recent.keys().next().value);
      recent.set(key,{until:now()+(book?3600000:300000),book});
@@ -162,7 +176,7 @@ function create({normalize,fetcher=fetch,now=Date.now,db,credential=async()=>nul
    if(!modern&&!sources.includes(source))continue;
    const state=await read();
    if(state.revision!==first.revision)return {books:[],incomplete:true};
-   if(!route.enabled||!state.flags[source]||!route.rules[source].commercial||!route.rules[source].daily)continue;
+   if(!state.flags[source]||!routing.eligible(source,route))continue;
    if(now()-start>5200){incomplete=true;break}
    try{
     const book=await one(source,id,start+5500,{revision:first.revision,routing:route});

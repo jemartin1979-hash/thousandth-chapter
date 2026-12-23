@@ -126,3 +126,28 @@ function fixture(flags){
  await act(async()=>tree.unmount());
  console.log("PASS provider controls, confirmation and cancellation, catalog only, manual mode, independent covers, fail closed, coalescing and expiry");
 })().catch(e=>{console.error(e);process.exitCode=1});
+;(()=>{
+ const fs=require("node:fs"),m={exports:{}},React=require("react")
+ const ui={Button:"Button",Label:"Label",Card:"Card",Field:"Field"};
+ const code=transformSync(fs.readFileSync("admin/ProviderControl.jsx","utf8")+"\nexport {Routing};",{loader:"jsx",format:"cjs"}).code;
+ const deps={react:React,"react-native":{View:"View"},"../native/ui":ui,"../native/Preferences":{Rocker:"Rocker"}};
+ new Function("require","module","exports",code)(k=>deps[k]||{},m,m.exports);
+ let changed;
+ const value={freeOnly:true,budget:0,enabled:true,order:["isbnio","datacite"],rules:{isbnio:{daily:5000,commercial:true,cache:true},datacite:{daily:400,commercial:true,cache:true}}};
+ const tree=m.exports.Routing;
+ assert.equal(typeof tree,"function");
+ const fakeReact={...React,useState:()=>["isbnio",()=>{}]};
+ const other={exports:{}};
+ new Function("require","module","exports",code)(k=>k==="react"?fakeReact:deps[k]||{},other,other.exports);
+ const nodes=[];
+ function walk(e){if(Array.isArray(e))return e.forEach(walk);if(!e?.props)return;nodes.push(e);walk(e.props.children)}
+ walk(other.exports.Routing({value,update:v=>changed=v,usage:{isbnio:{today:2,total:5,hits:3,errors:0}},flags:initial,busy:false}));
+ nodes.find(n=>n.props.children==="Down").props.onPress();
+ assert.deepEqual(changed.order,["datacite","isbnio"]);
+ assert.equal(value.order[0],"isbnio");
+ nodes.find(n=>n.props.label==="ISBN.io cache").props.set(false);
+ assert.equal(changed.rules.isbnio.cache,false);
+ nodes.find(n=>n.type==="Field").props.set("80");
+ assert.equal(changed.rules.isbnio.daily,80);
+ console.log("PASS Admin routing order, limit and cache edits");
+})();

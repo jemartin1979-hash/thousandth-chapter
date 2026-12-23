@@ -75,14 +75,15 @@ export async function bounded(task, parent, ms) {
 
 async function catalogRead(account,data,signal,fresh=false){
   const active=await policy();
-  const scope=data.openISBN?["finna","wikidata","poland","dnb"].filter(k=>active[k]):[];
+  const modern=Number.isSafeInteger(active.routerRevision);
+  const scope=data.openISBN?["finna","wikidata","poland","dnb",...(modern?["isbnio","datacite","crossref"]:[])].filter(k=>active[k]):[];
   if(data.openISBN?!scope.length:!active.catalog)return [];
-  return pageReads.read(account,"catalog",[data.isbn,data.title,data.author,active.google,active.open,active.googleArt,active.openArt,...scope],async child=>{
+  return pageReads.read(account,"catalog",[data.isbn,data.title,data.author,active.google,active.open,active.googleArt,active.openArt,active.routerRevision,...scope],async child=>{
     const token=await account.getIdToken();
     if(child.aborted)throw Error("Cancelled");
     const response=await firebaseFetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcCatalogLookup",{
       signal:child,method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
-      body:JSON.stringify({data:{...data,freeVersion:2}}),
+      body:JSON.stringify({data:{...data,freeVersion:2,...(modern&&data.openISBN?{router:1}:{})}}),
     });
     if(!response.ok)throw Error("Catalog unavailable.");
     const {result}=await response.json();
@@ -90,7 +91,7 @@ async function catalogRead(account,data,signal,fresh=false){
     if(data.openISBN){
       if(result.incomplete)throw Error("Some open sources unavailable.");
       return result.books.filter(b=>b?.isbn===data.isbn&&scope.includes(b.source)&&typeof b.title==="string"&&b.title.trim())
-       .map(b=>({isbn:data.isbn,title:b.title,...(typeof b.author==="string"?{author:b.author}:{}),referenceSource:b.source}));
+       .map(b=>({isbn:data.isbn,title:b.title,...(typeof b.author==="string"?{author:b.author}:{}),referenceSource:b.source==="isbnio"&&/^[a-z0-9]{2,20}$/.test(b.origin)?"ISBN.io · "+b.origin:b.source}));
     }
     // Older catalog servers can return approved community uploads. Hide the pixels
     // at the network boundary only. Never mutate personal library photos.
@@ -252,7 +253,7 @@ export async function lookupPage(
     const extra = ["feed"];
     if (isbn || !failed.includes("open")) extra.push("openAlt");
     if (!failed.includes("google")) extra.push("googleAlt");
-    if (isbn) extra.push("crossref");
+    if (isbn&&!Number.isSafeInteger(flags.routerRevision)) extra.push("crossref");
     for (const name of extra) cursors[name] = 0;
     await batch(extra);
   }
@@ -277,7 +278,7 @@ export async function lookupPage(
     rows.splice(0,rows.length,...matches);
   }
   if(catalogUnavailable&&!expand)failed.push("catalog");
-  const supplemental=isbn&&account?.getIdToken&&(flags.finna||flags.poland||flags.dnb||flags.wikidata);
+  const supplemental=isbn&&account?.getIdToken&&(flags.isbnio||flags.datacite||(Number.isSafeInteger(flags.routerRevision)&&flags.crossref)||flags.finna||flags.poland||flags.dnb||flags.wikidata);
   if(supplemental&&!rows.length&&!offset&&(!previous||retry)){
     try{
       const extra=await bounded(child=>catalogRead(account,{isbn,openISBN:true},child,retry),signal,Math.min(timeout,8000));

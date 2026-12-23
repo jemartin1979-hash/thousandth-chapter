@@ -1154,24 +1154,24 @@ export function Editor({checklistEntry}={}) {
           </Button>
         )}
         <Card compact gap={5}>
+          {!limited&&<LookupNotice screen="editor"/>}
           <View style={row}>
-            {!limited&&<LookupNotice screen="editor"/>}
             <Cover book={b} width={74} />
             <View style={{ ...fill, gap: 4 }}>
               <PhotoButtons compact book={b} patch={patch} show={show} />
               <CoverSourceLink book={b}/>
-              {!limited && (
-                <CoverLookup compact
-                  book={b}
-                  set={set}
-                  seed={route.seed}
-                  automatic={!previous && route.onlineEdition}
-                  attempted={attemptedCover}
-                  correction={correction}
-                />
-              )}
             </View>
           </View>
+          {!limited && (
+            <CoverLookup compact
+              book={b}
+              set={set}
+              seed={route.seed}
+              automatic={!previous && route.onlineEdition}
+              attempted={attemptedCover}
+              correction={correction}
+            />
+          )}
           <Pressable accessibilityRole="button" accessibilityLabel="Collections"
             accessibilityState={{ expanded: collectionsOpen }}
             onPress={() => setCollectionsOpen(open => !open)}>

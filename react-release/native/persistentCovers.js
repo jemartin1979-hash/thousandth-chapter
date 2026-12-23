@@ -3,7 +3,7 @@
 // Only personal-library covers use it; shared/temporary results stay on the
 // platform image cache so revoked grants do not populate persistent storage.
 import React from "react";
-import {allowedCover,visibleCover,coverKey} from "./providerPolicy";
+import {allowedCover,visibleCover,coverKey,directOpenLibrary} from "./providerPolicy";
 import {Platform} from "react-native";
 import {count} from "../port/usage";
 const pending=new Map(),queue=[];let active=0;
@@ -29,7 +29,7 @@ function schedule(fn){return new Promise((resolve,reject)=>{queue.push(async()=>
 const MAX_FILE=10*1024*1024,MAX_TOTAL=256*1024*1024,MAX_COUNT=1600;
 function personal(account,data,book){
  return Platform.OS!=="web"&&/^[a-zA-Z0-9_-]+$/.test(account?.uid||"")&&
-   typeof book?.cover==="string"&&/^https:\/\//i.test(book.cover)&&!/[\r\n]/.test(book.cover)&&
+   typeof book?.cover==="string"&&!directOpenLibrary(book.cover)&&/^https:\/\//i.test(book.cover)&&!/[\r\n]/.test(book.cover)&&
    Array.isArray(data?.books)&&data.books.some(b=>b.id===book.id&&b.cover===book.cover);
 }
 function prune(dir,File,keep){
@@ -134,3 +134,4 @@ export function useCachedCover(account,data,book){
  },[check,visible]);
  return {uri:visible?uri:null,fail};
 }
+

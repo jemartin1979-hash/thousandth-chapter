@@ -1,4 +1,3 @@
-import {LookupNotice} from "./LookupNotice";
 import {MyCatalogCovers} from "./CatalogCoverContribution";
 import {ScanSearchField} from "./ui";
 import {AppearanceLayout} from "./AppearanceLayout";
@@ -6,9 +5,9 @@ import {ScoreRing,IssueCount} from "./HealthIndicators";
 import {MembershipBadge,membershipStyle} from "./MembershipBadge";
 import {SignInMethodIcon} from "./SignInMethodIcon";
 import {Rocker} from "./Preferences";
-import {recoverArt,applyArt} from "./catalogArt";
-import {cleanISBN,validISBN,normISBN} from "../port/core";
-import {lookupPage} from "./search";
+import {MissingCoverReview} from "./MissingCoverReview";
+import {recoverableCover} from "./missingCoverRecovery";
+import {policy,currentProviderPolicy} from "./providerPolicy";
 import {priorEstimate,Offer} from "./Valuation";
 import {Band} from "./ui";
 import {Popup,PopupChoice} from "./Popup";
@@ -117,69 +116,32 @@ function Profile({children}) {
     </Body>
   );
 }
-function CoverAudit({field,review}){
- const {t,data,save,busy,account}=useApp();
- const [running,setRunning]=useState(false),[status,setStatus]=useState(null);
- const active=React.useRef(null),live=React.useRef(true),attempted=React.useRef(new Set());
- React.useEffect(()=>{live.current=true;return()=>{live.current=false;active.current?.abort()}},[]);
- const missing=field?.missing||[],eligible=missing.filter(b=>!b.noISBN&&validISBN(cleanISBN(b.isbn||"")));
+function CoverAudit({field,review,flags}){
+ const {t}=useApp();
+ const missing=field?.missing||[],eligible=missing.filter(b=>recoverableCover(b,flags));
  const done=(field?.total||0)-missing.length;
- async function scan(){
-   if(running||busy||!eligible.length)return;
-   const rest=eligible.filter(b=>!attempted.current.has(b.id));
-   if(!rest.length)attempted.current.clear();
-   const queue=rest.length?rest:eligible;
-   const ctl=new AbortController();active.current=ctl;setRunning(true);
-   const found=[];let checked=0;
-   try{
-    for(const b of queue){
-     if(ctl.signal.aborted)break;
-     setStatus({checked,total:queue.length,found:found.length});
-     let choice=await recoverArt(b,ctl.signal).catch(()=>null);
-     if(!choice&&!ctl.signal.aborted){
-      const page=await lookupPage(account,b.isbn,"isbn","",{signal:ctl.signal,timeout:6000}).catch(()=>null);
-      const match=page?.rows.find(r=>validISBN(cleanISBN(r.isbn||""))&&normISBN(r.isbn)===normISBN(b.isbn));
-      if(match&&!ctl.signal.aborted)choice=await recoverArt(match,ctl.signal).catch(()=>null);
-     }
-     if(ctl.signal.aborted)break;
-     attempted.current.add(b.id);checked++;
-     if(choice)found.push({b,choice});
-    }
-    if(live.current&&found.length){const ok=await save(d=>{
-     for(const {b,choice} of found){
-      const i=d.books.findIndex(x=>x.id===b.id);
-      if(i>=0)d.books[i]=applyArt(d.books[i],b,choice);
-     }
-    });if(!ok){for(const {b} of found)attempted.current.delete(b.id);found.length=0;}}
-   } finally {if(live.current){setStatus({checked,total:queue.length,found:found.length,stopped:ctl.signal.aborted});setRunning(false)}active.current=null;}
- }
  return <Card gap={5}>
   <View style={row}><Label bold style={{...fill,fontSize:18}}>Book Covers</Label><Label bold color={missing.length?t.ink:t.positive}>{missing.length?"":"✓ "}{done} of {field?.total||0}</Label></View>
   <View style={{height:6,borderRadius:4,backgroundColor:t.line}}><View style={{height:6,borderRadius:4,width:(field?.total?100*done/field.total:0)+"%",backgroundColor:t.positive}}/></View>
-  {!!eligible.length&&<LookupNotice screen="health"/>}
-  {!missing.length?<Label style={{fontSize:12}}>All book covers present.</Label>:<>
-   <Pressable style={row} onPress={review}><Label style={fill}>Missing Covers</Label><Label bold>{missing.length} ›</Label></Pressable>
-   <View style={row}><Label style={{...fill,fontSize:12}}>Eligible for ISBN Lookup</Label><Label bold>{eligible.length}</Label></View>
-   <View style={row}><Label style={{...fill,fontSize:12}}>Require Manual Cover</Label><Label bold>{missing.length-eligible.length}</Label></View>
-   {status&&<Label style={{fontSize:12}}>{status.stopped?"Paused · ":""}{status.checked}/{status.total} checked · {status.found} covers found</Label>}
-   <Button small tone="soft" disabled={!running&&(busy||!eligible.length)} onPress={running?()=>active.current?.abort():scan}>{running?"Cancel Scan":status?.stopped?"Continue Scan":"Scan Missing Covers"}</Button>
-  </>}
+  <Pressable style={row} accessibilityRole="button" onPress={review}><Label style={fill}>Missing Covers</Label><Label bold>{missing.length} ›</Label></Pressable>
+  {!!missing.length&&<View style={row}><Label style={{...fill,fontSize:12}}>Eligible for ISBN Lookup</Label><Label bold>{eligible.length}</Label></View>}
  </Card>
 }
 function Health() {
  const {t,data,open,route,remember,save,busy}=useApp();
  const {healthField="",healthScore=false}=route;
  const healthHide=data.settings.healthIssuesOnly===true;
- const {groups,fields,core,total,missing,score}=useMemo(()=>health(data),[data]);
+ const [coverFlags,setCoverFlags]=useState(()=>currentProviderPolicy());
+ const {groups,fields,core,total,missing,score}=useMemo(()=>health(data,coverFlags),[data,coverFlags]);
  const consolidated=[...new Map(fields.filter(f=>["cover","isbn","author","genre","format"].includes(f.k)).flatMap(f=>f.missing).map(b=>[b.id,b])).values()];
  const selected=healthField==="review"?{l:"Books Needing Review",missing:consolidated}:fields.find(f=>f.k===healthField);
  const {rows,current,pages}=selected?healthPage(selected,route.healthPage):{};
  const close=()=>remember({healthField:"",healthPage:0});
- const issue=(key)=>remember({healthField:key,healthPage:0});
+ const issue=(key)=>{remember({healthField:key,healthPage:0});if(key==="cover"){setCoverFlags(currentProviderPolicy());policy().then(setCoverFlags).catch(()=>{});}};
 
  const pager=pages>1&&<View style={{...row,justifyContent:"space-between"}}><Button small tone="soft" disabled={!current} onPress={()=>remember({healthPage:current-1})}>‹</Button><Label>Page {current+1} of {pages}</Label><Button small tone="soft" disabled={current+1===pages} onPress={()=>remember({healthPage:current+1})}>›</Button></View>;
  return <>
-  <CoverAudit field={fields.find(f=>f.k==="cover")} review={()=>issue("cover")}/>
+  <CoverAudit field={fields.find(f=>f.k==="cover")} flags={coverFlags} review={()=>issue("cover")}/>
   <Card gap={5}>
    <View style={row}><Label bold style={{...fill,fontSize:18}}>Collection Score</Label><Pressable accessibilityRole="button" accessibilityLabel="Fields Included In Your Score" hitSlop={8} onPress={()=>remember({healthScore:true})}><Label bold color={t.ink}>ⓘ</Label></Pressable></View>
    <View style={{...row,gap:9}}>
@@ -194,7 +156,8 @@ function Health() {
    <Button small tone="soft" onPress={()=>open("View Book Metadata")}>View Book Metadata</Button>
   </Card>
   {healthScore&&<Popup title="Fields Included In Your Score" close={()=>remember({healthScore:false})}><Label style={{fontSize:13}}>The score measures applicable core fields. Format determines which identifiers and details apply.</Label>{core.map(f=><View style={row} key={f.k}><Label style={fill}>{f.l}</Label><Label bold>{f.total?(f.total-f.missing.length)+" / "+f.total:"N/A"}</Label></View>)}<Label style={{fontSize:12}}>For audiobooks and Kindle eBooks, use an applicable ISBN or 10-character ASIN. Select a format to determine which details are required.</Label></Popup>}
-  {selected&&<Popup title={selected.l+" · "+selected.missing.length+" Books"} close={close} actions={<Button small tone="soft" onPress={close}>Close List</Button>}>
+  <MissingCoverReview visible={healthField==="cover"} field={fields.find(f=>f.k==="cover")} rows={healthField==="cover"?rows:[]} page={current??0} pager={pager} close={close} flags={coverFlags} onPolicy={setCoverFlags}/>
+  {selected&&healthField!=="cover"&&<Popup title={selected.l+" · "+selected.missing.length+" Books"} close={close} actions={<Button small tone="soft" onPress={close}>Close List</Button>}>
    {pager}{!rows.length&&<Label>No matching records need attention.</Label>}{rows.map(b=><BookRow small compact key={b.id} book={b} action={()=>{close();open("Edit Book",{id:b.id})}}/>)}{rows.length>10&&pager}
   </Popup>}
   <Card gap={3}>
@@ -419,3 +382,4 @@ function AccountPanel({account,plan,logout}){
  })}
  </>
 }
+

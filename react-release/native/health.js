@@ -1,8 +1,9 @@
 import { audit, healthPercent } from "./rules";
+import {coverNeedsReview} from "./missingCoverRecovery";
 import { metadataQueue } from "./reviews";
 import { cleanISBN, validISBN, normISBN } from "../port/core";
 
-export function health(data) {
+export function health(data,coverPolicy) {
   const { books, settings } = data;
   const evidence = new Map(
     metadataQueue(data).list.map(({ b, patch }) => [
@@ -11,6 +12,10 @@ export function health(data) {
     ]),
   );
   const groups = audit(books, settings, evidence);
+  if(coverPolicy){
+    const cover=groups.flatMap(g=>g.fields).find(f=>f.k==="cover");
+    if(cover){const original=new Set(cover.missing);cover.missing=books.filter(b=>original.has(b)||coverNeedsReview(b,coverPolicy));}
+  }
   const byISBN = new Map(),
     codes = new Map();
   for (const b of books) {
@@ -67,3 +72,4 @@ export function healthPage(field, page = 0) {
     rows: field.missing.slice(current * 50, (current + 1) * 50),
   };
 }
+

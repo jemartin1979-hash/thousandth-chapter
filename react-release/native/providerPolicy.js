@@ -39,6 +39,7 @@ const service=policyCache(async()=>{
  }finally{clearTimeout(timer)}
 });
 export const policy=service.read;
+export const currentProviderPolicy=service.current;
 export function coverKey(url){
  if(!url||/^(data:image\/|file:|blob:|content:)/i.test(url))return null;
  try{
@@ -54,7 +55,7 @@ export function coverKey(url){
   }
  }catch{return "blocked"}
 }
-function directOpenLibrary(url){
+export function directOpenLibrary(url){
  try{
   const u=new URL(url);
   return u.origin==="https://covers.openlibrary.org"&&!u.username&&!u.password&&
@@ -62,7 +63,7 @@ function directOpenLibrary(url){
     u.search==="?default=false"&&!u.hash;
  }catch{return false}
 }
-function coverAllowed(key,url,flags){
+export function coverAllowed(key,url,flags){
  return !key||!!flags?.[key]||
   (key==="openArt"&&directOpenLibrary(url)&&flags?.openLibraryCoverDisplay===true);
 }
@@ -80,4 +81,5 @@ export async function allowMetadata(url,signal){
  if(signal?.aborted)throw Error("Search cancelled.");
  if(u.protocol!=="https:"||u.port||u.username||u.password||flags[key]!==true)throw Error("Book source paused.");
 }
+
 

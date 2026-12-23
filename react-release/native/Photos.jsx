@@ -15,7 +15,7 @@ import { hasBookCover } from "./rules";
 import {Popup} from "./Popup";
 import {openLibraryCovers} from "./openLibraryCoverService";
 import {applyOpenLibraryCover,coverAttribution,openLibraryCover,canSuggestCover} from "./openLibraryCovers";
-import {policy,allowedCover} from "./providerPolicy";
+import {policy,allowedCover,visibleCover} from "./providerPolicy";
 
 export function CoverSourceLink({book}){
   const url=coverAttribution(book),{t}=useApp();
@@ -251,7 +251,7 @@ export function CoverLookup({book,set,seed,automatic,attempted,correction,compac
         <Button compact={compact} tone="soft" onPress={stop}>Cancel</Button>
       </> : choices ? null : request.current ?
         <Button compact={compact} tone="soft" onPress={stop}>Cancel Cover Search</Button> :
-        <Button compact={compact} tone="soft" onPress={()=>find(false)}>{openLibraryCover(book.cover)&&valid?"Choose Cover":"Find Cover Online"}</Button>}
+        <Button compact={compact} tone="soft" onPress={()=>find(false)}>{hasBookCover(book)&&visibleCover(book.cover)?"Choose Cover":"Find Cover Online"}</Button>}
     </View>
   );
 }

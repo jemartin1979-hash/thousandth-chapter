@@ -1,7 +1,7 @@
 // Cover-only, user-initiated Open Library discovery. Keep metadata policy
 // independent; never copy provider pixels into a personal or shared catalog.
 import {cleanISBN,validISBN,normISBN} from "../port/core";
-import {coverKey} from "./providerPolicy";
+import {coverKey,coverAllowed,directOpenLibrary} from "./providerPolicy";
 
 export const COVER_ORIGIN="https://covers.openlibrary.org";
 const EDITION_ORIGIN="https://openlibrary.org";
@@ -54,12 +54,13 @@ export function canSuggestCover(book,flags){
   return !!key&&!flags[key]&&/^https:\/\//.test(book.cover);
 }
 export function applyOpenLibraryCover(current,original,url){
-  if(!url||!openLibraryCover(url)||!coverISBN(original)||
+  if(!url||!directOpenLibrary(url)||!coverISBN(original)||
     coverISBN(current)!==coverISBN(original)||current.id!==original.id||
     current.cover!==original.cover||current.title!==original.title||
     current.author!==original.author||current.format!==original.format)return current;
   const next={...current,cover:url,coverZoom:1,coverX:50,coverY:50};
   delete next.catalogCoverFrame;
+  delete next.catalogCoverApproved;
   return next;
 }
 function waitFor(task,signal,ms){

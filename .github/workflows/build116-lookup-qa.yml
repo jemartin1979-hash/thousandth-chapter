@@ -1,7 +1,7 @@
 name: TTC Build 116 lookup routing QA (no live writes)
 on:
   push:
-    branches: ['qa/build116-lookup-routing']
+    branches: ['qa/build116-lookup-routing-toolchain']
 permissions:
   contents: read
 jobs:
@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 25
       - run: |
           for dir in functions functions-push functions-billing; do
             npm ci --ignore-scripts --prefix "$dir" --no-audit --no-fund
@@ -42,6 +42,9 @@ jobs:
           node scripts/test-admin-gateway.cjs
           npm --prefix functions test
           npm --prefix functions-billing test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - name: Isolated pinned emulator tools
         run: |
           npm ci --prefix qa/lookup-tools --ignore-scripts

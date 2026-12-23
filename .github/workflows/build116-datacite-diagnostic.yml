@@ -1,0 +1,41 @@
+name: TTC 116 DataCite fixed public book identifier diagnostics
+on:
+  push:
+    branches: [qa/build116-datacite-diagnostic]
+    paths: ['.github/workflows/build116-datacite-diagnostic.yml']
+permissions:
+  contents: read
+jobs:
+  public-books:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          node - <<'JS'
+          const samples=[['9780645755442','10.60754/KY84-Y650'],['9780645755411','10.60754/d0h4-3t80'],['9780645755435','10.60754/KSP5-1529']];
+          const norm=s=>String(s??'').replace(/[- ]/g,'');
+          const headers={'User-Agent':'TheThousandthChapter/1.0 (+https://thethousandthchapter.com/contact)',Accept:'application/json'};
+          async function probe(label,url,id){
+            const start=Date.now();
+            try {
+              const r=await fetch(url,{headers,redirect:'error',credentials:'omit',signal:AbortSignal.timeout(12000)});
+              const j=await r.json(),rows=Array.isArray(j.data)?j.data:j.data?[j.data]:[];
+              const exact=rows.filter(v=>v.attributes?.types?.resourceTypeGeneral==='Book'&&v.attributes.identifiers?.some(i=>/^ISBN(-1[03])?$/i.test(i.identifierType)&&norm(i.identifier)===id)&&v.attributes?.titles?.length&&v.attributes?.creators?.length);
+              console.log(label,id,'status',r.status,'ms',Date.now()-start,'rows',rows.length,'exactBook',exact.length);
+              return exact.length;
+            }catch(e){console.log(label,id,e.name,'ms',Date.now()-start);return 0;}
+          }
+          (async()=>{
+            for(const [id,doi] of samples){
+              const base='https://api.datacite.org/dois';
+              if(await probe('direct DOI',base+'/'+doi,id)){
+                for(const [label,q] of [['exact field','identifiers.identifier:'+id],['full text',id]]){await new Promise(r=>setTimeout(r,3200));await probe(label,base+'?query='+encodeURIComponent(q)+'&page%5Bsize%5D=4',id);}
+                break;
+              }
+              await new Promise(r=>setTimeout(r,3200));
+            }
+          })().catch(e=>{console.error(e.name);process.exitCode=1;});
+          JS

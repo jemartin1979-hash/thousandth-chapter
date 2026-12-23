@@ -14,7 +14,11 @@ export function policyCache(request,clock=Date.now){
    pending=Promise.resolve().then(request).then(body=>{
     if(!Number.isSafeInteger(body?.revision)||body.revision<0||
        keys.some(k=>typeof body.flags?.[k]!=="boolean"))throw Error("Invalid policy");
-    value=Object.freeze(Object.fromEntries(keys.map(k=>[k,body.flags[k]])));
+    const next=Object.fromEntries(keys.map(k=>[k,body.flags[k]]));
+    if(["isbnio","datacite"].every(k=>typeof body.flags[k]==="boolean")){
+     next.isbnio=body.flags.isbnio;next.datacite=body.flags.datacite;next.routerRevision=body.revision;
+    }
+    value=Object.freeze(next);
     expires=start+20000;
     return current()||closed;
    }).catch(()=>{value=closed;expires=clock()+5000;return closed}).finally(()=>{pending=null});

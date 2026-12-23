@@ -1,0 +1,42 @@
+name: TTC Build 116 bounded public lookup latency diagnostics
+on:
+  push:
+    branches: [qa/build116-public-lookup-diagnostic]
+    paths: ['.github/workflows/build116-public-lookup-diagnostic.yml']
+permissions:
+  contents: read
+jobs:
+  public-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compare public exact identifier search endpoints without user data or keys
+        run: |
+          node - <<'JS'
+          const headers={'User-Agent':'TheThousandthChapter/1.0 (+https://thethousandthchapter.com/contact)',Accept:'application/json'};
+          async function probe(label,url,match){
+            const start=Date.now();
+            try{
+              const r=await fetch(url,{headers,redirect:'error',credentials:'omit',signal:AbortSignal.timeout(15000)});
+              const value=await r.json();
+              console.log(label,'status',r.status,'ms',Date.now()-start,'exactMatches',match(value));
+              return value;
+            }catch(e){console.log(label,e.name,'ms',Date.now()-start);return null;}
+          }
+          (async()=>{
+            const id='9789292307622';
+            const root='https://api.crossref.org/works?rows=4&select=title,author,ISBN,type&';
+            const match=v=>v.message.items.filter(i=>i.ISBN?.some(s=>s.replace(/[- ]/g,'')===id)&&i.title?.length&&i.author?.length).length;
+            for(const [label,query] of [['crossref-filter','filter=isbn:'+id],['crossref-bibliographic','query.bibliographic='+id],['crossref-query','query='+id]]){
+              await probe(label,root+query,match);await new Promise(r=>setTimeout(r,3200));
+            }
+            const d=await probe('datacite-discovery','https://api.datacite.org/dois?query='+encodeURIComponent('types.resourceTypeGeneral:Book AND identifiers.identifierType:ISBN')+'&page%5Bsize%5D=30',v=>v.data.length);
+            const records=(d?.data||[]).map(v=>v.attributes).filter(v=>v.titles?.length&&v.creators?.length&&v.types?.resourceTypeGeneral==='Book');
+            const isbn=records.flatMap(v=>(v.identifiers||[]).filter(i=>/^ISBN(-1[03])?$/i.test(i.identifierType)).map(i=>i.identifier.replace(/[- ]/g,''))).find(v=>/^97[89]\d{10}$/.test(v));
+            if(isbn){console.log('Public fixture ISBN',isbn);await new Promise(r=>setTimeout(r,3200));await probe('datacite-exact','https://api.datacite.org/dois?query=identifiers.identifier%3A'+isbn+'&page%5Bsize%5D=4',v=>v.data.filter(i=>i.attributes.identifiers?.some(s=>s.identifier.replace(/[- ]/g,'')===isbn)).length);}
+            else console.log('No public DataCite fixture found; diagnose discovery query.');
+          })().catch(e=>{console.error(e.name);process.exitCode=1;});
+          JS

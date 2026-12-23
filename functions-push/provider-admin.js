@@ -1,6 +1,6 @@
 'use strict';
 const routing=require('./provider-routing');
-const {path,decode,valid}=require('./provider-policy');
+const {path,displayKey,decode,valid}=require('./provider-policy');
 // Caller must have verified the gateway proof and owner identity.
 async function providerAdmin({db,fail,timestamp},uid,action,data){
  if(!uid)fail('permission-denied','Owner required.');
@@ -9,13 +9,13 @@ async function providerAdmin({db,fail,timestamp},uid,action,data){
  if(action==='providerHistory'&&!Object.keys(data).length){
   const rows=await ref.collection('history').orderBy('revision','desc').limit(10).get();
   return {history:rows.docs.map(doc=>{
-   const {revision,at,before,flags,beforeRouting,routing:route}=doc.data();
-   return {revision,at:at?.toMillis?.()||null,before,flags,beforeRouting:beforeRouting||null,routing:route||null};
+   const {revision,at,before,flags,beforeRouting,routing:route,beforeOpenLibraryCoverDisplay,openLibraryCoverDisplay}=doc.data();
+   return {revision,at:at?.toMillis?.()||null,before,flags,beforeRouting:beforeRouting||null,routing:route||null,beforeOpenLibraryCoverDisplay:beforeOpenLibraryCoverDisplay===true,openLibraryCoverDisplay:openLibraryCoverDisplay===true};
   })};
  }
  if(action==='getBookProviders'&&data.usage===true&&Object.keys(data).length===1)return {usage:await routing.report(db)};
  if(action==='getBookProviders'&&!Object.keys(data).length)return decode(await ref.get());
- if(!uid||action!=='setBookProviders'||Object.keys(data).some(k=>!['revision','flags','routing'].includes(k))||(Object.hasOwn(data,'routing')&&!routing.valid(data.routing))||!valid(data.flags)||
+ if(!uid||action!=='setBookProviders'||Object.keys(data).some(k=>!['revision','flags','routing',displayKey].includes(k))||(Object.hasOwn(data,displayKey)&&typeof data[displayKey]!=='boolean')||(Object.hasOwn(data,'routing')&&!routing.valid(data.routing))||!valid(data.flags)||
     !Number.isSafeInteger(data.revision)||data.revision<0||data.revision>=Number.MAX_SAFE_INTEGER)
   fail('invalid-argument','Invalid book provider settings.');
  if(data.routing&&(data.routing.rules.datacite.commercial||data.routing.rules.datacite.daily>0))
@@ -24,9 +24,11 @@ async function providerAdmin({db,fail,timestamp},uid,action,data){
   const before=decode(await tx.get(ref));
   if(before.revision!==data.revision)fail('aborted','Provider settings changed. Refresh before editing.');
   const route=data.routing||before.routing;
-  if(require('node:util').isDeepStrictEqual(route,before.routing)&&Object.keys(before.flags).every(k=>before.flags[k]===data.flags[k]))return before;
-  const next={routing:route,revision:before.revision+1,flags:data.flags};
-  tx.create(db.doc(path+'/history/'+next.revision),{beforeRouting:before.routing,before:before.flags,...next,actor:uid,at:timestamp()});
+  // An older admin client omits the new key: preserve the current capability.
+  const display=Object.hasOwn(data,displayKey)?data[displayKey]:before[displayKey];
+  if(require('node:util').isDeepStrictEqual(route,before.routing)&&Object.keys(before.flags).every(k=>before.flags[k]===data.flags[k])&&display===before[displayKey])return before;
+  const next={routing:route,revision:before.revision+1,flags:data.flags,[displayKey]:display};
+  tx.create(db.doc(path+'/history/'+next.revision),{beforeRouting:before.routing,before:before.flags,beforeOpenLibraryCoverDisplay:before[displayKey],...next,actor:uid,at:timestamp()});
   tx.set(ref,{...next,reviewVersion:1});
   return next;
  });

@@ -84,6 +84,22 @@ const request=data=>copyrightReview(dep,{auth:{uid:'owner-fixture',token:{auth_t
     const r=doc(client,name);await assertFails(getDocFromServer(r));await assertFails(setDoc(r,{enabled:true}));
    }
   }
+  const beforeCover=await policy('getBookProviders'),keyDisplay='openLibraryCoverDisplay';
+  assert.equal(beforeCover[keyDisplay],false);
+  const beforeProjection=(await reader(db)()).flags;
+  const direct=await policy('setBookProviders',{revision:beforeCover.revision,flags:beforeCover.flags,[keyDisplay]:true});
+  assert.deepEqual((await reader(db)()).flags,{...beforeProjection,[keyDisplay]:true});
+  assert(keys.every(k=>!direct.flags[k]));
+  assert.equal(direct.routing.rules.datacite.commercial,false);
+  const toggled=await policy('setBookProviders',{revision:direct.revision,flags:{...direct.flags,covers:false}});
+  assert.equal(toggled[keyDisplay],true);assert.equal((await reader(db)()).flags[keyDisplay],false);
+  const revoked=await policy('setBookProviders',{revision:toggled.revision,flags:beforeCover.flags,[keyDisplay]:false});
+  assert.deepEqual((await reader(db)()).flags,beforeProjection);
+  const directHistory=await db.doc('appConfig/bookProvidersV1/history/'+revoked.revision).get();
+  assert.equal(directHistory.data().beforeOpenLibraryCoverDisplay,true);
+  assert.equal(directHistory.data().openLibraryCoverDisplay,false);
+  assert.deepEqual((await book.get()).data(),{title:'Private fixture',isbn,notes:'updated',signaturePhoto:'private-fixture'});
+  console.log('PASS isolated Open Library direct-display opt-in, legacy preservation, master hold, revocation and unchanged book');
   console.log('PASS reversible provider hold, aggregate privacy, single-field isolated removal, concurrent edit, audit, anonymous and user access denial');
  }finally{await env.cleanup();await deleteApp(app)}
 })().catch(e=>{console.error(e);process.exitCode=1});

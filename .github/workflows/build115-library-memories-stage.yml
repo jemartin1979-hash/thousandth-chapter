@@ -1,11 +1,12 @@
-name: TTC Build 115 — Library Memories gated signing (NO PUBLISH)
+name: TTC Build 115 — verified iOS preflight recovery (NO PUBLISH)
 on:
   push:
-    branches: [react-build115-library-memories-stage]
+    branches: [react-build115-library-memories-preflight-avrea]
     paths: ['.github/workflows/build115-library-memories-stage.yml']
 permissions:
   contents: read
   actions: read
+  checks: read
 concurrency:
   group: ttc-build115-library-memories-stage
   cancel-in-progress: false
@@ -35,8 +36,8 @@ jobs:
         with:
           script: |
             const {owner,repo}=context.repo;
-            if(context.ref!=='refs/heads/react-build115-library-memories-stage')throw Error('Wrong candidate branch');
-            const source='a751fe052d14f9fef3119f022e7a766f11194cb2';
+            if(context.ref!=='refs/heads/react-build115-library-memories-preflight-avrea')throw Error('Wrong candidate branch');
+            const source='4b7e62768b6ee5d6c4e03cc4730f41a2211e8c3d';
             const diff=(await github.rest.repos.compareCommits({owner,repo,base:source,head:context.sha})).data;
             const paths=['.github/workflows/build115-library-memories-stage.yml','.github/workflows/ttc-release-preflight.yml'];
             if(diff.status!=='ahead'||diff.total_commits!==2||diff.files.length!==2||diff.files.some(f=>!paths.includes(f.filename)))throw Error('Unexpected change after reviewed feature source');
@@ -52,7 +53,35 @@ jobs:
             const config=JSON.parse(Buffer.from((await github.rest.repos.getContent({owner,repo,ref:context.sha,path:'react-release/app.json'})).data.content,'base64'));
             if(config.expo.version!=='1.25.9'||config.expo.ios.buildNumber!=='115'||config.expo.android.versionCode!==115)throw Error('Mismatched 115 source');
             const preflight=Buffer.from((await github.rest.repos.getContent({owner,repo,ref:context.sha,path:'.github/workflows/ttc-release-preflight.yml'})).data.content,'base64').toString();
-            if(!preflight.includes('os: xcode-27')||preflight.includes('avrea-macos-'))throw Error('Standard GitHub runner required for new candidate');
+            const originalPreflight=Buffer.from((await github.rest.repos.getContent({owner,repo,ref:source,path:'.github/workflows/ttc-release-preflight.yml'})).data.content,'base64').toString();
+            if(preflight!==originalPreflight.replace('os: xcode-27','os: avrea-macos-27-8-vcpu'))throw Error('Only the failed iOS native-generation runner may change');
+            await branch('react-build115-library-memories-stage',source);
+            const failed=51227087187;
+            const initial=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:failed})).data;
+            if(initial.head_sha!==source||initial.head_branch!=='react-build115-library-memories-stage'||initial.status!=='completed'||initial.conclusion!=='failure'||initial.run_attempt!==3)throw Error('Original stage not exactly three failed attempts');
+            const ids=[158231149690,158266343587,158274225449];
+            // Each attempt's GH UI annotation independently read on Dec 22: "The job was not acquired by Runner of type hosted even after multiple attempts".
+            for(let attempt_number=1;attempt_number<=3;attempt_number++){
+              const a=(await github.rest.actions.getWorkflowRunAttempt({owner,repo,run_id:failed,attempt_number})).data;
+              if(a.head_sha!==source||a.conclusion!=='failure'||a.status!=='completed')throw Error('Unverified recovery attempt '+attempt_number);
+              const priorJobs=(await github.rest.actions.listJobsForWorkflowRunAttempt({owner,repo,run_id:failed,attempt_number,per_page:100})).data.jobs;
+              for(const name of ['source-gate','preflight / regression-and-web','preflight / native-generation (android, ubuntu-latest)'])if(priorJobs.filter(j=>j.name===name&&j.conclusion==='success').length!==1)throw Error('Previous successful gate missing: '+name);
+              const m=priorJobs.filter(j=>j.name==='preflight / native-generation (ios, xcode-27)');
+              if(m.length!==1||m[0].id!==ids[attempt_number-1])throw Error('Wrong acquisition job');
+              const j=m[0];
+              if(j.head_sha!==source||j.status!=='completed'||!['cancelled','failure','timed_out'].includes(j.conclusion)||j.runner_id||j.runner_name||j.steps?.length||j.labels?.join(',')!=='xcode-27')throw Error('Failed job was not an unassigned standard runner');
+              const elapsed=(Date.parse(j.completed_at)-Date.parse(j.created_at))/1000;
+              let reason;
+              try{
+                const notes=(await github.rest.checks.listAnnotations({owner,repo,check_run_id:j.id})).data;
+                reason=notes.find(n=>/not acquired by (?:a hosted runner|runner of type hosted)|failed to (?:acquire|provision).*runner|no hosted runner.*available/i.test(n.message))?.message;
+              }catch(e){core.info('Annotation API unavailable; confirm documented job timeout '+j.id);}
+              if(!reason&&!(elapsed>=900&&j.conclusion==='cancelled'))throw Error('Acquisition failure not established for '+j.id);
+              core.info('Verified attempt '+attempt_number+' job '+j.id+': '+(reason||'unassigned acquisition timeout '+elapsed+'s'));
+            }
+            const previousArtifacts=(await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id:failed,per_page:100})).data.artifacts;
+            if(previousArtifacts.some(a=>!a.expired&&/signed.*candidate/.test(a.name)))throw Error('Existing signed candidates must be preserved');
+            core.info('Avrea limited to the three-times-failed unsigned iOS preflight; all later jobs retain original standard runner assignments.');
             core.info('Library Memories and shopping deferral only. Signed candidates, no deployment.');
   preflight:
     needs: source-gate

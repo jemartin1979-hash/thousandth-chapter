@@ -15,3 +15,5 @@
 
 ## Edit Book label regression
 - The previous test expected `Find Cover Online` even when a personal cover was present. The owner-approved compact editor now uses `Choose Cover` when visible artwork exists, and `Find Cover Online` when missing. Preserve the existing cancel, two-variant selection, original custom-photo preservation and no copied-image assertions; additionally verify the missing-cover button, review without saving and cancellation. Previous candidate preflight 51461834855 failed at the old label expectation; not counted as a pass. Its Android native generation and dependency audit passed, but remaining tests/web did not execute.
+
+- Follow-up 51466865745: existing cover editor regression now passed, along with earlier suites. `signed-copy.test.cjs` VM linker did not include Health's new imported cover recovery module. Link the real modules (not a stub), retain every signature/cloud assertion, and add held-cover versus personal-photo health audit regression. The failed overall suite is superseded, not passed.

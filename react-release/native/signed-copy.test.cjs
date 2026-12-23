@@ -5,7 +5,7 @@ const source=(file)=>new vm.SourceTextModule(fs.readFileSync(path.join(__dirname
 const stub=(exports)=>new vm.SyntheticModule(Object.keys(exports),function(){for(const [key,value] of Object.entries(exports))this.setExport(key,value)});
 (async()=>{
  const core=source("../port/core.js"),asin=stub(require("../port/asin.js")),rules=source("rules.js"),health=source("health.js"),model=source("model.js");
- const modules={ "../port/core":core,"../port/asin":asin,"./rules":rules,"./reviews":stub({metadataQueue:()=>({list:[]})}),"./boxSearch":stub({matchingBoxedSets:()=>[]}),"./shelfRules":stub({shelfLayoutState:()=>[]}),"./records":stub({replacementEvidence:()=>false,recordInsuranceValuation:()=>{}})};
+ const modules={ "../port/core":core,"../port/asin":asin,"./rules":rules,"./missingCoverRecovery":source("missingCoverRecovery.js"),"./openLibraryCovers":source("openLibraryCovers.js"),"./providerPolicy":source("providerPolicy.js"),"./reviews":stub({metadataQueue:()=>({list:[]})}),"./boxSearch":stub({matchingBoxedSets:()=>[]}),"./shelfRules":stub({shelfLayoutState:()=>[]}),"./records":stub({replacementEvidence:()=>false,recordInsuranceValuation:()=>{}})};
  const link=specifier=>{assert(Object.hasOwn(modules,specifier),specifier);return modules[specifier]};
  await health.link(link);await health.evaluate();await model.link(link);await model.evaluate();
  const {clearSignatureDetails,applyOwnership}=rules.namespace;
@@ -24,6 +24,14 @@ const stub=(exports)=>new vm.SyntheticModule(Object.keys(exports),function(){for
   assert.deepEqual(field(k).missing.map(b=>b.id),["signed"],k);
  }
  assert.deepEqual(data,before,"health audit never modifies books");
+ // The real new cover audit must coexist with signature and other health rules.
+ const photo={...base,id:"personal",cover:"data:image/jpeg;base64,AA=="},held={...base,id:"held",cover:"https://books.google.com/books/content?id=old"};
+ const coverData={books:[photo,held],settings:{}};
+ const coverField=policy=>health.namespace.health(coverData,policy).fields.find(f=>f.k==="cover");
+ assert.equal(coverField().missing.length,0);
+ assert.deepEqual(coverField({openLibraryCoverDisplay:true,googleArt:false}).missing.map(b=>b.id),["held"]);
+ assert.equal(coverField({openLibraryCoverDisplay:true,googleArt:true}).missing.length,0);
+ assert.equal(photo.cover,"data:image/jpeg;base64,AA==");
  const signatures={signatureType:"Personally signed",signedBy:"Test author",signedDate:"2026-01-01",signingEvent:"Book fair",signatureNotes:"For the reader",signaturePhoto:"data:image/jpeg;base64,AA=="};
  const previous={...base,signed:true,...signatures,cover:"cover",notes:"keep notes",firstEdition:true,arc:true};
  const draft={...previous,signed:false};

@@ -142,7 +142,7 @@ function create({normalize,fetcher=fetch,now=Date.now,db,credential=async()=>pro
     if(source==='isbnio'&&auth)headers.Authorization='Bearer '+auth;
     const left=deadline-now();
     if(left<=0)throw Error('Deadline');
-    const response=await fetcher(endpoint(source,id),{signal:AbortSignal.timeout(Math.min(left,1800)),redirect:'error',credentials:'omit',headers});
+    const response=await fetcher(endpoint(source,id),{signal:AbortSignal.timeout(Math.min(left,source==='crossref'||source==='datacite'?2800:1800)),redirect:'error',credentials:'omit',headers});
     if(!response.ok){
      const retry=response.headers.get('retry-after');
      const wait=retry&&/^\d+$/.test(retry)?Number(retry)*1000:Date.parse(retry)-now();

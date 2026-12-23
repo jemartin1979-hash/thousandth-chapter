@@ -373,7 +373,13 @@ async function test() {
     b.readings=[{started:"2025-01-01",abandoned:true}];
     d.years={2025:{year:2025,state:"locked",rows:[{finished:"2025-11-20",book:{id:b.id,title:b.title}}]}};
     d.settings.milestones=[10,50,100];d.settings.milestoneDates={"10":"2026-12-12","50":"unknown"};d.settings.healthIssuesOnly=true;d.settings.homeAnnualChart=true;d.settings.homeRollingChart=false;
+    b.copyMemories=[{id:"gift-1",kind:"gift",note:"A private gift",date:""}];d.settings.showLibraryMemories=false;
     const raw=backup.backupText(d),round=backup.readBackup(raw);
+    assert.deepEqual(round.books.find(book=>book.id===b.id).copyMemories,b.copyMemories);
+    assert.equal(round.settings.showLibraryMemories,false);
+    assert.throws(()=>backup.readBackup(raw.replace('"kind":"gift"','"kind":"invalid"')),/copy memories/);
+    assert(load("transfers.js").libraryCsv([b]).includes("A private gift"));
+    assert(!load("transfers.js").libraryCsv([b],true).includes("A private gift"));
     for(const k of ["customCollections","seriesSets","virtualShelves","virtualShelfLayouts","readingAnswers","milestones","milestoneDates","healthIssuesOnly","homeAnnualChart","homeRollingChart"])assert.deepEqual(round.settings[k],d.settings[k]);
     assert.equal(round.settings.ownershipGoal,100);
     assert.throws(()=>backup.readBackup(JSON.stringify({version:1,books:[],settings:{milestones:[-1]}})));
@@ -4759,7 +4765,8 @@ async function test() {
     if (section === "guide") {
       const groups = require("./guide.json");
       assert.equal(groups.length, 13);
-      assert.equal(groups.flatMap(g => g.items).length, 123);
+      assert.equal(groups.flatMap(g => g.items).length, 124);
+      assert(groups.flatMap(g=>g.items).some(x=>x[0]==="Library Memories"));
       assert(!groups.flatMap(g=>g.items).some(([name,description])=>/Before You Buy/i.test(name)||/shopping scanner|sample shopping check/i.test(description)));
       const toggleGuide = async title => {
         const get = () => ui.root.findAllByType("Pressable").find(x => x.props.accessibilityLabel === title);
@@ -4811,7 +4818,7 @@ async function test() {
       assert(button("No matching icons or badges."));
       await searchGuide("");
       assert(button("Reading Progress") && !button("No matching icons or badges."));
-      console.log("PASS compact guide renders all 123 prelaunch entries with left-aligned symbols, consistent section columns, multi-flame streaks, eight sharing states, progress samples, single accordion and trimmed search");
+      console.log("PASS compact guide renders all 124 prelaunch entries with left-aligned symbols, consistent section columns, multi-flame streaks, eight sharing states, progress samples, single accordion and trimmed search");
     }
     if (section === "insurance") {
       await tap("Export ⌄");assert(button("Printable PDF")&&button("Spreadsheet (CSV)")&&button("Export Missing Estimates"));await pressLabel("Dismiss popup");

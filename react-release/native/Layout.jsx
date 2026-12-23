@@ -249,7 +249,7 @@ export function Layout({ children, before, blocked, onTouchHome }) {
   function name(key) {
     return key.startsWith("tile:") ? homeTileLabels[key.slice(5)] :
       ({"summary:streak":"Reading Streak","summary:reading":nodes.get(key)?.props.year+" Reading Challenge",
-        "summary:physical":"Library Milestone"})[key] || nodes.get(key)?.props.title || key;
+        "summary:physical":"Library Milestone","summary:memories":"Library Memories"})[key] || nodes.get(key)?.props.title || key;
   }
   React.useEffect(()=>{if(busy) stop()},[busy]);
   return (

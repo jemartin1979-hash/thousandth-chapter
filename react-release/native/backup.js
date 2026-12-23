@@ -1,3 +1,4 @@
+import {validMemoryList} from "./copyMemories";
 import { restore, withoutRetiredBookFields } from "./transfers";
 import { shelfLayoutState } from "./shelfRules";
 import { seriesState, collectionState } from "./rules";
@@ -23,6 +24,7 @@ export function readBackup(raw) {
     prefs = data.settings || {},
     out = result.settings;
   for (const b of result.books) {
+    ensure(!Object.hasOwn(b,"copyMemories") || validMemoryList(b.copyMemories), "copy memories");
     ensure(
       !b.readings ||
         b.readings.every(

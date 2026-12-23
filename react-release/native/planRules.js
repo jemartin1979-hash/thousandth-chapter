@@ -11,10 +11,10 @@ const premiumBookKeys=[
  'signaturePhoto','signatureType','signedBy','signedDate','signingEvent','signatureNotes',
  'insuranceDocuments','valuationHistory','retailValue','retailSource','retailDate','marketValue',
  'replacementValue','replacementQuote','valuationSource','valuationDate','valuationNotes',
- 'boxedSet','matchingLinks','lendable'
+ 'boxedSet','matchingLinks','lendable','copyMemories'
 ];
 const premiumPreferenceKeys=['seriesSets','homeTiles','homeRows','hideRecommendations','showHomeTiles','showHomeSliders','bookSliderDisplay','customTheme','ownershipGoal',
- 'physicalGoalEnabled','readingChallengeEnabled','physicalGoalWidth','readingGoalWidth','showReadingStreak','trackReadingLog','homeAnnualChart','homeRollingChart','homeSummaryOrder','homeLayout','metadataDismissals'];
+ 'physicalGoalEnabled','readingChallengeEnabled','physicalGoalWidth','readingGoalWidth','showReadingStreak','showLibraryMemories','trackReadingLog','homeAnnualChart','homeRollingChart','homeSummaryOrder','homeLayout','metadataDismissals'];
 function freeBookView(original){
  const book={...original};
  for(const key of premiumBookKeys)delete book[key];

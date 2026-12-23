@@ -106,6 +106,7 @@ export function AppearanceLayout(){
   <Label bold>Customize Home</Label>
   <Line title="Track Reading Log" on={draft.trackReadingLog!==false} set={trackReadingLog=>patch({trackReadingLog})}/>
   <Line title="Reading Streak" disabled={draft.trackReadingLog===false} on={draft.trackReadingLog!==false&&!!(draft.showReadingStreak??draft.homeTiles?.includes("streak"))} set={showReadingStreak=>patch({showReadingStreak})}/>
+  <Line title="Library Memories" on={draft.showLibraryMemories!==false} set={showLibraryMemories=>patch({showLibraryMemories})}/>
   <Line title="Physical Library Goal" on={draft.physicalGoalEnabled!==false} set={physicalGoalEnabled=>patch({physicalGoalEnabled})}/>
   <Line title="Annual Reading Challenge" on={draft.readingChallengeEnabled!==false} set={readingChallengeEnabled=>patch({readingChallengeEnabled})}/>
   </Card>

@@ -3,7 +3,7 @@
 // keep shared-library grant IDs and shelf names from crossing account boundaries.
 const themeKey="ttc-device-theme-v1";
 const themeKeys=["theme","customTheme"];
-const layoutKeys=["stretchCoverPhotos","trackReadingLog","showReadingStreak","physicalGoalEnabled","readingChallengeEnabled","physicalGoalWidth","readingGoalWidth","homeAnnualChart","homeRollingChart","showHomeTiles","homeTiles","showHomeSliders","homeRows","hideRecommendations","earlyRecommendations","bookSliderDisplay","homeSummaryOrder","homeLayout","shelfDisplayOrder","rankScale"];
+const layoutKeys=["stretchCoverPhotos","trackReadingLog","showReadingStreak","showLibraryMemories","physicalGoalEnabled","readingChallengeEnabled","physicalGoalWidth","readingGoalWidth","homeAnnualChart","homeRollingChart","showHomeTiles","homeTiles","showHomeSliders","homeRows","hideRecommendations","earlyRecommendations","bookSliderDisplay","homeSummaryOrder","homeLayout","shelfDisplayOrder","rankScale"];
 const allKeys=[...themeKeys,...layoutKeys];
 const clone=x=>JSON.parse(JSON.stringify(x));
 const pick=(s,keys)=>Object.fromEntries(keys.filter(k=>s?.[k]!==undefined).map(k=>[k,clone(s[k])]));

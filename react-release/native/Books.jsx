@@ -1,3 +1,5 @@
+import {StoryOfThisCopy} from "./LibraryMemories";
+import {personalCopy} from "./copyMemories";
 import {LookupNotice} from "./LookupNotice";
 import {freeMobileLimits} from "./planRules";
 import {CatalogCoverContribution} from "./CatalogCoverContribution";
@@ -655,6 +657,7 @@ export function Details() {
         }}>Before You Buy</Button>}
         {personal&&<CatalogCoverContribution book={b}/>}
       </Card>
+      {personal && !route.shared && personalCopy(b) && <StoryOfThisCopy key={b.id} book={b} focusEvent={route.memoryEventId} />}
       {!route.shared&&<><Card compact gap={5}>
         <View style={{alignItems:"center",gap:2}}>
           <Label big style={{textAlign:"center",fontSize:15,fontFamily:undefined}}>{"Personal Rating · " + rating.toFixed(2) + " / 5.00"}</Label>

@@ -1,0 +1,74 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {transformSync}=require('esbuild');
+const fs=require('node:fs');const path=require('node:path');
+const React=require('react'),renderer=require('react-test-renderer');
+const {act}=renderer;
+global.IS_REACT_ACT_ENVIRONMENT=true;
+function load(file,mocks={}){
+ const code=transformSync(fs.readFileSync(path.join(__dirname,file),'utf8'),{loader:file.endsWith('jsx')?'jsx':'js',format:'cjs'}).code;
+ const mod={exports:{}};new Function('require','module','exports',code)(name=>{assert(Object.hasOwn(mocks,name),`Unexpected dependency ${name}`);return mocks[name]},mod,mod.exports);return mod.exports;
+}
+const api=load('copyMemories.js');
+const {copyTimeline,libraryMemory,applyCopyMemory,validMemoryDate,validMemoryList,memoryLimit,personalCopy}=api;
+const day='2026-12-22';
+const base={id:'1',title:'The Book',owned:true,added:'2024-12-22T15:00:00.000Z',acquired:'2024-12-22',signed:true,signedDate:'2025-12-22',signedBy:'Author',readings:[{started:'2025-12-21',finished:'2025-12-22'},{started:'2026-12-22',finished:'2026-12-22'},{started:'2025-01-01',finished:'2025-01-03',abandoned:true}]};
+let book=structuredClone(base), data={books:[book,{...base,id:'2'}]};
+const gift={id:'gift-1',kind:'gift',note:'  From my sister.  ',date:'2024-12-22'};
+assert(validMemoryDate('2024-02-29'));assert(!validMemoryDate('2025-02-29'));assert(!validMemoryDate('2024-13-01'));assert(!validMemoryDate('2024-01-01T00:00:00Z'));
+assert(!validMemoryList([gift,gift]));assert(!validMemoryList([{...gift,note:' '.repeat(2)}]));assert(!validMemoryList([{...gift,date:'bad'}]));assert(!validMemoryList([{...gift,shared:true}]));
+assert.equal(copyTimeline(book,day).filter(x=>x.date==='2024-12-22').length,1);
+assert.equal(copyTimeline(book,day).filter(x=>x.date===day).length,1);
+applyCopyMemory(data,structuredClone(book),gift,day);
+assert.equal(book.copyMemories[0].note,'From my sister.');
+assert.equal(data.books[1].copyMemories,undefined,'same ISBN/title cannot affect other copy');
+assert.deepEqual(copyTimeline(book,day).filter(x=>x.date==='2024-12-22').map(x=>x.label),['Gift']);
+assert.equal(libraryMemory(data.books,day).event.label,'Gift');
+assert.equal(libraryMemory(data.books,day).years,2);
+assert.equal(libraryMemory(data.books,'2026-12-23').anniversary,false);assert.equal(libraryMemory(data.books,'2026-12-23').event.label,'Gift');assert.equal(libraryMemory([base],'2026-12-23'),null);
+assert.equal(libraryMemory([{...book,sourceId:'connected'}],day),null);
+for(const props of [{borrowed:true},{owned:false},{wishlist:true},{demo:true},{sourceId:'shared'},{shared:true}]){
+ const inaccessible={...book,...props};assert(!personalCopy(inaccessible));assert.deepEqual(copyTimeline(inaccessible,day),[]);assert.throws(()=>applyCopyMemory({books:[inaccessible]},inaccessible,gift,day),/changed/);
+}
+const stale=structuredClone(book);applyCopyMemory(data,structuredClone(book),{id:'unknown',kind:'memory',note:'No exact date',date:''},day);
+assert(copyTimeline(book,day).some(x=>x.note==='No exact date'&&x.date===''));
+assert.throws(()=>applyCopyMemory(data,stale,{...gift,note:'stale edit'},day),/changed/);
+assert.throws(()=>applyCopyMemory(data,structuredClone(book),{...gift,date:'2027-01-01'},day),/before today/);
+assert.throws(()=>applyCopyMemory(data,structuredClone(book),{...gift,note:'a'.repeat(501)},day),/500/);
+assert.throws(()=>applyCopyMemory({books:[{...book,cover:'x'.repeat(900001)}]},book,gift,day),/storage limit/);
+const full={...base,copyMemories:Array.from({length:memoryLimit},(_,i)=>({...gift,id:String(i)}))};
+assert.throws(()=>applyCopyMemory({books:[full]},full,gift,day),/40/);
+applyCopyMemory(data,structuredClone(book),{...gift,remove:true},day);assert.equal(book.copyMemories.length,1);assert.deepEqual(book.readings,base.readings);
+applyCopyMemory(data,structuredClone(book),{id:'unknown',remove:true},day);assert.equal(book.copyMemories,undefined);
+assert(copyTimeline({...base,signedDate:''},day).some(e=>e.label==='Signed'&&e.date===''));
+assert.equal(libraryMemory([base],'2026-12-22').book.id,'1');
+assert.equal(libraryMemory([{...base,added:'2024-02-29',acquired:'2024-02-29',readings:[],signed:false}],'2025-02-28'),null);
+const before=JSON.stringify(data);for(let i=0;i<20;i++)libraryMemory(data.books,day);assert.equal(JSON.stringify(data),before,'read-only derivation never mutates library');
+const big=Array.from({length:10000},(_,i)=>({...base,id:String(i)}));assert(libraryMemory(big,day));
+
+const native={View:'View',Pressable:'Pressable',Keyboard:{dismiss(){}},Alert:{alert(){}},Platform:{OS:'web'}};
+const theme={ink:'#322641',accentInk:'#67468d',accentFill:'#a888ce',line:'#e4d7f0',card:'#fff',paper:'#f7efff',negative:'#b00'};
+let busy=false,saves=0,startupPending=false;
+const ui={useApp:()=>({t:theme,busy,startupPending,save:async fn=>{saves++;fn(data);return true}}),Card:'Card',Label:'Label',Button:'Button',Choices:'Choices',Field:'Field',row:{flexDirection:'row'},fill:{flex:1,minWidth:0}};
+const {StoryOfThisCopy,HomeMemory}=load('LibraryMemories.jsx',{'react':React,'react-native':native,'./ui':ui,'./Popup':{Popup:({children,actions,...props})=>React.createElement('Popup',props,children,actions)},'./Symbols':{SymbolIcon:'Symbol'},'./DateSelection':{DateSelection:'Picker'},'./model':{today:()=>day},'./copyMemories':api});
+(async()=>{
+ let tree;const draw=()=>React.createElement(StoryOfThisCopy,{book:data.books[0]});
+ await act(async()=>{tree=renderer.create(draw())});
+ const all=()=>tree.root.findAllByType('Label').map(n=>n.props.children);
+ assert(all().includes('Finished reading'));assert(!all().includes('Acquired'));
+ await act(async()=>tree.root.findByProps({accessibilityLabel:'The Story of This Copy'}).props.onPress());
+ assert(all().includes('Acquired'));assert.equal(saves,0);
+ await act(async()=>tree.root.findByProps({accessibilityLabel:'Add memory'}).props.onPress());
+ assert.equal(tree.root.findByType('Popup').props.title,'Add Memory');
+ await act(async()=>tree.root.findByProps({title:'What do you remember?'}).props.set('Gift'));
+ await act(async()=>tree.root.findAllByType('Button').find(b=>b.props.children==='Save').props.onPress());
+ assert.equal(saves,1);assert.equal(data.books[0].copyMemories[0].note,'Gift');
+ data.books[0]=structuredClone(data.books[0]);await act(async()=>tree.update(draw()));
+ assert(all().includes('Gift'));
+ startupPending=true;await act(async()=>tree.update(draw()));assert.equal(tree.root.findByProps({accessibilityLabel:'Add memory'}).props.disabled,true);
+ await act(async()=>tree.unmount());
+ let opened=0;await act(async()=>{tree=renderer.create(React.createElement(HomeMemory,{memory:libraryMemory(data.books,day),open:()=>opened++}))});
+ await act(async()=>tree.root.findByType('Pressable').props.onPress());assert.equal(opened,1);assert.equal(saves,1);
+ await act(async()=>tree.unmount());
+ console.log('PASS per-copy memory CRUD, bounds, date and duplicate handling, deterministic cache-only anniversary, shared/Free UI gates, timeline expansion and Home navigation');
+})().catch(e=>{console.error(e);process.exitCode=1});

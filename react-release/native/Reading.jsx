@@ -1,3 +1,5 @@
+import {HomeMemory} from "./LibraryMemories";
+import {libraryMemory} from "./copyMemories";
 import {usePageScroll,pageScrollKey} from "./pageScroll";
 import {useYearSwipe} from "./useYearSwipe";
 import {GoalDialog,YearTitle,Milestones} from "./GoalWidgets";
@@ -202,7 +204,7 @@ export function Home() {
   const year = typeof homeEditor?.key==="number" ? homeEditor.key : choice?.base === now ? choice.year : now;
   const homeGoalProps={editor:homeEditor,setEditor:setHomeEditor};
   const open = (...args) => !blocked.current && navigate(...args);
-  const { data, t, open: navigate, route, save, account, readingDays, startupPending,trip } = useApp(),
+  const { data, t, open: navigate, route, save, account, readingDays, startupPending,trip, limited, readOnly } = useApp(),
     { settings: s, books } = data;
   const days = readingDays ?? readingCalendar(books),
     streak = readingStreak(days, today());
@@ -217,6 +219,8 @@ export function Home() {
   while (week.length < 7) week.unshift(priorReadingDay(week[0]));
   const tiles = R.homeTileSelection(s);
   const counts = useMemo(() => homeCounts(books, s), [books, s]);
+  const memoryDay=today();
+  const memory=useMemo(()=>!limited&&!readOnly&&s.showLibraryMemories!==false?libraryMemory(books,memoryDay):null,[books,memoryDay,limited,readOnly,s.showLibraryMemories]);
   const suggestions = useSuggestions(data, startupPending?null:account);
   const shared = useSharedRows(data, startupPending?null:account);
   return (
@@ -296,6 +300,7 @@ export function Home() {
         {s.homeRollingChart===true&&<HomeCard key="summary:rollingChart" title="Rolling 12 Months Reading">
           <MonthlyChart t={t} months={rollingMonths(data).bins} start={rollingMonths(data).start}/>
         </HomeCard>}
+        {memory&&<HomeMemory key="summary:memories" memory={memory} open={()=>open("Book Details",{id:memory.book.id,memoryEventId:memory.event.id})}/>}
         {tiles.map((k) => {
           const other = [
             "shelves",

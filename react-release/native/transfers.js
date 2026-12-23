@@ -12,7 +12,7 @@ function libraryCsv(rows,basic=false){
   'marketValue','replacementValue','valuationSource','valuationDate','valuationNotes',
   'digitalPlatform','asin','narrator','durationMinutes','listeningMinutes','listeningPercent','volume','edition',
   'language','acquired','bookClub','borrowed','borrowedSource','returnDueDate',
-  'currentPage','quotes','added','noISBN','boxedSet','started','finished',
+  'currentPage','quotes','added','noISBN','boxedSet','started','finished','copyMemories',
  ].filter(key=>!basic||!premiumBookKeys.includes(key));
  const cell=value=>{
   let text=String(value??'');
@@ -23,7 +23,7 @@ function libraryCsv(rows,basic=false){
   book=applyOwnership(formatSpecificBook({...book}));
   const dates=book.readings?.at(-1);
   return keys.map(key=>cell(key==='started'||key==='finished'?dates?.[key]:
-   key==='genre'&&!book.genre&&Array.isArray(book.genres)?book.genres.join(', '):book[key])).join(',');
+   key==='genre'&&!book.genre&&Array.isArray(book.genres)?book.genres.join(', '):key==='copyMemories'&&Array.isArray(book.copyMemories)?JSON.stringify(book.copyMemories):book[key])).join(',');
  })].join('\r\n');
 }
 function parseGoodreadsCSV(text){const rows=[];let row=[],field='',quoted=false;for(let i=0;i<text.length;i++){const c=text[i];if(quoted){if(c==='"'){if(text[i+1]==='"'){field+='"';i++}else quoted=false}else field+=c}else if(c==='"'&&!field)quoted=true;else if(c===','){row.push(field);field=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(field);if(row.some(v=>v.trim()))rows.push(row);row=[];field=''}else field+=c}if(quoted)throw Error('Incomplete quoted CSV field');row.push(field);if(row.some(v=>v.trim()))rows.push(row);const headers=(rows.shift()||[]).map(s=>s.replace(/^\uFEFF/,'').trim());if(!['Book Id','Title','Author','Exclusive Shelf'].every(k=>headers.includes(k)))throw Error('Choose an original Goodreads library export CSV.');if(rows.length>25000)throw Error('Import at most 25,000 records per file.');if(rows.some(r=>r.length!==headers.length))throw Error('CSV has inconsistent columns. Re-export from Goodreads.');return rows.map(r=>Object.fromEntries(headers.map((h,i)=>[h,r[i]||''])))}
@@ -114,7 +114,7 @@ function restore(data){
  const prefs=data.settings||{};if(typeof prefs!=='object'||Array.isArray(prefs))throw Error('Invalid library preferences.');
  const restored={...defaults(),libraryName:typeof prefs.libraryName==='string'?prefs.libraryName.slice(0,100):defaults().libraryName,ownershipGoal:Math.max(1,Number(prefs.ownershipGoal)||1000),goals:Object.fromEntries(Object.entries(prefs.goals||{}).filter(([k,v])=>/^\d{4}$/.test(k)&&Number.isFinite(Number(v))&&Number(v)>0).map(([k,v])=>[k,Number(v)]))};
  for(const key of ['physicalGoalWidth','readingGoalWidth'])if(Object.hasOwn(prefs,key))restored[key]=100;
- for(const key of ['showReadingStreak','trackReadingLog','homeAnnualChart','homeRollingChart','hideRecommendations','showHomeTiles','showHomeSliders'])if(typeof prefs[key]==='boolean')restored[key]=prefs[key];
+ for(const key of ['showReadingStreak','showLibraryMemories','trackReadingLog','homeAnnualChart','homeRollingChart','hideRecommendations','showHomeTiles','showHomeSliders'])if(typeof prefs[key]==='boolean')restored[key]=prefs[key];
  if(Array.isArray(prefs.homeTiles))restored.homeTiles=homeTileSelection(prefs,true);
  if(Array.isArray(prefs.homeRows))restored.homeRows=homeRowSelection(prefs,true);
  if(['cover','author','title'].includes(prefs.bookSliderDisplay))restored.bookSliderDisplay=prefs.bookSliderDisplay;

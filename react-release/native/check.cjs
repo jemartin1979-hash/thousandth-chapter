@@ -4759,7 +4759,8 @@ async function test() {
     if (section === "guide") {
       const groups = require("./guide.json");
       assert.equal(groups.length, 13);
-      assert.equal(groups.flatMap(g => g.items).length, 124);
+      assert.equal(groups.flatMap(g => g.items).length, 123);
+      assert(!groups.flatMap(g=>g.items).some(([name,description])=>/Before You Buy/i.test(name)||/shopping scanner|sample shopping check/i.test(description)));
       const toggleGuide = async title => {
         const get = () => ui.root.findAllByType("Pressable").find(x => x.props.accessibilityLabel === title);
         assert(get(), title);
@@ -4810,7 +4811,7 @@ async function test() {
       assert(button("No matching icons or badges."));
       await searchGuide("");
       assert(button("Reading Progress") && !button("No matching icons or badges."));
-      console.log("PASS compact guide renders all 124 entries with left-aligned symbols, consistent section columns, multi-flame streaks, eight sharing states, progress samples, single accordion and trimmed search");
+      console.log("PASS compact guide renders all 123 prelaunch entries with left-aligned symbols, consistent section columns, multi-flame streaks, eight sharing states, progress samples, single accordion and trimmed search");
     }
     if (section === "insurance") {
       await tap("Export ⌄");assert(button("Printable PDF")&&button("Spreadsheet (CSV)")&&button("Export Missing Estimates"));await pressLabel("Dismiss popup");

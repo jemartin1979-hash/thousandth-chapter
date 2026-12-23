@@ -1,4 +1,5 @@
 'use strict';
+const routing=require('./provider-routing');
 const {path,decode,valid}=require('./provider-policy');
 // Caller must have verified the gateway proof and owner identity.
 async function providerAdmin({db,fail,timestamp},uid,action,data){
@@ -8,20 +9,22 @@ async function providerAdmin({db,fail,timestamp},uid,action,data){
  if(action==='providerHistory'&&!Object.keys(data).length){
   const rows=await ref.collection('history').orderBy('revision','desc').limit(10).get();
   return {history:rows.docs.map(doc=>{
-   const {revision,at,before,flags}=doc.data();
-   return {revision,at:at?.toMillis?.()||null,before,flags};
+   const {revision,at,before,flags,beforeRouting,routing:route}=doc.data();
+   return {revision,at:at?.toMillis?.()||null,before,flags,beforeRouting:beforeRouting||null,routing:route||null};
   })};
  }
+ if(action==='getBookProviders'&&data.usage===true&&Object.keys(data).length===1)return {usage:await routing.report(db)};
  if(action==='getBookProviders'&&!Object.keys(data).length)return decode(await ref.get());
- if(!uid||action!=='setBookProviders'||Object.keys(data).length!==2||!valid(data.flags)||
+ if(!uid||action!=='setBookProviders'||Object.keys(data).some(k=>!['revision','flags','routing'].includes(k))||(Object.hasOwn(data,'routing')&&!routing.valid(data.routing))||!valid(data.flags)||
     !Number.isSafeInteger(data.revision)||data.revision<0||data.revision>=Number.MAX_SAFE_INTEGER)
   fail('invalid-argument','Invalid book provider settings.');
  return db.runTransaction(async tx=>{
   const before=decode(await tx.get(ref));
   if(before.revision!==data.revision)fail('aborted','Provider settings changed. Refresh before editing.');
-  if(Object.keys(before.flags).every(k=>before.flags[k]===data.flags[k]))return before;
-  const next={revision:before.revision+1,flags:data.flags};
-  tx.create(db.doc(path+'/history/'+next.revision),{before:before.flags,...next,actor:uid,at:timestamp()});
+  const route=data.routing||before.routing;
+  if(require('node:util').isDeepStrictEqual(route,before.routing)&&Object.keys(before.flags).every(k=>before.flags[k]===data.flags[k]))return before;
+  const next={routing:route,revision:before.revision+1,flags:data.flags};
+  tx.create(db.doc(path+'/history/'+next.revision),{beforeRouting:before.routing,before:before.flags,...next,actor:uid,at:timestamp()});
   tx.set(ref,{...next,reviewVersion:1});
   return next;
  });

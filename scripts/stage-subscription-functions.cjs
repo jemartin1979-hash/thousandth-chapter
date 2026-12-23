@@ -41,7 +41,7 @@ function stage(root) {
   fs.writeFileSync(path.join(root,'firebase.json'),JSON.stringify({functions:config}));
   fs.writeFileSync(path.join(out,'index.js'),content);
   for (const file of ['package.json','package-lock.json','beta-owner.js','subscription-access.js',
-    'community-catalog.js','admin-gateway.js','provider-policy.js','community-cover-submissions.js','open-editions.js','free-scan-usage.js','expired-library.js','maintenance.js','live-session.js','member-activity.js']) {
+    'community-catalog.js','admin-gateway.js','provider-policy.js','community-cover-submissions.js','open-editions.js','provider-routing.js','free-scan-usage.js','expired-library.js','maintenance.js','live-session.js','member-activity.js']) {
     fs.copyFileSync(path.join('functions', file), path.join(out, file));
   }
 }

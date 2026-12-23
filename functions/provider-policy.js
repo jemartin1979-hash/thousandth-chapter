@@ -1,5 +1,6 @@
 'use strict';
 // Identical in both deployable packages. No account or book data in projections.
+const routing=require('./provider-routing');
 const keys=['finna','poland','dnb','wikidata','catalog','external','covers','google','googleArt','open','openArt','otherArt','publisherArt','crossref','enrich','imports'];
 const path='appConfig/bookProvidersV1';
 const hold={google:false,googleArt:false,open:false,openArt:false,publisherArt:false};
@@ -8,16 +9,19 @@ function valid(flags){
  return !!flags&&typeof flags==='object'&&!Array.isArray(flags)&&Object.keys(flags).length===keys.length&&keys.every(k=>Object.hasOwn(flags,k)&&typeof flags[k]==='boolean');
 }
 function decode(snapshot){
- if(!snapshot.exists)return {revision:0,flags:{...defaults}};
+ if(!snapshot.exists)return {revision:0,flags:{...defaults},routing:routing.initial()};
  const data=snapshot.data();
  if(!valid(data?.flags)||!Number.isSafeInteger(data.revision)||data.revision<1)throw Error('Invalid provider configuration');
- return {revision:data.revision,flags:data.reviewVersion===1?data.flags:{...data.flags,...hold}};
+ const route=data.routing===undefined?routing.initial():data.routing;
+ if(!routing.valid(route))throw Error('Invalid routing');
+ return {routing:route,revision:data.revision,flags:data.reviewVersion===1?data.flags:{...data.flags,...hold}};
 }
-function effective({flags:f,revision}){
+function effective({flags:f,revision,routing:r=routing.initial()}){
  const result={catalog:f.catalog,enrich:f.external&&f.enrich};
  for(const k of ['google','open','crossref','finna','poland','dnb','wikidata'])result[k]=f.external&&f.imports&&f[k];
  for(const k of ['googleArt','openArt','otherArt','publisherArt'])result[k]=f.external&&f.covers&&f[k];
- return {revision,flags:result};
+ for(const k of routing.sources)result[k]=!!(f.external&&f.imports&&r.enabled&&f[k]!==false&&r.rules[k].commercial&&r.rules[k].daily);
+ return Object.defineProperty({revision,flags:result},'routing',{value:r});
 }
 function reader(db,clock=Date.now){
  let until=0,pending,value;

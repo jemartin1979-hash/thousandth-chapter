@@ -130,7 +130,7 @@ function service({db,allowSharedCovers=false,providerPolicy,HttpsError,project,o
  const editions=db.collection('ttcCatalogEditionsV1'),reviews=db.collection('ttcCatalogReviewV1');
  const assertProject=()=>{if(project()!=='thousandth-chapter-dev')fail('failed-precondition','Development catalog only.')};
  async function approved(request){assertProject();const uid=request.auth?.uid;if(!uid||request.auth.token?.email_verified!==true||(await db.doc('approvedUsers/'+uid).get()).data()?.enabled!==true)fail('permission-denied','Verified approved account required.');return uid}
- const openEdition=require('./open-editions').create({normalize:isbn13,fetcher,now});
+ const openEdition=require('./open-editions').create({normalize:isbn13,fetcher,now,db});
  async function lookup(request){
   await approved(request);const d=request.data||{},isbn=isbn13(d.isbn);
   if(d.isbn&&!isbn)fail('invalid-argument','Valid ISBN required.');
@@ -142,9 +142,9 @@ function service({db,allowSharedCovers=false,providerPolicy,HttpsError,project,o
      !(access.mobileLibrary==='free'&&access.savedIsbnScans<access.limits.savedIsbnScans))
    fail('permission-denied','No Free scans remaining.');
   if(d.openISBN!==undefined){
-   if(!providerPolicy||d.openISBN!==true||!isbn||d.isbn!==isbn||Object.keys(d).some(k=>!['isbn','freeVersion','openISBN'].includes(k)))
+   if(!providerPolicy||d.openISBN!==true||!isbn||d.isbn!==isbn||(Object.hasOwn(d,'router')&&d.router!==1)||Object.keys(d).some(k=>!['isbn','freeVersion','openISBN','router'].includes(k)))
     fail('invalid-argument','Only a canonical ISBN is supported.');
-   return openEdition(isbn,providerPolicy);
+   return openEdition(isbn,providerPolicy,d.router===1);
   }
   const flags=providerPolicy?(await providerPolicy()).flags:null;
   if(flags&&!flags.catalog)return {books:[]};

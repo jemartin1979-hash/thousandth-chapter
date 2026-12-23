@@ -26,6 +26,18 @@ const request=data=>copyrightReview(dep,{auth:{uid:'owner-fixture',token:{auth_t
   await policy('setBookProviders',{revision:1,flags:first.flags});
   const projection=await reader(db)();
   assert(keys.every(k=>!projection.flags[k]));assert.equal((await policy('providerHistory')).history.length,2);
+  const route=require('../functions/provider-routing');
+  const met=route.accounting(db,Date.now);
+  const reservations=await Promise.all([met.reserve('isbnio',2,1),met.reserve('isbnio',2,1)]);
+  assert.equal(reservations.filter(Boolean).length,1);
+  await met.finish('isbnio',reservations.find(Boolean),'hit');
+  const report=await policy('getBookProviders',{usage:true});
+  assert.equal(report.usage.isbnio.hits,1);
+  await assert.rejects(policy('setBookProviders',{revision:2,flags:first.flags,routing:{...route.initial(),budget:-1}}));
+  const order=route.initial();order.order.reverse();
+  const update=await policy('setBookProviders',{revision:2,flags:first.flags,routing:order});
+  assert.deepEqual(update.routing.order,order.order);
+  await assert.rejects(policy('setBookProviders',{revision:2,flags:first.flags,routing:order}));
   const book=db.doc(key);
   await book.set({title:'Private fixture',cover:'https://covers.openlibrary.org/b/id/123-L.jpg',isbn,notes:'do not expose',signaturePhoto:'private-fixture'});
   const impact=await policy('providerImpact');
@@ -42,7 +54,7 @@ const request=data=>copyrightReview(dep,{auth:{uid:'owner-fixture',token:{auth_t
   const audit=await db.collection('ttcCopyrightEventsV1').get();assert.equal(audit.size,3);
   for(const auth of [env.unauthenticatedContext(),env.authenticatedContext('reader114',{email_verified:true,email:'reader@example.com'})]){
    const client=auth.firestore();
-   for(const name of ['appConfig/bookProvidersV1','appConfig/bookProvidersV1/history/2',audit.docs[0].ref.path]){
+   for(const name of ['appConfig/bookProvidersV1','appConfig/bookProvidersV1/usage/isbnio','appConfig/bookProvidersV1/history/2',audit.docs[0].ref.path]){
     const r=doc(client,name);await assertFails(getDocFromServer(r));await assertFails(setDoc(r,{enabled:true}));
    }
   }

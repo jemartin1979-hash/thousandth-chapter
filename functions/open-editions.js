@@ -7,6 +7,34 @@ function text(value){
  if(typeof value!=='string'||value.length>400||/[<>\x00-\x1f]|https?:|www\.|@|data:/i.test(value))return '';
  return value.trim().replace(/\s+/g,' ').replace(/\s+[:/]$/,'');
 }
+const routing=require('./provider-routing');
+// Allow only separately licensed source claims. Never use aggregated fields or art.
+const approved={loc:'public domain',bnb:'CC0',harvard:'CC0',columbia:'CC0',princeton:'CC0',cornell:'CC0',k10plus:'CC0',b3kat:'CC0',dnb:'CC0',hathitrust:'CC0',crossref:'CC0',finna:'CC0',poland:'CC0'};
+function claims(raw,id){
+ const record=JSON.parse(raw);
+ if(record.isbn13!==id||record.valid!==true||record.assigned!==true||!record.edition)return null;
+ if(!Array.isArray(record.claims)||!Array.isArray(record.edition.sources))throw Error('Missing provenance');
+ for(const c of record.claims){
+  if(c?.excluded!==false||c.reason!==null||!Array.isArray(c.outliers)||c.outliers.length||
+     !Object.hasOwn(approved,c.source)||typeof c.record!=='string'||!c.record||
+     !record.edition.sources.some(s=>s.id===c.source&&s.record===c.record&&s.license===approved[c.source]))continue;
+  const title=text(c.title),author=text((c.contributors||[]).filter(a=>a.role==='A01').map(a=>text(a.name)).filter(Boolean).join(', '));
+  if(title&&author)return {isbn:id,title,author,source:'isbnio',origin:c.source};
+ }
+ return null;
+}
+function scholarly(source,raw,id,normalize){
+ const data=JSON.parse(raw),cr=source==='crossref';
+ for(const x of cr?data.message.items:data.data.map(d=>d.attributes)){
+  if(cr?!['book','monograph','edited-book','reference-book'].includes(x.type):x.types?.resourceTypeGeneral!=='Book')continue;
+  const codes=cr?x.ISBN:(x.identifiers||[]).filter(a=>/^ISBN(-1[03])?$/i.test(a.identifierType)).map(a=>a.identifier);
+  if(!codes?.some(code=>typeof code==='string'&&/^[0-9Xx -]{10,24}$/.test(code)&&normalize(code)===id))continue;
+  const title=text(cr?x.title?.[0]:x.titles?.[0]?.title);
+  const author=text((cr?x.author||[]:x.creators||[]).map(a=>text(a.name||[a.given,a.family].filter(Boolean).join(' '))).filter(Boolean).join(', '));
+  if(title&&author)return {isbn:id,title,author,source};
+ }
+ return null;
+}
 function wikiQuery(id){
  // Exact indexed lookups. ISBN-13 values are often stored with hyphens.
  const ids=[id];
@@ -20,6 +48,9 @@ function wikiQuery(id){
 }
 function endpoint(source,id){
  switch(source){
+  case 'isbnio':return 'https://isbn.io/'+id+'.json?claims=1';
+  case 'crossref':return 'https://api.crossref.org/works?filter=isbn:'+id+'&rows=4&select=title,author,ISBN,type';
+  case 'datacite':return 'https://api.datacite.org/dois?query=identifiers.identifier%3A'+id+'&page%5Bsize%5D=4';
   case 'wikidata':return wikiQuery(id);
   case 'finna':return 'https://api.finna.fi/v1/search?lookfor='+id+'&limit=4&field[]=title&field[]=authors&field[]=cleanIsbn&field[]=isbns';
   case 'poland':return 'https://data.bn.org.pl/api/institutions/bibs.marcxml?limit=4&isbnIssn='+id;
@@ -57,6 +88,8 @@ function marc(xml){
  return rows;
 }
 function parse(source,raw,id,normalize){
+ if(source==='isbnio')return claims(raw,id);
+ if(source==='crossref'||source==='datacite')return scholarly(source,raw,id,normalize);
  let rows;
  if(source==='finna'){
   rows=JSON.parse(raw).records.map(v=>({ids:[v.cleanIsbn,...(Array.isArray(v.isbns)?v.isbns:[])].map(s=>typeof s==='string'?s.replace(/\s+[^0-9Xx -].*$/,''):s),title:v.title,author:v.authors?.main}));
@@ -79,42 +112,60 @@ async function smallBody(response){
  }
  return Buffer.concat(parts).toString('utf8');
 }
-function create({normalize,fetcher=fetch,now=Date.now}){
+function create({normalize,fetcher=fetch,now=Date.now,db,credential=async()=>null}){
  const recent=new Map(),running=new Map(),next=new Map();
- async function one(source,id,ms){
-  const key=source+id,hit=recent.get(key);
-  if(hit&&hit.until>now())return hit.book;
+ const meter=db?routing.accounting(db,now):null;
+ async function one(source,id,deadline,policy){
+  const rule=policy.routing.rules[source],key=policy.revision+':'+source+':'+id,hit=recent.get(key);
+  if(rule.cache&&hit&&hit.until>now())return hit.book;
   if(running.has(key))return running.get(key);
   if(next.get(source)>now())throw Error('Cooling down');
-  next.set(source,now()+3100);
+  next.set(source,now()+(source==='isbnio'?1000:3100));
   const task=(async()=>{
-   const response=await fetcher(endpoint(source,id),{signal:AbortSignal.timeout(ms),redirect:'error',credentials:'omit',
-    headers:{'User-Agent':'TheThousandthChapter/1.0 (+https://thethousandthchapter.com/contact)',Accept:source==='wikidata'?'application/sparql-results+json':source==='finna'?'application/json':'application/xml, text/xml'}});
-   if(!response.ok){
-    const delay=response.headers.get('retry-after');
-    const wait=delay&&/^\d+$/.test(delay)?Number(delay)*1000:Date.parse(delay)-now();
-    next.set(source,now()+Math.max(60000,wait||0));await response.body?.cancel();throw Error('Unavailable');
+   const auth=source==='isbnio'?await credential():null;
+   const cap=source==='isbnio'&&!auth?Math.min(rule.daily,100):rule.daily;
+   if(now()>=deadline)throw Error('Deadline');
+   const month=meter?await meter.reserve(source,policy.revision,cap):true;
+   if(!month)throw Error('Limit reached');
+   let result='error',delay=0;
+   try{
+    const headers={'User-Agent':'TheThousandthChapter/1.0 (+https://thethousandthchapter.com/contact)',Accept:source==='wikidata'?'application/sparql-results+json':['finna','isbnio','datacite','crossref'].includes(source)?'application/json':'application/xml, text/xml'};
+    if(source==='isbnio'&&auth)headers.Authorization='Bearer '+auth;
+    const left=deadline-now();
+    if(left<=0)throw Error('Deadline');
+    const response=await fetcher(endpoint(source,id),{signal:AbortSignal.timeout(Math.min(left,1800)),redirect:'error',credentials:'omit',headers});
+    if(!response.ok){
+     const retry=response.headers.get('retry-after');
+     const wait=retry&&/^\d+$/.test(retry)?Number(retry)*1000:Date.parse(retry)-now();
+     delay=Math.max(response.status===429?60000:15000,Number.isSafeInteger(wait)?wait:0);
+     await response.body?.cancel();throw Error('Unavailable');
+    }
+    const book=parse(source,await smallBody(response),id,normalize);
+    result=book?'hit':'miss';
+    if(rule.cache){
+     if(recent.size>=512)recent.delete(recent.keys().next().value);
+     recent.set(key,{until:now()+(book?3600000:300000),book});
+    }
+    return book;
+   }finally{
+    if(result==='error')next.set(source,now()+Math.max(delay,15000));
+    if(meter)await meter.finish(source,month,result,delay);
    }
-   const book=parse(source,await smallBody(response),id,normalize);
-   if(recent.size>=512)recent.delete(recent.keys().next().value);
-   recent.set(key,{until:now()+(book?3600000:300000),book});
-   return book;
-  })().catch(e=>{next.set(source,Math.max(next.get(source),now()+15000));throw e}).finally(()=>running.delete(key));
+  })().finally(()=>running.delete(key));
   running.set(key,task);return task;
  }
- return async function lookup(id,read){
+ return async function lookup(id,read,modern=false){
   if(!/^97[89]\d{10}$/.test(id)||normalize(id)!==id)throw Error('Invalid ISBN');
-  const start=now(),first=await read();
-  const preferred=id.startsWith('97883')?'poland':id.startsWith('9783')?'dnb':'finna';
+  const start=now(),first=await read(),route=first.routing||routing.initial();
   let incomplete=false;
-  for(const source of [preferred,...sources.filter(s=>s!==preferred)]){
+  for(const source of route.order){
+   if(!modern&&!sources.includes(source))continue;
    const state=await read();
    if(state.revision!==first.revision)return {books:[],incomplete:true};
-   if(!state.flags[source])continue;
-   const left=5500-(now()-start);
-   if(left<300){incomplete=true;break}
+   if(!route.enabled||!state.flags[source]||!route.rules[source].commercial||!route.rules[source].daily)continue;
+   if(now()-start>5200){incomplete=true;break}
    try{
-    const book=await one(source,id,Math.min(left,1800));
+    const book=await one(source,id,start+5500,{revision:first.revision,routing:route});
     if(book){
      const latest=await read();
      if(latest.revision!==first.revision||!latest.flags[source])return {books:[],incomplete:true};

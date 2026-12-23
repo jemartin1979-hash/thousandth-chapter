@@ -42,3 +42,42 @@ assert.deepEqual(original,before);assert(readerEdition(original,{google:true,goo
  assert.equal((await big(id,async()=>({flags:{finna:true},revision:1}))).incomplete,true);
  console.log('PASS four public metadata parsers, ISBN matching, field provenance projection, cancellation by policy, coalescing, throttling, size cap and fallback');
 })().catch(e=>{console.error(e);process.exitCode=1});
+;(async()=>{
+ const routing=require('./provider-routing'),r=routing.initial();
+ assert(routing.valid(r));assert(!routing.valid({...r,order:r.order.map(()=>r.order[0])}));
+ assert(!routing.valid({...r,budget:-1}));assert(!routing.valid({...r,url:'https://example.org'}));
+ const claim={excluded:false,reason:null,record:'abc',source:'loc',outliers:[],title:'Safe',contributors:[{name:'Author',role:'A01'}]};
+ const record={isbn13:id,valid:true,assigned:true,edition:{title:'Do not take',sources:[{id:'loc',record:'abc',license:'public domain'}]},claims:[claim]};
+ const from=v=>parse('isbnio',JSON.stringify(v),id,isbn13);
+ assert.deepEqual(from(record),{isbn:id,title:'Safe',author:'Author',source:'isbnio',origin:'loc'});
+ for(const changed of [{source:'openlibrary'},{source:'google'},{record:'xyz'},{outliers:['title']},{title:'https://example.org'},{excluded:true},{source:'__proto__'}])assert.equal(from({...record,claims:[{...claim,...changed}]}),null);
+ assert.equal(from({...record,isbn13:'9780439023481'}),null);
+ assert.equal(from({...record,edition:{sources:[{id:'loc',record:'abc',license:'restricted'}]}}),null);
+ const scholarly=JSON.stringify({data:[{attributes:{types:{resourceTypeGeneral:'Book'},titles:[{title:'Sample'}],creators:[{name:'Name'}],identifiers:[{identifierType:'ISBN',identifier:id}]}}]});
+ assert.equal(parse('datacite',scholarly,id,isbn13).author,'Name');
+ assert.equal(parse('datacite',scholarly,'9780439023481',isbn13),null);
+ const cross=JSON.stringify({message:{items:[{type:'book',ISBN:[id],title:['Sample'],author:[{family:'Name'}]}]}});
+ assert.equal(parse('crossref',cross,id,isbn13).title,'Sample');
+ assert.equal(parse('crossref',cross.replace('"book"','"book-chapter"'),id,isbn13),null);
+ let time=1700000000000;const mem=new Map();
+ const db={doc:k=>k,runTransaction:f=>f({getAll:async(...keys)=>keys.map(k=>({exists:mem.has(k),data:()=>mem.get(k)})),get:async k=>({data:()=>mem.get(k)}),set:(k,v)=>mem.set(k,v)})};
+ const meter=routing.accounting(db,()=>time);
+ for(let i=0;i<3;i++){
+  const month=await meter.reserve('finna',0,10);assert(month);await meter.finish('finna',month,'error');time+=5000;
+ }
+ assert.equal(await meter.reserve('finna',0,10),false);
+ time+=900001;assert.equal(await meter.reserve('finna',0,3),false);assert(await meter.reserve('finna',0,4));
+ time+=86400000;assert(await meter.reserve('finna',0,1));
+ let calls=0;
+ const read=async()=>({flags:{isbnio:true,datacite:true},routing:r,revision:0});
+ const query=create({normalize:isbn13,db,now:()=>time,credential:async()=>'test-credential',fetcher:async(url,o)=>{
+  calls++;assert.equal(o.redirect,'error');
+  if(url.startsWith('https://isbn.io/')){assert.equal(o.headers.Authorization,'Bearer test-credential');return new Response(JSON.stringify({...record,claims:[{...claim,source:'openlibrary'}]}))}
+  assert(!o.headers.Authorization);return new Response(scholarly);
+ }});
+ assert.equal((await query(id,read)).books.length,0);
+ assert.equal((await query(id,read,true)).books[0].source,'datacite');
+ assert.equal((await query(id,read,true)).books[0].source,'datacite');assert.equal(calls,2);
+ assert(!JSON.stringify([...mem]).includes(id));
+ console.log('PASS claims, rights, malformed inputs, key isolation, quotas, fallback, cache, legacy support');
+})().catch(e=>{console.error(e);process.exitCode=1});

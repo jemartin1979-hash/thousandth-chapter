@@ -31,12 +31,14 @@ function Routing({value:r,update,busy,usage,refresh,flags}){
      <Button small disabled={busy||i===r.order.length-1} onPress={()=>move(i,1)}>Down</Button>
      <Button small disabled={busy} onPress={()=>select(detail===k?"":k)}>{detail===k?"Close":"Details"}</Button>
     </View>
-    {s&&<Label>Today {s.today} · {Math.max(0,rule.daily-s.today)} left under TTC cap · Month {s.total} · {s.hits} matches ({s.total?Math.round(s.hits/s.total*100)+"%":"—"}) · {s.errors} errors</Label>}
+    {s&&<Label>Today {s.today} · {Math.max(0,Math.min(rule.daily,s.cap??(k==="isbnio"?100:5000))-s.today)} left under TTC cap · Month {s.total} · {s.hits} matches ({s.total?Math.round(s.hits/s.total*100)+"%":"—"}) · {s.errors} errors</Label>}
     {s?.until>Date.now()&&<Label>Resumes after {new Date(s.until).toLocaleString()}</Label>}
     {detail===k&&<>
-     <Label>{k==="isbnio"?"Only approved public domain or CC0 claims. No Open Library data or covers.":k==="crossref"?"Bibliographic facts only. No abstracts.":"Catalog facts only."} No automatic shared catalog storage.</Label>
+     <Label>{k==="isbnio"?"100 per day without a key, 5,000 with a free key. Only approved public domain or CC0 claims. No Open Library data or covers.":k==="crossref"?"Bibliographic facts only. No abstracts.":"Catalog facts only."} Stored facts stay separate from verified editions.</Label>
      <View style={row}><Label style={fill}>Commercial use approved</Label><Rocker label={names[k]+" commercial use"} on={rule.commercial} disabled={busy} set={commercial=>change({commercial})}/></View>
      <View style={row}><Label style={fill}>Allow temporary server cache</Label><Rocker label={names[k]+" cache"} on={rule.cache} disabled={busy} set={cache=>change({cache})}/></View>
+     <View style={row}><Label style={fill}>Permit long-term title and author storage</Label><Rocker label={names[k]+" storage"} on={!!rule.retain} disabled={busy} set={retain=>change({retain})}/></View>
+     <Label>Off stops reuse and new writes. It preserves existing records.</Label>
      <Field label="Daily TTC limit (0–5000)" value={String(rule.daily)} set={v=>{if(/^\d{0,4}$/.test(v)&&+v<=5000)change({daily:+v})}}/>
     </>}
    </View>

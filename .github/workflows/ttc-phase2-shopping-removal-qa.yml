@@ -1,0 +1,26 @@
+name: TTC Phase 2 shopping removal — isolated regression only
+on:
+  push:
+    branches:
+      - qa/phase2-shopping-removal
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: react-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install exact existing lockfile
+        run: npm ci --legacy-peer-deps --include=dev
+      - name: Run all registered TTC tests including disabled shopping UI
+        run: npm test

@@ -7,7 +7,7 @@ const {isbn13}=require('../functions/community-catalog');
 async function lookup(source,ids){
  for(const id of [...new Set(ids.map(v=>typeof v==='string'?isbn13(v):null).filter(v=>/^97[89]\d{10}$/.test(v||'')))].slice(0,3)){
   let status=0;
-  const query=create({normalize:isbn13,credential:async()=>null,fetcher:async(url,options)=>{
+  const query=create({normalize:isbn13,fetcher:async(url,options)=>{
    const r=await fetch(url,options);status=r.status;return r;
   }});
   const result=await query(id,async()=>({flags:{[source]:true},revision:0}),true);

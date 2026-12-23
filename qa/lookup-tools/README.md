@@ -22,3 +22,17 @@ out at 12s (run 51330828774); restrict its search to book type, no facets and
 only the four parser fields as documented by DataCite. Fixed public examples
 replace broad discovery requests. The ISBN search must still return an actual
 exact validated positive book match for release; a DOI-only hit cannot pass.
+
+## Free concurrent routing
+The owner approved a five-second provider cap, fallback hedging after 2.5s,
+maximum three concurrent providers per lookup, and a hard eight-second modern
+server budget. Earlier clients retain their serial four-source lookup. Exact
+eligible cached metadata and the first verified exact result short-circuit
+further work. A fresh policy check fences returned results; unused subscriptions
+are cancelled without cancelling another caller or forgiving reserved quota.
+Only the anonymous single-ISBN ISBN.io path is reviewed for commercial use
+(https://isbn.io/terms and https://isbn.io/api); no key is read or sent, and the
+existing conservative 100-request daily ceiling is enforced even if a higher
+routing limit is configured. No credential, binding or IAM change is required.
+No cover flags or image rights change. The real DataCite ISBN positive gate is
+still mandatory; a timed-out search cannot pass.

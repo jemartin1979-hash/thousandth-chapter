@@ -41,10 +41,18 @@ const request=data=>copyrightReview(dep,{auth:{uid:'owner-fixture',token:{auth_t
   order.rules.datacite.retain=true;
   const retained=await policy('setBookProviders',{revision:update.revision,flags:first.flags,routing:order});
   const storeRead=reader(db);
-  const query=require('../functions/open-editions').create({db,normalize:x=>x,fetcher:async()=>new Response(JSON.stringify({data:[{attributes:{types:{resourceTypeGeneral:'Book'},titles:[{title:'Example'}],creators:[{name:'Fixture'}],identifiers:[{identifierType:'ISBN',identifier:isbn}]}}]}))});
+  let remoteCalls=0;
+  const query=require('../functions/open-editions').create({db,normalize:x=>x,fetcher:async()=>(remoteCalls++,new Response(JSON.stringify({data:[{attributes:{types:{resourceTypeGeneral:'Book'},titles:[{title:'Example'}],creators:[{name:'Fixture'}],identifiers:[{identifierType:'ISBN',identifier:isbn}]}}]})))});
   assert.equal((await query(isbn,storeRead,true)).books[0].title,'Example');
   const facts=(await db.doc('ttcLookupFactsV1/datacite-'+isbn).get()).data();
   assert.deepEqual(Object.keys(facts).sort(),['author','isbn','savedAt','source','title','version']);
+  // The reader intentionally still has a warm policy cache. A revoked route
+  // must not return the warmed exact cached result after the policy changes.
+  const disabledRoute=structuredClone(order);disabledRoute.rules.datacite.commercial=false;
+  await policy('setBookProviders',{revision:retained.revision,flags:first.flags,routing:disabledRoute});
+  assert.deepEqual(await query(isbn,storeRead,true),{books:[],incomplete:true});
+  assert.equal(remoteCalls,1);
+
   const book=db.doc(key);
   await book.set({title:'Private fixture',cover:'https://covers.openlibrary.org/b/id/123-L.jpg',isbn,notes:'do not expose',signaturePhoto:'private-fixture'});
   const impact=await policy('providerImpact');

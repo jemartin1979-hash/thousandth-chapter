@@ -112,15 +112,43 @@ async function smallBody(response){
  }
  return Buffer.concat(parts).toString('utf8');
 }
-function create({normalize,fetcher=fetch,now=Date.now,db,credential=async()=>process.env.TTC_ISBNIO_KEY||null}){
+// The modern client gets one bounded lookup. Configured order determines
+// first chance and fallback launch order; an exact cached or live hit wins.
+// One primary initially, then at most three active free providers after 2.5s.
+// A cancelled shared subscriber does not cancel another caller's request.
+const modernBudget=8000,hedgeDelay=2500,maxConcurrent=3;
+// ISBN.io's anonymous single-ISBN endpoint is the reviewed free commercial
+// path. A configured key could select a paid or noncommercial plan, so this
+// integration deliberately never reads or transmits one.
+function create({normalize,fetcher=fetch,now=Date.now,db}){
  const recent=new Map(),running=new Map(),next=new Map();
  const meter=db?routing.accounting(db,now):null;
- async function one(source,id,deadline,policy){
-  const rule=policy.routing.rules[source],key=policy.revision+':'+source+':'+id,hit=recent.get(key);
+ const cacheKey=(source,id,policy)=>policy.revision+':'+source+':'+id;
+ function subscribe(entry,signal){
+  entry.users++;
+  return new Promise((resolve,reject)=>{
+   let done=false;
+   const finish=(fn,value)=>{
+    if(done)return;
+    done=true;signal?.removeEventListener('abort',cancel);
+    if(--entry.users===0&&!entry.settled)entry.controller.abort();
+    fn(value);
+   };
+   const cancel=()=>finish(reject,Error('Lookup cancelled'));
+   entry.promise.then(v=>finish(resolve,v),e=>finish(reject,e));
+   if(signal?.aborted)cancel();
+   else signal?.addEventListener('abort',cancel,{once:true});
+  });
+ }
+ async function one(source,id,deadline,policy,modern=false,signal){
+  if(signal?.aborted)throw Error('Lookup cancelled');
+  const rule=policy.routing.rules[source],key=cacheKey(source,id,policy),hit=recent.get(key);
   if(rule.cache&&hit&&hit.until>now())return hit.book;
-  if(running.has(key))return running.get(key);
+  if(running.has(key)&&!running.get(key).controller.signal.aborted)return subscribe(running.get(key),signal);
   if(next.get(source)>now())throw Error('Cooling down');
   next.set(source,now()+(source==='isbnio'?1000:3100));
+  const entry={controller:new AbortController(),users:0,settled:false,promise:null};
+  const stop=entry.controller.signal;
   const task=(async()=>{
    // Optional shared metadata is kept separate from reader books and verified editions.
    const ref=db&&rule.retain?db.doc('ttcLookupFactsV1/'+source+'-'+id):null;
@@ -131,21 +159,17 @@ function create({normalize,fetcher=fetch,now=Date.now,db,credential=async()=>pro
       isbn:id,source,title:text(saved.title),...(text(saved.author)?{author:text(saved.author)}:{}),
       ...(source==='isbnio'?{origin:saved.origin}:{})};
    }
-   const auth=source==='isbnio'?await credential():null;
-   const cap=source==='isbnio'&&!auth?Math.min(rule.daily,100):rule.daily;
-   if(now()>=deadline)throw Error('Deadline');
+   const cap=source==='isbnio'?Math.min(rule.daily,100):rule.daily;
+   if(stop.aborted||now()>=deadline)throw Error('Deadline');
    const month=meter?await meter.reserve(source,policy.revision,cap):true;
    if(!month)throw Error('Limit reached');
    let result='error',delay=0;
    try{
     const headers={'User-Agent':'TheThousandthChapter/1.0 (+https://thethousandthchapter.com/contact)',Accept:source==='wikidata'?'application/sparql-results+json':['finna','isbnio','datacite','crossref'].includes(source)?'application/json':'application/xml, text/xml'};
-    if(source==='isbnio'&&auth)headers.Authorization='Bearer '+auth;
     const left=deadline-now();
-    if(left<=0)throw Error('Deadline');
-    // Scholarly indexes can take 3–4 seconds on exact identifiers. Keep
-    // the same global 5.5-second deadline and the existing fast-source cap.
-    const sourceTimeout=source==='crossref'||source==='datacite'?4800:1800;
-    const response=await fetcher(endpoint(source,id),{signal:AbortSignal.timeout(Math.min(left,sourceTimeout)),redirect:'error',credentials:'omit',headers});
+    if(stop.aborted||left<=0)throw Error('Deadline');
+    const sourceTimeout=modern?5000:1800;
+    const response=await fetcher(endpoint(source,id),{signal:AbortSignal.any([stop,AbortSignal.timeout(Math.min(left,sourceTimeout))]),redirect:'error',credentials:'omit',headers});
     if(!response.ok){
      const retry=response.headers.get('retry-after');
      const wait=retry&&/^\d+$/.test(retry)?Number(retry)*1000:Date.parse(retry)-now();
@@ -153,42 +177,119 @@ function create({normalize,fetcher=fetch,now=Date.now,db,credential=async()=>pro
      await response.body?.cancel();throw Error('Unavailable');
     }
     const book=parse(source,await smallBody(response),id,normalize);
-    result=book?'hit':'miss';
+    if(stop.aborted)throw Error('Lookup cancelled');
     if(ref&&book&&book.author)await db.runTransaction(async tx=>{
      const current=await tx.get(db.doc('appConfig/bookProvidersV1'));
-     if(current.data()?.revision!==policy.revision)throw Error('Policy changed');
+     if(stop.aborted||current.data()?.revision!==policy.revision)throw Error('Policy changed or cancelled');
      tx.set(ref,{...book,version:1,savedAt:now()});
     });
+    if(stop.aborted)throw Error('Lookup cancelled');
+    result=book?'hit':'miss';
     if(rule.cache){
      if(recent.size>=512)recent.delete(recent.keys().next().value);
      recent.set(key,{until:now()+(book?3600000:300000),book});
     }
     return book;
+   }catch(error){
+    // A deliberately cancelled loser still consumes the reserved quota, but
+    // is not a provider error. An actual HTTP/rate-limit error still counts.
+    if(stop.aborted&&result==='error'&&!delay)result='cancelled';
+    throw error;
    }finally{
     if(result==='error')next.set(source,now()+Math.max(delay,15000));
     if(meter)await meter.finish(source,month,result,delay);
    }
-  })().finally(()=>running.delete(key));
-  running.set(key,task);return task;
+  })().finally(()=>{entry.settled=true;if(running.get(key)===entry)running.delete(key);});
+  entry.promise=task;running.set(key,entry);return subscribe(entry,signal);
+ }
+ // Modern lookup has a real wall-clock timer covering policy reads, queues and
+ // searches; abort only this lookup's subscriptions at the end.
+ function concurrent(id,read){
+  const start=now(),deadline=start+modernBudget;
+  const controller=new AbortController();
+  return new Promise(resolve=>{
+   let finished=false,checking=false,hedged=false,incomplete=false,active=0,index=0;
+   let route,first,pending=[];
+   const end=(books=[],partial=false)=>{
+    if(finished)return;
+    finished=true;clearTimeout(hard);clearTimeout(hedge);controller.abort();
+    resolve(books.length?{books}:{books,incomplete:partial});
+   };
+   const hard=setTimeout(()=>end([],true),modernBudget);
+   const hedge=setTimeout(()=>{hedged=true;pump();},hedgeDelay);
+   const valid=(state,source)=>state.revision===first.revision&&state.flags[source]&&routing.eligible(source,state.routing||route);
+   async function accept(book,source){
+    if(finished||checking)return;
+    checking=true;
+    try{
+     const latest=await (read.fresh?read.fresh():read());
+     if(!valid(latest,source)||now()>=deadline)end([],true);
+     else end([book]);
+    }catch{end([],true);}
+   }
+   function pump(){
+    if(finished||checking||!first)return;
+    if(now()>=deadline){end([],true);return;}
+    const cap=hedged?maxConcurrent:1;
+    while(active<cap&&index<pending.length){
+     // Avoid reserving another request with effectively no time remaining.
+     if(deadline-now()<250){incomplete=true;index=pending.length;break;}
+     const source=pending[index++];active++;
+     (async()=>{
+      try{
+       const state=await read();
+       if(finished||checking)return;
+       if(state.revision!==first.revision){end([],true);return;}
+       if(!valid(state,source))return;
+       const book=await one(source,id,deadline,{revision:first.revision,routing:route},true,controller.signal);
+       if(book)await accept(book,source);
+      }catch{if(!finished)incomplete=true;}
+      finally{active--;pump();}
+     })();
+    }
+    if(!checking&&active===0&&index===pending.length)end([],incomplete);
+   }
+   (async()=>{
+    try{
+     first=await read();if(finished)return;
+     route=first.routing||routing.initial();
+     for(const source of route.order){
+      if(!valid(first,source))continue;
+      const hit=recent.get(cacheKey(source,id,first));
+      if(route.rules[source].cache&&hit&&hit.until>now()){
+       if(hit.book){await accept(hit.book,source);return;}
+       continue; // Cached, definitive miss (no extra outbound request).
+      }
+      pending.push(source);
+     }
+     pump();
+    }catch{end([],true);}
+   })();
+  });
  }
  return async function lookup(id,read,modern=false){
   if(!/^97[89]\d{10}$/.test(id)||normalize(id)!==id)throw Error('Invalid ISBN');
+  if(modern)return concurrent(id,read);
+  // Previous installed beta clients retain their original sequential path.
   const start=now(),first=await read(),route=first.routing||routing.initial();
   let incomplete=false;
   for(const source of route.order){
-   if(!modern&&!sources.includes(source))continue;
+   if(!sources.includes(source))continue;
    const state=await read();
    if(state.revision!==first.revision)return {books:[],incomplete:true};
    if(!state.flags[source]||!routing.eligible(source,route))continue;
    if(now()-start>5200){incomplete=true;break}
+   const deadline=start+5500,controller=new AbortController();
+   const timer=setTimeout(()=>controller.abort(),Math.max(0,deadline-now()));
    try{
-    const book=await one(source,id,start+5500,{revision:first.revision,routing:route});
+    const book=await one(source,id,deadline,{revision:first.revision,routing:route},false,controller.signal);
     if(book){
      const latest=await read();
      if(latest.revision!==first.revision||!latest.flags[source])return {books:[],incomplete:true};
      return {books:[book]};
     }
    }catch{incomplete=true}
+   finally{clearTimeout(timer);}
   }
   return {books:[],incomplete};
  };

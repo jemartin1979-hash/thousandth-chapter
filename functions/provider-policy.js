@@ -25,15 +25,18 @@ function effective({flags:f,revision,routing:r=routing.initial()}){
 }
 function reader(db,clock=Date.now){
  let until=0,pending,value;
- return async function read(tx){
+ async function read(tx,force=false){
   const ref=db.doc(path);
   if(tx)return effective(decode(await tx.get(ref)));
   const start=clock();
-  if(value&&start<until&&start>=until-10000)return value;
+  if(!force&&value&&start<until&&start>=until-10000)return value;
   if(!pending)pending=ref.get().then(s=>{
    value=effective(decode(s));until=start+10000;return value;
   }).finally(()=>{pending=null});
   return pending;
- };
+ }
+ // Exact live recheck before returning a modern lookup hit, including a cached hit.
+ read.fresh=()=>read(undefined,true);
+ return read;
 }
 module.exports={path,valid,decode,effective,reader};

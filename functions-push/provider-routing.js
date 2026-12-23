@@ -53,7 +53,7 @@ function accounting(db,now){
      if(result==='hit')s.hits++;
      if(result==='error')s.errors++;
     }
-    s.streak=result==='error'?s.streak+1:0;
+    if(result!=='cancelled')s.streak=result==='error'?s.streak+1:0;
     if(delay||s.streak>=3)s.until=Math.max(s.until,time+Math.max(delay,s.streak>=3?900000:0));
     tx.set(ref,s);
    });

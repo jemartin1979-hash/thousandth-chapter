@@ -1,4 +1,4 @@
-import {Image} from "react-native";
+import {Image,Platform} from "react-native";
 import {policy} from "./providerPolicy";
 import {createCoverService} from "./openLibraryCovers";
 
@@ -10,9 +10,12 @@ const probe=url=>new Promise((resolve,reject)=>{
 });
 async function fetchEdition(isbn,signal){
   const response=await fetch("https://openlibrary.org/isbn/"+isbn+".json",{
-    signal,credentials:"omit",headers:{Accept:"application/json"}
+    signal,credentials:"omit",headers:{Accept:"application/json",
+      // Browsers control their User-Agent; retain the default one-request/sec
+      // edition limit on every platform, including identified native calls.
+      ...(Platform?.OS!=="web"?{"User-Agent":"TheThousandthChapter (billing@saltforkdigital.com)"}:{})}
   });
-  if(!response.ok)throw Error("Cover choices unavailable");
+  if(!response.ok)throw Object.assign(Error("Cover choices unavailable"),{status:response.status,retryAfter:response.headers?.get?.("retry-after")});
   // The documented ISBN route can redirect to an edition record.
   if(response.url){
     const u=new URL(response.url);

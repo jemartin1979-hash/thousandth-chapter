@@ -77,18 +77,26 @@ function waitFor(task,signal,ms){
 }
 export function createCoverService({readPolicy,probe,fetchEdition,clock=Date.now}){
   const cache=new Map(),pending=new Map(),editionCache=new Map(),editionPending=new Map();
-  let starts=[],active=0,editionStart=-Infinity;
+  let starts=[],active=0,editionStart=-Infinity,blockedUntil=0;
+  function backoff(error){
+    const raw=error?.status??error?.statusCode??String(error?.message??error).match(/(?:HTTP|status(?: code)?)\s*[:=]?\s*(403|429)\b/i)?.[1];
+    if(Number(raw)!==403&&Number(raw)!==429)return;
+    const hint=String(error?.retryAfter||"").trim();
+    const delay=/^\d+$/.test(hint)?Number(hint)*1000:Date.parse(hint)-clock();
+    blockedUntil=Math.max(blockedUntil,clock()+Math.max(WINDOW,Number.isFinite(delay)?Math.min(delay,86400000):0));
+  }
   const current=(map,key)=>{const v=map.get(key);return v&&v.expires>clock()?v:null;};
   function retain(map,key,value,ttl){
     map.delete(key);map.set(key,{value,expires:clock()+ttl});
     while(map.size>200)map.delete(map.keys().next().value);
   }
   async function enabled(signal,deadline){
-    if(signal?.aborted||clock()>=deadline)return false;
+    if(signal?.aborted||clock()>=deadline||clock()<blockedUntil)return false;
     const value=await waitFor(Promise.resolve().then(readPolicy),signal,deadline-clock());
-    return !!value?.openLibraryCoverDisplay&&!signal?.aborted&&clock()<deadline;
+    return !!value?.openLibraryCoverDisplay&&!signal?.aborted&&clock()<deadline&&clock()>=blockedUntil;
   }
   function request(url){
+    if(clock()<blockedUntil)return Promise.resolve(null);
     const hit=current(cache,url);
     if(hit)return Promise.resolve(hit.value);
     if(pending.has(url))return pending.get(url);
@@ -101,7 +109,7 @@ export function createCoverService({readPolicy,probe,fetchEdition,clock=Date.now
       const result=qualityCover(size?.width,size?.height)?{url,...size}:null;
       retain(cache,url,result,result?POSITIVE_TTL:NEGATIVE_TTL);
       return result;
-    }).catch(()=>{retain(cache,url,null,NEGATIVE_TTL);return null;})
+    }).catch(error=>{backoff(error);retain(cache,url,null,NEGATIVE_TTL);return null;})
       .finally(()=>{active--;pending.delete(url);});
     pending.set(url,task);return task;
   }
@@ -112,6 +120,7 @@ export function createCoverService({readPolicy,probe,fetchEdition,clock=Date.now
     return result&&await enabled(signal,deadline)?result:null;
   }
   async function exactIDs(isbn,signal,ms){
+    if(clock()<blockedUntil)return [];
     const hit=current(editionCache,isbn);
     if(hit)return hit.value;
     if(!editionPending.has(isbn)){
@@ -121,7 +130,7 @@ export function createCoverService({readPolicy,probe,fetchEdition,clock=Date.now
       const task=Promise.resolve().then(()=>fetchEdition(isbn,ctl.signal))
         .then(record=>{const ids=editionCoverIDs(record,isbn);
           retain(editionCache,isbn,ids,ids.length?POSITIVE_TTL:NEGATIVE_TTL);return ids;})
-        .catch(()=>[]).finally(()=>{clearTimeout(timer);editionPending.delete(isbn);});
+        .catch(error=>{backoff(error);retain(editionCache,isbn,[],NEGATIVE_TTL);return [];}).finally(()=>{clearTimeout(timer);editionPending.delete(isbn);});
       editionPending.set(isbn,task);
     }
     return await waitFor(editionPending.get(isbn),signal,ms)||[];

@@ -17,7 +17,7 @@ const approval=(current,original,choice,f)=>f.openLibraryCoverDisplay&&current.c
 const {MissingCoverReview}=load("MissingCoverReview.jsx",{
  "react":React,"react-native":{View:"View",Image:"Image",Pressable:"Pressable"},
  "./ui":{Label:"Label",Button:"Button",BookRow:"BookRow",row:{},fill:{},useApp:()=>({t:{line:"#aaa",green:"#629",ink:"#222"},save:async change=>{writes++;const d={books:[...books]};try{change(d);books=d.books;return true}catch{return false}},open:()=>{}})},
- "./Popup":{Popup:"Popup"},"./Photos":{CoverSourceLink:"CoverSourceLink"},
+ "./Popup":{Popup:({children,actions})=>React.createElement("Popup",null,children,actions)},"./Photos":{CoverSourceLink:"CoverSourceLink"},
  "./providerPolicy":{policy:async()=>{reads++;return {...flags,openLibraryCoverDisplay:online}},coverAllowed:()=>true,coverKey:()=>"openArt"},
  "./openLibraryCoverService":{openLibraryCovers:{findDefault:async()=>{probes++;return delayed?await delayed:hit},findChoices:async()=>{alternatives++;return [alt]}}},
  "./missingCoverRecovery":{COVER_REVIEW_BATCH:8,recoverableCover:recoverable,reviewBatch:(rows,f,attempted)=>rows.filter(b=>recoverable(b,f)&&!attempted.has(b.id)).slice(0,8),validProposal:valid,approvedCoverChange:approval},

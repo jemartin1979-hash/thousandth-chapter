@@ -69,22 +69,20 @@ assert.deepEqual(original,before);assert(readerEdition(original,{google:true,goo
  time+=900001;assert.equal(await meter.reserve('finna',0,3),false);assert(await meter.reserve('finna',0,4));
  time+=86400000;assert(await meter.reserve('finna',0,1));
  let calls=0;
- const read=async()=>({flags:{isbnio:true,datacite:true},routing:r,revision:0});
+ const read=async()=>({flags:{isbnio:true,crossref:true},routing:r,revision:0});
  const query=create({normalize:isbn13,db,now:()=>time,credential:async()=>'test-credential',fetcher:async(url,o)=>{
   calls++;assert.equal(o.redirect,'error');
   if(url.startsWith('https://isbn.io/')){assert(!o.headers.Authorization);return new Response(JSON.stringify({...record,claims:[{...claim,source:'openlibrary'}]}))}
   assert(!o.headers.Authorization);
   const u=new URL(url);
-  assert.equal(u.hostname,'api.datacite.org');
-  assert.equal(u.searchParams.get('query'),'identifiers.identifier:'+id);
-  assert.equal(u.searchParams.get('resource-type-id'),'book');
-  assert.equal(u.searchParams.get('fields[dois]'),'types,titles,creators,identifiers');
-  assert.equal(u.searchParams.get('disable-facets'),'true');
-  return new Response(scholarly);
+  assert.equal(u.hostname,'api.crossref.org');
+  assert.equal(u.searchParams.get('filter'),'isbn:'+id);
+  assert.equal(u.searchParams.get('select'),'title,author,ISBN,type');
+  return new Response(cross);
  }});
  assert.equal((await query(id,read)).books.length,0);
- assert.equal((await query(id,read,true)).books[0].source,'datacite');
- assert.equal((await query(id,read,true)).books[0].source,'datacite');assert.equal(calls,2);
+ assert.equal((await query(id,read,true)).books[0].source,'crossref');
+ assert.equal((await query(id,read,true)).books[0].source,'crossref');assert.equal(calls,2);
  assert(!JSON.stringify([...mem]).includes(id));
  assert.equal(mem.get('appConfig/bookProvidersV1/usage/isbnio').cap,100);
  console.log('PASS claims, rights, malformed inputs, anonymous free-only access, quotas, fallback, cache, legacy support');
@@ -227,4 +225,23 @@ assert.deepEqual(original,before);assert(readerEdition(original,{google:true,goo
  assert.deepEqual(await stalled(id,()=>new Promise(()=>{}),true),{books:[],incomplete:true});
  assert(Date.now()-before>=7900&&Date.now()-before<9000);
  console.log('PASS real 8-second wall-clock hard cap including stalled policy read');
+})().catch(e=>{console.error(e);process.exitCode=1});
+
+// Deferral is a server release condition, not a UI preference: a stale
+// stored rule, forged enabled input, and legacy path cannot call DataCite.
+;(async()=>{
+ const routing=require('./provider-routing');
+ const route=routing.initial();
+ assert.equal(route.rules.datacite.commercial,false);
+ assert.equal(route.rules.datacite.daily,0);
+ const stale=structuredClone(route);stale.rules.datacite.commercial=true;stale.rules.datacite.daily=5000;
+ assert(routing.valid(stale));assert(!routing.eligible('datacite',stale));
+ let calls=0;
+ const lookup=create({normalize:isbn13,fetcher:async()=>{calls++;throw Error('Deferred provider called')}});
+ const read=async()=>({flags:{datacite:true},routing:stale,revision:1});
+ for(const modern of [true,false])assert.deepEqual(await lookup(id,read,modern),{books:[],incomplete:false});
+ assert.equal(calls,0);
+ const meter=routing.accounting({doc:()=>{throw Error('Deferred meter should not write')}},Date.now);
+ assert.equal(await meter.reserve('datacite',1,5000),false);
+ console.log('PASS DataCite release lock denies stale enabled rules, legacy and modern network calls and quota reservation');
 })().catch(e=>{console.error(e);process.exitCode=1});

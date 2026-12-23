@@ -21,10 +21,13 @@ async function lookup(source,ids){
  await lookup('isbnio',['9781567921236']);
  // Fixed public exact-match fixture verified in diagnostic 51325932226.
  await lookup('crossref',['9789292307622','9789292567903','9780203989913']);
- // Published book ISBNs from Monash University Press, with the first exact
- // alternate identifier verified on the direct DataCite DOI record by
- // diagnostic 51330828774. The mandatory gate uses the real ISBN search
- // endpoint, not the faster DOI record.
- await lookup('datacite',['9780645755442','9780645755411','9780645755435']);
- console.log('PASS: positive public exact ISBN lookup by all three new providers.');
+ // The owner explicitly deferred DataCite after repeated failed live
+ // positives. It cannot initiate outbound traffic in this exact candidate.
+ const routing=require('../functions/provider-routing');
+ const stale=routing.initial();stale.rules.datacite.commercial=true;stale.rules.datacite.daily=5000;
+ let calls=0;
+ const query=create({normalize:isbn13,fetcher:async()=>{calls++;throw Error('Deferred provider called')}});
+ const result=await query('9780645755442',async()=>({flags:{datacite:true},routing:stale,revision:0}),true);
+ assert.deepEqual(result,{books:[],incomplete:false});assert.equal(calls,0);
+ console.log('PASS: real positives for ISBN.io and Crossref; DataCite DEFERRED, network prohibited.');
 })().catch(e=>{console.error(e.message);process.exitCode=1});

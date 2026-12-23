@@ -36,3 +36,16 @@ existing conservative 100-request daily ceiling is enforced even if a higher
 routing limit is configured. No credential, binding or IAM change is required.
 No cover flags or image rights change. The real DataCite ISBN positive gate is
 still mandatory; a timed-out search cannot pass.
+
+## Owner-approved DataCite deferral (Build 116 only)
+On December 23 James approved deferring DataCite after exact ISBN smoke
+run 51352738911 timed out twice and returned no exact result on the third
+fixture. Previous exact ISBN search also failed, despite a positive direct DOI.
+The released integration now has no DataCite endpoint; eligibility, quota,
+public projection and owner admin routing all enforce a source-level lock.
+Old persisted schemas remain readable; no live records are changed. Tests
+retain the exact ISBN parser, exercise retained metadata with Crossref, and
+prove a stale enabled DataCite rule cannot invoke a network request. The real
+positive smoke remains mandatory for ISBN.io and Crossref. DataCite is not
+a passed service and must be separately validated before a future version
+can remove its lock.

@@ -14,7 +14,7 @@ function decode(snapshot){
  if(!valid(data?.flags)||!Number.isSafeInteger(data.revision)||data.revision<1)throw Error('Invalid provider configuration');
  const route=data.routing===undefined?routing.initial():data.routing;
  if(!routing.valid(route))throw Error('Invalid routing');
- return {routing:route,revision:data.revision,flags:data.reviewVersion===1?data.flags:{...data.flags,...hold}};
+ return {routing:routing.lock(route),revision:data.revision,flags:data.reviewVersion===1?data.flags:{...data.flags,...hold}};
 }
 function effective({flags:f,revision,routing:r=routing.initial()}){
  const result={catalog:f.catalog,enrich:f.external&&f.enrich};

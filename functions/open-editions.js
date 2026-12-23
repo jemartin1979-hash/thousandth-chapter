@@ -50,7 +50,7 @@ function endpoint(source,id){
  switch(source){
   case 'isbnio':return 'https://isbn.io/'+id+'.json?claims=1';
   case 'crossref':return 'https://api.crossref.org/works?filter=isbn:'+id+'&rows=4&select=title,author,ISBN,type';
-  case 'datacite':return 'https://api.datacite.org/dois?query=identifiers.identifier%3A'+id+'&resource-type-id=book&disable-facets=true&page%5Bsize%5D=4&fields%5Bdois%5D=types,titles,creators,identifiers';
+  // DataCite outbound endpoint is deliberately unavailable in Build 116.
   case 'wikidata':return wikiQuery(id);
   case 'finna':return 'https://api.finna.fi/v1/search?lookfor='+id+'&limit=4&field[]=title&field[]=authors&field[]=cleanIsbn&field[]=isbns';
   case 'poland':return 'https://data.bn.org.pl/api/institutions/bibs.marcxml?limit=4&isbnIssn='+id;
@@ -141,6 +141,7 @@ function create({normalize,fetcher=fetch,now=Date.now,db}){
   });
  }
  async function one(source,id,deadline,policy,modern=false,signal){
+  if(routing.deferred(source))throw Error('Source deferred');
   if(signal?.aborted)throw Error('Lookup cancelled');
   const rule=policy.routing.rules[source],key=cacheKey(source,id,policy),hit=recent.get(key);
   if(rule.cache&&hit&&hit.until>now())return hit.book;

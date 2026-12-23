@@ -4,14 +4,21 @@ const sources=['isbnio','finna','wikidata','dnb','poland','crossref','datacite']
 const limits={isbnio:5000,wikidata:5000,finna:5000,dnb:5000,poland:5000,crossref:5000,datacite:5000};
 // A nonzero cost must be supported by a separately reviewed billing integration.
 // Today's services have no paid request path, even with a nonzero ceiling.
-const rate=Object.freeze({isbnio:0,finna:0,dnb:0,poland:0,crossref:0,wikidata:0,datacite:0});
+// Build 116 owner-approved deferral: DataCite's ISBN search repeatedly
+// failed the real positive gate. Preserve the schema for older settings,
+// but deny use independent of saved flags, quotas or admin inputs.
+const deferred=k=>k==='datacite';
+const rate=Object.freeze({isbnio:0,finna:0,dnb:0,poland:0,crossref:0,wikidata:0});
+function lock(r){
+ return {...r,rules:{...r.rules,datacite:{...r.rules.datacite,commercial:false,daily:0}}};
+}
 function eligible(k,r){
- return r.enabled&&r.rules[k]?.commercial&&r.rules[k].daily>0&&Object.hasOwn(rate,k)&&
+ return !deferred(k)&&r.enabled&&r.rules[k]?.commercial&&r.rules[k].daily>0&&Object.hasOwn(rate,k)&&
   rate[k]===0&&rate[k]<=(r.freeOnly?0:r.budget);
 }
 const path='appConfig/bookProvidersV1';
 const shape=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===keys.length&&keys.every(k=>Object.hasOwn(obj,k));
-const initial=()=>({order:[...sources],freeOnly:true,budget:0,enabled:true,
+const initial=()=>lock({order:[...sources],freeOnly:true,budget:0,enabled:true,
  rules:Object.fromEntries(sources.map(k=>[k,{commercial:true,cache:true,retain:false,daily:limits[k]}]))});
 function valid(r){
  return !!(shape(r,['order','freeOnly','budget','enabled','rules'])&&Array.isArray(r.order)&&r.order.length===sources.length&&
@@ -35,6 +42,7 @@ async function report(db){
 function accounting(db,now){
  return {
   async reserve(k,revision,cap){
+   if(deferred(k))return false;
    const ref=meter(db,k);
    return db.runTransaction(async tx=>{
     const [policy,row]=await tx.getAll(db.doc(path),ref);
@@ -60,4 +68,4 @@ function accounting(db,now){
   }
  };
 }
-module.exports={eligible,initial,valid,report,accounting,sources,state};
+module.exports={eligible,initial,valid,report,accounting,sources,state,lock,deferred};

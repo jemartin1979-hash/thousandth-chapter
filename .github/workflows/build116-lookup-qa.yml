@@ -1,7 +1,7 @@
 name: TTC Build 116 lookup routing QA (no live writes)
 on:
   push:
-    branches: ['qa/build116-free-concurrent']
+    branches: ['qa/build116-datacite-deferred']
 permissions:
   contents: read
 jobs:

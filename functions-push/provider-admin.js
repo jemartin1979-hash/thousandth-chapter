@@ -18,6 +18,8 @@ async function providerAdmin({db,fail,timestamp},uid,action,data){
  if(!uid||action!=='setBookProviders'||Object.keys(data).some(k=>!['revision','flags','routing'].includes(k))||(Object.hasOwn(data,'routing')&&!routing.valid(data.routing))||!valid(data.flags)||
     !Number.isSafeInteger(data.revision)||data.revision<0||data.revision>=Number.MAX_SAFE_INTEGER)
   fail('invalid-argument','Invalid book provider settings.');
+ if(data.routing&&(data.routing.rules.datacite.commercial||data.routing.rules.datacite.daily>0))
+  fail('failed-precondition','DataCite is deferred for this build pending verified ISBN lookup.');
  return db.runTransaction(async tx=>{
   const before=decode(await tx.get(ref));
   if(before.revision!==data.revision)fail('aborted','Provider settings changed. Refresh before editing.');

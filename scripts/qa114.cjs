@@ -27,6 +27,17 @@ const request=data=>copyrightReview(dep,{auth:{uid:'owner-fixture',token:{auth_t
   const projection=await reader(db)();
   assert(keys.every(k=>!projection.flags[k]));assert.equal((await policy('providerHistory')).history.length,2);
   const route=require('../functions/provider-routing');
+  const malicious=route.initial();malicious.rules.datacite.commercial=true;malicious.rules.datacite.daily=5000;
+  assert.equal(projection.flags.datacite,false);
+  await assert.rejects(policy('setBookProviders',{revision:2,flags:first.flags,routing:malicious}),/failed-precondition/);
+  // Isolated fixture emulates a previously persisted enabled rule. Projection
+  // must be fail-closed without changing saved metadata or other settings.
+  await db.doc('appConfig/bookProvidersV1').update({routing:malicious});
+  const staleProjection=await reader(db)();
+  assert.equal(staleProjection.flags.datacite,false);
+  assert.equal((await policy('getBookProviders')).routing.rules.datacite.daily,0);
+  assert.equal((await db.doc('appConfig/bookProvidersV1').get()).data().routing.rules.datacite.daily,5000);
+
   const met=route.accounting(db,Date.now);
   const reservations=await Promise.all([met.reserve('isbnio',2,1),met.reserve('isbnio',2,1)]);
   assert.equal(reservations.filter(Boolean).length,1);
@@ -38,17 +49,17 @@ const request=data=>copyrightReview(dep,{auth:{uid:'owner-fixture',token:{auth_t
   const update=await policy('setBookProviders',{revision:2,flags:first.flags,routing:order});
   assert.deepEqual(update.routing.order,order.order);
   await assert.rejects(policy('setBookProviders',{revision:2,flags:first.flags,routing:order}));
-  order.rules.datacite.retain=true;
+  order.rules.crossref.retain=true;
   const retained=await policy('setBookProviders',{revision:update.revision,flags:first.flags,routing:order});
   const storeRead=reader(db);
   let remoteCalls=0;
-  const query=require('../functions/open-editions').create({db,normalize:x=>x,fetcher:async()=>(remoteCalls++,new Response(JSON.stringify({data:[{attributes:{types:{resourceTypeGeneral:'Book'},titles:[{title:'Example'}],creators:[{name:'Fixture'}],identifiers:[{identifierType:'ISBN',identifier:isbn}]}}]})))});
+  const query=require('../functions/open-editions').create({db,normalize:x=>x,fetcher:async()=>(remoteCalls++,new Response(JSON.stringify({message:{items:[{type:'book',title:['Example'],author:[{family:'Fixture'}],ISBN:[isbn]}]}})))});
   assert.equal((await query(isbn,storeRead,true)).books[0].title,'Example');
-  const facts=(await db.doc('ttcLookupFactsV1/datacite-'+isbn).get()).data();
+  const facts=(await db.doc('ttcLookupFactsV1/crossref-'+isbn).get()).data();
   assert.deepEqual(Object.keys(facts).sort(),['author','isbn','savedAt','source','title','version']);
   // The reader intentionally still has a warm policy cache. A revoked route
   // must not return the warmed exact cached result after the policy changes.
-  const disabledRoute=structuredClone(order);disabledRoute.rules.datacite.commercial=false;
+  const disabledRoute=structuredClone(order);disabledRoute.rules.crossref.commercial=false;
   await policy('setBookProviders',{revision:retained.revision,flags:first.flags,routing:disabledRoute});
   assert.deepEqual(await query(isbn,storeRead,true),{books:[],incomplete:true});
   assert.equal(remoteCalls,1);
@@ -69,7 +80,7 @@ const request=data=>copyrightReview(dep,{auth:{uid:'owner-fixture',token:{auth_t
   const audit=await db.collection('ttcCopyrightEventsV1').get();assert.equal(audit.size,3);
   for(const auth of [env.unauthenticatedContext(),env.authenticatedContext('reader114',{email_verified:true,email:'reader@example.com'})]){
    const client=auth.firestore();
-   for(const name of ['appConfig/bookProvidersV1','appConfig/bookProvidersV1/usage/isbnio','ttcLookupFactsV1/datacite-'+isbn,'appConfig/bookProvidersV1/history/2',audit.docs[0].ref.path]){
+   for(const name of ['appConfig/bookProvidersV1','appConfig/bookProvidersV1/usage/isbnio','ttcLookupFactsV1/crossref-'+isbn,'appConfig/bookProvidersV1/history/2',audit.docs[0].ref.path]){
     const r=doc(client,name);await assertFails(getDocFromServer(r));await assertFails(setDoc(r,{enabled:true}));
    }
   }

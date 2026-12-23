@@ -281,7 +281,11 @@ export async function lookupPage(
   const supplemental=isbn&&account?.getIdToken&&(flags.isbnio||flags.datacite||(Number.isSafeInteger(flags.routerRevision)&&flags.crossref)||flags.finna||flags.poland||flags.dnb||flags.wikidata);
   if(supplemental&&!rows.length&&!offset&&(!previous||retry)){
     try{
-      const extra=await bounded(child=>catalogRead(account,{isbn,openISBN:true},child,retry),signal,Math.min(timeout,8000));
+      // The modern server has a hard 8s search budget. Allow 2s for the
+      // callable transport/auth overhead, but never extend a shorter caller
+      // deadline or the previous installed server's original allowance.
+      const serverAllowance=Number.isSafeInteger(flags.routerRevision)?10000:8000;
+      const extra=await bounded(child=>catalogRead(account,{isbn,openISBN:true},child,retry),signal,Math.min(timeout,serverAllowance));
       if(signal?.aborted)throw Error("Search cancelled.");
       mergeSearchBooks(rows,extra);
       if(evidence)for(const b of extra)evidence.push({...b,reviewSource:b.referenceSource});

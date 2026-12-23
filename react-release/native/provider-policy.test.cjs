@@ -6,7 +6,7 @@ global.IS_REACT_ACT_ENVIRONMENT=true;
 const raw=buildSync({stdin:{contents:'export * from "./native/providerPolicy";export * from "./native/search";export * from "./native/boxLookup";',resolveDir:process.cwd()},platform:"node",packages:"external",bundle:true,write:false}).outputFiles[0].text;
 const initial={finna:true,poland:true,wikidata:true,dnb:true,catalog:true,google:true,googleArt:true,open:true,openArt:true,publisherArt:true,otherArt:true,crossref:true,enrich:true};
 function fixture(flags, row={source:"finna"}){
- const calls=[],m={exports:{}};
+ const calls=[],budgets=[],m={exports:{}};
  const fake=async(url,options)=>{
   calls.push(url);
   if(url.endsWith("/ttcBookProviders")){
@@ -24,8 +24,8 @@ function fixture(flags, row={source:"finna"}){
   }
   return {ok:true,json:async()=>({items:[],docs:[],totalItems:0})};
  };
- new Function("module","exports","require","fetch","globalThis",raw)(m,m.exports,n=>n==="react-native"?{Platform:{OS:"ios"}}:require(n),fake,{fetch:fake});
- return {...m.exports,calls};
+ new Function("module","exports","require","fetch","globalThis","setTimeout",raw)(m,m.exports,n=>n==="react-native"?{Platform:{OS:"ios"}}:require(n),fake,{fetch:fake},(fn,ms,...args)=>{budgets.push(ms);return setTimeout(fn,ms,...args)});
+ return {...m.exports,calls,budgets};
 }
 (async()=>{
  const owner={uid:"fixture",getIdToken:async()=>"fake"};
@@ -56,6 +56,7 @@ function fixture(flags, row={source:"finna"}){
   assert.equal(page.rows.length,1);assert.equal(page.rows[0].referenceSource,source==="isbnio"?"ISBN.io · loc":source);
   assert(!page.rows[0].cover&&!page.rows[0].private);
   assert(modern.calls.some(u=>u.endsWith("/ttcCatalogLookup")));
+  assert(modern.budgets.includes(10000),"modern transport must allow the full server deadline");
   assert(!modern.calls.some(u=>/api.crossref.org|isbn.io|api.datacite.org|openlibrary.org|googleapis.com/.test(u)));
  }
  const noRoute=fixture({...disabled,isbnio:false,datacite:false});
@@ -65,6 +66,10 @@ function fixture(flags, row={source:"finna"}){
  assert.equal((await wrong.lookupPage(owner,id,"isbn","",{expand:true})).rows.length,0);
  const legacy=fixture({...disabled,finna:true,isbnio:true}); // incomplete modern projection never opts into its new route
  assert.equal((await legacy.lookupPage(owner,id,"isbn","")).rows[0].referenceSource,"finna");
+ assert(legacy.budgets.includes(8000)&&!legacy.budgets.includes(10000));
+ const shorter=fixture({...disabled,isbnio:true,datacite:false},{source:"isbnio",origin:"loc"});
+ assert.equal((await shorter.lookupPage(owner,id,"isbn","",{timeout:3500})).rows.length,1);
+ assert(shorter.budgets.includes(3500)&&!shorter.budgets.includes(10000));
  const b=fixture({...disabled,catalog:true});
  await b.lookupPage(owner,id,"isbn","",{expand:true});
  assert.equal(b.calls.length,2);assert(b.calls[1].endsWith("/ttcCatalogLookup"));

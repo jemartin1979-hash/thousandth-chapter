@@ -11,8 +11,11 @@
   mismatch, disabled providers, malformed policy, no direct Crossref modern
   requests, signed-out restrictions and no inappropriate metadata fields.
 - Required backend gates: isolated emulator roles/permissions, billing regression,
-  API fixtures, exact public ISBN positive smoke, dependency audits. Key existence
-  and scoped runtime binding must be verified without exposing the ISBN.io key.
+  API fixtures, exact public ISBN positive smoke, dependency audits. The original
+  keyed plan was replaced by the reviewed anonymous ISBN.io single-ISBN
+  endpoint (https://isbn.io/terms and https://isbn.io/api permit free commercial
+  single lookups). A key may select paid/restricted service, so the key is not
+  read, used, bound or required. The conservative anonymous daily cap is 100.
   No backend deploy until previous live endpoint state and rollback are confirmed.
 - Required native/web gates: reusable preflight, emulator and simulator startup,
   signed artifacts and digests, store visibility and exact web hosting smoke.
@@ -22,3 +25,16 @@
   deferral from Build 115. Need explicit Build 116 approval if deferred.
 - No publication until required checks are verified. Existing beta groups only;
   no public or forced update, purchases or unrelated configuration changes.
+
+## Revised owner-approved timing
+- Reviewed client predecessor: 441b81267e62a9df89da74429b6db46325b032ea.
+- Reviewed backend candidate: 48d6aefd97b4f3cf09aafd47aafe4795fe1c7dc8;
+  exact isolated QA run 51352738911 is required, status not yet verified passing.
+- Backend: cache first, first validated exact hit, 5s per provider, hedge after
+  2.5s, up to 3 concurrent providers per lookup, 8s hard server cap; preserve
+  serial legacy route. Shared cancellation does not waive reserved quota.
+- Client: allow 10s for modern callable including transport overhead, 8s
+  legacy and honor a shorter caller timeout. Existing rights holds are unchanged.
+- Local complete app regression and functions suite passed. Native/web hosted,
+  isolated emulator/real provider smoke, signing and live gates still required.
+  No physical-device deferral is assumed; previous 115 deferral does not apply.

@@ -2917,13 +2917,14 @@ async function test() {
       ui=renderer.create(React.createElement(CoverFixture,{book:saved,set:fn=>draft=fn(draft)}));
     });
     assert.equal(calls.length,0);
-    await tap("Find Cover Online");
+    assert(button("Choose Cover")&&!button("Find Cover Online"),"Existing artwork must offer Choose Cover");
+    await tap("Choose Cover");
     assert(button("Choose Cover"));
     assert(button("Use cover 1")&&button("Use cover 2"));
     assert.equal(saved,draft);
     await tap("Cancel");
     assert.equal(saved,draft);
-    await tap("Find Cover Online");
+    await tap("Choose Cover");
     await tap("Use cover 2");
     assert.equal(draft.cover,"https://covers.openlibrary.org/b/id/456-L.jpg?default=false");
     assert.equal(saved.cover,"data:image/jpeg;base64,custom");
@@ -2936,6 +2937,18 @@ async function test() {
     });
     assert.equal(draft.cover,"https://covers.openlibrary.org/b/isbn/9780306406157-L.jpg?default=false");
     assert(sizeCalls.includes(draft.cover));
+    await act(async()=>ui.unmount());
+    draft={...saved,cover:""};
+    const emptyDraft=draft;
+    await act(async()=>{
+      ui=renderer.create(React.createElement(CoverFixture,{book:draft,set:fn=>draft=fn(draft)}));
+    });
+    assert(button("Find Cover Online")&&!button("Choose Cover"),"Missing artwork must offer Find Cover Online");
+    await tap("Find Cover Online");
+    assert(button("Use cover 1")&&button("Use cover 2"));
+    assert.equal(draft,emptyDraft,"Finding a cover for an existing book must never save automatically");
+    await tap("Cancel");
+    assert.equal(draft,emptyDraft);
     // Retain the earlier cleanup regression for the separate legacy provider.
     const legacy=await art.recoverArt({isbn:"0306406152"},new AbortController().signal);
     assert.equal(legacy.url,"https://images.penguinrandomhouse.com/cover/9780306406157");

@@ -1,0 +1,212 @@
+name: TTC Build 115 — iOS signing only after three acquisition failures (NO PUBLISH)
+on:
+  push:
+    branches: [react-build115-library-memories-ios-sign-avrea]
+    paths: ['.github/workflows/build115-ios-sign-recovery.yml']
+permissions:
+  contents: read
+  actions: read
+  checks: read
+concurrency:
+  group: ttc-build115-library-memories-stage
+  cancel-in-progress: false
+defaults:
+  run:
+    working-directory: react-release
+env:
+  CI: '1'
+  NODE_ENV: production
+  EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
+  TTC_ANDROID_APPLICATION_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_ANDROID_VERSION_CODE: '125032'
+  TTC_ANDROID_VERSION_CODE: '125033'
+  TTC_IOS_BUNDLE_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_IOS_BUILD_NUMBER: '114'
+  TTC_IOS_BUILD_NUMBER: '115'
+  TTC_UPDATE_CLASSIFICATION: optional
+  TTC_EXPECTED_RELEASE_VERSION: '1.25.9'
+  EXPO_PUBLIC_TTC_CATALOG_SUBMISSION_ENABLED: 'false'
+jobs:
+  source-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify exact source, completed preflight, Android/web artifacts and three separate signing acquisition failures
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const {owner,repo}=context.repo;
+            const sha='e017e5fabb64ca0124e124eba663737c182f3e8d', run_id=51247489032;
+            if(context.ref!=='refs/heads/react-build115-library-memories-ios-sign-avrea')throw Error('Wrong recovery branch');
+            const diff=(await github.rest.repos.compareCommits({owner,repo,base:sha,head:context.sha})).data;
+            if(diff.status!=='ahead'||diff.total_commits!==1||diff.files.length!==1||diff.files[0].filename!=='.github/workflows/build115-ios-sign-recovery.yml'||diff.files[0].status!=='added')throw Error('The recovery changed more than its own workflow');
+            const branch=async(name,expected)=>{if((await github.rest.repos.getBranch({owner,repo,branch:name})).data.commit.sha!==expected)throw Error('Unexpected source '+name);};
+            await branch('react-build115-library-memories-preflight-avrea',sha);
+            await branch('react-build115-library-memories-stage','4b7e62768b6ee5d6c4e03cc4730f41a2211e8c3d');
+            await branch('react-build114-combined-private-publish','eb2b72092fb028c80aaac16125b7809abfd9e19d');
+            await branch('backend-release','85392173bff12fa9e2f97b35e19a9b50a923cef6');
+            const run=(await github.rest.actions.getWorkflowRun({owner,repo,run_id})).data;
+            if(run.head_sha!==sha||run.head_branch!=='react-build115-library-memories-preflight-avrea'||run.status!=='completed'||run.conclusion!=='failure'||run.run_attempt!==3)throw Error('Original signing run was not exactly three completed failures');
+            const needed=['source-gate','preflight / regression-and-web','preflight / native-generation (android, ubuntu-latest)','preflight / native-generation (ios, avrea-macos-27-8-vcpu)','preflight / preflight-complete','regression','android','android-artifact-gate','android-offline-launch','web-build'];
+            const ids=[158299631813,158328112280,158359428077];
+            // Each independent GH UI annotation was observed: "The job was not acquired by Runner of type hosted even after multiple attempts".
+            for(let attempt_number=1;attempt_number<=3;attempt_number++){
+              const a=(await github.rest.actions.getWorkflowRunAttempt({owner,repo,run_id,attempt_number})).data;
+              if(a.head_sha!==sha||a.status!=='completed'||a.conclusion!=='failure')throw Error('Attempt did not fail on exact source');
+              const js=(await github.rest.actions.listJobsForWorkflowRunAttempt({owner,repo,run_id,attempt_number,per_page:100})).data.jobs;
+              for(const n of needed)if(js.filter(j=>j.name===n&&j.conclusion==='success').length!==1)throw Error('Missing successful gate '+n);
+              if(js.filter(j=>j.name==='ios').length!==1||js.some(j=>j.name!=='ios'&&j.conclusion!=='success'))throw Error('Unrelated failure');
+              const j=js.find(j=>j.name==='ios');
+              if(j.id!==ids[attempt_number-1]||j.head_sha!==sha||j.status!=='completed'||!['cancelled','failure','timed_out'].includes(j.conclusion)||j.runner_id||j.runner_name||j.steps?.length||j.labels?.join(',')!=='xcode-27')throw Error('Not an unassigned standard signing job');
+              const elapsed=(Date.parse(j.completed_at)-Date.parse(j.created_at))/1000;
+              let reason;
+              try{const notes=(await github.rest.checks.listAnnotations({owner,repo,check_run_id:j.id})).data;reason=notes.find(n=>/not acquired by (?:a hosted runner|runner of type hosted)|failed to (?:acquire|provision).*runner|no hosted runner.*available/i.test(n.message))?.message;}catch(e){core.info('Annotation API unavailable; confirm documented timeout.');}
+              if(!reason&&!(elapsed>=900&&j.conclusion==='cancelled'))throw Error('Acquisition failure not established');
+              core.info('Run '+run_id+' attempt '+attempt_number+' job '+j.id+': '+(reason||'unassigned acquisition timeout '+elapsed+'s'));
+            }
+            const artifacts=(await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id,per_page:100})).data.artifacts;
+            for(const [id,name,digest] of [[17628690172,'ttc-react-115-library-memories-monitor-signed-android-candidate','sha256:e7900907ffd532be78122c7b81ccda55cd2ac74e6f4c3e949e186c2907e66e2e'],[17626913817,'ttc-react-115-library-memories-monitor-web-candidate','sha256:8a61dcdf0ede3155bffa0a17713bb0078ca43cbc5de8ec6afa6106d3532181d3'],[17626833806,'ttc115-android-firewalled-launch-evidence','sha256:62829299a87522ec19fc49c872dd27af31eac397716b690ba9d67a4a87e9409a']]){
+              if(artifacts.filter(a=>a.id===id&&a.name===name&&a.digest===digest&&!a.expired&&a.workflow_run?.head_sha===sha&&a.workflow_run?.id===run_id).length!==1)throw Error('Missing exact prior gate artifact '+name);
+            }
+            if(artifacts.some(a=>a.name==='ttc-react-115-library-memories-monitor-signed-ios-candidate'&&!a.expired))throw Error('Existing signed iOS artifact; do not duplicate');
+            for(const [id,expected] of [[51228026048,'847dc5abe694afdc73cc82035f45dd9b61dee154'],[51247594974,'52f94af797719b460a9a5372c95b2449aaedbb87']]){
+              const p=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:id})).data;
+              const jobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id:id,per_page:100,filter:'latest'})).data.jobs;
+              if(p.head_sha!==expected||p.status!=='completed'||p.conclusion!=='failure'||jobs.filter(j=>j.name==='monitor-distribution-gate'&&j.conclusion==='failure').length!==1||!['play','apple-upload','apple-confirm','web-release'].every(n=>jobs.filter(j=>j.name===n&&j.conclusion==='skipped').length===1))throw Error('Prior publication might have written');
+            }
+            core.info('All exact-source preflight and non-iOS signing/runtime gates preserved. Recovery executes only original iOS build and simulator before signing, with authorized Avrea runner.');
+  ios:
+    needs: source-gate
+    runs-on: avrea-macos-27-8-vcpu
+    timeout-minutes: 60
+    env:
+      TTC_RELEASE_PLATFORM: ios
+      EXPO_PUBLIC_TTC_NATIVE_APP_CHECK_MODE: monitor
+      EXPO_PUBLIC_TTC_APP_CHECK_NATIVE_APP_ID: '1:409262482559:ios:15fd416793d03024594b4a'
+      TTC_XCODE_PATH: /Applications/Xcode_27.1.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: e017e5fabb64ca0124e124eba663737c182f3e8d
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify regenerated existing production signing profile before compiling
+        env:
+          PROFILE: ${{ secrets.TTC_IOS_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.TTC_APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tempdir="$(mktemp -d)"
+          trap 'rm -rf "$tempdir"' EXIT
+          printf '%s' "$PROFILE" | base64 -D > "$tempdir/profile"
+          unset PROFILE
+          security cms -D -i "$tempdir/profile" > "$tempdir/decoded.plist"
+          python3 - "$tempdir/decoded.plist" <<'PY'
+          import sys,plistlib,os,datetime
+          p=plistlib.load(open(sys.argv[1],"rb"))
+          assert p["ExpirationDate"]>datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+          e=p["Entitlements"]
+          assert e["application-identifier"]==os.environ["APPLE_TEAM_ID"]+".com.thethousandthchapter.app"
+          assert e["aps-environment"]=="production" and "Default" in e["com.apple.developer.applesignin"]
+          a=e.get("com.apple.developer.devicecheck.appattest-environment")
+          assert a=="production" or isinstance(a,list) and "production" in a, "Signing profile secret does not yet allow production App Attest"
+          print("PASS current signing profile enables production App Attest, push and Apple Sign-In")
+          PY
+      - run: npm ci --legacy-peer-deps --include=dev
+      - name: Select existing Xcode and configure official beta
+        env:
+          FIREBASE_PLIST: ${{ secrets.TTC_IOS_GOOGLE_SERVICE_INFO_PLIST }}
+        run: |
+          set -euo pipefail
+          if [ -d "$TTC_XCODE_PATH" ]; then sudo xcode-select -s "$TTC_XCODE_PATH"; fi
+          xcodebuild -version
+          test -n "$FIREBASE_PLIST"
+          umask 077
+          config="$RUNNER_TEMP/ttc-react-GoogleService-Info.plist"
+          printf '%s' "$FIREBASE_PLIST" > "$config"
+          unset FIREBASE_PLIST
+          python3 ci/verify-registration.py ios "$config"
+          export EXPO_PUBLIC_TTC_GOOGLE_IOS_ID="$(/usr/libexec/PlistBuddy -c 'Print :CLIENT_ID' "$config")"
+          printf 'EXPO_PUBLIC_TTC_GOOGLE_IOS_ID=%s\n' "$EXPO_PUBLIC_TTC_GOOGLE_IOS_ID" >> "$GITHUB_ENV"
+          python3 - "$config" <<'PY'
+          import plistlib,sys,os
+          config=plistlib.load(open(sys.argv[1],"rb"))
+          assert config["GOOGLE_APP_ID"]==os.environ["EXPO_PUBLIC_TTC_APP_CHECK_NATIVE_APP_ID"], "Wrong Firebase App Check iOS registration"
+          PY
+          export TTC_IOS_GOOGLE_CONFIG="$config"
+          printf 'TTC_IOS_GOOGLE_CONFIG=%s\n' "$config" >> "$GITHUB_ENV"
+          npx expo prebuild --no-install --platform ios
+          python3 ci/adopt-ios-scenes.py
+          grep -F '$RNFirebaseDisableSPM = true' ios/Podfile
+          (cd ios && pod install)
+          grep -E '^  - ExpoImagePicker \(' ios/Podfile.lock
+          /usr/libexec/PlistBuddy -c 'Print :NSPhotoLibraryUsageDescription' ios/TheThousandthChapter/Info.plist
+          if /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' ios/TheThousandthChapter/Info.plist 2>/dev/null; then echo 'Unexpected microphone permission'; exit 1; fi
+          ruby - <<'RB'
+          require 'xcodeproj'
+          project=Xcodeproj::Project.open('ios/Pods/Pods.xcodeproj')
+          minimum=Gem::Version.new('15.1')
+          project.targets.each do |target|
+            target.build_configurations.each do |config|
+              previous=config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
+              if !previous || (previous.match?(/^[0-9.]+$/) && Gem::Version.new(previous)<minimum)
+                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']=minimum.to_s
+              end
+            end
+          end
+          project.save
+          puts 'Aligned older pod deployment targets with React Native iOS 15.1 baseline.'
+          RB
+      - name: Launch the actual Release React app in an iOS 27 simulator before signing
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/ttc-sim-devices.json"
+          udid="$(python3 - "$RUNNER_TEMP/ttc-sim-devices.json" <<'PY'
+          import sys,json
+          d=json.load(open(sys.argv[1]))['devices']
+          devices=[x for k,v in d.items() if 'iOS-27' in k for x in v if x.get('isAvailable')]
+          assert devices, 'No iOS 27 simulator; cannot verify the release app startup'
+          devices.sort(key=lambda x:('iPad' not in x['name'],x['state']!='Booted',x['name']))
+          print(devices[0]['udid'])
+          PY
+          )"
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+          simbuild="$RUNNER_TEMP/ttc-ios115-simulator"
+          xcodebuild -workspace ios/TheThousandthChapter.xcworkspace -scheme TheThousandthChapter -configuration Release -sdk iphonesimulator -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$simbuild" CODE_SIGNING_ALLOWED=NO build
+          app="$simbuild/Build/Products/Release-iphonesimulator/TheThousandthChapter.app"
+          test -d "$app"
+          /usr/libexec/PlistBuddy -c 'Print :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName' "$app/Info.plist" | grep -Fx TTCSceneDelegate
+          codesign --force --deep --sign - "$app"
+          xcrun simctl install "$udid" "$app"
+          launch="$(xcrun simctl launch --terminate-running-process "$udid" com.thethousandthchapter.app)"
+          echo "$launch"
+          pid="$(echo "$launch" | sed -n 's/.*: \([0-9][0-9]*\)$/\1/p')"
+          test -n "$pid"
+          for i in {1..5}; do sleep 5; kill -0 "$pid"; done
+          ps -p "$pid" -o comm= | grep -F TheThousandthChapter
+          mkdir -p release-output
+          xcrun simctl io "$udid" screenshot release-output/ios115-launch.png
+          echo "PASS actual React release app remained running 25 seconds on iOS 27 simulator."
+          xcrun simctl terminate "$udid" com.thethousandthchapter.app || true
+      - name: Build and sign archive — only after iOS 27 startup smoke passes
+        env:
+          CERTIFICATE: ${{ secrets.TTC_IOS_DISTRIBUTION_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.TTC_IOS_DISTRIBUTION_P12_PASSWORD }}
+          PROFILE: ${{ secrets.TTC_IOS_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.TTC_APPLE_TEAM_ID }}
+        run: bash ci/sign-ios-candidate.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-react-115-library-memories-monitor-signed-ios-candidate
+          path: |
+            react-release/release-output/ios-verification.txt
+            react-release/release-output/ios115-launch.png
+            react-release/release-output/*.ipa
+          retention-days: 30
+      - name: Clean temporary registration
+        if: always()
+        run: rm -f "$RUNNER_TEMP/ttc-react-GoogleService-Info.plist" ios/TheThousandthChapter/GoogleService-Info.plist

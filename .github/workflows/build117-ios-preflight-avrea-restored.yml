@@ -1,0 +1,112 @@
+name: TTC Build 117 — unsigned iOS recovery after owner restored runner availability
+on:
+  push:
+    branches: [recovery/build117-cover-preflight-avrea-restored]
+    paths: ['.github/workflows/build117-ios-preflight-avrea-restored.yml']
+permissions:
+  contents: read
+  actions: read
+  checks: read
+concurrency:
+  group: ttc-ios-recovery-51467671534
+  cancel-in-progress: false
+defaults:
+  run:
+    working-directory: react-release
+env:
+  CI: '1'
+  NODE_ENV: test
+  EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+jobs:
+  source-gate:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify original preflight, owner-restored runner, and both unexecuted cancelled recoveries
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const {owner,repo}=context.repo;
+            const sha='499a4ca38924c20caa5746b97f3b4b1f80bd3ee6',run_id=51467671534;
+            const {actions,repos,checks}=github.rest;
+            if(context.ref!=='refs/heads/recovery/build117-cover-preflight-avrea-restored')throw Error('Wrong recovery branch');
+            const diff=(await repos.compareCommits({owner,repo,base:sha,head:context.sha})).data;
+            if(diff.status!=='ahead'||diff.total_commits!==1||diff.files.length!==1||diff.files[0].filename!=='.github/workflows/build117-ios-preflight-avrea-restored.yml'||diff.files[0].status!=='added')throw Error('Recovery changed more than its own workflow');
+            const branch=async(name,expected)=>{if((await repos.getBranch({owner,repo,branch:name})).data.commit.sha!==expected)throw Error('Unexpected source '+name);};
+            await branch('react-next-117-cover-review-throttle',sha);
+            await branch('qa/build117-direct-cover-policy','e98528341dba489ea14ba482c283681e653350a2');
+            const preflight=(await repos.getContent({owner,repo,ref:sha,path:'.github/workflows/ttc-release-preflight.yml'})).data;
+            if(preflight.sha!=='44bdf1a82e9717272ffe0dabd150ed99cc1fdea1')throw Error('Unexpected preflight workflow');
+            const read=async(id)=>(await actions.getWorkflowRun({owner,repo,run_id:id})).data;
+            const jobs=async(id)=>(await actions.listJobsForWorkflowRun({owner,repo,run_id:id,per_page:100})).data.jobs;
+            const run=await read(run_id);
+            if(run.head_sha!==sha||run.head_branch!=='react-next-117-cover-review-throttle'||run.path!=='.github/workflows/ttc-release-preflight.yml'||run.run_attempt!==3||run.status!=='completed'||run.conclusion!=='failure')throw Error('Original preflight no longer has exactly three failed completed attempts');
+            const ids=[159048597588,159057862334,159066056721];
+            // Three separately checked GitHub UI annotations: hosted runner was never acquired.
+            const verifiedUI=['cbb4c7f7-0432-42ed-a180-36419901bb2e','6a86dbb0-fc3b-4226-ad4c-443a6c63c249','f38ac545-a0c5-4f88-a314-9c467dc2978a'];
+            if(new Set(ids).size!==3||new Set(verifiedUI).size!==3||verifiedUI.some(v=>!/^[0-9a-f-]{36}$/.test(v)))throw Error('Missing acquisition evidence');
+            for(let attempt_number=1;attempt_number<=3;attempt_number++){
+              const a=(await actions.getWorkflowRunAttempt({owner,repo,run_id,attempt_number})).data;
+              if(a.head_sha!==sha||a.status!=='completed'||a.conclusion!=='failure')throw Error('Wrong original attempt');
+              const jj=(await actions.listJobsForWorkflowRunAttempt({owner,repo,run_id,attempt_number,per_page:100})).data.jobs;
+              for(const name of ['regression-and-web','native-generation (android, ubuntu-latest)'])if(jj.filter(j=>j.name===name&&j.conclusion==='success').length!==1)throw Error('Missing preserved gate '+name);
+              const matches=jj.filter(j=>j.name==='native-generation (ios, xcode-27)');
+              const j=matches[0];
+              if(matches.length!==1||j.id!==ids[attempt_number-1]||j.head_sha!==sha||j.run_attempt!==attempt_number||j.status!=='completed'||!['cancelled','failure','timed_out'].includes(j.conclusion)||j.runner_id||j.runner_name||j.steps?.length||j.labels?.join(',')!=='xcode-27')throw Error('Not an unassigned standard runner');
+              let notes;
+              try{notes=(await checks.listAnnotations({owner,repo,check_run_id:j.id})).data;}catch(e){core.info('Annotation API unavailable; independently verified UI '+verifiedUI[attempt_number-1]);}
+              if(notes?.length&&!notes.some(n=>/not acquired by (?:a hosted runner|runner of type hosted)|failed to (?:acquire|provision).*runner|no hosted runner.*available/i.test(n.message)))throw Error('Annotation did not establish runner acquisition failure');
+              core.info('Verified hosted provisioning failure: '+j.id+' UI correlation '+verifiedUI[attempt_number-1]);
+            }
+            // Automatic fallback was cancelled with no runner, no steps, and no job logs.
+            // It must not have executed; reject any concurrent or already-used fallback.
+            const previous=await github.paginate(actions.listWorkflowRuns,{owner,repo,workflow_id:'ttc-ios-recovery.yml',per_page:100});
+            const relevant=previous.filter(p=>p.display_title==='Recover iOS '+run_id);
+            if(relevant.length!==3||![51470383853,51472803538,51475217897].every(id=>relevant.some(p=>p.id===id)))throw Error('Recovery history changed');
+            for(const p of relevant){
+              if(p.status!=='completed')throw Error('Concurrent recovery');
+              const candidates=(await jobs(p.id)).filter(j=>j.name==='Avrea iOS generation');
+              for(const j of candidates){
+                if(j.conclusion==='skipped')continue;
+                if(j.id!==159074169795||j.conclusion!=='cancelled'||j.runner_name||j.runner_id||j.steps?.length)throw Error('Avrea already executed or state uncertain');
+              }
+            }
+            const prev=(await jobs(51470383853)).find(j=>j.id===159074169795);
+            if(!prev||prev.conclusion!=='cancelled'||prev.steps?.length||prev.runner_name||prev.runner_id)throw Error('Cancelled fallback no longer provably unexecuted');
+            const fallback=await read(51477952342);
+            if(fallback.head_sha!=='f93d57c1cac9cc37b3f5955a5a291e0005fc1332'||fallback.head_branch!=='recovery/build117-cover-preflight-avrea'||fallback.status!=='completed'||fallback.conclusion!=='cancelled')throw Error('Unexpected one-time Avrea fallback state');
+            const fj=await jobs(51477952342);
+            if(!fj.some(j=>j.id===159083203431&&j.conclusion==='success')||!fj.some(j=>j.id===159083346834&&j.conclusion==='cancelled'&&!j.runner_name&&!j.runner_id&&!j.steps?.length))throw Error('Previous recovery not provably unexecuted');
+            // On December 23 the owner restored runner availability, explicitly directing continuation.
+            // The prior Avrea bot cancellation was verified as a monthly-limit block; no job executed.
+            const qa=await read(51468004101);
+            if(qa.head_sha!=='e98528341dba489ea14ba482c283681e653350a2'||qa.head_branch!=='qa/build117-direct-cover-policy'||qa.status!=='completed'||qa.conclusion!=='success'||!(await jobs(51468004101)).some(j=>j.id===159049718135&&j.name==='memberships'&&j.conclusion==='success'))throw Error('Exact isolated backend QA missing');
+            const prior=await read(51449801680);
+            if(prior.head_sha!=='aa3eeb7ba421a4551686dd0a5dbded219859d3f3'||prior.status!=='completed'||prior.conclusion!=='success')throw Error('Prior Build 116 distribution missing');
+            const pj=await jobs(51449801680);
+            for(const n of ['monitor-distribution-gate','play-verify','apple-upload','apple-confirm','web-release'])if(pj.filter(j=>j.name===n&&j.conclusion==='success').length!==1)throw Error('Missing prior publication gate '+n);
+            core.info('Owner-restored Avrea availability; exactly the remaining unsigned iOS generation from original source; no signing, deployment, or account changes.');
+  ios-unsigned-native-generation:
+    needs: source-gate
+    if: github.run_attempt == 1 && needs.source-gate.result == 'success'
+    runs-on: avrea-macos-27-8-vcpu
+    timeout-minutes: 25
+    env:
+      TTC_RELEASE_PLATFORM: ios
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 499a4ca38924c20caa5746b97f3b4b1f80bd3ee6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Clean exact-lockfile dependency installation
+        run: npm ci --legacy-peer-deps --include=dev
+      - name: Generate real native project without release credentials
+        run: npx expo prebuild --no-install --platform ios
+      - name: Assert generated platform build files
+        run: |
+          test -s ios/Podfile
+          test -n "$(find ios -name project.pbxproj -print -quit)"

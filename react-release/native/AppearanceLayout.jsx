@@ -1,4 +1,4 @@
-import React,{useState,useEffect,useLayoutEffect} from "react";
+import React,{useState,useEffect,useLayoutEffect,useRef} from "react";
 import {View,Pressable} from "react-native";
 import {useApp,Body,Card,Label,Button,row,fill,Cover} from "./ui";
 import {Rocker} from "./Preferences";
@@ -50,30 +50,65 @@ function Segment({options,value,set}){
 function move(a,i,delta){const b=[...a],j=i+delta;if(j<0||j>=b.length)return a;[b[i],b[j]]=[b[j],b[i]];return b}
 function Selector({kind,stage,update,apply,close}){
  const {account,data,t}=useApp(),isTiles=kind==="tiles";
- const [sources,setSources]=useState([]),[source,pick]=useState("own"),[message,info]=useState(""),[loading,wait]=useState(false),[sourceMenu,sourceToggle]=useState(false);
+ const [sources,setSources]=useState([]),[source,pick]=useState(null),[sourceStage,setSourceStage]=useState([]),[message,info]=useState(""),[loading,wait]=useState(false);
+ const request=useRef(null);
  const id=x=>isTiles?x:keyOf(x);
- const names=new Map(sources.map(r=>[r.id,r.libraryName]));
- const label=x=>isTiles?R.homeTileLabels[x]:(x.source==="own"?"":(names.get(x.source)||"Connected library")+" · ")+R.homeRowLabels[x.kind];
- async function load(){
-  if(loading)return;wait(true);info("");
-  try {// This picker only needs accepted incoming grants (the same read Home uses).
-      // Do not fetch the larger invitation/outgoing list just to select sliders.
-      const rows=await sharedSliderSources(account,data);
-      setSources(rows);if(!rows.length)info("No connected libraries available.");}
-  catch{info("Unable to confirm connected libraries.");}finally{wait(false)}
+ const names=new Map([["own","My Library"],...sources.map(r=>[r.id,r.libraryName||"Connected Library"])]);
+ const label=x=>isTiles?R.homeTileLabels[x]:(x.source==="own"?"":(names.get(x.source)||"Unavailable connected library")+" · ")+R.homeRowLabels[x.kind];
+ async function load(fresh=false){
+  if(!account?.uid)return;
+  request.current?.abort();const ctl=new AbortController();request.current=ctl;
+  wait(true);info("");
+  try{
+   // A cache-backed grant read, not a full connection or book query.
+   const rows=await sharedSliderSources(account,data,ctl.signal,{fresh});
+   if(!ctl.signal.aborted){setSources(rows);if(!rows.length)info("No connected libraries available.")}
+  }catch{if(!ctl.signal.aborted){setSources([]);info("Unable to confirm connected libraries.")}}
+  finally{if(!ctl.signal.aborted)wait(false)}
  }
+ useEffect(()=>{
+  if(!isTiles)load();
+  return()=>request.current?.abort();
+ },[isTiles,account]);
+ const orderTitle=isTiles?"Display Order":"Applied Sliders";
+ function order(){
+  return <>
+   <View style={{...row,marginTop:4}}><Label bold style={fill}>{orderTitle}</Label><Button small tone="soft" onPress={()=>update(isTiles?defaultTiles():defaultRows())}>Restore Defaults</Button></View>
+   {!stage.length&&<Label style={{fontSize:13}}>No {isTiles?"tiles":"sliders"} selected.</Label>}
+   {stage.map((x,i)=><View key={id(x)} testID={isTiles?undefined:"applied-slider-"+id(x)} style={{...row,minHeight:34,gap:5,borderBottomWidth:1,borderColor:t.line}}>
+    <Label style={{...fill,fontSize:13}} numberOfLines={2}>{label(x)}</Label>
+    {!isTiles&&x.source!=="own"&&!names.has(x.source)&&!loading&&<Button small tone="soft" accessibilityLabel={"Remove "+label(x)} onPress={()=>update(stage.filter(y=>id(y)!==id(x)))}>Remove</Button>}
+    <Button small tone="soft" accessibilityLabel={"Move "+label(x)+" up"} disabled={!i} onPress={()=>update(move(stage,i,-1))}>↑</Button>
+    <Button small tone="soft" accessibilityLabel={"Move "+label(x)+" down"} disabled={i===stage.length-1} onPress={()=>update(move(stage,i,1))}>↓</Button>
+   </View>)}
+  </>
+ }
+ if(isTiles)return <Popup title="Home Page Tiles" close={close} actions={<><Button small tone="save" onPress={apply}>Apply</Button><Button small tone="soft" onPress={close}>Cancel</Button></>}>
+  {Object.keys(R.homeTileLabels).map(x=><Line key={x} title={label(x)} on={stage.includes(x)} set={on=>update(on?[...stage,x]:stage.filter(y=>y!==x))}/>)}
+  {order()}
+ </Popup>;
  const selectedSource=sources.find(x=>x.id===source);
- const options=isTiles?Object.keys(R.homeTileLabels):Object.keys(R.homeRowLabels).filter(k=>k!=="recommended"&&(source==="own"||selectedSource?.collections?.includes(sharedRowScope(k)))).map(kind=>({source,kind}));
- return <Popup title={isTiles?"Home Page Tiles":"Home Page Book Sliders"} close={close} actions={<><Button small tone="save" onPress={apply}>Apply</Button><Button small tone="soft" onPress={close}>Cancel</Button></>}>
-  {!isTiles&&<><Picker title="Library Source" value={source==="own"?"My Library":names.get(source)||"Connected library"} press={()=>sourceToggle(v=>!v)}/>{sourceMenu&&[["own","My Library"],...sources.map(r=>[r.id,r.libraryName])].map(([id,name])=><Button key={id} small tone="soft" onPress={()=>{pick(id);sourceToggle(false)}}>{name}</Button>)}
-   <Button small tone="soft" disabled={loading} onPress={load}>{loading?"Checking access…":"Connected Libraries"}</Button>{!!message&&<Label style={{fontSize:12}}>{message}</Label>}</>}
-  {options.map(x=><Line key={id(x)} title={isTiles?label(x):R.homeRowLabels[x.kind]} on={stage.some(y=>id(y)===id(x))} set={on=>update(on?[...stage,x]:stage.filter(y=>id(y)!==id(x)))}/>)}
-  <View style={{...row,marginTop:4}}><Label bold style={fill}>Display Order</Label><Button small tone="soft" onPress={()=>update(isTiles?defaultTiles():defaultRows())}>Restore Defaults</Button></View>
-  {stage.map((x,i)=><View key={id(x)} style={{...row,minHeight:34,gap:5,borderBottomWidth:1,borderColor:t.line}}>
-   <Label style={{...fill,fontSize:13}} numberOfLines={1}>{label(x)}</Label>
-   <Button small tone="soft" accessibilityLabel={"Move "+label(x)+" up"} disabled={!i} onPress={()=>update(move(stage,i,-1))}>↑</Button>
-   <Button small tone="soft" accessibilityLabel={"Move "+label(x)+" down"} disabled={i===stage.length-1} onPress={()=>update(move(stage,i,1))}>↓</Button>
-  </View>)}
+ const choices=source==="own"?Object.keys(R.homeRowLabels).filter(k=>k!=="recommended"):
+  Object.keys(R.homeRowLabels).filter(k=>k!=="recommended"&&sharedRowScope(k)&&selectedSource?.collections?.includes(sharedRowScope(k)));
+ const cancelSource=()=>{pick(null);setSourceStage([])};
+ const beginSource=s=>{setSourceStage(stage.slice());pick(s)};
+ // Keep a single native popup mounted. Navigating into a library replaces the
+ // content rather than stacking two native modals (particularly on iOS).
+ const choosing=source!==null;
+ return <Popup title={choosing?names.get(source)||"Connected Library":"Home Page Book Sliders"} close={choosing?cancelSource:close} actions={choosing?
+  <><Button small tone="save" onPress={()=>{update(sourceStage);cancelSource()}}>Done</Button><Button small tone="soft" onPress={cancelSource}>Cancel</Button></>:
+  <><Button small tone="save" onPress={apply}>Apply</Button><Button small tone="soft" onPress={close}>Cancel</Button></>}>
+  {choosing?<>
+   {!choices.length&&<Label>No sliders available for this library.</Label>}
+   {choices.map(k=>{const x={source,kind:k};return <Line key={k} title={R.homeRowLabels[k]} on={sourceStage.some(y=>id(y)===id(x))} set={on=>setSourceStage(old=>on?[...old.filter(y=>id(y)!==id(x)),x]:old.filter(y=>id(y)!==id(x)))}/>})}
+  </>:<>
+   <View style={{...row,gap:5}}><Label bold style={fill}>Libraries</Label>{!!account?.uid&&<Button small tone="soft" accessibilityLabel="Refresh connected libraries" disabled={loading} onPress={()=>load(true)}>{loading?"Checking…":"Refresh"}</Button>}</View>
+   {[["own","My Library"],...sources.map(r=>[r.id,r.libraryName||"Connected Library"])].map(([s,name])=><Pressable key={s} testID={"slider-source-"+s} accessibilityRole="button" accessibilityLabel={"Choose sliders for "+name} onPress={()=>beginSource(s)} style={{...row,gap:7,minHeight:40,borderRadius:7,paddingHorizontal:9,backgroundColor:t.line}}>
+    <Label bold style={{...fill,fontSize:14}} numberOfLines={2}>{name}</Label><Label style={{fontSize:12}}>{stage.filter(x=>x.source===s).length} selected</Label><Label bold>›</Label>
+   </Pressable>)}
+   {!!message&&<Label style={{fontSize:12}}>{message}</Label>}
+   {order()}
+  </>}
  </Popup>
 }
 export function AppearanceLayout(){

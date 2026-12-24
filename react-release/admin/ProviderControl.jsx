@@ -51,22 +51,23 @@ const groups=[
  ["Cover images",{googleArt:"Google Books",openArt:"Open Library",publisherArt:"Penguin Random House",otherArt:"Other saved cover URLs"}]
 ];
 const held=["google","googleArt","open","openArt","publisherArt"];
+const displayKey="openLibraryCoverDisplay";
 const keys=groups.flatMap(([,labels])=>Object.keys(labels));
 function checked(v){
  if(!Number.isSafeInteger(v?.revision)||v.revision<0||!v.flags||Object.keys(v.flags).length!==keys.length||
-  keys.some(k=>typeof v.flags[k]!=="boolean"))throw Error("Invalid settings");
+  keys.some(k=>typeof v.flags[k]!=="boolean")|| (Object.hasOwn(v,displayKey)&&typeof v[displayKey]!=="boolean"))throw Error("Invalid settings");
  return v;
 }
 export function ProviderControl(){
  const {account,t}=useApp(),lock=useRef(false);
- const [route,changeRoute]=useState(null),[usage,stats]=useState(null);
+ const [route,changeRoute]=useState(null),[usage,stats]=useState(null),[displayDraft,setDisplayDraft]=useState(null);
  const [report,show]=useState(null),[history,log]=useState([]),[notice,note]=useState("");
  const [saved,store]=useState(null),[draft,set]=useState(null),[busy,wait]=useState(false),[error,fail]=useState(""),[epoch,retry]=useState(0),[confirm,ask]=useState(false);
  useEffect(()=>{
-  const ctl=new AbortController();store(null);changeRoute(null);stats(null);set(null);fail("");show(null);log([]);note("");ask(false);
+  const ctl=new AbortController();store(null);setDisplayDraft(null);changeRoute(null);stats(null);set(null);fail("");show(null);log([]);note("");ask(false);
   if(!isBetaOwner(account))return;
   adminRequest(account,"betaAdministration",{action:"getBookProviders"},ctl.signal).then(checked).then(v=>{
-   if(!ctl.signal.aborted){store(v);set(v.flags);changeRoute(v.routing||null)}
+   if(!ctl.signal.aborted){store(v);set(v.flags);setDisplayDraft(v[displayKey]??null);changeRoute(v.routing||null)}
   }).catch(()=>{if(!ctl.signal.aborted)fail("Unable to load provider settings.")});
   return ()=>ctl.abort();
  },[account,epoch]);
@@ -86,13 +87,15 @@ export function ProviderControl(){
   if(lock.current)return;
   lock.current=true;ask(false);wait(true);
   try{
-   const next=checked(await adminRequest(account,"betaAdministration",{action:"setBookProviders",revision:saved.revision,flags:draft,...(route?{routing:route}:{})}));
-   store(next);changeRoute(next.routing||null);set(next.flags);log([]);note("Saved revision "+next.revision);
+   const next=checked(await adminRequest(account,"betaAdministration",{action:"setBookProviders",revision:saved.revision,flags:draft,...(route?{routing:route}:{}),...(displayChanged?{[displayKey]:displayDraft}:{})}));
+   store(next);changeRoute(next.routing||null);set(next.flags);setDisplayDraft(next[displayKey]??null);log([]);note("Saved revision "+next.revision);
   }catch{fail("Change unconfirmed. Refresh before making further edits.")}
   finally{lock.current=false;wait(false)}
  }
  const routeChanged=!!route&&JSON.stringify(route)!==JSON.stringify(saved?.routing);
- const changed=draft&&keys.filter(k=>draft[k]!==saved.flags[k]).concat(routeChanged?["routing"]:[]);
+ const displaySupported=typeof saved?.[displayKey]==="boolean";
+ const displayChanged=displaySupported&&typeof displayDraft==="boolean"&&displayDraft!==saved[displayKey];
+ const changed=draft&&keys.filter(k=>draft[k]!==saved.flags[k]).concat(routeChanged?["routing"]:[],displayChanged?[displayKey]:[]);
  const mode=f=>f.external?"External services enabled":f.catalog?"TTC catalog only":"Manual entry only";
  return <Body compact>
   <Card title="Book Data & Providers" compact>
@@ -109,7 +112,8 @@ export function ProviderControl(){
   {draft&&<Card title="Provider compliance" compact>
    <Label bold>{held.every(k=>!saved.flags[k])?"Saved · All five lookups paused":"Saved · Review active sources"}</Label>
    <Label>Pause Google Books and Open Library details and artwork, plus publisher covers. No records are removed. Restore individual services below when permitted.</Label>
-   <Button disabled={busy} onPress={()=>set({...draft,...Object.fromEntries(held.map(k=>[k,false]))})}>Pause all five</Button>
+   {displaySupported&&<Label>Saved direct Open Library covers · {saved[displayKey]?"on":"off"}</Label>}
+   <Button disabled={busy} onPress={()=>{set({...draft,...Object.fromEntries(held.map(k=>[k,false]))});if(displaySupported)setDisplayDraft(false)}}>{displaySupported?"Pause held sources and direct covers":"Pause all five"}</Button>
    <Label>Count source labels and cover links in up to 200 shared editions and 200 cloud books. Counts can overlap. Missing labels, local books and embedded images limit detection. Checking costs database reads.</Label>
    <Button disabled={busy} onPress={()=>inspect("providerImpact")}>Preview affected records</Button>
    {report&&<>
@@ -120,7 +124,8 @@ export function ProviderControl(){
    {!!notice&&<Label>{notice}</Label>}
    {history.map(h=><View key={h.revision}>{h.routing&&JSON.stringify(h.routing)!==JSON.stringify(h.beforeRouting)&&<Label>ISBN routing changed</Label>}<Label>Revision {h.revision} · {h.at?new Date(h.at).toLocaleString():"Time unavailable"}</Label>
     {groups.flatMap(([title,labels])=>Object.entries(labels).filter(([k])=>h.before[k]!==h.flags[k]).map(([k,label])=><Label key={k}>{title} · {label} {h.flags[k]?"on":"off"}</Label>))}
-    <Button disabled={busy} onPress={()=>{set(checked({revision:h.revision,flags:h.before}).flags);changeRoute(h.beforeRouting||saved.routing||null)}}>Preview rollback of revision {h.revision}</Button>
+    {displaySupported&&h.beforeOpenLibraryCoverDisplay!==h.openLibraryCoverDisplay&&<Label>Direct Open Library covers {h.openLibraryCoverDisplay?"on":"off"}</Label>}
+    <Button disabled={busy} onPress={()=>{set(checked({revision:h.revision,flags:h.before}).flags);changeRoute(h.beforeRouting||saved.routing||null);if(displaySupported)setDisplayDraft(h.beforeOpenLibraryCoverDisplay===true)}}>Preview rollback of revision {h.revision}</Button>
    </View>)}
   </Card>}
   {draft&&route&&<Routing value={route} flags={draft} update={changeRoute} usage={usage} busy={busy} refresh={()=>inspect("getBookProviders")}/>}
@@ -130,13 +135,15 @@ export function ProviderControl(){
     return <View key={key} style={row}><Label style={fill}>{label}{paused?" · paused":""}</Label>
      <Rocker on={draft[key]} disabled={busy} label={title+" "+label} set={v=>set(d=>({...d,[key]:v}))}/></View>
    })}
+   {i===2&&displaySupported&&<><View style={row}><Label style={fill}>Open Library · Direct covers{!draft.external||!draft.covers?" · paused":""}</Label><Rocker label="Open Library direct covers" on={displayDraft===true} disabled={busy} set={setDisplayDraft}/></View><Label>Large source-hosted images with a link back. Separate from legacy cover imports.</Label></>}
   </Card>)}
   {draft&&<Card title={mode(draft)} compact>
    <Label>{changed.length?changed.length+" unsaved changes":"No pending changes"}</Label>
-   <View style={row}><Button disabled={busy||!changed.length} onPress={()=>{set(saved.flags);changeRoute(saved.routing||null)}}>Cancel</Button>
+   <View style={row}><Button disabled={busy||!changed.length} onPress={()=>{set(saved.flags);setDisplayDraft(saved[displayKey]??null);changeRoute(saved.routing||null)}}>Cancel</Button>
    <Button disabled={busy||!!error||!changed.length} onPress={()=>ask(true)}>{busy?"Applying…":"Apply"}</Button></View>
   </Card>}
   {confirm&&draft&&<Popup title="Apply provider settings?" close={()=>ask(false)} actions={<><Button onPress={()=>ask(false)}>Cancel</Button><Button onPress={apply}>Confirm</Button></>}>
+   {displayChanged&&<Label>Direct Open Library cover display {displayDraft?"on":"off"}</Label>}
    {routeChanged&&<Label>Update ISBN limits and permissions · {route.order.map(k=>names[k]).join(" → ")} · API ceiling ${route.freeOnly?0:route.budget}</Label>}
    <Label>{mode(draft)}. Changes apply to all supported readers and are recorded in the audit history.</Label>
    {groups.flatMap(([title,labels])=>Object.entries(labels).filter(([key])=>changed.includes(key)).map(([key,label])=><Label key={key}>{title} · {label} {draft[key]?"on":"off"}</Label>))}

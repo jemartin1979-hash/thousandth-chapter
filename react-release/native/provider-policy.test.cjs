@@ -124,6 +124,41 @@ function fixture(flags, row={source:"finna"}){
  assert.equal(requests.length,2);assert.equal(requests[1].revision,1);
  assert(!requests[1].flags.external&&requests[1].flags.catalog);
  await act(async()=>tree.unmount());
+ // New private admin control is capability-negotiated; old servers never receive the new field.
+ assert(!Object.hasOwn(requests[1],"openLibraryCoverDisplay"));
+ const displayRequests=[],displayModule={exports:{}};
+ const modernFlags={...initial,covers:true,external:true,imports:true,google:false,open:false,googleArt:false,openArt:false,publisherArt:false};
+ let current={revision:5,flags:modernFlags,openLibraryCoverDisplay:false};
+ const displayMocks={...mocks,"./transport":{adminRequest:async(u,endpoint,data)=>{
+  assert.equal(u,account);assert.equal(endpoint,"betaAdministration");displayRequests.push(data);
+  if(data.action==="getBookProviders")return current;
+  if(data.action==="providerHistory")return {history:[{revision:6,before:modernFlags,flags:modernFlags,beforeOpenLibraryCoverDisplay:false,openLibraryCoverDisplay:true}]};
+  assert.equal(data.action,"setBookProviders");assert.equal(data.revision,current.revision);
+  current={...current,revision:current.revision+1,flags:data.flags,...(Object.hasOwn(data,"openLibraryCoverDisplay")?{openLibraryCoverDisplay:data.openLibraryCoverDisplay}:{})};
+  return current;
+ }}};
+ new Function("require","module","exports",transformSync(fs.readFileSync("admin/ProviderControl.jsx","utf8"),{loader:"jsx",format:"cjs"}).code)(n=>displayMocks[n],displayModule,displayModule.exports);
+ await act(async()=>{tree=renderer.create(React.createElement(displayModule.exports.ProviderControl))});
+ const directRocker=()=>tree.root.findAllByType("Rocker").find(n=>n.props.label==="Open Library direct covers");
+ const directSet=v=>act(async()=>directRocker().props.set(v));
+ const confirmDisplay=()=>act(async()=>tree.root.findByType("Popup").props.actions.props.children[1].props.onPress());
+ assert.equal(directRocker().props.on,false);
+ await directSet(true);assert.equal(displayRequests.length,1);
+ await tap("Apply");assert.equal(displayRequests.length,1);
+ await act(async()=>tree.root.findByType("Popup").props.actions.props.children[0].props.onPress()); // dismiss confirmation, no request
+ await tap("Cancel"); // discard draft
+ assert.equal(displayRequests.length,1);
+ await directSet(true);await tap("Apply");await confirmDisplay();
+ assert.equal(displayRequests.length,2);
+ assert.deepEqual(displayRequests[1],{action:"setBookProviders",revision:5,flags:modernFlags,openLibraryCoverDisplay:true});
+ assert.equal(directRocker().props.on,true);
+ await tap("Pause held sources and direct covers");assert.equal(directRocker().props.on,false);
+ await tap("Cancel");assert.equal(directRocker().props.on,true);
+ await tap("Last 10 changes");await tap("Preview rollback of revision 6");
+ assert.equal(directRocker().props.on,false);
+ await tap("Apply");await confirmDisplay();
+ assert.equal(current.openLibraryCoverDisplay,false);assert.deepEqual(current.flags,modernFlags);
+ await act(async()=>tree.unmount());
  const review={exports:{}},calls=[];
  const reviewDeps={...mocks,"../native/ui":{...mocks["../native/ui"],Field:"Field"},
   "./transport":{adminRequest:async(u,endpoint,data)=>{

@@ -47,6 +47,7 @@ import {betaCandidate} from "./releaseChannel";
 import {liveServices} from "./liveServices";
 import {liveFiles} from "./liveStorage";
 import {openLiveLibrary} from "../port/liveLibrary";
+import {readSnapshotPreference} from "../port/snapshotStorage";
 import {verifiedPersonalWrite,activityRecheck,publishInteraction} from "../port/activityPolicy";
 import {resolveStartupPreview,validLocalPreview,writePreviewLease,clearPreviewLease,isTransientStartup} from "../port/startupCache";
 import { Providers } from "./Identity";
@@ -1037,8 +1038,7 @@ function MainApp() {
         // Never copy another device's cloud theme over a fresh install.
         let priorAppearance=legacy?.free?.settings||legacy?.archive?.settings||legacy?.priorArchive?.settings;
         if(betaCandidate&&mode==="premium"){
-          try{const raw=await liveFiles.read("ttc-live-v1-"+account.uid+"-snapshot");const old=raw&&JSON.parse(raw);
-            const doc=old?.uid===account.uid&&old.documents?.find(d=>d.name.endsWith("/preferences/library"));if(doc)priorAppearance=firestoreFields(doc.fields);}
+          try{const doc=await readSnapshotPreference(liveFiles,"ttc-live-v1-"+account.uid+"-snapshot",account.uid);if(doc)priorAppearance=firestoreFields(doc.fields);}
           catch{/* missing local cache is a fresh default */}
         }
 

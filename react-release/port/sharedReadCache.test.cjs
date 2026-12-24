@@ -24,7 +24,7 @@ const {createReadCache}=require("./readCache");
   "./model":{today:()=>""}
  };
  await src.link(spec=>{const e=mocks[spec];if(!e)throw Error("Unexpected import "+spec);return new vm.SyntheticModule(Object.keys(e),function(){for(const [k,v] of Object.entries(e))this.setExport(k,v)},{context})});await src.evaluate();
- const {readConnection:read,peekSharedShelf:peek,invalidateConnections:invalidate,sharedSliderSources:sliderSources}=src.namespace;
+ const {readConnection:read,peekSharedShelf:peek,invalidateConnections:invalidate,sharedSliderSources:sliderSources,sharedInventoryPreview:inventoryPreview}=src.namespace;
  const row={action:"homeRow",id,kind:"recent",preview:true};
  const by=action=>calls.filter(c=>c.action===action).length;
  assert.equal((await read(account,row)).books[0].title,"Book 1");
@@ -88,6 +88,25 @@ const {createReadCache}=require("./readCache");
  assert.equal((await read(account,wish)).books[0].title,"Book 13","account cache invalidation cannot resurrect old payload");
  assert.equal((await read(another,wish)).books[0].title,"Book 13");
  console.log("PASS six-hour wishlist preview content reuse, unchanged marker, permission lease expiration, grant change, revocation, account isolation");
+ // Inventory was granted alongside TBR and Wishlist, but absent from
+ // the slider picker. The preview must select only owned books, reuse the
+ // existing view contract and never issue an unsupported homeRow kind.
+ const inventoryGrant={id,canOpen:true,collections:["owned","tbr","wishlist"]};
+ let inventoryCalls=[];
+ const pageRead=async(a,request)=>{
+  assert.equal(a,account);inventoryCalls.push(request);
+  return {collections:["owned","tbr","wishlist"],books:request.cursor?[{title:"Owned",owned:true,sharedRecordId:"owned"},{title:"Borrowed",owned:true,borrowed:true}]:[{title:"Wish",wishlist:true},{title:"TBR",tbr:true}],nextCursor:request.cursor?null:"page-2"};
+ };
+ const inventory=await inventoryPreview(account,inventoryGrant,undefined,pageRead);
+ assert.deepEqual(Array.from(inventory.books,b=>b.title),["Owned"]);assert.equal(inventory.more,false);
+ assert.deepEqual(inventoryCalls.map(r=>[r.action,r.cursor]),[["view",null],["view","page-2"]]);
+ await assert.rejects(inventoryPreview(account,{...inventoryGrant,collections:["wishlist","tbr"]},undefined,pageRead),/Access unavailable/);
+ assert.equal(inventoryCalls.length,2);
+ await assert.rejects(inventoryPreview(account,inventoryGrant,undefined,async()=>({collections:["wishlist","tbr"],books:[{title:"Not authorized",owned:true}]})),/permissions changed/);
+ let countPages=0;
+ const bounded=await inventoryPreview(account,inventoryGrant,undefined,async()=>({collections:inventoryGrant.collections,books:[{title:"Wish",wishlist:true}],nextCursor:"next-"+(++countPages)}));
+ assert.equal(countPages,3);assert.equal(bounded.books.length,0);assert.equal(bounded.more,true);
+ console.log("PASS Inventory preview applies exact shared scopes, excludes wishlist-only and borrowed records, denies missing grants, bounds pagination and avoids unsupported Home endpoint");
  // Multi-book removal probes must be batched without skipping active loan checks.
  const loanSource=new vm.SourceTextModule(fs.readFileSync("native/loanDelivery.js","utf8"),{context});
  const loanMocks={"./sharing":{loanDraft:()=>({})},"../port/core":{media:b=>b.format==="Paperback"?"physical":"other"},"./contributorRules":{changesFor:()=>({})}};

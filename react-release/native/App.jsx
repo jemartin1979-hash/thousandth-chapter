@@ -11,7 +11,7 @@ import {userError} from "../port/userError";
 import ChristmasGreeting from "./ChristmasGreeting";
 import {BetaParticipationReminder,useBetaParticipationReminder} from "./BetaParticipationReminder";
 import {ApplicationUpdates} from "./ApplicationUpdates";
-import {markReached} from "./milestones";
+import {markReached,bookSnapshotsDiffer} from "./milestones";
 import {SymbolIcon} from "./Symbols";
 import {verifiedEditions} from "./editionCache";
 import {Contributor} from "./Contributor";
@@ -573,7 +573,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     saving.current = true;
     wait(true);
     try {
-      const next = await repo.edit(data.revision, d=>{const result=change(d);if(!limited&&!operation&&(JSON.stringify(d.books)!==JSON.stringify(data.books)||JSON.stringify(d.settings.milestones)!==JSON.stringify(data.settings.milestones)||d.settings.ownershipGoal!==data.settings.ownershipGoal))markReached(d,data);return result}, scanId, operation);
+      const next = await repo.edit(data.revision, d=>{const result=change(d);if(!limited&&!operation&&(bookSnapshotsDiffer(d.books,data.books)||JSON.stringify(d.settings.milestones)!==JSON.stringify(data.settings.milestones)||d.settings.ownershipGoal!==data.settings.ownershipGoal))markReached(d,data);return result}, scanId, operation);
       if (!live.current) return false;
       refresh(next);
       return true;

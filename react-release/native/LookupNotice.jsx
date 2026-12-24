@@ -6,32 +6,55 @@ import {betaCandidate} from "./releaseChannel";
 import {Popup} from "./Popup";
 import {policy} from "./providerPolicy";
 
-const key="ttc:beta:temporary-lookup-notice:1";
-const acknowledged=new Set();
-let muted=false;
+// The acknowledgement applies to this notice revision across all screens.
+// Preserve existing Don't Show Again choices from installed builds.
+export const LOOKUP_NOTICE_KEY="ttc:beta:temporary-lookup-notice:1";
+export function createLookupNoticeSession(storage,readPolicy){
+ let dismissed=false,owner=null,pending=null;
+ return {
+  dismissed:()=>dismissed,
+  check(){
+   if(dismissed)return Promise.resolve(false);
+   if(!pending)pending=(async()=>{
+    const seen=await storage.getItem(LOOKUP_NOTICE_KEY).catch(()=>null);
+    if(seen==="seen"){dismissed=true;return false}
+    if(dismissed)return false;
+    const f=await readPolicy();
+    return !dismissed&&(!f.google||!f.open||!f.googleArt||!f.openArt||!f.publisherArt);
+   })().catch(()=>false).finally(()=>{pending=null});
+   return pending;
+  },
+  claim(token){if(dismissed||owner&&owner!==token)return false;owner=token;return true},
+  release(token){if(owner===token)owner=null},
+  dismiss(permanent){
+   dismissed=true;owner=null;
+   // The session choice takes effect synchronously even if storage is slow.
+   // A single retry handles transient persistence errors without re-showing
+   // the popup in this session or blocking a book search.
+   if(permanent)return Promise.resolve().then(()=>storage.setItem(LOOKUP_NOTICE_KEY,"seen"))
+    .catch(()=>storage.setItem(LOOKUP_NOTICE_KEY,"seen")).catch(()=>{});
+   return Promise.resolve();
+  }
+ };
+}
+const noticeSession=createLookupNoticeSession(AsyncStorage,policy);
 export function LookupNotice({screen,children=null}){
  const [state,set]=useState({screen,phase:"checking"});
- const done=!betaCandidate||muted||acknowledged.has(screen);
  useEffect(()=>{
-  if(done)return;
-  let active=true;
-  async function check(){
-   const seen=await AsyncStorage.getItem(key).catch(()=>null);
-   if(!active)return;
-   if(seen==="seen"){muted=true;set({screen,phase:"done"});return}
-   const f=await policy();
-   if(active)set({screen,phase:(!f.google||!f.open||!f.googleArt||!f.openArt||!f.publisherArt)?"show":"done"});
-  }
-  check().catch(()=>{if(active)set({screen,phase:"done"})});
-  return ()=>{active=false};
- },[screen,done]);
- if(done||(state.screen===screen&&state.phase==="done"))return children;
- if(state.screen!==screen||state.phase==="checking")return null;
- function close(){acknowledged.add(screen);set({screen,phase:"done"})}
- function silence(){muted=true;close();AsyncStorage.setItem(key,"seen").catch(()=>{})}
- return <Popup title="Temporary change to book searches" close={close} actions={<>
-   <Button small tone="soft" onPress={silence}>Don’t show again</Button>
-   <Button small onPress={close}>Got it</Button>
+  if(!betaCandidate||noticeSession.dismissed()){set({screen,phase:"done"});return}
+  let active=true;const token={};
+  set({screen,phase:"checking"});
+  noticeSession.check().then(show=>{
+   if(active)set({screen,phase:show&&noticeSession.claim(token)?"show":"done"});
+  });
+  return ()=>{active=false;noticeSession.release(token)};
+ },[screen]);
+ if(!betaCandidate||noticeSession.dismissed()||(state.screen===screen&&state.phase==="done"))return children;
+ if(state.screen!==screen||state.phase==="checking")return children;
+ function close(permanent=false){void noticeSession.dismiss(permanent);set({screen,phase:"done"})}
+ return <Popup title="Temporary change to book searches" close={()=>close(false)} actions={<>
+   <Button small tone="soft" onPress={()=>close(false)}>Remind Me Later</Button>
+   <Button small onPress={()=>close(true)}>Don’t Show Again</Button>
   </>}>
   <Label bold>You can still scan and search.</Label>
   <Label>We’ve temporarily paused some book sources while we review permissions. You may see fewer matches or missing covers, even for books you found before.</Label>

@@ -38,6 +38,7 @@ import ReadingLog from "../port/ReadingLog";
 import { report } from "../port/metrics";
 import {
   quarterRating,
+  bookCompletionPercent,
   readingCalendar,
   readingStreak,
   streakIcon,
@@ -358,6 +359,7 @@ export function Home() {
             <HomeShelfCard
               key={"row:" + source + ":" + kind}
               count={list.length}
+              showProgress={!other&&!recommended&&list.some(b=>b.status==="Reading"&&bookCompletionPercent(b)!=null)}
               title={
                 (other ? shelf.connection.libraryName + " · " : "") +
                 R.homeRowLabels[kind]
@@ -379,7 +381,7 @@ export function Home() {
                     key={b.id || i}
                     style={{ width: SHELF_PITCH, gap: 4, flexShrink:0 }}
                   >
-                    <Cover book={b} width={87} sliderHeaderHeight={band} />
+                    <Cover book={b} width={87} sliderHeaderHeight={band} hideProgress={other||recommended} />
                     {s.bookSliderDisplay !== "cover" && (
                       <Label numberOfLines={2} style={{ fontSize: 13 }}>
                         {s.bookSliderDisplay === "author"

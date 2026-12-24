@@ -316,10 +316,10 @@ export function Choices({ options, value, set, compact=false }) {
     </View>
   );
 }
-export function Cover({ book: b, width = 78, compactProgress = false, sliderHeaderHeight = 0, onImageLoad, onImageError }) {
+export function Cover({ book: b, width = 78, compactProgress = false, sliderHeaderHeight = 0, hideProgress = false, onImageLoad, onImageError }) {
   const { t, data, account, deferCoverIO } = useApp(),
     p = bookCompletionPercent(b),
-    hasProgress = b.status === "Reading" && p != null;
+    hasProgress = !hideProgress && b.status === "Reading" && p != null;
   const cachedCover=useCachedCover(account,data,b,!deferCoverIO);
   const hasCover=hasBookCover(b);
   // Record a failure against the particular URI/attempt, never against a

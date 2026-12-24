@@ -2372,6 +2372,44 @@ async function test() {
           fixture.settings.homeRows=before;
         }
       }
+      // A Reading grant exposes membership, not page positions. Shared
+      // sliders (and other shelves with no progress) must not leave a blank
+      // progress strip or show data outside that existing grant.
+      {
+        const old=global.fetch, oldState=stub.AppState.currentState;
+        const calls=[],id="f".repeat(64),before=fixture.settings.homeRows;
+        fixture.settings.homeRows=[{source:id,kind:"reading"},{source:"own",kind:"recent"}];
+        stub.AppState.currentState="active";
+        global.fetch=async(url,opts)=>{
+          if(!url.includes("libraryProfileConnections"))return okJSON({result:{}});
+          const payload=JSON.parse(opts.body).data;
+          calls.push(payload.action);
+          if(payload.action==="list")return okJSON({result:{connections:[{id,direction:"incoming",status:"accepted",collections:["readingStatus"],libraryName:"Reading Friend"}]}});
+          assert.equal(payload.kind,"reading");assert.equal(payload.preview,true);
+          return okJSON({result:{books:Array.from({length:5},(_,i)=>({id:"shared-reading-"+i,title:"Shared Read "+i,sharedReading:true,format:"Paperback",...(i===0?{status:"Reading",currentPage:44,pages:100}:{})}))}});
+        };
+        try{
+          await mountHome();
+          const shared=()=>ui.root.findByProps({testID:"home-item-row:"+id+":reading"});
+          const layout=()=>shared().findByProps({testID:"home-slider-layout"});
+          const verify=()=>{
+            assert.equal(shared().findAllByProps({testID:"home-slider-progress-band"}).length,0);
+            assert.equal(shared().findAllByProps({testID:"home-slider-heading-mask"}).length,0);
+            assert.equal(shared().findAllByProps({accessibilityRole:"progressbar"}).length,0);
+            assert(shared().findByProps({testID:"home-slider-fixed-heading"}));
+            assert(shared().findAllByType("View").some(v=>v.props.style?.width===87&&Math.abs(v.props.style?.height-87*1.46)<0.01));
+            const own=ui.root.findByProps({testID:"home-item-row:own:recent"});
+            assert(own.findAllByProps({testID:"home-slider-progress-band"}).length>0);
+            assert(own.findAllByProps({accessibilityRole:"progressbar"}).length>=2);
+          };
+          verify();await act(async()=>layout().props.onLayout({nativeEvent:{layout:{width:200}}}));verify();
+          await act(async()=>layout().props.onLayout({nativeEvent:{layout:{width:768}}}));verify();
+          assert.equal(calls.filter(x=>x==="homeRow").length,1);
+          console.log("PASS shared Reading slider with status-only grant: no empty band or private progress at phone/tablet widths, local progress retained, no extra request");
+        }finally{
+          await act(async()=>ui.unmount());global.fetch=old;stub.AppState.currentState=oldState;fixture.settings.homeRows=before;
+        }
+      }
       fixture.years={[year-1]:{state:"locked",goal:37,rows:[]}};
       await mountHome();
       await pressLabel("Previous year");

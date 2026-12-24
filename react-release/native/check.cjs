@@ -360,6 +360,7 @@ async function test() {
     const {allowedFilters}=load("libraryTools.js");
     const remote=allowedFilters(false,"one",[{id:"one",collections:["tbr"]}]);
     assert.deepEqual(remote.modes.map(x=>x.id),["tbr","wishlistMatches"]);
+    assert.equal(allowedFilters(false,"one",[{id:"one",collections:["owned","tbr","wishlist"]}]).modes.find(x=>x.id==="owned").name,"Inventory");
     assert(!remote.sorts.some(x=>x.id==="rating"));
     assert(allowedFilters(false,"",[]).sorts.some(x=>x.id==="rating"));
     assert(!allowedFilters(true,"",[]).modes.some(x=>x.id==="lendable"));
@@ -2504,7 +2505,8 @@ async function test() {
     saved.settings.trackReadingLog=false;
     saved.books[0].readings=[{finished:new Date().getFullYear()+"-01-01"}];
     const testRepo={snapshot:()=>structuredClone(saved),edit:async(_,fn)=>{const next=structuredClone(saved);fn(next);saved=next;return structuredClone(saved)}};
-    const mount=async()=>act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:testRepo,account:u,plan:{plan:"lifetime"}}))});
+    const layoutAccount={...u};
+    const mount=async()=>act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:testRepo,account:layoutAccount,plan:{plan:"lifetime"}}))});
     await mount();
     await goManage("Appearance & Layout");
   pinned("Save");
@@ -2534,10 +2536,36 @@ async function test() {
     await checkSafePopup();
     await tap("Restore Defaults");await tap("Cancel");assert(!button("Display Order"));
     await pressLabel("Customize Home Page Tiles");await tap("Restore Defaults");await tap("Apply");assert(!button("Display Order"));
-    await pressLabel("Customize Home Page Book Sliders");assert(button("Display Order"));
-    await checkSafePopup();
-    await tap("Cancel");assert(!button("Display Order"));
-    await pressLabel("Customize Home Page Book Sliders");await tap("Apply");assert(!button("Display Order"));
+    // Slider selection now has one short library list and one global
+    // applied-order list. The individual toggles appear only in a library's
+    // own popup, replacing rather than stacking the native modal on iOS.
+    const previousFetch=global.fetch,friendId="c".repeat(64);let grantQueries=0;
+    global.fetch=async(url,opts)=>{
+      if(!url.includes("libraryProfileConnections"))return previousFetch(url,opts);
+      assert.deepEqual(JSON.parse(opts.body).data,{action:"list",sharedSync:1});grantQueries++;
+      return okJSON({result:{connections:[{id:friendId,direction:"incoming",status:"accepted",collections:["owned","tbr","wishlist"],libraryName:"Friend Library"}]}});
+    };
+    try{
+      await pressLabel("Customize Home Page Book Sliders");assert(button("Applied Sliders"));
+      await checkSafePopup();
+      assert(button("My Library")&&button("Friend Library"));assert.equal(grantQueries,1);
+      assert(!button("Connected Libraries")&&!button("Library Source")&&!button("Display Order"));
+      assert(!ui.root.findAllByType("Pressable").some(n=>n.props.accessibilityLabel==="Inventory"&&n.props.accessibilityRole==="switch"));
+      await pressLabel("Choose sliders for Friend Library");
+      assert.equal(ui.root.findAllByType("Modal").length,1);pinned("Done","Cancel");
+      const switches=()=>ui.root.findAllByType("Pressable").filter(n=>n.props.accessibilityRole==="switch").map(n=>n.props.accessibilityLabel);
+      assert.deepEqual(switches(),["Inventory","To Be Read","Wishlist"]);
+      await pressLabel("Inventory");await pressLabel("Wishlist");await tap("Done");
+      const applied=()=>ui.root.findAllByType("View").filter(n=>n.props.testID?.startsWith("applied-slider-")).map(n=>n.props.testID);
+      assert.deepEqual(applied(),["applied-slider-own:recent","applied-slider-"+friendId+":owned","applied-slider-"+friendId+":wishlist"]);
+      await pressLabel("Move Friend Library · Inventory up");
+      assert.equal(applied()[0],"applied-slider-"+friendId+":owned");
+      await pressLabel("Choose sliders for My Library");assert(switches().includes("Inventory"));await pressLabel("Inventory");await tap("Cancel");
+      assert(!applied().includes("applied-slider-own:owned"));
+      await tap("Cancel");assert(!button("Applied Sliders"));
+      await pressLabel("Customize Home Page Book Sliders");assert.deepEqual(applied(),["applied-slider-own:recent"]);await tap("Apply");assert(!button("Applied Sliders"));
+      assert.equal(grantQueries,1,"reopening picker reuses accepted grant");
+    }finally{global.fetch=previousFetch}
     console.log("PASS both Home customization dialogs use modal-window safe-area padding, scrollable content and pinned Apply/Cancel, including short screens");
     await enter("Hex Color","#123456");
     assert.equal(saved.settings.theme,"Lavender");
@@ -5541,6 +5569,10 @@ async function verifyRecommendations() {
   assert.equal(local.books.at(-1).notes, "keep");
   assert.throws(() => ui.addSuggestion(local, results[0], true, false));
   const shared = { id: "1", canOpen: true, collections: ["readHistory"] };
+  const sharedId="a".repeat(64),ownedRow={source:sharedId,kind:"owned"};
+  assert.deepEqual(rules.homeRowSelection({homeRows:[ownedRow],hideRecommendations:true}),[ownedRow]);
+  assert.equal(ui.approvedRows([ownedRow],[{id:sharedId,canOpen:true,collections:["owned","tbr","wishlist"]}]).length,1);
+  assert.equal(ui.approvedRows([ownedRow],[{id:sharedId,canOpen:true,collections:["tbr","wishlist"]}]).length,0);
   assert.equal(
     ui.approvedRows(
       [

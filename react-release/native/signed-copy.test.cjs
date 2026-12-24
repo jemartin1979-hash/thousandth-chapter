@@ -48,7 +48,7 @@ const stub=(exports)=>new vm.SyntheticModule(Object.keys(exports),function(){for
  assert.equal(health.namespace.health(collection).fields.find(f=>f.k==="signaturePhoto").total,0);
  // Actual cloud write planner must produce field deletions rather than merely hiding data.
  const mod={exports:{}},offline=()=>{throw Error("Unexpected cloud access")};
- const deps={"./firebaseTransport":{firebaseFetch:offline},"./review":{readCloudSnapshot:offline,fields:offline},"./deadline":{deadline:offline},"./startupCache":{cachedLibrary:offline},"./startupResponsiveness":require("../port/startupResponsiveness"),buffer:require("buffer")};
+ const deps={"./firebaseTransport":{firebaseFetch:offline},"./review":{readCloudSnapshot:offline,fields:offline},"./deadline":{deadline:offline},"./startupCache":{cachedLibrary:offline},"./startupResponsiveness":require("../port/startupResponsiveness"),"./snapshotStorage":require("../port/snapshotStorage"),buffer:require("buffer")};
  new Function("require","module","exports",fs.readFileSync(path.join(__dirname,"../port/liveLibrary.js"),"utf8"))(k=>{assert(Object.hasOwn(deps,k),k);return deps[k]},mod,mod.exports);
  const {planWrites,rootFor,applyReceipt}=mod.exports,docPath=rootFor("fixture")+"/books/"+previous.id;
  const encoded=Object.fromEntries(Object.entries(previous).map(([k,v])=>[k,typeof v==="boolean"?{booleanValue:v}:{stringValue:v}]));

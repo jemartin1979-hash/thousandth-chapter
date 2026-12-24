@@ -31,13 +31,17 @@ const {automaticMatch,localConnectedScore}=loadCode(source("automaticMatch.js"),
  // A transparent saved PNG uses the same common Cover renderer at all sizes,
  // including Home, Book Details and enlarged preview, without forced stretch.
  const coverStart=code.indexOf("export function Cover("),coverEnd=code.indexOf("export function BookRow(",coverStart);
- const {Cover}=loadCode('import React from "react"; import {Image,View,Text,Platform} from "react-native"; import {useApp,row,useCachedCover,bookCompletionPercent,hasBookCover,validCatalogFrame,coverCrop} from "./ui";\n'+code.slice(coverStart,coverEnd),
- {"react":React,"react-native":{...native,Text:"Text",Platform:{OS:"ios"}},"./ui":{...ui,useApp:()=>({t:{...t,card:"#123456",green:"#666"},data:{settings:{stretchCoverPhotos:true}},account}),useCachedCover:(_,__,b)=>({uri:b.cover,fail:()=>false}),bookCompletionPercent:()=>null,hasBookCover:b=>!!b.cover,validCatalogFrame:()=>false,coverCrop:()=>({x:50,y:50,zoom:2})}});
+ const provider=loadCode(source("providerPolicy.js"),{});
+ const {Cover}=loadCode('import React from "react"; import {Image,View,Text,Platform} from "react-native"; import {directOpenLibrary} from "./providerPolicy"; import {useApp,row,useCachedCover,bookCompletionPercent,hasBookCover,validCatalogFrame,coverCrop} from "./ui";\n'+code.slice(coverStart,coverEnd),
+ {"react":React,"react-native":{...native,Text:"Text",Platform:{OS:"ios"}},"./providerPolicy":provider,"./ui":{...ui,useApp:()=>({t:{...t,card:"#123456",green:"#666"},data:{settings:{stretchCoverPhotos:true}},account}),useCachedCover:(_,__,b)=>({uri:b.cover,fail:()=>false}),bookCompletionPercent:()=>null,hasBookCover:b=>!!b.cover,validCatalogFrame:()=>false,coverCrop:()=>({x:50,y:50,zoom:2})}});
  await act(async()=>{tree=renderer.create(React.createElement(Cover,{book:{...book,cover:"data:image/png;base64,AAAA"}}))});
  const savedCover=tree.root.findByType("Image");
  assert.equal(savedCover.props.resizeMode,"contain");assert.equal(savedCover.parent.parent.props.style.backgroundColor,"transparent");assert.equal(savedCover.parent.props.style.transform[0].scale,1);
  await act(async()=>tree.update(React.createElement(Cover,{book:{...book,cover:"data:image/jpeg;base64,AAAA"}})));
- assert.equal(tree.root.findByType("Image").props.resizeMode,"stretch");await act(async()=>tree.unmount());
+ assert.equal(tree.root.findByType("Image").props.resizeMode,"stretch");
+ await act(async()=>tree.update(React.createElement(Cover,{book:{...book,cover:"https://covers.openlibrary.org/b/id/8503012-L.jpg?default=false"}})));
+ assert.equal(tree.root.findByType("Image").props.source.cache,"default");
+ await act(async()=>tree.unmount());
  const first=await automaticMatch(account,book,{files,request,now:()=>clock});assert.equal(first.catalogScore,100);assert.equal(first.otherScore,75);assert(!Object.hasOwn(first,"accidentalPrivateField"));
  await automaticMatch(account,book,{files,request,now:()=>clock});assert.equal(network,1);
  await automaticMatch({...account},book,{files,request,now:()=>clock});assert.equal(network,1,"persisted local cache avoids new request");

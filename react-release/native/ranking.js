@@ -68,7 +68,7 @@ function editionLanguageCode(value){
 }
 function cleanSearchText(s){return String(s||'').normalize('NFKD').replace(/\p{M}+/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()}
 function readDate(b){return (b.readings||[]).map(x=>x.finished||'').concat(b.sharedLastRead||'').sort().at(-1)||''}
-function sharedRowScope(kind){return ({recent:'recent',finished:'readHistory',reading:'readingStatus',tbr:'tbr',wishlist:'wishlist'})[kind]}
+function sharedRowScope(kind){return ({owned:'owned',recent:'recent',finished:'readHistory',reading:'readingStatus',tbr:'tbr',wishlist:'wishlist'})[kind]}
 function searchEditionRows(work,requiredLanguage){
  const editions=(work.editions?.docs||[]).filter(e=>e&&/^\/books\/OL\d+M$/.test(e.key)&&e.title);
  // A work can contain many translations. Only a specific unambiguous edition

@@ -11,4 +11,19 @@ function afterVisibleFrame(callback,request,cancel){
  first=request(()=>{if(active)second=request(()=>{if(active){active=false;callback();}});});
  return ()=>{active=false;if(first!=null)cancel(first);if(second!=null)cancel(second);};
 }
-module.exports={STARTUP_FALLBACK_MS,canRevealStartup,afterVisibleFrame};
+// Arm at native entry, independently of layout, account/cache and cover IO.
+function createLaunchRelease({hide,schedule=setTimeout,cancel=clearTimeout,delay=STARTUP_FALLBACK_MS,retryDelay=100,maxAttempts=4}){
+ let timer,pending=false,released=false,attempts=0;
+ function release(){
+  if(released||pending||attempts>=maxAttempts)return;
+  if(timer!=null){cancel(timer);timer=null;}
+  pending=true;attempts++;
+  Promise.resolve().then(hide).then(()=>{pending=false;released=true;},()=>{
+   pending=false;
+   if(attempts<maxAttempts)timer=schedule(release,retryDelay);
+  });
+ }
+ timer=schedule(release,delay);
+ return release;
+}
+module.exports={STARTUP_FALLBACK_MS,canRevealStartup,afterVisibleFrame,createLaunchRelease};

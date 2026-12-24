@@ -98,11 +98,15 @@ export async function existingCoverForEdit(account,data,book){
  }catch{}
  return null;
 }
-export function useCachedCover(account,data,book){
+export function useCachedCover(account,data,book,allowIO=true){
  // Existing personal references can be restored at display time without
  // modifying them, using the same direct-only policy as newly chosen covers.
  // The direct URL must never enter the private persistent image downloader.
- const url=displayCoverReference(book,data),enabled=!directOpenLibrary(url)&&personal(account,data,book),uid=account?.uid||"";
+ // Local/embedded photos remain visible. Remote references cannot trigger
+ // normalization, disk queues, policy requests or image loads before paint.
+ const raw=book?.cover,remote=!!coverKey(raw);
+ const url=allowIO?displayCoverReference(book,data):remote?null:raw;
+ const enabled=allowIO&&!directOpenLibrary(url)&&personal(account,data,book),uid=account?.uid||"";
  const key=enabled?uid+"|"+url:null;
  const [current,setCurrent]=React.useState(null);
  // Consult the resolved index during render, not after an effect or async

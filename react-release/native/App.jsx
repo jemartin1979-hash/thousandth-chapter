@@ -278,7 +278,7 @@ const freeScreens = {
   Manage: FreeManage,
   "My Goals": FreeGoals,
 };
-export function Reader({ repo, account, plan, font, logout, recheck, feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery, startupPending=false, startupSnapshot, onActivity, startupNoticePending=false }) {
+export function Reader({ repo, account, plan, font, logout, recheck, feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery, startupPending=false, startupSnapshot, onActivity, startupNoticePending=false,coverIOReady=false }) {
   const limited = !!repo.mode,
     readOnly = repo.mode === "annual-read-only";
   const root = readOnly ? "Library" : "Home";
@@ -598,7 +598,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
   return (
     <Context.Provider
       value={{
-        repo,startupPending,trip,
+        repo,startupPending,deferCoverIO:startupPending&&!coverIOReady,trip,
         feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery,
         limited,
         readOnly,
@@ -745,12 +745,13 @@ function LabelStartup({color,size,children}){return <RawStartupText style={{colo
 // Use a stable container so background reconciliation changes props on the
 // same Reader rather than remounting the library or introducing a flash.
 export function StartupSurface({ready,onPaint,children}){
- const [laidOut,setLaidOut]=useState(false);
  useEffect(()=>{
-   if(!ready||!laidOut)return;
+   if(!ready)return;
+   // The committed surface gets two frames. A missing native onLayout
+   // event cannot indefinitely prevent background reconciliation.
    return afterVisibleFrame(()=>{releaseNativeLaunch();onPaint?.()},requestAnimationFrame,cancelAnimationFrame);
- },[ready,laidOut,onPaint]);
- return <View style={fill} onLayout={e=>{const {width,height}=e.nativeEvent.layout;if(width>0&&height>0)setLaidOut(true)}}>{children}</View>;
+ },[ready,onPaint]);
+ return <View style={fill}>{children}</View>;
 }
 
 function MainApp() {
@@ -937,6 +938,9 @@ function MainApp() {
               let painted=false;
               const onStartupPaint=()=>{
                 if(painted||!current())return;painted=true;
+                // Make local content responsive before remote cover work.
+                // Independent of the background account/network check.
+                setTimeout(()=>{if(current())set(previous=>previous.repo===repo?{...previous,coverIOReady:true}:previous)},200);
                 if(AppState.currentState==="active"||Platform.OS==="web")startWatches();
                 refreshInBackground();
               };
@@ -1159,7 +1163,7 @@ function MainApp() {
           <SafeAreaView style={{ ...fill, backgroundColor: t.paper }}>
             <Banner />
             {state.loading ? (
-              <StartupShell color={t.accentInk||t.green} ink={t.ink} quiet={!showStartupFallback}/>
+              <StartupShell color={t.accentInk||t.green} ink={t.ink} quiet={false}/>
             ) : state.status==="maintenance" ? (
               <MaintenanceScreen message={state.maintenanceMessage} check={()=>retry(n=>n+1)} logout={logout}/>
             ) : state.status ? (

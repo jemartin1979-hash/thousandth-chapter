@@ -208,8 +208,15 @@ async function test() {
           const {Cover,Context,colors}=load("ui.jsx",false);
           const value={account:{uid:"fixture"},data:{books:[book],settings:{}},t:colors({})};
           const render=(b=book,ctx=value)=>React.createElement(Context.Provider,{value:ctx},React.createElement(Cover,{book:b,width:74}));
-          await act(async()=>{tree=renderer.create(render());});
+          const before=requests.length;
+          await act(async()=>{tree=renderer.create(render(book,{...value,deferCoverIO:true}));});
           const images=()=>tree.root.findAllByType("Image");
+          assert.equal(images().length,0,"startup frame does not mount a remote cover");
+          assert.equal(requests.length,before,"no cover service request before startup paint");
+          await act(async()=>tree.update(render({...book,cover:"data:image/jpeg;base64,personal"},{...value,deferCoverIO:true})));
+          assert.equal(images()[0].props.source.uri,"data:image/jpeg;base64,personal");
+          assert.equal(requests.length,before,"local photo needs no service");
+          await act(async()=>tree.update(render()));
           if(allowed){
             assert.equal(images().length,1);assert.equal(images()[0].props.source.uri,expected);
             const direct="https://covers.openlibrary.org/b/isbn/9780306406157-L.jpg?default=false";
@@ -259,7 +266,7 @@ async function test() {
     let surface;
     try{
       await act(async()=>{surface=renderer.create(React.createElement(StartupSurface,{ready:false,onPaint},React.createElement("Text",null,"Brand")))});
-      await act(async()=>surface.root.findByType("View").props.onLayout({nativeEvent:{layout:{width:390,height:844}}}));
+      // Missing native onLayout: the committed Reader still paints.
       assert.equal(frames.size,0);assert.equal(painted,0);
       await act(async()=>surface.update(React.createElement(StartupSurface,{ready:true,onPaint},React.createElement("Text",null,"Cached library"))));
       assert.equal(surface.root.findByType("Text").children.join(""),"Cached library");

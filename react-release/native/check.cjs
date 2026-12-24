@@ -2553,7 +2553,7 @@ async function test() {
       assert(!ui.root.findAllByType("Pressable").some(n=>n.props.accessibilityLabel==="Inventory"&&n.props.accessibilityRole==="switch"));
       await pressLabel("Choose sliders for Friend Library");
       assert.equal(ui.root.findAllByType("Modal").length,1);pinned("Done","Cancel");
-      const switches=()=>ui.root.findAllByType("Pressable").filter(n=>n.props.accessibilityRole==="switch").map(n=>n.props.accessibilityLabel);
+      const switches=()=>ui.root.findByType("Modal").findAllByType("Pressable").filter(n=>n.props.accessibilityRole==="switch").map(n=>n.props.accessibilityLabel);
       assert.deepEqual(switches(),["Inventory","To Be Read","Wishlist"]);
       await pressLabel("Inventory");await pressLabel("Wishlist");await tap("Done");
       const applied=()=>ui.root.findAllByType("View").filter(n=>n.props.testID?.startsWith("applied-slider-")).map(n=>n.props.testID);
@@ -3449,13 +3449,13 @@ async function test() {
     // onboarding buttons and their disabled props, not just handler calls.
     const oldCamera=mocks["expo-camera"], oldImage=mocks["expo-image-manipulator"], beforeUI=ui;
     mocks["expo-image-manipulator"]={SaveFormat:{PNG:"png",JPEG:"jpeg"},manipulateAsync:async(uri,actions)=>actions.length?{uri:"file:///cache/encoded-avatar.jpg",base64:"YWJj"}:{uri:"file:///cache/decoded-avatar.png",width:240,height:240}};
-    let resolveCapture;
+    let resolveCapture,captureOptions;
     mocks["expo-camera"]={
       Camera:{requestCameraPermissionsAsync:async()=>({granted:true})},
-      CameraView:React.forwardRef(({onCameraReady},ref)=>{
-        React.useImperativeHandle(ref,()=>({takePictureAsync:()=>new Promise(resolve=>{resolveCapture=resolve})}));
+      CameraView:React.forwardRef(({onCameraReady,...props},ref)=>{
+        React.useImperativeHandle(ref,()=>({takePictureAsync:opts=>new Promise(resolve=>{captureOptions=opts;resolveCapture=resolve})}));
         React.useEffect(()=>{onCameraReady()},[]);
-        return React.createElement("View");
+        return React.createElement("View",props);
       })
     };
     const {Reader:NewReader}=load("App.jsx");
@@ -3464,7 +3464,10 @@ async function test() {
     const pressable=label=>{let x=button(label);assert(x,label);while(!x.props.onPress)x=x.parent;return x};
     const beginCapture=async()=>{
       await tap("Take Selfie");assert(!pressable("Take Photo").props.disabled);
-      await act(async()=>{void pressable("Take Photo").props.onPress()});
+      const frame=ui.root.findByProps({testID:"selfie-preview-frame"});assert.equal(frame.props.style.aspectRatio,1);
+      assert.equal(frame.findByProps({testID:"selfie-face-guide"}).props.pointerEvents,"none");
+      const camera=frame.findAllByType("View").find(n=>n.props.testID==="selfie-camera");assert.equal(camera.props.facing,"front");assert.equal(camera.props.mirror,true);
+      await act(async()=>{void pressable("Take Photo").props.onPress()});assert.deepEqual(captureOptions,{skipProcessing:false});
       assert(pressable("Take Photo").props.disabled);
       assert(!pressable("Cancel").props.disabled);
     };
@@ -3496,6 +3499,7 @@ async function test() {
       await beginCapture();
       await act(async()=>{resolveCapture({uri:"file:///cache/selected-avatar.jpg"})});
       assert(button("Remove Photo"));assert(!pressable("Remove Photo").props.disabled);
+      const avatar=ui.root.findByProps({testID:"profile-avatar-circle"});assert.equal(avatar.props.style.overflow,"hidden");assert.equal(avatar.findByType("Image").props.resizeMode,"cover");
       assert(!pressable("Continue").props.disabled);
       await tap("Continue");assert.equal(state.settings.userProfile.photo,"data:image/jpeg;base64,YWJj");
       assert(button("Make It Yours"));await tap("Ocean");
@@ -5108,6 +5112,10 @@ async function verifyAvatar() {
   const { avatarActions, avatarJPEG } = load("Avatar.jsx");
   assert.deepEqual(avatarActions(301, 220), [{resize:{width:160}}]);
   assert.deepEqual(avatarActions(260, 340), [{resize:{height:160}}]);
+  assert.deepEqual(avatarActions(301,220,{square:true}),[{crop:{originX:40,originY:0,width:220,height:220}},{resize:{width:160,height:160}}]);
+  assert.deepEqual(avatarActions(260,341,{square:true}),[{crop:{originX:0,originY:40,width:260,height:260}},{resize:{width:160,height:160}}]);
+  assert.deepEqual(avatarActions(240,240,{square:true}),[{resize:{width:160,height:160}}]);
+  assert.throws(()=>avatarActions(0,240,{square:true}),/dimensions/);
   const levels = [];
   const encode = async (uri, actions, opts) => {
     if (!actions.length) return { uri: "local", width: 400, height: 250 };
@@ -5117,6 +5125,10 @@ async function verifyAvatar() {
   };
   assert.equal(await avatarJPEG("file", encode), "data:image/jpeg;base64,YWJj");
   assert.deepEqual(levels, [0.82, 0.65, 0.48]);
+  assert.equal(await avatarJPEG("selfie",async(uri,actions)=>{
+    if(!actions.length)return {uri:"normalized",width:240,height:320};
+    assert.deepEqual(actions,[{crop:{originX:0,originY:40,width:240,height:240}},{resize:{width:160,height:160}}]);return {base64:"YWJj"};
+  },()=>{},{square:true}),"data:image/jpeg;base64,YWJj");
   const removed=[];
   await assert.rejects(avatarJPEG("original",async(u,a)=>{if(a.length)throw Error("failed");return {uri:"temp",width:10,height:10}},p=>removed.push(p)));
   assert.deepEqual(removed,["temp"]);
@@ -5130,6 +5142,23 @@ verifyAvatar().catch((e) => {
   console.error(e);
   process.exitCode = 1;
 });
+async function verifyLookupNotice(){
+ const {createLookupNoticeSession,LOOKUP_NOTICE_KEY}=load("LookupNotice.jsx");
+ let value=null,reads=0,writes=0,policyCalls=0,failWrite=false;
+ const storage={getItem:async k=>{assert.equal(k,LOOKUP_NOTICE_KEY);reads++;return value},setItem:async(k,v)=>{assert.equal(k,LOOKUP_NOTICE_KEY);writes++;if(failWrite){failWrite=false;throw Error("transient")};value=v}};
+ const policy=async()=>{policyCalls++;return {google:false,open:false,googleArt:false,openArt:true,publisherArt:false}};
+ let coordinator=createLookupNoticeSession(storage,policy);
+ const [one,two]=await Promise.all([coordinator.check(),coordinator.check()]);
+ assert(one&&two);assert.equal(reads,1);assert.equal(policyCalls,1);
+ const search={},editor={};assert(coordinator.claim(search));assert(!coordinator.claim(editor),"multiple mounted screens cannot open duplicate popups");
+ coordinator.release(search);assert(coordinator.claim(editor));await coordinator.dismiss(false);
+ assert(!coordinator.claim(search));assert.equal(await coordinator.check(),false);assert.equal(writes,0);
+ coordinator=createLookupNoticeSession(storage,policy);assert.equal(await coordinator.check(),true,"Remind Me Later permits a new cold session");
+ failWrite=true;await coordinator.dismiss(true);assert.equal(writes,2);assert.equal(value,"seen");
+ const next=createLookupNoticeSession(storage,policy);assert.equal(await next.check(),false);assert.equal(policyCalls,2,"persisted acknowledgment bypasses policy query");
+ console.log("PASS provider lookup notice single display across screens, session reminder, persistent Don't Show Again, storage retry and retained legacy acknowledgement");
+}
+verifyLookupNotice().catch(e=>{console.error(e);process.exitCode=1});
 const { restoreOrder, layoutRows } = load("Layout.jsx");
 const order = restoreOrder(
   ["summary:reading", "tile:a", "tile:b", "row:own:recent"],

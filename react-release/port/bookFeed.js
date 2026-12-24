@@ -52,7 +52,7 @@ async function post(user,guard,path,body,signal){
   return response;
  },30000,signal);
 }
-async function getBooks(user,guard,root,cache,signal,request=post){
+async function getBooks(user,guard,root,cache,signal,request=post,verifyIds=[]){
  const prefix=root+"/books/",map=new Map();
  for(const d of cache.documents){
   if(!d?.name?.startsWith(prefix))continue;
@@ -64,6 +64,13 @@ async function getBooks(user,guard,root,cache,signal,request=post){
  const markerRows=await request(user,guard,root+":runQuery",{structuredQuery:{from:[{collectionId:"bookChangesV1"}],where:{fieldFilter:{field:{fieldPath:"changedAt"},op:"GREATER_THAN_OR_EQUAL",value:{timestampValue:timestamp(cache.cursor)}}}}},signal);
  count("bookFeed.markers",markerRows.filter(r=>r.document).length);
  const changes=markers(root,cache.cursor,markerRows);
+ // A crash can leave a commit ahead of its asynchronous marker. Re-read
+ // those exact IDs even if the change feed is still empty.
+ if(verifyIds.length){
+  if(!verifyIds.every(idValid))throw Error("Invalid pending book.");
+  changes.ids=[...new Set([...changes.ids,...verifyIds])];
+  count("bookFeed.pendingVerifications",verifyIds.length);
+ }
  for(let i=0;i<changes.ids.length;i+=30){
   const names=changes.ids.slice(i,i+30).map(id=>prefix+id),expected=new Set(names);
   count("bookFeed.changedDocumentRequests",names.length);

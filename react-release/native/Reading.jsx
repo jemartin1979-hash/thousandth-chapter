@@ -193,6 +193,15 @@ function challengeYears(data, days, now, browsing=false) {
     ...Array.from(days.keys(), date=>Number(date.slice(0,4))),
   ])].filter(y=>Number.isInteger(y) && y>=1000 && y<=9999).sort((a,b)=>b-a);
 }
+// Keep computed personal shelves across navigation. New book snapshots
+// invalidate the cache automatically. Never retain shared permission data.
+const homeShelves=new WeakMap();
+function personalShelf(books,kind){
+ let rows=homeShelves.get(books);
+ if(!rows){rows=new Map();homeShelves.set(books,rows)}
+ if(!rows.has(kind))rows.set(kind,R.rowBooks(kind,books).slice(0,20));
+ return rows.get(kind);
+}
 export function Home() {
   const blocked = React.useRef(false);
   const clockRef = React.useRef(null);
@@ -221,6 +230,8 @@ export function Home() {
   const counts = useMemo(() => homeCounts(books, s), [books, s]);
   const memoryDay=today();
   const memory=useMemo(()=>!limited&&!readOnly&&s.showLibraryMemories!==false?libraryMemory(books,memoryDay):null,[books,memoryDay,limited,readOnly,s.showLibraryMemories]);
+  const annualMonths=useMemo(()=>s.homeAnnualChart===true?report(annual(data,now).rows,R.genreLabels,media).months:null,[data,now,s.homeAnnualChart]);
+  const rolling=useMemo(()=>s.homeRollingChart===true?rollingMonths(data):null,[data,memoryDay,s.homeRollingChart]);
   const suggestions = useSuggestions(data, startupPending?null:account);
   const shared = useSharedRows(data, startupPending?null:account);
   return (
@@ -295,10 +306,10 @@ export function Home() {
           <Progress {...homeGoalProps} key="summary:reading" year={year} stepYear={stepYear} />
         )}
         {s.homeAnnualChart===true&&<HomeCard key="summary:annualChart" title={now+" Monthly Reading"}>
-          <MonthlyChart t={t} months={report(annual(data,now).rows,R.genreLabels,media).months}/>
+          <MonthlyChart t={t} months={annualMonths}/>
         </HomeCard>}
         {s.homeRollingChart===true&&<HomeCard key="summary:rollingChart" title="Rolling 12 Months Reading">
-          <MonthlyChart t={t} months={rollingMonths(data).bins} start={rollingMonths(data).start}/>
+          <MonthlyChart t={t} months={rolling.bins} start={rolling.start}/>
         </HomeCard>}
         {memory&&<HomeMemory key="summary:memories" memory={memory} open={()=>open("Book Details",{id:memory.book.id,memoryEventId:memory.event.id})}/>}
         {tiles.map((k) => {
@@ -333,7 +344,7 @@ export function Home() {
             ? shelf?.books || []
             : recommended
               ? suggestions.items.map((x) => x.book)
-              : R.rowBooks(kind, books).slice(0, 20);
+              : personalShelf(books,kind);
           if (recommended && !list.length) {
             const {early,loading,ready,retry}=suggestions;
             if (!early && !ready) return null;
@@ -379,7 +390,7 @@ export function Home() {
                     key={b.id || i}
                     style={{ width: SHELF_PITCH, gap: 4, flexShrink:0 }}
                   >
-                    <Cover book={b} width={87} sliderHeaderHeight={band} />
+                    <Cover thumbnail book={b} width={87} sliderHeaderHeight={band} />
                     {s.bookSliderDisplay !== "cover" && (
                       <Label numberOfLines={2} style={{ fontSize: 13 }}>
                         {s.bookSliderDisplay === "author"

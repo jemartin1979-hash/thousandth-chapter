@@ -28,12 +28,20 @@ function forgetFile(uri){
 function pump(){while(active<4&&queue.length){active++;const job=queue.shift();job().finally(()=>{active--;pump()})}}
 function schedule(fn){return new Promise((resolve,reject)=>{queue.push(async()=>{try{resolve(await fn())}catch(e){reject(e)}});pump()})}
 const MAX_FILE=10*1024*1024,MAX_TOTAL=256*1024*1024,MAX_COUNT=1600;
-function personal(account,data,book){
+function personal(account,data,book,display=false){
  return Platform.OS!=="web"&&/^[a-zA-Z0-9_-]+$/.test(account?.uid||"")&&
-   typeof book?.cover==="string"&&/^https:\/\//i.test(book.cover)&&!directOpenLibrary(book.cover)&&!/[\r\n]/.test(book.cover)&&
+   typeof book?.cover==="string"&&/^https:\/\//i.test(book.cover)&&(display||!directOpenLibrary(book.cover))&&!/[\r\n]/.test(book.cover)&&
    personalBook(data?.books,book.id)?.cover===book.cover;
 }
+// Coalesce filesystem scans during a burst of new images.
+const pruning=new Map();
 function prune(dir,File,keep){
+ const prior=pruning.get(dir.uri);
+ if(prior){prior.keep=keep;return}
+ const job={keep};pruning.set(dir.uri,job);
+ setTimeout(()=>{pruning.delete(dir.uri);trim(dir,File,job.keep)},750);
+}
+function trim(dir,File,keep){
  try{
   const items=dir.list().filter(f=>f instanceof File&&/^[a-f0-9]{64}\.img$/.test(f.name));
   let total=items.reduce((n,f)=>n+(f.size||0),0),count=items.length;
@@ -63,11 +71,49 @@ async function localCover(uid,url){
   if(!await allowedCover(url))return null;
   count("covers.downloads");await File.downloadFileAsync(url,temp,{idempotent:true});
   if(!temp.exists||!temp.size||temp.size>MAX_FILE)throw Error("Invalid cover size.");
+  if(!visibleCover(url))return null;
   temp.move(file);
   prune(dir,File,file.uri);
   return file.uri;
  }finally{try{if(temp.exists&&temp.name.endsWith(".part"))temp.delete()}catch{}}
  });
+}
+// One decode at a time, including duplicate iOS carousel cells. A cold
+// restart probes the thumbnail before touching the original or the network.
+let decoder=Promise.resolve();
+function thumbnail(uid,url,key){
+ const hit=lookup(key);
+ if(hit)return Promise.resolve(hit);
+ if(!pending.has(key)){
+  const task=makeThumbnail(uid,url).then(uri=>uri?remember(key,uri,uri!==url):null)
+   .catch(()=>cached(uid,url)).finally(()=>pending.delete(key));
+  pending.set(key,task);
+ }
+ return pending.get(key);
+}
+async function makeThumbnail(uid,url){
+ const {File,Directory,Paths}=require("expo-file-system"),crypto=require("expo-crypto");
+ const hash=await crypto.digestStringAsync(crypto.CryptoDigestAlgorithm.SHA256,"thumb-v1:"+url);
+ const dir=new Directory(Paths.document,"ttc-cover-cache-v1",uid);
+ const target=new File(dir,hash+".img");
+ if(target.exists&&target.size>0&&target.size<=MAX_FILE){count("covers.thumbnailHits");return target.uri}
+ const original=await cached(uid,url);
+ if(!original?.startsWith("file:"))return original;
+ const work=decoder.then(async()=>{
+  if(!visibleCover(url))return null;
+  const {manipulateAsync,SaveFormat}=require("expo-image-manipulator");
+  const result=await manipulateAsync(original,[{resize:{width:240}}],{format:SaveFormat.JPEG,compress:0.83});
+  const temp=new File(result.uri);
+  try{
+   if(!visibleCover(url)||!temp.exists||!temp.size||temp.size>MAX_FILE)return original;
+   if(target.exists)target.delete();
+   temp.move(target);
+   count("covers.thumbnails");prune(dir,File,target.uri);
+   return target.uri;
+  }finally{try{if(temp.uri===result.uri&&temp.exists)temp.delete()}catch{}}
+ });
+ decoder=work.catch(()=>{});
+ return work;
 }
 function cached(uid,url){
  const key=uid+"|"+url;
@@ -98,26 +144,31 @@ export async function existingCoverForEdit(account,data,book){
  }catch{}
  return null;
 }
-export function useCachedCover(account,data,book,allowIO=true){
+export function useCachedCover(account,data,book,allowIO=true,small=false){
  // Existing personal references can be restored at display time without
  // modifying them, using the same direct-only policy as newly chosen covers.
- // The direct URL must never enter the private persistent image downloader.
+ // Display files stay private. Editing still excludes provider images.
  // Local/embedded photos remain visible. Remote references cannot trigger
  // normalization, disk queues, policy requests or image loads before paint.
  const raw=book?.cover,remote=!!coverKey(raw);
  const url=React.useMemo(()=>allowIO?displayCoverReference(book,data):remote?null:raw,[allowIO,remote,raw,book,data?.books]);
- const enabled=allowIO&&!directOpenLibrary(url)&&personal(account,data,book),uid=account?.uid||"";
- const key=enabled?uid+"|"+url:null;
+ const eligible=React.useMemo(()=>allowIO&&!!url&&personal(account,data,book,true)&&
+   (url===raw||directOpenLibrary(url)),[allowIO,url,raw,account?.uid,data?.books,book?.id]);
+ small=small&&directOpenLibrary(url);
+ const enabled=eligible,uid=account?.uid||"";
+ const key=enabled?(small?"thumb:":"")+uid+"|"+url:null;
+ const permitted=visibleCover(url);
  const [current,setCurrent]=React.useState(null);
  // Consult the resolved index during render, not after an effect or async
  // disk probe. Returning to Home therefore starts with the same local image.
  const warm=key?lookup(key):null;
  React.useEffect(()=>{
-  if(!key||warm)return;
+  if(!key||warm||!permitted)return;
   let alive=true;
-  cached(uid,url).then(uri=>{if(alive)setCurrent({key,uri})});
+  const task=small?thumbnail(uid,url,key):cached(uid,url);
+  task.then(uri=>{if(alive&&uri)setCurrent({key,uri})});
   return ()=>{alive=false};
- },[key,uid,url]);
+ },[key,uid,url,permitted]);
  const uri=!enabled?url:current?.key===key?current.uri:warm;
  const fail=()=>{
   if(uri&&uri!==url){
@@ -143,7 +194,7 @@ export function useCachedCover(account,data,book,allowIO=true){
   if(!visible)allowedCover(check).then(update);
   return ()=>{alive=false;unsubscribe()};
  },[check,visible]);
- return {uri:visible?uri:null,fail};
+ return {uri:visible?uri:null,sourceUrl:url,fail};
 }
 
 

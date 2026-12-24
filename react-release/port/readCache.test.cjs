@@ -7,6 +7,20 @@ const {createReadCache}=require("./readCache");
  const remote=async()=>({rows:[++calls]});
  const read=(user=account,options={})=>cache.read(user,"connections","list",remote,{ttl:90,...options});
  assert.deepEqual(await read(),{rows:[1]});
+ // Large cached images must not be serialized again on a hit.
+ const large=createReadCache({now:()=>now});
+ const photo="x".repeat(200000);
+ await large.read(account,"shelf",1,async()=>({books:[{photo,title:"A"}]}),{ttl:90});
+ const stringify=JSON.stringify;
+ try{
+  JSON.stringify=(v,...args)=>{if(v?.books)throw Error("Re-encoded photo");return stringify(v,...args)};
+  assert(large.has(account,"shelf",1));
+  const hit=large.peek(account,"shelf",1).value;hit.books[0].title="mutated";
+  const next=await large.read(account,"shelf",1,()=>{throw Error("Unexpected network")});
+  assert.equal(next.books[0].title,"A");assert.equal(next.books[0].photo,photo);
+ }finally{JSON.stringify=stringify}
+ large.invalidate(account);assert(!large.has(account,"shelf",1));
+ console.log("PASS no warm shelf photo serialization, independent nested copies and invalidation");
  const copy=await read();copy.rows[0]=999;
  assert.deepEqual(await read(),{rows:[1]});
  assert.equal(calls,1);

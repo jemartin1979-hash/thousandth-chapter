@@ -9,12 +9,13 @@ const books=Array.from({length:635},(_,i)=>doc("books/book-"+i,{title:{stringVal
 const settings=doc("preferences/library",{theme:{stringValue:"Classic"}});
 const year=doc("readingYears/2025",{year:{integerValue:"2025"},parts:{integerValue:"1"},revision:{stringValue:"r1"},state:{stringValue:"locked"}});
 const page=doc("readingYears/2025/pages/0",{revision:{stringValue:"r1"},rows:{arrayValue:{values:[]}}});
+let recovered=false;
 let requests=0,full=0,partReads=0,markerQueries=0,changedReads=0,feedGrant=grant,changes=false,feedStatus=200,batchStatus=200;
 const response=(value,status=200)=>({ok:status===200,status,json:async()=>value});
 global.fetch=async(url,options)=>{
  requests++;const loc=url.split("/v1/")[1];
  if(loc.endsWith(":runQuery")){markerQueries++;if(feedStatus!==200)return response({},feedStatus);return response(changes?[{document:doc("bookChangesV1/book-4",{token:{stringValue:"changed"},changedAt:{timestampValue:at}}),readTime:at}]:[{readTime:at}])}
- if(loc.endsWith(":batchGet")){changedReads++;if(batchStatus!==200)return response({},batchStatus);assert.deepEqual(JSON.parse(options.body).documents,[books[4].name]);return response([{found:{...books[4],fields:{title:{stringValue:"Updated"}}},readTime:at}])}
+ if(loc.endsWith(":batchGet")){changedReads++;if(batchStatus!==200)return response({},batchStatus);assert.deepEqual(JSON.parse(options.body).documents,[books[4].name]);return response([{found:{...books[4],fields:{title:{stringValue:"Updated"},...(recovered?{cover:{stringValue:"approved"}}:{})}},readTime:at}])}
  if(loc.startsWith(root+"/books?")){full++;const u=new URL(url),offset=Number(u.searchParams.get("pageToken")||0),items=books.slice(offset,offset+250);return response({documents:items,...(offset+250<books.length?{nextPageToken:String(offset+250)}:{})})}
  if(loc===root+"/preferences/library")return response(settings);
  if(loc===root+"/preferences/notifications")return response({},404);
@@ -57,8 +58,27 @@ async function open(){return openLiveLibrary({auth,allowed:id=>id===user.uid,fil
  for(let i=0;i<3;i++)await assert.rejects(open(),e=>e.transient===true);
  assert.equal(requests,beforeUnavailable);assert.equal(full,3);
  assert.equal(records.get("ttc-live-v1-cache-test-snapshot"),checkpoint);
+ // An interrupted single-book edit must be checked against Firestore
+ // before its trigger creates a marker. Never trust the local receipt alone.
+ feedGrant=grant;changes=false;
+ const key="ttc-live-v1-"+user.uid;
+ const receipt={uid:user.uid,local:{},pending:{at:1,local:{},writes:[{
+  update:{name:books[4].name,fields:{cover:{stringValue:"approved"}}},
+  updateMask:{fieldPaths:["cover"]},currentDocument:{updateTime:at}
+ }]}};
+ records.set(key,JSON.stringify(receipt));
+ // The persisted snapshot has an old field. Only the batch response
+ // can resolve it, even when no new change marker is present.
+ const prior=changedReads;
+ batchStatus=503;await assert.rejects(open(),e=>e.transient===true);
+ assert.equal(full,3);assert.deepEqual(JSON.parse(records.get(key)),receipt);
+ batchStatus=200;recovered=true;repo=await open();
+ assert.equal(repo.snapshot().books.find(b=>b.id==="book-4").cover,"approved");
+ assert.equal(repo.pendingSave(),null);assert.equal(full,3);
+ assert.equal(changedReads,prior+2);repo.close();
+ console.log("PASS interrupted book save verified by targeted read before trigger delivery, no full scan on retry");
  // Recovery must use a newly verified real epoch, not an invented fence.
- feedGrant=grant;repo=await open();assert.equal(full,3);assert.equal(changedReads,1);repo.close();
+ feedGrant=grant;repo=await open();assert.equal(full,3);assert.equal(changedReads,prior+2);repo.close();
  feedGrant={...grant,epoch:"new-generation"};repo=await open();assert.equal(full,6);repo.close();
  // A legacy/disabled feed and a fresh installation still use an authorized
  // baseline, never treat the unavailable sentinel as a usable change grant.

@@ -9,7 +9,6 @@ import {measureBanner} from "./headerBounds";
 import {SymbolIcon} from "./Symbols";
 import {SignInMethodIcon} from "./SignInMethodIcon";
 import {useCachedCover} from "./persistentCovers";
-import {directOpenLibrary} from "./providerPolicy";
 import { palette, surfaceColors, DEFAULT_THEME } from "./palette";
 import { Badges } from "./Badges";
 export { Badges };
@@ -316,11 +315,11 @@ export function Choices({ options, value, set, compact=false }) {
     </View>
   );
 }
-export function Cover({ book: b, width = 78, compactProgress = false, sliderHeaderHeight = 0, onImageLoad, onImageError }) {
+export function Cover({ book: b, width = 78, compactProgress = false, sliderHeaderHeight = 0, thumbnail = false, onImageLoad, onImageError }) {
   const { t, data, account, deferCoverIO } = useApp(),
     p = bookCompletionPercent(b),
     hasProgress = b.status === "Reading" && p != null;
-  const cachedCover=useCachedCover(account,data,b,!deferCoverIO);
+  const cachedCover=useCachedCover(account,data,b,!deferCoverIO,thumbnail);
   const hasCover=hasBookCover(b);
   // Record a failure against the particular URI/attempt, never against a
   // book forever. A late native callback from the replaced image must not
@@ -398,10 +397,10 @@ export function Cover({ book: b, width = 78, compactProgress = false, sliderHead
             <Image
               key={token}
               accessibilityLabel={b.title}
-              source={{ uri: cachedCover.uri, cache: retry===1?"reload":directOpenLibrary(cachedCover.uri)?"default":"force-cache" }}
+              source={{ uri: cachedCover.uri, cache: retry===1?"reload":"force-cache" }}
               fadeDuration={0}
               onError={imageFailed}
-              onLoad={onImageLoad ? e=>{if(latest.current===token)onImageLoad(e,cachedCover.uri);} : undefined}
+              onLoad={onImageLoad ? e=>{if(latest.current===token)onImageLoad(e,cachedCover.sourceUrl||cachedCover.uri);} : undefined}
               resizeMode={
                 !cutout && (frame || data.settings.stretchCoverPhotos || (compactProgress && hasProgress && !shelf))
                   ? "stretch"

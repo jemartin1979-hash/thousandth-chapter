@@ -12,7 +12,7 @@ function scheduleFor(account){
 function selectVersion(account,request,key,latest){
  if(!latest||!scheduled(request))return latest;
  const previous=scheduleFor(account).get(JSON.stringify(key));
- const cached=!!previous&&!!pageReads.peek(account,"sharedPayload",[key,previous.version]);
+ const cached=!!previous&&pageReads.has(account,"sharedPayload",[key,previous.version]);
  return scheduledSharedVersion({previous,latest,cached,now:Date.now()});
 }
 function noteVersion(account,request,key,version){

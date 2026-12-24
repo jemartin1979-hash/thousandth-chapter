@@ -3,6 +3,9 @@
 // security lease merely because a view remounted. A cancelled consumer cannot
 // cancel other consumers, and invalidation fences late responses.
 const {count}=require("./usage");
+// Stored rows already passed JSON normalization on insertion. Duplicate
+// containers only, keeping immutable image strings out of JSON buffers.
+const {copyStartupSnapshot}=require("./startupResponsiveness");
 const copy=x=>x===undefined?undefined:JSON.parse(JSON.stringify(x));
 function createReadCache({now=Date.now,maxEntries=160,maxBytes=64*1024*1024}={}){
  const sessions=new WeakMap();
@@ -20,11 +23,16 @@ function createReadCache({now=Date.now,maxEntries=160,maxBytes=64*1024*1024}={})
   for(const [k,v] of s.rows)if(!group||v.group===group)remove(s,k);
   if(!group)sessions.delete(account);
  }
- function peek(account,group,key){
+ function lookup(account,group,key){
   const s=session(account),k=JSON.stringify([group,key]),r=s.rows.get(k),t=now();
   if(!r||t<r.at||t>=r.until)return null;
   s.rows.delete(k);s.rows.set(k,r);
-  return {value:copy(r.value),until:r.until};
+  return r;
+ }
+ function has(account,group,key){return !!lookup(account,group,key)}
+ function peek(account,group,key){
+  const r=lookup(account,group,key);
+  return r?{value:copyStartupSnapshot(r.value),until:r.until}:null;
  }
  async function read(account,group,key,loader,{signal,ttl=90000,fresh=false,until}={}){
   if(signal?.aborted)throw Error("Request cancelled.");
@@ -73,7 +81,7 @@ function createReadCache({now=Date.now,maxEntries=160,maxBytes=64*1024*1024}={})
    if(--p.users===0&&s.pending.get(k)===p){s.pending.delete(k);p.ctl.abort()}
   }
  }
- return {read,peek,invalidate};
+ return {read,peek,has,invalidate};
 }
 const pageReads=createReadCache();
 module.exports={createReadCache,pageReads};

@@ -188,3 +188,23 @@ function fixture(flags, row={source:"finna"}){
  console.log("PASS Admin routing order, limit and cache edits");
 })();
 
+
+;(()=>{
+ const source=transformSync(fs.readFileSync("native/providerPolicy.js","utf8"),{loader:"js",format:"cjs"}).code,m={exports:{}};
+ let parsed=0;
+ class CountingURL extends URL{constructor(value){parsed++;super(value)}}
+ new Function("module","exports","URL",source)(m,m.exports,CountingURL);
+ const photo="data:image/jpeg;base64,"+"A".repeat(5000000);
+ for(let i=0;i<100;i++){
+   assert.equal(m.exports.directOpenLibrary(photo),false);
+   assert.equal(m.exports.coverKey(photo),null);
+   assert.equal(m.exports.directOpenLibrary("file:///photo.jpg"),false);
+   assert.equal(m.exports.directOpenLibrary("https://example.invalid/photo.jpg"),false);
+ }
+ assert.equal(parsed,0,"large local photos and unrelated URLs must never reach URL parsing");
+ assert(m.exports.directOpenLibrary("https://covers.openlibrary.org/b/id/1-L.jpg?default=false"));
+ assert(!m.exports.directOpenLibrary("https://covers.openlibrary.org/b/id/1-L.jpg?default=false&extra=1"));
+ assert(!m.exports.directOpenLibrary("https://covers.openlibrary.org.evil.invalid/b/id/1-L.jpg?default=false"));
+ assert.equal(parsed,2);
+ console.log("PASS Build 117 direct cover predicate fast rejects large local photos without parsing");
+})();

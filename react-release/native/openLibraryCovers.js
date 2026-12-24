@@ -19,6 +19,7 @@ export function isbnCover(book){
 }
 function idCover(id){return COVER_ORIGIN+"/b/id/"+id+"-L.jpg?default=false";}
 export function openLibraryCover(url){
+  if(typeof url!=="string"||!/^https:\/\/covers\.openlibrary\.org(?::443)?\//i.test(url))return false;
   try{
     const u=new URL(url);
     return u.origin===COVER_ORIGIN&&!u.username&&!u.password&&
@@ -49,7 +50,7 @@ export function retainedOpenLibraryDisplay(book,retained){
 export function displayCoverReference(book,data){
   // Only consult already loaded personal rows. Search results, unsaved
   // draft photos, and shared books cannot gain a legacy display route.
-  if(!book?.cover||directOpenLibrary(book.cover)||coverKey(book.cover)!=="openArt")return book?.cover;
+  if(!book?.cover||coverKey(book.cover)!=="openArt"||directOpenLibrary(book.cover))return book?.cover;
   const retained=Array.isArray(data?.books)?data.books.find(b=>b.id===book.id):null;
   return retainedOpenLibraryDisplay(book,retained)||book.cover;
 }

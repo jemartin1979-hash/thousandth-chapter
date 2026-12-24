@@ -56,6 +56,9 @@ export function coverKey(url){
  }catch{return "blocked"}
 }
 export function directOpenLibrary(url){
+ // Never pass an embedded cover/photo (potentially megabytes) to URL.
+ // Build 117 added this check to render paths used by existing libraries.
+ if(typeof url!=="string"||!/^https:\/\/covers\.openlibrary\.org(?::443)?\//i.test(url))return false;
  try{
   const u=new URL(url);
   return u.origin==="https://covers.openlibrary.org"&&!u.username&&!u.password&&

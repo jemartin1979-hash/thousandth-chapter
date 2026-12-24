@@ -30,7 +30,7 @@ function schedule(fn){return new Promise((resolve,reject)=>{queue.push(async()=>
 const MAX_FILE=10*1024*1024,MAX_TOTAL=256*1024*1024,MAX_COUNT=1600;
 function personal(account,data,book){
  return Platform.OS!=="web"&&/^[a-zA-Z0-9_-]+$/.test(account?.uid||"")&&
-   typeof book?.cover==="string"&&!directOpenLibrary(book.cover)&&/^https:\/\//i.test(book.cover)&&!/[\r\n]/.test(book.cover)&&
+   typeof book?.cover==="string"&&/^https:\/\//i.test(book.cover)&&!directOpenLibrary(book.cover)&&!/[\r\n]/.test(book.cover)&&
    Array.isArray(data?.books)&&data.books.some(b=>b.id===book.id&&b.cover===book.cover);
 }
 function prune(dir,File,keep){
@@ -98,11 +98,15 @@ export async function existingCoverForEdit(account,data,book){
  }catch{}
  return null;
 }
-export function useCachedCover(account,data,book){
+export function useCachedCover(account,data,book,allowIO=true){
  // Existing personal references can be restored at display time without
  // modifying them, using the same direct-only policy as newly chosen covers.
  // The direct URL must never enter the private persistent image downloader.
- const url=displayCoverReference(book,data),enabled=!directOpenLibrary(url)&&personal(account,data,book),uid=account?.uid||"";
+ // Local/embedded photos remain visible. Remote references cannot trigger
+ // normalization, disk queues, policy requests or image loads before paint.
+ const raw=book?.cover,remote=!!coverKey(raw);
+ const url=allowIO?displayCoverReference(book,data):remote?null:raw;
+ const enabled=allowIO&&!directOpenLibrary(url)&&personal(account,data,book),uid=account?.uid||"";
  const key=enabled?uid+"|"+url:null;
  const [current,setCurrent]=React.useState(null);
  // Consult the resolved index during render, not after an effect or async

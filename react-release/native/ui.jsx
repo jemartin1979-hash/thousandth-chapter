@@ -316,10 +316,10 @@ export function Choices({ options, value, set, compact=false }) {
   );
 }
 export function Cover({ book: b, width = 78, compactProgress = false, sliderHeaderHeight = 0 }) {
-  const { t, data, account } = useApp(),
+  const { t, data, account, deferCoverIO } = useApp(),
     p = bookCompletionPercent(b),
     hasProgress = b.status === "Reading" && p != null;
-  const cachedCover=useCachedCover(account,data,b);
+  const cachedCover=useCachedCover(account,data,b,!deferCoverIO);
   const hasCover=hasBookCover(b);
   // Record a failure against the particular URI/attempt, never against a
   // book forever. A late native callback from the replaced image must not

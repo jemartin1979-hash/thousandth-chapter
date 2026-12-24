@@ -3,6 +3,12 @@
 export const SHELF_PITCH = 98;
 export const SHELF_SPEED = 0.025; // dp/ms
 export const SHELF_RESUME_MS = 3500;
+// At wraparound, only the screen-width prefix must be repeated. Do not
+// mount another complete shelf of images for the same books.
+export function shelfWrapCount(count,viewport) {
+  return Number.isFinite(viewport)&&viewport>0&&count*SHELF_PITCH>viewport
+    ? Math.min(count,Math.ceil(viewport/SHELF_PITCH)) : 0;
+}
 export const mod = (n, size) => ((n % size) + size) % size;
 
 // A stopped shelf only rejoins when the common phase passes its current offset.

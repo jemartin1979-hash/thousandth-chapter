@@ -5,7 +5,15 @@ const {goalMetrics}=require("../port/metrics");
 const bundle=buildSync({entryPoints:["native/shelfClock.js"],bundle:true,platform:"node",format:"cjs",write:false}).outputFiles[0].text;
 const modOut={exports:{}};
 vm.runInNewContext(bundle,{module:modOut,exports:modOut.exports});
-const {SHELF_PITCH:p,mod,createShelfClock,rejoinStep}=modOut.exports;
+const {SHELF_PITCH:p,mod,createShelfClock,rejoinStep,shelfWrapCount}=modOut.exports;
+// A wrap prefix covers all offsets before the last frame resets to zero.
+for(const viewport of [0,1,320,360,390,768,980,1960,2000]){
+  const count=20,n=shelfWrapCount(count,viewport);
+  if(viewport<=0||viewport>=count*p)assert.equal(n,0);
+  else {assert(n*p>=viewport);assert((n-1)*p<viewport);}
+}
+assert.equal(shelfWrapCount(20,360),4);
+assert.equal(shelfWrapCount(3,360),0);
 let next=0;
 const frames=new Map();
 const clock=createShelfClock(fn=>{frames.set(++next,fn);return next},id=>frames.delete(id));
@@ -100,10 +108,11 @@ async function nativeScroll(){
   try{
     Date.now=()=>time;
     await act(async()=>{ui=create(React.createElement(React.Fragment,null,...[6,9].map((n,i)=>
-      React.createElement(Shelf,{key:i,clock:actualClock},...Array.from({length:n},(_,j)=>React.createElement("View",{key:j}))))),{
+      React.createElement(Shelf,{key:i,clock:actualClock},...Array.from({length:n},(_,j)=>React.createElement("View",{key:j,testID:"shelf-slot"}))))),{
         createNodeMock:el=>{if(el.type!=="ScrollView")return null;const i=index++;return {scrollTo:({x,animated})=>{assert.equal(animated,false);pending.push([i,x])}}}
       })});
     await act(async()=>{for(let i=0;i<2;i++)props(i).onLayout({nativeEvent:{layout:{width:360}}})});
+    assert.equal(ui.root.findAllByProps({testID:"shelf-slot"}).length,23,"Android mounts 15 originals plus eight wrap items");
     run(160);
     assert(positions[0]>55&&positions[1]>55,"Programmatic scroll-end callbacks must not pause automatic scrolling");
     assert(aligned(...positions));
@@ -177,7 +186,10 @@ async function iosStrip(){
     await act(async()=>{for(let i=0;i<2;i++)props(i).onLayout({nativeEvent:{layout:{width:360}}})});
     assert.equal(ui.root.findAllByType("ScrollView").length,0,"automatic shelf must not use an animating native ScrollView");
     const images=ui.root.findAllByType("Image");
-    assert.equal(images.length,30);
+    assert.equal(images.length,23,"iOS mounts 15 originals plus eight wrap items, not 30");
+    for(const strip of ui.root.findAllByType("AnimatedView"))assert(strip.props.style.width===10*p||strip.props.style.width===13*p);
+    assert.equal(ui.root.findAllByProps({testID:"book-0-0"}).length,2);
+    assert.equal(ui.root.findAllByProps({testID:"book-0-5"}).length,1);
     run(160);
     assert(positions().every(x=>x>55));
     assert(aligned(...positions()));
@@ -216,7 +228,7 @@ async function iosStrip(){
     await act(async()=>{reduced=false;reader=true;listeners.get("reduceMotionChanged").forEach(fn=>fn(false));listeners.get("screenReaderChanged").forEach(fn=>fn(true))});
     assert.equal(frames.size,0);assert.equal(ui.root.findAllByType("ScrollView").length,2);
     await act(async()=>ui.unmount());ui=null;assert.equal(frames.size,0);
-    console.log("PASS actual iOS shelf: moving cover stays mounted, touch does not claim start, book press, horizontal/vertical gesture separation, timed/outside-tap aligned restart, wraparound, background, Reduce Motion and VoiceOver");
+    console.log("PASS actual iOS shelf: bounded wrap prefix, moving cover stays mounted, touch does not claim start, book press, horizontal/vertical gesture separation, timed/outside-tap aligned restart, wraparound, background, Reduce Motion and VoiceOver");
   }finally{Date.now=now;if(ui)await act(async()=>ui.unmount())}
 }
 nativeScroll().then(iosStrip).catch(e=>{console.error(e);process.exitCode=1});

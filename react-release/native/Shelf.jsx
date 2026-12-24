@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ScrollView, AccessibilityInfo, AppState, View, Platform } from "react-native";
-import { SHELF_PITCH, SHELF_RESUME_MS, mod, rejoinStep } from "./shelfClock";
+import { SHELF_PITCH, SHELF_RESUME_MS, mod, rejoinStep, shelfWrapCount } from "./shelfClock";
 
 import ShelfIOS from "./ShelfIOS";
 
@@ -19,6 +19,7 @@ function ShelfNative({ children, paused, clock }) {
   const scroll = useRef(null), offset = useRef(0);
   const state = useRef({deadline:0, touching:false, dragging:false, momentum:false, moving:false});
   const glide = motion && viewport > 0 && width > viewport;
+  const wrapCount=glide?shelfWrapCount(count,viewport):0;
   useEffect(() => {
     let current = true;
     const changed = (value) => {
@@ -113,9 +114,9 @@ function ShelfNative({ children, paused, clock }) {
       }}
     >
       <View style={{flexDirection:"row"}}>{children}</View>
-      {glide && (
+      {wrapCount>0 && (
         <View style={{flexDirection:"row"}} accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants">{children}</View>
+          importantForAccessibility="no-hide-descendants">{React.Children.toArray(children).slice(0,wrapCount)}</View>
       )}
     </ScrollView>
   );

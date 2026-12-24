@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState} from "react";
 import {AccessibilityInfo, Animated, AppState, PanResponder, ScrollView, View} from "react-native";
-import {SHELF_PITCH, SHELF_RESUME_MS, mod, rejoinStep} from "./shelfClock";
+import {SHELF_PITCH, SHELF_RESUME_MS, mod, rejoinStep, shelfWrapCount} from "./shelfClock";
 
 const held = s => s.touching || s.dragging;
 
@@ -19,6 +19,7 @@ export default function ShelfIOS({children, paused, clock}) {
   const state = useRef({touching:false, dragging:false, moving:false, deadline:0});
   const nativeOnly = reduce === true || reader === true;
   const glide = reduce === false && reader === false && viewport > 0 && width > viewport;
+  const wrapCount=glide?shelfWrapCount(React.Children.count(children),viewport):0;
   const canPan = !paused && active && viewport > 0 && width > viewport;
   const controls = useRef(null);
   const position = x => {
@@ -110,10 +111,10 @@ export default function ShelfIOS({children, paused, clock}) {
     onTouchStartCapture={()=>{if(!paused)stop("touching")}}
     onTouchEnd={()=>resume("touching")} onTouchCancel={()=>resume("touching")}>
     <Animated.View testID="ios-shelf-strip" collapsable={false}
-      style={{width:width*(glide?2:1),flexDirection:"row",flexShrink:0,transform:[{translateX:shift}]}}>
+      style={{width:width+wrapCount*SHELF_PITCH,flexDirection:"row",flexShrink:0,transform:[{translateX:shift}]}}>
       <View style={{width,flexDirection:"row",flexShrink:0}}>{children}</View>
-      {glide&&<View style={{width,flexDirection:"row",flexShrink:0}}
-        accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{children}</View>}
+      {wrapCount>0&&<View style={{width:wrapCount*SHELF_PITCH,flexDirection:"row",flexShrink:0}}
+        accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{React.Children.toArray(children).slice(0,wrapCount)}</View>}
     </Animated.View>
   </View>;
 }

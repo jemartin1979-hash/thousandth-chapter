@@ -162,6 +162,61 @@ async function open(){return openLiveLibrary({auth,allowed:uid=>uid===user.uid,f
   console.log("PASS REST HTTP 400 FAILED_PRECONDITION targeted safe rebase, same-field conflict protection, canonical INVALID_ARGUMENT, no success-path extra reads and old quoted-mask compatibility");
  }finally{global.fetch=priorFetch;repo?.close()}
 
+ // Build 120 crash regression: large personal libraries with embedded legacy
+ // photos must not be stringified wholesale in the Hermes JS save path.
+ {
+  const {readSnapshot,readSnapshotPreference,writeSnapshot,PART_SIZE}=require("./snapshotStorage");
+  const id="cover-stress",account={...user,uid:id},accountAuth={currentUser:account},base=rootFor(id);
+  const photo="data:image/jpeg;base64,"+"A".repeat(95000),stressDocs=new Map();
+  for(let i=0;i<991;i++){
+   const name=base+"/books/b"+i;
+   stressDocs.set(name,{name,updateTime:time(),fields:{title:{stringValue:"Book "+i},notes:{stringValue:"private notes "+i},cover:{stringValue:i<300?photo:""}}});
+  }
+  const prefName=base+"/preferences/library";stressDocs.set(prefName,{name:prefName,updateTime:time(),fields:{theme:{stringValue:"Lavender"}}});
+  const snapshots=new Map(),writes=[],key="ttc-live-v1-"+id+"-snapshot";let failure=false,stressCommits=0,stressReads=0;
+  const disk={read:async k=>snapshots.get(k)??null,write:async(k,v)=>{if(failure&&k===key)throw Error("interrupted manifest");writes.push(k);snapshots.set(k,v)}};
+  const oldRecord={schema:1,uid:id,count:991,cursor:null,documents:[...stressDocs.values()]};
+  // Legacy installation data is read without rewriting it as one huge string.
+  snapshots.set(key,JSON.stringify(oldRecord));
+  const legacy=await readSnapshot(disk,key,id);assert.equal(legacy.record.documents.length,992);assert.equal(legacy.manifest,null);
+  assert.equal((await readSnapshotPreference(disk,key,id)).name,prefName);
+  const originalStringify=JSON.stringify;
+  JSON.stringify=function(value,...args){
+   assert(!(value?.books?.length>PART_SIZE),"entire library must not be serialized");
+   assert(!(value?.documents?.length>PART_SIZE),"entire snapshot must not be serialized");
+   const result=originalStringify(value,...args);
+   assert(!result||result.length<1200000,"serialization buffer exceeded stress-test bound");
+   return result;
+  };
+  const stressOpen=cacheOnly=>openLiveLibrary({auth:accountAuth,allowed:uid=>uid===id,files:disk,cacheOnly,
+   read:async()=>{stressReads++;return {data:{books:[...stressDocs.values()].filter(d=>d.name.includes("/books/")).map(d=>({...fields(d.fields),id:d.name.split("/").at(-1)})),settings:{theme:"Lavender"},alerts:{},years:{}},documents:new Map(stressDocs)}},
+   commit:async(u,changes)=>{assert.equal(changes.length,1);assert.deepEqual(changes[0].updateMask.fieldPaths,["cover"]);stressCommits++;const result=[{updateTime:time()}];applyReceipt(stressDocs,changes,result);return result}});
+  let large;
+  try{
+   large=await stressOpen(false);assert.equal(large.snapshot().books.length,991);
+   assert.equal(JSON.parse(snapshots.get(key)).schema,2);
+   assert.equal((await readSnapshotPreference(disk,key,id)).name,prefName);
+   for(let i=300;i<330;i++){
+    writes.length=0;
+    const revised=await large.edit(large.snapshot().revision,d=>{d.books.find(b=>b.id==="b"+i).cover="https://covers.openlibrary.org/b/id/"+i+"-L.jpg?default=false"});
+    assert.equal(revised.books.length,991);assert.equal(revised.books[0].cover,photo);
+    assert.equal(revised.books[i].notes,"private notes "+i);
+    assert.equal(writes.filter(k=>k.startsWith(key+"-part-")).length,1,"one changed part per approval");
+   }
+   assert.equal(stressCommits,30);assert.equal(stressReads,1);
+   large.close();large=await stressOpen(true);
+   assert.equal(large.snapshot().books.filter(b=>b.cover.startsWith("https://covers.openlibrary.org/")).length,30);large.close();large=null;
+   // Interruption while writing a new part must not expose half-written data.
+   const prior=await readSnapshot(disk,key,id),changedDocs=prior.record.documents.slice();
+   changedDocs[1]={...changedDocs[1],updateTime:time(),fields:{...changedDocs[1].fields,title:{stringValue:"changed"}}};
+   failure=true;await assert.rejects(writeSnapshot(disk,key,{...prior.record,documents:changedDocs},prior.record,prior.manifest),/interrupted manifest/);
+   const recovered=await readSnapshot(disk,key,id);assert.equal(recovered.record.documents[1].fields.title.stringValue,"Book 1");
+   failure=false;await writeSnapshot(disk,key,{...prior.record,documents:changedDocs},prior.record,prior.manifest);
+   assert.equal((await readSnapshot(disk,key,id)).record.documents[1].fields.title.stringValue,"changed");
+   console.log("PASS Build 120 regression: 991 books, 300 embedded photos, 30 individual cover saves, bounded serialization, one changed cache part, legacy migration, cached reopen and interrupted manifest recovery");
+  }finally{JSON.stringify=originalStringify;large?.close()}
+ }
+
  // Configuration must not build production app with private package or stale version.
  const cfg=require("../app.json").expo,config=require("../app.config");
  const prev={...process.env};

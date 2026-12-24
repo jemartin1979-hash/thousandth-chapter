@@ -9,6 +9,30 @@ const data={books:[book],settings:{}};
 // Observe the real read-only policy request without changing its URL, signal,
 // body, response, status, cache behavior or authorization. No fabricated flags.
 const liveFetch=global.fetch;
+const endpoint="https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcBookProviders";
+let probed=false;
+function safeHeaders(response){
+ return Object.fromEntries(["server","via","content-type","content-length","date","cache-control"].map(name=>[name,response.headers?.get(name)]));
+}
+async function diagnoseTransports(){
+ if(probed)return;probed=true;
+ // Diagnostics cannot update the application policy cache or image source.
+ // Two read-only anonymous GETs are attempted only after the real request
+ // failed. They do not grant permission or pass the native cover gate.
+ for(const [name,transport] of [["RN explicit GET",(...args)=>liveFetch.apply(global,args)],["Expo native fetch",(...args)=>require("expo/fetch").fetch(...args)]]){
+   const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),6000),start=Date.now();
+   try{
+     const r=await transport(endpoint,{method:"GET",credentials:"omit",headers:{Accept:"application/json"},signal:ctl.signal});
+     console.warn("TTC fixture transport "+name+" HTTP "+r.status+" after "+(Date.now()-start)+"ms headers="+JSON.stringify(safeHeaders(r)));
+     const t=await r.text();
+     if(r.ok){
+       const b=JSON.parse(t);
+       console.warn("TTC fixture transport "+name+" policy "+JSON.stringify({revision:b?.revision,direct:b?.flags?.openLibraryCoverDisplay,legacy:b?.flags?.openArt}));
+     }else console.warn("TTC fixture transport "+name+" error body length="+t.length);
+   }catch(error){console.warn("TTC fixture transport "+name+" error "+String(error));}
+   finally{clearTimeout(timer);}
+ }
+}
 global.fetch=async (...args)=>{
  const policyRequest=String(args[0]).endsWith("/ttcBookProviders");
  if(!policyRequest)return liveFetch.apply(global,args);
@@ -16,7 +40,8 @@ global.fetch=async (...args)=>{
  console.warn("TTC fixture policy request started");
  try{
    const response=await liveFetch.apply(global,args);
-   console.warn("TTC fixture policy HTTP "+response.status+" after "+(Date.now()-start)+"ms");
+   console.warn("TTC fixture policy HTTP "+response.status+" after "+(Date.now()-start)+"ms headers="+JSON.stringify(safeHeaders(response)));
+   if(!response.ok)setTimeout(diagnoseTransports,8000);
    try{
      const copy=response.clone();
      copy.json().then(body=>{
@@ -25,7 +50,7 @@ global.fetch=async (...args)=>{
      }).catch(error=>console.warn("TTC fixture policy JSON diagnostic "+String(error)));
    }catch(error){console.warn("TTC fixture policy clone diagnostic "+String(error));}
    return response;
- }catch(error){console.warn("TTC fixture policy request failed after "+(Date.now()-start)+"ms: "+String(error));throw error;}
+ }catch(error){console.warn("TTC fixture policy request failed after "+(Date.now()-start)+"ms: "+String(error));setTimeout(diagnoseTransports,8000);throw error;}
 };
 class FixtureBoundary extends React.Component{
  state={error:null};

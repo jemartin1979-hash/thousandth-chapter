@@ -60,7 +60,7 @@ jobs:
           p.write_text(json.dumps(d))
           PY
           mkdir -p fixture-evidence
-          npx expo-modules-autolinking react-native-config --platform android > fixture-evidence/fixture-autolinking.json
+          npx expo-modules-autolinking react-native-config --json --platform android > fixture-evidence/fixture-autolinking.json
           python3 - <<'PY'
           import json
           deps=json.load(open('fixture-evidence/fixture-autolinking.json'))['dependencies']

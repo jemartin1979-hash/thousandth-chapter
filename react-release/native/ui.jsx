@@ -1,3 +1,4 @@
+import {directOpenLibrary} from "./providerPolicy";
 import {isbnSearchStatus,SearchISBNStatus} from "../port/ISBNStatus";
 import {SafeModal} from "./SafeModal";
 import {Glyph} from "../port/camera/Controls";
@@ -397,7 +398,7 @@ export function Cover({ book: b, width = 78, compactProgress = false, sliderHead
             <Image
               key={token}
               accessibilityLabel={b.title}
-              source={{ uri: cachedCover.uri, cache: retry===1?"reload":"force-cache" }}
+              source={{ uri: cachedCover.uri, cache: retry===1?"reload":directOpenLibrary(cachedCover.uri)?"default":"force-cache" }}
               fadeDuration={0}
               onError={imageFailed}
               onLoad={onImageLoad ? e=>{if(latest.current===token)onImageLoad(e,cachedCover.sourceUrl||cachedCover.uri);} : undefined}

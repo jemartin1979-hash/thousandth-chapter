@@ -6,9 +6,20 @@ const {deadline}=require("./deadline");
 const {cachedLibrary}=require("./startupCache");
 const {copyStartupSnapshot}=require("./startupResponsiveness");
 const {Buffer}=require("buffer");
-const clone=x=>JSON.parse(JSON.stringify(x));
-function canonical(x){return Array.isArray(x)?x.map(canonical):x&&typeof x==="object"?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x}
-const equal=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
+const {readSnapshot,writeSnapshot}=require("./snapshotStorage");
+const clone=copyStartupSnapshot;
+// Compare JSON-shaped data directly so even photo strings never get copied
+// into temporary serialized buffers during unchanged-record detection.
+function equal(a,b){
+ if(a===b)return true;
+ if(typeof a==="number"&&!Number.isFinite(a))a=null;
+ if(typeof b==="number"&&!Number.isFinite(b))b=null;
+ if(a===b)return true;
+ if(!a||!b||typeof a!=="object"||typeof b!=="object")return false;
+ if(Array.isArray(a)||Array.isArray(b))return Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>equal(v??null,b[i]??null));
+ const keys=Object.keys(a).filter(k=>a[k]!==undefined),other=Object.keys(b).filter(k=>b[k]!==undefined);
+ return keys.length===other.length&&keys.every(k=>Object.hasOwn(b,k)&&equal(a[k],b[k]));
+}
 const bytes=x=>Buffer.byteLength(JSON.stringify(x),"utf8");
 const safeId=x=>typeof x==="string"&&x.length>0&&x.length<=1500&&!x.includes("/")&&![".",".."].includes(x)&&!/^__.*__$/.test(x);
 const mask=k=>/^[_a-zA-Z][_a-zA-Z0-9]*$/.test(k)?k:"`"+k.replace(/\\/g,"\\\\").replace(/`/g,"\\`")+"`";
@@ -245,14 +256,14 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
  rootFor(uid);
  if(user.isAnonymous||user.emailVerified!==true||!allowed(uid))throw Error("Verified Premium sign-in required.");
  const key="ttc-live-v1-"+uid;if(locks.has(key))throw Error("Library already open.");locks.add(key);
- let closed=false,busy=false,revision=1,state,docs,local={},pending=null,loadedAt=0,cursor=null,cache=null,initializing=cacheOnly;
+ let closed=false,busy=false,revision=1,state,docs,local={},pending=null,loadedAt=0,cursor=null,cache=null,cacheManifest=null,initializing=cacheOnly;
  function guard(){if(closed||auth.currentUser!==user||!allowed(uid)||signal?.aborted)throw Error("Library access ended.");}
  function close(){closed=true;if(!busy)locks.delete(key)}
- function snapshot(){guard();const next=(initializing?copyStartupSnapshot:clone)({...state,...local,settings:{...defaults,...state.settings},revision});prepare(next);return next}
+ function snapshot(){guard();const next=clone({...state,...local,settings:{...defaults,...state.settings},revision});prepare(next);return next}
  function persist(localData,receipt){return files.write(key,JSON.stringify({uid,local:localData,pending:receipt}))}
  async function saveCache(){
   const record={schema:1,uid,count:state.books.length,cursor:cursor?{...cursor,count:state.books.length}:null,documents:[...docs.values()]};
-  await files.write(key+"-snapshot",JSON.stringify(record));cache=record;
+  cacheManifest=await writeSnapshot(files,key+"-snapshot",record,cache,cacheManifest,guard);cache=record;
  }
  async function load(force=false){
   guard();const result=await read(user,guard,report,signal,{grant:getBookGrant(),cache:force||pending?null:cache});guard();state=clone(result.data);docs=new Map(result.documents);cursor=result.cursor||null;loadedAt=Date.now();bookMap(state.books);
@@ -277,9 +288,9 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
  try{
   // Both records are local, account-scoped, and validated together before
   // displaying anything. Read concurrently rather than serially on startup.
-  guard();const [raw,saved]=await Promise.all([files.read(key),Promise.resolve().then(()=>files.read(key+"-snapshot")).catch(()=>null)]);guard();
+  guard();const [raw,saved]=await Promise.all([files.read(key),readSnapshot(files,key+"-snapshot",uid).catch(()=>({record:null,manifest:null}))]);guard();
   if(raw!==null){const record=JSON.parse(raw);if(record.uid!==uid||!record.local||typeof record.local!=="object")throw Error("Invalid account-specific sync record.");local=localFields(record.local);pending=record.pending||null}
-  try{if(saved)cache=JSON.parse(saved)}catch{}
+  cache=saved.record;cacheManifest=saved.manifest;
   validatePending();
   if(cacheOnly){
    // A valid uncertain receipt does not erase the last confirmed personal
@@ -308,7 +319,7 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
   if(operation)throw Error("Bulk restore and recovery are not enabled in this release candidate. Your cloud library is unchanged.");
   busy=true;
   try{
-   const before=clone({...state,...local,settings:{...defaults,...state.settings}}),next=clone(before);
+   const before={...state,...local,settings:{...defaults,...state.settings}},next=clone(before);
    prepare(next);if(change(next)?.then)throw Error("Library edits must be synchronous.");
    let final=clone(next);let writes=planWrites(uid,before,final,docs,makeRevision);const newLocal=localFields(final);
    if(!writes.length){await persist(newLocal,null);guard();local=newLocal;state=final;revision++;return snapshot()}

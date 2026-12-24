@@ -65,7 +65,10 @@ const {BoxedSetDetails,setsForBook,setDetailRoute,memberRows}=load("BoxedSetDeta
  const source=name=>fs.readFileSync(path.join(__dirname,name),"utf8");
  assert(source("App.jsx").includes('"Boxed Set Details": BoxedSetDetails'));
  assert(source("App.jsx").includes('"Edit Boxed Set": SetEditor'));
- assert(source("App.jsx").includes('"Book Details","Boxed Set Details","Cover Photo"'));
+ const {cachedStartupRoute}=require("../port/startupResponsiveness");
+ assert(source("App.jsx").includes("startupPending&&!cachedStartupRoute(route.name,route)"));
+ assert(cachedStartupRoute("Book Details")&&cachedStartupRoute("Boxed Set Details")&&cachedStartupRoute("Cover Photo"));
+ assert(!cachedStartupRoute("Boxed Set Details",{shared:true})&&!cachedStartupRoute("Book Details",{snapshot:{id:"other"}}));
  assert(source("Books.jsx").includes('open(setDetailRoute(s), { id: s.id })'));
  assert(source("Books.jsx").includes('open(setDetailRoute(set),{id:set.id})'));
  assert(source("Add.jsx").includes('if (box) return open("Boxed Set Details", {id:box.id})'));

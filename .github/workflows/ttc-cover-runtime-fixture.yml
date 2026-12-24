@@ -32,6 +32,8 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Clean install and cover-specific source tests
+        env:
+          NODE_ENV: test
         run: |
           npm ci --legacy-peer-deps --include=dev
           node --experimental-vm-modules native/open-library-covers.test.cjs

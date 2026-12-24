@@ -1,0 +1,451 @@
+name: TTC Build 118 — publish exact gated existing closed-beta artifacts
+on:
+  push:
+    branches: [react-build118-startup-publish]
+    paths: ['.github/workflows/build118-startup-publish.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ttc-build118-monitor-publish
+  cancel-in-progress: false
+defaults:
+  run:
+    working-directory: .
+env:
+  CI: '1'
+  NODE_ENV: production
+  EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
+  TTC_ANDROID_APPLICATION_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_ANDROID_VERSION_CODE: '125035'
+  TTC_ANDROID_VERSION_CODE: '125036'
+  TTC_IOS_BUNDLE_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_IOS_BUILD_NUMBER: '117'
+  TTC_IOS_BUILD_NUMBER: '118'
+  TTC_UPDATE_CLASSIFICATION: optional
+jobs:
+  monitor-distribution-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      android-id: ${{ steps.stage.outputs.android-id }}
+      android-digest: ${{ steps.stage.outputs.android-digest }}
+      ios-id: ${{ steps.stage.outputs.ios-id }}
+      ios-digest: ${{ steps.stage.outputs.ios-digest }}
+      web-id: ${{ steps.stage.outputs.web-id }}
+      web-digest: ${{ steps.stage.outputs.web-digest }}
+      previous-web-version: ${{ steps.web_before.outputs.version }}
+    steps:
+      - name: Verify exact signed Build 118 candidate, prior release and immutable artifact digests
+        id: stage
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const {owner,repo}=context.repo;
+            const sha='e254a9039fcb6d07e1019be76a341c36251e1af8',run_id=51594575448,branch='react-build118-startup-cover-guard-sign';
+            if(context.ref!=='refs/heads/react-build118-startup-publish')throw Error('Wrong publication branch');
+            const changes=(await github.rest.repos.compareCommits({owner,repo,base:sha,head:context.sha})).data;
+            const allowed=['.github/workflows/build118-startup-publish.yml','publish-play-118-monitor.py'];
+            if(changes.status!=='ahead'||changes.total_commits!==1||changes.files.length!==2||changes.files.some(f=>!allowed.includes(f.filename)||f.status!=='added'))throw Error('Unexpected release files');
+            const run=(await github.rest.actions.getWorkflowRun({owner,repo,run_id})).data;
+            if(run.head_sha!==sha||run.head_branch!==branch||run.status!=='completed'||run.conclusion!=='success')throw Error('Exact signing stage not green');
+            if((await github.rest.repos.getBranch({owner,repo,branch})).data.commit.sha!==sha)throw Error('Candidate branch changed');
+            const jobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id,per_page:100})).data.jobs;
+            for(const name of ['source-gate','preflight / regression-and-web','preflight / native-generation (android, ubuntu-latest)','preflight / native-generation (ios, xcode-27)','preflight / preflight-complete','regression','android','android-artifact-gate','android-offline-launch','ios','web-build'])if(jobs.filter(j=>j.name===name&&j.conclusion==='success').length!==1)throw Error('Required job missing '+name);
+            if(jobs.some(j=>j.conclusion!=='success'))throw Error('Unexpected failed/skipped stage job');
+            const prior=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:51513257272})).data;
+            if(prior.head_sha!=='41a4d3d1b3e007a703506c0a489df9eeb8ecb9f8'||prior.status!=='completed'||prior.conclusion!=='success')throw Error('Prior 117 distribution not verified');
+            const exact=[['android','ttc-react-118-startup-cover-monitor-signed-android-candidate'],['web','ttc-react-118-startup-cover-monitor-web-candidate'],['emulator','ttc118-android-firewalled-launch-evidence'],['ios','ttc-react-118-startup-cover-monitor-signed-ios-candidate']];
+            const artifacts=(await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id,per_page:100})).data.artifacts;
+            for(const [platform,name] of exact){
+              const matches=artifacts.filter(a=>a.name===name&&!a.expired&&a.workflow_run?.head_sha===sha&&a.workflow_run?.id===run_id&&/^sha256:[a-f0-9]{64}$/.test(a.digest||''));
+              if(matches.length!==1)throw Error('Unique immutable artifact missing '+platform);
+              if(platform!=='emulator'){core.setOutput(platform+'-id',String(matches[0].id));core.setOutput(platform+'-digest',matches[0].digest.slice(7));}
+            }
+            const priorArtifacts=(await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id:51483811063,per_page:100})).data.artifacts;
+            if(priorArtifacts.filter(a=>a.id===17727125333&&a.name==='ttc-react-117-direct-cover-monitor-web-candidate'&&a.digest==='sha256:2d0a3f3da3cac075d2d559a9d76264777c556971ead740cf9c467eeef1e9bd7f'&&!a.expired&&a.workflow_run?.head_sha==='c206af81875c0457483cdd4e2a6247188e73e9f6').length!==1)throw Error('Prior web artifact unverified');
+            core.info('All exact automated beta release gates confirmed. Owner expressly approved existing-tester distribution with startup and retained cover fixes. Physical device test deferred; optional only.');
+      - name: Verify live read-only provider policy and DataCite deferral
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail --max-time 25 https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcBookProviders | jq -e '.flags | .datacite==false and .google==false and .googleArt==false and .open==false and .openArt==false and .publisherArt==false and (.openLibraryCoverDisplay|type=="boolean")' >/dev/null
+          echo 'PASS read-only live cover holds and DataCite deferral.'
+      - uses: actions/checkout@v4
+        with:
+          ref: 946a380baec5099449152167a6e9e025185fe1c4
+          persist-credentials: false
+          path: prior-live-verifier
+      - name: Verify live signed-out denial and maintenance disabled (authenticated physical test deferred)
+        run: python3 prior-live-verifier/verify-live-auth-088.py --beta-deferred-authenticated-check
+      - name: Retrieve exact independently verified Build 117 web artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          f=$(mktemp)
+          trap 'rm -f "$f"' EXIT
+          curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/17727125333/zip" -o "$f"
+          printf '%s  %s\n' '2d0a3f3da3cac075d2d559a9d76264777c556971ead740cf9c467eeef1e9bd7f' "$f" | sha256sum -c -
+          mkdir -p prior-web
+          unzip -q "$f" -d prior-web
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          create_credentials_file: true
+          export_environment_variables: true
+          cleanup_credentials: true
+      - name: Verify exact live Build 117 bytes and native policy before store writes
+        id: web_before
+        run: |
+          python3 -m pip install --quiet google-auth requests
+          python3 - <<'VERIFY'
+          import google.auth,requests,json,pathlib,hashlib,os,re
+          from urllib.parse import quote
+          from google.auth.transport.requests import AuthorizedSession
+          from concurrent.futures import ThreadPoolExecutor
+          creds,_=google.auth.default(scopes=['https://www.googleapis.com/auth/firebase.hosting','https://www.googleapis.com/auth/cloud-platform'])
+          auth=AuthorizedSession(creds)
+          channel='https://firebasehosting.googleapis.com/v1beta1/sites/thousandth-chapter-dev/channels/live'
+          def live_version():
+              r=auth.get(channel,timeout=30);r.raise_for_status()
+              v=r.json().get('release',{}).get('version',{}).get('name','')
+              assert re.fullmatch(r'(?:projects/thousandth-chapter-dev/)?sites/thousandth-chapter-dev/versions/[A-Za-z0-9_-]+',v), 'Unverified Hosting channel version.'
+              return v
+          version=live_version()
+          assert version.endswith('/versions/4b75d270a9961006'), 'Live channel differs from the verified Build 117 deployment.'
+          site='https://thousandth-chapter-dev.web.app'
+          root=pathlib.Path('prior-web')
+          p=root/'update-policy.json'
+          original=json.loads(p.read_text())
+          expected={'beta':True,'latest':'1.25.11','releaseBuild':'117','updateClassification':'optional','nativeBuilds':{'android':125035,'ios':117},'minimumSupported':{'web':'1.12.4','androidPlay':'1.12.4','androidDev':'1.12.4','ios':'1.12.4'}}
+          assert original==expected, 'Prior signed source artifact policy differs.'
+          assert 'content="1.25.11-117"' in (root/'index.html').read_text()
+          assert 'ttc-react-web-shell-117' in (root/'sw.js').read_text()
+          response=requests.get(site+'/update-policy.json?predecessor=118',headers={'Cache-Control':'no-cache'},timeout=30);response.raise_for_status()
+          assert response.content==p.read_bytes(), 'Live update policy bytes differ from the verified Build 117 release.'
+          # Check every deployable file from the exact previous signed web artifact.
+          def verify_file(path):
+              rel=path.relative_to(root).as_posix()
+              r=requests.get(site+'/'+quote(rel,safe='/')+'?predecessor=118',headers={'Cache-Control':'no-cache'},timeout=45);r.raise_for_status()
+              if hashlib.sha256(r.content).digest()!=hashlib.sha256(path.read_bytes()).digest():raise RuntimeError('Live predecessor artifact mismatch: '+rel)
+          paths=[p for p in root.rglob('*') if p.is_file() and p.relative_to(root).as_posix() not in ('firebase.json',) and not any(k.startswith('.') for k in p.relative_to(root).parts)]
+          assert any(p.relative_to(root).as_posix().startswith('_expo/static/js/') for p in paths)
+          assert root/'index.html' in paths and root/'sw.js' in paths
+          with ThreadPoolExecutor(max_workers=4) as pool:list(pool.map(verify_file,paths))
+          root_page=requests.get(site+'/?predecessor=118',headers={'Cache-Control':'no-cache'},timeout=30);root_page.raise_for_status()
+          assert root_page.content==(root/'index.html').read_bytes(), 'Root route is not verified prior web artifact.'
+          assert live_version()==version, 'Hosting predecessor changed during byte verification.'
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:out.write('version='+version+'\n')
+          print(f'PASS live Build 117 exact verified predecessor: {len(paths)} verified artifact files, unchanged approved native policy, Hosting version {version}.')
+          VERIFY
+  play:
+    runs-on: ubuntu-latest
+    needs: monitor-distribution-gate
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download and verify exact immutable signed android archive
+        env:
+          ARTIFACT_ID: ${{ needs.monitor-distribution-gate.outputs.android-id }}
+          ARTIFACT_SHA256: ${{ needs.monitor-distribution-gate.outputs.android-digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$ARTIFACT_ID" && test -n "$ARTIFACT_SHA256"
+          archive="$(mktemp -t ttc-candidate.XXXXXXXX)"
+          trap 'rm -f "$archive"' EXIT
+          curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/artifacts/${ARTIFACT_ID}/zip" -o "$archive"
+          printf '%s  %s\n' "$ARTIFACT_SHA256" "$archive" | sha256sum -c -
+          mkdir -p candidate-aab
+          unzip -q "$archive" -d candidate-aab
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify exact signed artifact
+        working-directory: .
+        run: |
+          set -euo pipefail
+          aab=candidate-aab/TTC-React-1.25.12-125036-candidate.aab
+          test -s "$aab"
+          sha256sum "$aab"
+          python3 react-release/ci/verify-aab.py "$aab"
+          jarsigner -verify "$aab"
+          keytool -J-Duser.language=en -printcert -jarfile "$aab" | grep -F 'F4:0D:34:48:E9:BE:3C:49:0B:C2:81:52:6A:A8:B4:0E:12:AE:CA:71:0D:7B:F5:35:97:95:CB:60:B3:18:C3:37'
+      - run: pip install 'google-auth[requests]>=2.40,<3'
+        working-directory: .
+      - name: Publish exact signed bundle to existing internal testers
+        working-directory: .
+        env:
+          PLAY_SERVICE_ACCOUNT: ${{ secrets.TTC_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python3 publish-play-118-monitor.py candidate-aab/TTC-React-1.25.12-125036-candidate.aab
+  apple-upload:
+    defaults:
+      run:
+        working-directory: .
+    needs: monitor-distribution-gate
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e254a9039fcb6d07e1019be76a341c36251e1af8
+          persist-credentials: false
+      - name: Download and verify exact immutable signed ios archive
+        env:
+          ARTIFACT_ID: ${{ needs.monitor-distribution-gate.outputs.ios-id }}
+          ARTIFACT_SHA256: ${{ needs.monitor-distribution-gate.outputs.ios-digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$ARTIFACT_ID" && test -n "$ARTIFACT_SHA256"
+          archive="$(mktemp -t ttc-candidate.XXXXXXXX)"
+          trap 'rm -f "$archive"' EXIT
+          curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/artifacts/${ARTIFACT_ID}/zip" -o "$archive"
+          printf '%s  %s\n' "$ARTIFACT_SHA256" "$archive" | shasum -a 256 -c -
+          mkdir -p candidate-ipa
+          unzip -q "$archive" -d candidate-ipa
+      - name: Verify distribution archive and export identity
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode_27.1.app/Contents/Developer ]; then sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer; fi
+          ipa=candidate-ipa/TTC-React-1.25.12-118-candidate.ipa
+          test -s "$ipa"
+          python3 - "$ipa" <<'PY'
+          import zipfile,plistlib,sys
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert z.testzip() is None
+              names=[n for n in z.namelist() if n.startswith('Payload/') and n.count('/')==2 and n.endswith('.app/Info.plist')]
+              assert len(names)==1
+              p=plistlib.loads(z.read(names[0]))
+              assert p['CFBundleIdentifier']=='com.thethousandthchapter.app' and p['CFBundleShortVersionString']=='1.25.12' and p['CFBundleVersion']=='118' and bool(p.get('NSLocationWhenInUseUsageDescription'))
+          PY
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          unzip -q "$ipa" -d "$work"
+          codesign --verify --deep --strict "$work"/Payload/*.app
+          shasum -a 256 "$ipa"
+      - name: Confirm exact new iOS build does not already exist
+        env:
+          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
+          RELEASE_VERSION: '1.25.12'
+          IOS_BUILD_NUMBER: '118'
+        run: |
+          python3 - <<'CHECK'
+          import runpy
+          api=runpy.run_path('check-testflight-062.py')
+          get=api['get']
+          complete=api['complete_resources']
+          apps=complete(get('/v1/apps',{'filter[bundleId]':api['BUNDLE'],'fields[apps]':'bundleId','limit':2}),'apps',2)
+          assert len(apps)==1 and apps[0]['attributes']['bundleId']==api['BUNDLE'], 'Existing app not uniquely identified'
+          builds=complete(get('/v1/builds',{'filter[app]':apps[0]['id'],'filter[version]':api['BUILD'],'filter[preReleaseVersion.platform]':'IOS','limit':200}),'builds',200)
+          assert not builds, 'Build 118 already exists: verify prior upload rather than repeat it'
+          CHECK
+      - name: Upload verified IPA to the existing TestFlight app
+        env:
+          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$API_KEY" && test -n "$API_KEY_ID" && test -n "$API_ISSUER_ID"
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          p="$HOME/.appstoreconnect/private_keys/AuthKey_$API_KEY_ID.p8"
+          test ! -e "$p"
+          trap 'rm -f "$p"' EXIT
+          printf '%s' "$API_KEY" > "$p"
+          unset API_KEY
+          xcrun altool --upload-app -f candidate-ipa/TTC-React-1.25.12-118-candidate.ipa --type ios --apiKey "$API_KEY_ID" --apiIssuer "$API_ISSUER_ID"
+  apple-confirm:
+    defaults:
+      run:
+        working-directory: .
+    runs-on: ubuntu-latest
+    needs: apple-upload
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e254a9039fcb6d07e1019be76a341c36251e1af8
+          persist-credentials: false
+      - name: Confirm exact build in existing TestFlight tester groups
+        env:
+          API_KEY: ${{ secrets.TTC_ASC_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.TTC_ASC_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.TTC_ASC_ISSUER_ID }}
+          RELEASE_VERSION: '1.25.12'
+          IOS_BUILD_NUMBER: '118'
+        run: |
+          python3 check-testflight-062.py --wait-seconds 1800
+          python3 - <<'NOTICE'
+          import runpy, json, re
+          from urllib import request,error
+          api=runpy.run_path('check-testflight-062.py')
+          get=api['get']
+          note="Optional beta update: faster cached startup, fixes retained Open Library cover display and defers remote cover work until after the library opens. Existing personal photos and saved book data are preserved. Please share feedback through Manage → Feedback & Support."
+          def require(ok):
+              if not ok: raise SystemExit('Could not verify exact TestFlight notice target or content')
+          def rows(url,params):
+              result=get(url,params)
+              require(not result.get('links',{}).get('next'))
+              return result['data']
+          def send():
+              require(api['BUNDLE']=='com.thethousandthchapter.app' and api['VERSION']=='1.25.12' and api['BUILD']=='118')
+              apps=rows('/v1/apps',{'filter[bundleId]':api['BUNDLE'],'fields[apps]':'bundleId','limit':2})
+              require(len(apps)==1 and apps[0]['attributes']['bundleId']==api['BUNDLE'])
+              result=get('/v1/builds',{'filter[app]':apps[0]['id'],'filter[version]':'118','filter[preReleaseVersion.platform]':'IOS','include':'preReleaseVersion','limit':200})
+              require(not result.get('links',{}).get('next'))
+              trains={r['id'] for r in result.get('included',[]) if r['type']=='preReleaseVersions' and r['attributes']['version']=='1.25.12' and r['attributes']['platform']=='IOS'}
+              matches=[b for b in result['data'] if b['attributes']['version']=='118' and b['attributes']['processingState']=='VALID' and b['attributes']['expired'] is False and b['relationships']['preReleaseVersion']['data']['id'] in trains]
+              require(len(matches)==1)
+              bid=matches[0]['id']
+              require(re.fullmatch('[a-fA-F0-9-]+',bid))
+              def current():
+                  local=[l for l in rows('/v1/builds/'+bid+'/betaBuildLocalizations',{'limit':50}) if l['attributes']['locale']=='en-US']
+                  require(len(local)<=1)
+                  return local[0] if local else None
+              old=current()
+              text=(old or {}).get('attributes',{}).get('whatsNew') or ''
+              if note in text:
+                  print('Optional notice already confirmed'); return
+              path='/v1/betaBuildLocalizations'
+              data={'type':'betaBuildLocalizations','attributes':{'whatsNew':note+('\n\n'+text if text else '')}}
+              if old:
+                  require(re.fullmatch('[a-fA-F0-9-]+',old['id']))
+                  path+='/'+old['id']; data['id']=old['id']
+              else:
+                  data['attributes']['locale']='en-US'
+                  data['relationships']={'build':{'data':{'type':'builds','id':bid}}}
+              req=request.Request(api['BASE']+path,method='PATCH' if old else 'POST',data=json.dumps({'data':data}).encode(),headers={'Content-Type':'application/json','Authorization':'Bearer '+api['token'](None)})
+              with request.build_opener(api['NoRedirect']()).open(req,timeout=30) as r: require(r.status in (200,201))
+              require(current()['attributes']['whatsNew']==data['attributes']['whatsNew'])
+              print('Optional update notice verified on TestFlight 118')
+          try:send()
+          except error.HTTPError as e:raise SystemExit('TestFlight notice failed HTTP '+str(e.code)) from None
+          NOTICE
+
+
+  web-release:
+    needs: [monitor-distribution-gate, play, apple-confirm]
+    concurrency:
+      group: ttc-firebase-hosting-live
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e254a9039fcb6d07e1019be76a341c36251e1af8
+          persist-credentials: false
+      - name: Retrieve exact verified 118 web artifact and check archive digest
+        env:
+          ARTIFACT_ID: ${{ needs.monitor-distribution-gate.outputs.web-id }}
+          ARTIFACT_SHA256: ${{ needs.monitor-distribution-gate.outputs.web-digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$ARTIFACT_ID" && test -n "$ARTIFACT_SHA256"
+          f=$(mktemp)
+          trap 'rm -f "$f"' EXIT
+          curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" -o "$f"
+          printf '%s  %s\n' "$ARTIFACT_SHA256" "$f" | sha256sum -c -
+          mkdir -p react-release/web-dist
+          unzip -q "$f" -d react-release/web-dist
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          create_credentials_file: true
+          export_environment_variables: true
+      - name: Confirm the exact existing Hosting version and release policy; save rollback reference
+        env:
+          EXPECTED_PREVIOUS_HOSTING_VERSION: ${{ needs.monitor-distribution-gate.outputs.previous-web-version }}
+        run: |
+          python3 -m pip install --quiet google-auth requests
+          python3 - <<'VERIFY'
+          import google.auth,requests,json,pathlib,os
+          from google.auth.transport.requests import AuthorizedSession
+          creds,_=google.auth.default(scopes=['https://www.googleapis.com/auth/firebase.hosting','https://www.googleapis.com/auth/cloud-platform'])
+          s=AuthorizedSession(creds)
+          url='https://firebasehosting.googleapis.com/v1beta1/sites/thousandth-chapter-dev/channels/live'
+          r=s.get(url,timeout=30);r.raise_for_status()
+          version=r.json().get('release',{}).get('version',{}).get('name','')
+          assert version and version==os.environ['EXPECTED_PREVIOUS_HOSTING_VERSION'], 'Live Hosting changed since exact Build 117 byte verification; refuse to overwrite.'
+          site='https://thousandth-chapter-dev.web.app'
+          resp=requests.get(site+'/update-policy.json?candidate-check=118',headers={'Cache-Control':'no-cache'},timeout=25);resp.raise_for_status()
+          prior=resp.json()
+          assert prior['beta'] is True and prior['latest']=='1.25.11' and prior['releaseBuild']=='117'
+          assert prior['nativeBuilds']=={'android':125035,'ios':117} and prior['updateClassification']=='optional'
+          assert prior['minimumSupported']=={'web':'1.12.4','androidPlay':'1.12.4','androidDev':'1.12.4','ios':'1.12.4'}
+          html=requests.get(site+'/?candidate-check=118',headers={'Cache-Control':'no-cache'},timeout=25);html.raise_for_status()
+          assert 'content="1.25.11-117"' in html.text
+          root=pathlib.Path('react-release/web-dist')
+          candidate=json.loads((root/'update-policy.json').read_text())
+          assert candidate=={'beta':True,'latest':'1.25.12','releaseBuild':'118','updateClassification':'optional','nativeBuilds':{'android':125036,'ios':118},'minimumSupported':prior['minimumSupported']}
+          assert 'content="1.25.12-118"' in (root/'index.html').read_text()
+          assert 'ttc-react-web-shell-118' in (root/'sw.js').read_text()
+          config=json.loads(pathlib.Path('react-release/firebase.json').read_text())
+          assert set(config)=={'hosting'} and config['hosting']['site']=='thousandth-chapter-dev' and config['hosting']['public']=='web-dist'
+          pathlib.Path('web-118-rollback.json').write_text(json.dumps({'site':'thousandth-chapter-dev','previousVersion':version,'previousPolicy':prior},indent=2))
+          print('Verified old live web release, exact 118 candidate and unchanged minimum versions. Rollback reference saved.')
+          VERIFY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-web-118-before-update
+          path: web-118-rollback.json
+          if-no-files-found: error
+      - name: Deploy the existing verified beta web artifact only after both stores confirm
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          projectId: thousandth-chapter-dev
+          channelId: live
+          entryPoint: react-release
+      - name: Verify matching live beta release marker and supported legacy prompt
+        run: |
+          python3 - <<'VERIFY'
+          import json,pathlib,requests,time
+          expected=json.loads(pathlib.Path('react-release/web-dist/update-policy.json').read_text())
+          for i in range(20):
+              try:
+                  site='https://thousandth-chapter-dev.web.app'
+                  p=requests.get(site+'/update-policy.json?build118='+str(i),headers={'Cache-Control':'no-cache'},timeout=20)
+                  h=requests.get(site+'/?build118='+str(i),headers={'Cache-Control':'no-cache'},timeout=20)
+                  sw=requests.get(site+'/sw.js?build118='+str(i),headers={'Cache-Control':'no-cache'},timeout=20)
+                  if p.ok and p.json()==expected and h.ok and 'content="1.25.12-118"' in h.text and sw.ok and 'ttc-react-web-shell-118' in sw.text:
+                      print('VERIFIED 1.25.12 Build 118 web beta and legacy native prompt and optional tester notes; no higher minimum versions.')
+                      break
+              except (requests.RequestException,ValueError): pass
+              time.sleep(5)
+          else: raise RuntimeError('Live web release verification did not complete.')
+          VERIFY
+      - name: Smoke-test real deployed web startup and claim route (no login or mutation)
+        working-directory: .
+        run: |
+          python3 -m pip install --quiet playwright==1.52.0
+          python3 - <<'VERIFY'
+          from playwright.sync_api import sync_playwright
+          import shutil
+          with sync_playwright() as p:
+              executable=shutil.which('google-chrome') or shutil.which('chromium')
+              assert executable, 'Missing installed Chrome'
+              browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+              try:
+                  for path, labels in [('/', ['Welcome to Your Library','Sign In With Google','Create Account']),('/claim',['Claim Your Approved Account','Approved Email Address'])]:
+                      context=browser.new_context()
+                      page=context.new_page()
+                      page.goto('https://thousandth-chapter-dev.web.app'+path+'?build118-smoke=1',wait_until='domcontentloaded',timeout=60000)
+                      for label in labels:page.get_by_text(label,exact=True).first.wait_for(state='visible',timeout=60000)
+                      print('PASS live beta route:',path)
+                      context.close()
+              finally: browser.close()
+          VERIFY
+

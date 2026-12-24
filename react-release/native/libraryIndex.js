@@ -35,6 +35,8 @@ export function publicRow(b, grant, cursor) {
   delete row.status;
   delete row.id;
   delete row.rating;
+  delete row.sharedOwnerRating;
+  if(typeof b.sharedOwnerRating==="number"&&Number.isInteger(b.sharedOwnerRating*4)&&b.sharedOwnerRating>0&&b.sharedOwnerRating<=5)row.sharedOwnerRating=b.sharedOwnerRating;
   delete row.readings;
   if (scope.has("readHistory") && typeof b.sharedLastRead === "string")
     row.sharedLastRead = b.sharedLastRead;

@@ -1,7 +1,7 @@
 // Cover-only, user-initiated Open Library discovery. Keep metadata policy
 // independent; never copy provider pixels into a personal or shared catalog.
 import {cleanISBN,validISBN,normISBN} from "../port/core";
-import {coverKey,coverAllowed,directOpenLibrary} from "./providerPolicy";
+import {coverKey,coverAllowed,directOpenLibrary,parseOpenLibraryImage} from "./providerPolicy";
 
 export const COVER_ORIGIN="https://covers.openlibrary.org";
 const EDITION_ORIGIN="https://openlibrary.org";
@@ -18,40 +18,34 @@ export function isbnCover(book){
   return isbn?COVER_ORIGIN+"/b/isbn/"+isbn+"-L.jpg?default=false":"";
 }
 function idCover(id){return COVER_ORIGIN+"/b/id/"+id+"-L.jpg?default=false";}
-export function openLibraryCover(url){
-  if(typeof url!=="string"||!/^https:\/\/covers\.openlibrary\.org(?::443)?\//i.test(url))return false;
-  try{
-    const u=new URL(url);
-    return u.origin===COVER_ORIGIN&&!u.username&&!u.password&&
-      /^\/b\/(?:isbn\/(?:97[89]\d{10}|\d{9}[\dX])|id\/\d+|olid\/OL\d+M)-[SML]\.jpg$/i.test(u.pathname);
-  }catch{return false;}
-}
+export function openLibraryCover(url){return !!parseOpenLibraryImage(url);}
 // Restoring an already retained personal reference is not a new edition
 // search. Preserve its image identity, request only the largest delivery
 // size and missing-image status, and never modify the saved reference.
 // Do not adopt old metadata URLs, work IDs, arbitrary query strings, or a
 // legacy ISBN that differs from the book's validated ISBN.
 export function retainedOpenLibraryDisplay(book,retained){
-  if(!book?.id||book.sourceId||book.catalogCoverApproved||!retained||retained.sourceId||
-    retained.catalogCoverApproved||retained.id!==book.id||retained.cover!==book.cover||
-    !coverISBN(book)||coverISBN(retained)!==coverISBN(book)||
-    ["title","author","format"].some(k=>retained[k]!==book[k]))return "";
-  try{
-    const u=new URL(book.cover);
-    if(u.origin!==COVER_ORIGIN||u.username||u.password||u.hash||
-      (u.search!==""&&u.search!=="?default=false"))return "";
-    const match=u.pathname.match(/^\/b\/(id|isbn)\/([0-9Xx]+)-[SML]\.jpg$/);
-    if(!match)return "";
-    const [,kind,id]=match;
-    if(kind==="id")return /^[1-9]\d*$/.test(id)?idCover(id):"";
-    return coverISBN({isbn:id})===coverISBN(book)?isbnCover(book):"";
-  }catch{return "";}
+ if(!book?.id||book.sourceId||book.catalogCoverApproved||!retained||retained.sourceId||
+  retained.catalogCoverApproved||retained.id!==book.id||retained.cover!==book.cover||
+  ["title","author","format","isbn","noISBN"].some(k=>retained[k]!==book[k]))return "";
+ const ref=parseOpenLibraryImage(book.cover);
+ if(!ref)return "";
+ // A retained numeric image ID or edition OLID identifies the original
+ // image directly; its identity doesn't require inventing a book ISBN.
+ // ISBN delivery still must match the book's independently validated ISBN.
+ if(ref.kind==="isbn")return coverISBN(book)&&coverISBN({isbn:ref.id})===coverISBN(book)?isbnCover(book):"";
+ return COVER_ORIGIN+"/b/"+ref.kind+"/"+ref.id+"-L.jpg?default=false";
+}
+// Check current personal membership every time; never grant a retained
+// image route to a stale or deleted record.
+export function personalBook(books,id){
+ return Array.isArray(books)&&id?books.find(row=>row?.id===id)||null:null;
 }
 export function displayCoverReference(book,data){
   // Only consult already loaded personal rows. Search results, unsaved
   // draft photos, and shared books cannot gain a legacy display route.
   if(!book?.cover||coverKey(book.cover)!=="openArt"||directOpenLibrary(book.cover))return book?.cover;
-  const retained=Array.isArray(data?.books)?data.books.find(b=>b.id===book.id):null;
+  const retained=personalBook(data?.books,book.id);
   return retainedOpenLibraryDisplay(book,retained)||book.cover;
 }
 export function coverAttribution(book){

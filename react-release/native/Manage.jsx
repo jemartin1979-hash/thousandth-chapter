@@ -298,7 +298,7 @@ function MenuRow({label,description,press,first=false,accessory}){
  </Pressable>
 }
 export function Manage(){
- const {route,account,logout,plan,open,back,t,data,stackDepth}=useApp();
+ const {route,account,logout,plan,open,back,t,data,stackDepth,startupPending}=useApp();
  const section=route.section==="beta"?"menu":route.section||"menu";
  const go=(section,params={})=>open("Manage",{section,...params,manageChild:true});
  const health=name=>go("health",{healthSection:name});
@@ -310,7 +310,7 @@ export function Manage(){
   {menuGroups.map(([label,items])=><View key={label} style={{gap:3}}>
    <Label bold color={t.accentInk} style={{fontSize:12,marginHorizontal:4,textTransform:"uppercase"}}>{label}</Label>
    <Card gap={0} paddingVertical={5}>{items.map(([key,name,description],i)=><MenuRow key={key} first={!i} label={name} description={description} press={()=>go(key)}/>)}
-    {label==="Data & Maintenance"&&<ApplicationUpdates direct/>}
+    {!startupPending&&label==="Data & Maintenance"&&<ApplicationUpdates direct/>}
    </Card>
   </View>)}
  </Body>;

@@ -1,0 +1,133 @@
+name: TTC real Android retained cover delivery fixture (no signing or distribution)
+on:
+  push:
+    branches: ['react-next-cover-runtime-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ttc-cover-runtime-fixture-${{ github.ref }}
+  cancel-in-progress: false
+defaults:
+  run:
+    working-directory: react-release
+env:
+  CI: '1'
+  NODE_ENV: production
+  EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+  TTC_RELEASE_PLATFORM: android
+jobs:
+  native-cover-delivery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Clean install and cover-specific source tests
+        run: |
+          npm ci --legacy-peer-deps --include=dev
+          node --experimental-vm-modules native/open-library-covers.test.cjs
+          node native/provider-policy.test.cjs
+          node port/startupResponsiveness.test.cjs
+      - name: Build real release-mode native Cover in isolated fixture app
+        run: |
+          set -euo pipefail
+          cp ci/cover-runtime-fixture.jsx native/index.js
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path('app.json')
+          d=json.loads(p.read_text())
+          d['expo']['name']='TTC Isolated Cover Fixture'
+          d['expo']['android']['package']='com.saltforkdigital.ttc.coverfixture'
+          p.write_text(json.dumps(d))
+          PY
+          npx expo prebuild --no-install --platform android
+          grep -F "applicationId 'com.saltforkdigital.ttc.coverfixture'" android/app/build.gradle
+          cd android
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon -I ../native/resize-alignment.gradle -PreactNativeArchitectures=x86_64
+          test -s app/build/outputs/apk/release/app-release.apk
+      - name: Start clean native Android emulator
+        run: |
+          set -euo pipefail
+          mkdir -p fixture-evidence
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sdkbin="$sdk/cmdline-tools/latest/bin"
+          test -x "$sdkbin/sdkmanager"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          export PATH="$sdkbin:$sdk/platform-tools:$sdk/emulator:$PATH"
+          printf '%s\n' "$sdkbin" "$sdk/platform-tools" "$sdk/emulator" >> "$GITHUB_PATH"
+          "$sdkbin/sdkmanager" --sdk_root="$sdk" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          export ANDROID_USER_HOME="$RUNNER_TEMP/ttc-cover-android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'ANDROID_USER_HOME=%s\nANDROID_AVD_HOME=%s\n' "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          printf 'no\n' | "$sdkbin/avdmanager" create avd --force --name ttccoverfixture --package 'system-images;android-35;google_apis;x86_64' --path "$ANDROID_AVD_HOME/ttccoverfixture.avd"
+          test -s "$ANDROID_AVD_HOME/ttccoverfixture.ini"
+          emulator -accel-check
+          nohup emulator -avd ttccoverfixture -wipe-data -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > fixture-evidence/emulator.log 2>&1 &
+          pid=$!
+          for i in {1..60}; do
+            kill -0 "$pid" || { tail -100 fixture-evidence/emulator.log; exit 1; }
+            if adb devices | grep -E 'emulator-[0-9]+[[:space:]]+device$'; then break; fi
+            sleep 5
+          done
+          timeout 30 adb wait-for-device
+          timeout 360 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = "1" ]; do sleep 3; done'
+          adb shell input keyevent 82
+      - name: Verify real native image decode after a responsive tap
+        run: |
+          set -euo pipefail
+          app=com.saltforkdigital.ttc.coverfixture
+          adb install android/app/build/outputs/apk/release/app-release.apk
+          adb logcat -c
+          activity="$(adb shell cmd package resolve-activity --brief "$app" | tr -d '\r' | tail -1)"
+          [[ "$activity" == "$app/"* ]]
+          adb shell am start -W -n "$activity" | tee fixture-evidence/launch.txt
+          for i in {1..15}; do
+            adb shell uiautomator dump /sdcard/ttc-cover.xml >/dev/null
+            adb pull /sdcard/ttc-cover.xml fixture-evidence/before.xml >/dev/null
+            if grep -Fq 'Not started' fixture-evidence/before.xml && grep -Fq 'Enable cover loading' fixture-evidence/before.xml; then break; fi
+            sleep 2
+          done
+          grep -Fq 'Not started' fixture-evidence/before.xml
+          adb exec-out screencap -p > fixture-evidence/before.png
+          read -r x y < <(python3 - <<'PY'
+          import re,xml.etree.ElementTree as E
+          root=E.parse('fixture-evidence/before.xml')
+          node=next(n for n in root.iter('node') if n.get('content-desc')=='Enable cover loading' or n.get('text')=='Enable cover loading')
+          a,b,c,d=map(int,re.findall(r'\d+',node.get('bounds')))
+          print((a+c)//2,(b+d)//2)
+          PY
+          )
+          adb shell input tap "$x" "$y"
+          for i in {1..15}; do
+            adb shell uiautomator dump /sdcard/ttc-cover.xml >/dev/null
+            adb pull /sdcard/ttc-cover.xml fixture-evidence/after.xml >/dev/null
+            if grep -Fq 'Remote cover decoded' fixture-evidence/after.xml; then break; fi
+            sleep 2
+          done
+          adb exec-out screencap -p > fixture-evidence/after.png
+          adb logcat -d -b crash > fixture-evidence/crash.log
+          if grep -F "Process: $app" fixture-evidence/crash.log; then exit 1; fi
+          grep -Fq 'Remote cover decoded' fixture-evidence/after.xml
+          echo 'PASS real native React Native Image onLoad with nontrivial dimensions on the actual retained-cover component after a real tap. Isolated fixture only; no actual user library or store-signed device verified.'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ttc-real-cover-runtime-fixture-evidence
+          path: react-release/fixture-evidence
+          retention-days: 14
+      - name: Stop isolated emulator
+        if: always()
+        run: adb emu kill || true

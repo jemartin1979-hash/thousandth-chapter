@@ -4,6 +4,7 @@ const {firebaseFetch}=require("./firebaseTransport");
 const {readCloudSnapshot,fields}=require("./review");
 const {deadline}=require("./deadline");
 const {cachedLibrary}=require("./startupCache");
+const {copyStartupSnapshot}=require("./startupResponsiveness");
 const {Buffer}=require("buffer");
 const clone=x=>JSON.parse(JSON.stringify(x));
 function canonical(x){return Array.isArray(x)?x.map(canonical):x&&typeof x==="object"?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x}
@@ -247,7 +248,7 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
  let closed=false,busy=false,revision=1,state,docs,local={},pending=null,loadedAt=0,cursor=null,cache=null,initializing=cacheOnly;
  function guard(){if(closed||auth.currentUser!==user||!allowed(uid)||signal?.aborted)throw Error("Library access ended.");}
  function close(){closed=true;if(!busy)locks.delete(key)}
- function snapshot(){guard();const next=clone({...state,...local,settings:{...defaults,...state.settings},revision});prepare(next);return next}
+ function snapshot(){guard();const next=(initializing?copyStartupSnapshot:clone)({...state,...local,settings:{...defaults,...state.settings},revision});prepare(next);return next}
  function persist(localData,receipt){return files.write(key,JSON.stringify({uid,local:localData,pending:receipt}))}
  async function saveCache(){
   const record={schema:1,uid,count:state.books.length,cursor:cursor?{...cursor,count:state.books.length}:null,documents:[...docs.values()]};

@@ -47,6 +47,7 @@ function fixture(flags, row={source:"finna"}){
  const direct="https://covers.openlibrary.org/b/isbn/"+id+"-L.jpg?default=false";
  assert(await display.allowedCover(direct));
  assert(await display.allowedCover("https://covers.openlibrary.org/b/id/1-L.jpg?default=false"));
+ assert(await display.allowedCover("https://covers.openlibrary.org/b/olid/OL12M-L.jpg?default=false"));
  for(const bad of [direct.replace("-L","-S"),direct.replace("?default=false",""),direct+"&other=1","https://covers.openlibrary.org/b/id/1-L.jpg"]){
   assert(!await display.allowedCover(bad));
  }
@@ -205,6 +206,11 @@ function fixture(flags, row={source:"finna"}){
  assert(m.exports.directOpenLibrary("https://covers.openlibrary.org/b/id/1-L.jpg?default=false"));
  assert(!m.exports.directOpenLibrary("https://covers.openlibrary.org/b/id/1-L.jpg?default=false&extra=1"));
  assert(!m.exports.directOpenLibrary("https://covers.openlibrary.org.evil.invalid/b/id/1-L.jpg?default=false"));
- assert.equal(parsed,2);
- console.log("PASS Build 117 direct cover predicate fast rejects large local photos without parsing");
+ assert.equal(parsed,0,"direct image validation must not depend on native URL getters");
+ assert(m.exports.directOpenLibrary("https://covers.openlibrary.org/b/olid/OL12M-L.jpg?default=false"));
+ assert(!m.exports.directOpenLibrary("https://covers.openlibrary.org/b/olid/OL12W-L.jpg?default=false"));
+ assert(!m.exports.directOpenLibrary("https://covers.openlibrary.org/b/olid/OL12M-L.jpg?default=false\n"));
+ assert.equal(m.exports.coverKey("https://covers.openlibrary.org/b/olid/OL12M-L.jpg?default=false"),"openArt");
+ assert.equal(parsed,0);
+ console.log("PASS strict direct cover validation bypasses native URL parser, rejects malformed and oversized strings");
 })();

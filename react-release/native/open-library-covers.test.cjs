@@ -12,7 +12,19 @@ async function moduleAt(file){
 const tick=()=>new Promise(r=>setImmediate(r));
 (async()=>{
  const m=await moduleAt(path.join(__dirname,'openLibraryCovers.js'));await m.evaluate();
+ const policy=modules.get(path.join(__dirname,"providerPolicy.js")).namespace;
  const {coverISBN,isbnCover,coverAttribution,editionCoverIDs,qualityCover,openLibraryCover,canSuggestCover,applyOpenLibraryCover,createCoverService,retainedOpenLibraryDisplay,displayCoverReference}=m.namespace;
+ // A transient initial policy failure recovers on a later real interaction,
+ // never by recurring polling and never by overriding a confirmed pause.
+ let clock=0,reads=0,transient=true,notices=0;
+ const policyFlags={finna:true,dnb:true,poland:true,wikidata:true,catalog:true,google:false,open:false,crossref:true,googleArt:false,openArt:false,publisherArt:false,otherArt:true,enrich:true,openLibraryCoverDisplay:true};
+ const policyService=policy.policyCache(async()=>{reads++;if(transient)throw Error("offline");return {revision:2,flags:policyFlags}},()=>clock);
+ const unsub=policyService.subscribe(()=>notices++);
+ assert.equal((await policyService.read()).openLibraryCoverDisplay,undefined);
+ transient=false;assert.equal(policyService.retryOnInteraction(),undefined);assert.equal(reads,1);
+ clock=5001;await Promise.all([policyService.retryOnInteraction(),policyService.retryOnInteraction()]);
+ assert.equal(policyService.current().openLibraryCoverDisplay,true);assert.equal(reads,2);assert.equal(notices,2);
+ clock=30000;assert.equal(policyService.retryOnInteraction(),undefined);assert.equal(reads,2);unsub();
  const isbn='9780306406157',book={isbn:'0306406152',title:'Fixture',author:'Author',format:'Paperback'};
  const url=isbnCover(book),a='https://covers.openlibrary.org/b/id/11-L.jpg?default=false',b=a.replace('/11-','/12-');
  assert.equal(coverISBN(book),isbn);
@@ -33,9 +45,18 @@ const tick=()=>new Promise(r=>setImmediate(r));
  }
  for(const saved of ['https://covers.openlibrary.org/b/isbn/9780439023481-L.jpg','https://covers.openlibrary.org/b/id/11-M.jpg?other=1',
   'https://covers.openlibrary.org/b/id/11-M.jpg#x','http://covers.openlibrary.org/b/id/11-M.jpg','https://covers.openlibrary.org.evil.invalid/b/id/11-M.jpg',
-  'https://covers.openlibrary.org/b/olid/OL12M-M.jpg','https://covers.openlibrary.org/b/id/0-M.jpg']){
+  'https://covers.openlibrary.org/b/olid/OL12W-M.jpg','https://covers.openlibrary.org/b/id/0-M.jpg']){
   const row={...old,cover:saved};assert.equal(retainedOpenLibraryDisplay(row,row),'');
  }
+ // Preserve existing exact edition/cover IDs (even if no ISBN was recorded).
+ const noISBN={...old,isbn:"",noISBN:true,cover:"https://covers.openlibrary.org/b/olid/OL12M-M.jpg"};
+ assert.equal(retainedOpenLibraryDisplay(noISBN,noISBN),"https://covers.openlibrary.org/b/olid/OL12M-L.jpg?default=false");
+ assert.equal(retainedOpenLibraryDisplay({...noISBN,cover:old.cover},{...noISBN,cover:old.cover}),a);
+ assert.equal(retainedOpenLibraryDisplay({...noISBN,cover:old.cover+"\n"},{...noISBN,cover:old.cover+"\n"}),"");
+ assert.equal(retainedOpenLibraryDisplay({...noISBN,author:"Changed"},noISBN),"");
+ assert.equal(retainedOpenLibraryDisplay({...noISBN,sourceId:"shared"},noISBN),"");
+ // A mismatched ISBN still cannot be adopted as a retained direct cover.
+ assert.equal(retainedOpenLibraryDisplay({...noISBN,cover:url},{...noISBN,cover:url}),"");
  assert.equal(JSON.stringify(old),pristine);
  assert.equal(coverAttribution({...book,cover:a}),'https://openlibrary.org/isbn/'+isbn);
  for(const bad of ['http://covers.openlibrary.org/b/id/11-L.jpg','https://covers.openlibrary.org.attacker.invalid/b/id/11-L.jpg','https://evil@covers.openlibrary.org/b/id/11-L.jpg','https://covers.openlibrary.org/a/id/11-L.jpg'])assert(!openLibraryCover(bad));

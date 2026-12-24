@@ -219,6 +219,10 @@ async function test() {
           await act(async()=>tree.update(render()));
           if(allowed){
             assert.equal(images().length,1);assert.equal(images()[0].props.source.uri,expected);
+            const olid={...book,isbn:"",noISBN:true,cover:"https://covers.openlibrary.org/b/olid/OL12M-M.jpg"};
+            await act(async()=>tree.update(render(olid,{...value,data:{...value.data,books:[olid]}})));
+            assert.equal(images()[0].props.source.uri,"https://covers.openlibrary.org/b/olid/OL12M-L.jpg?default=false");
+            assert.equal(images()[0].props.source.cache,"default","direct images must not be forced to stale cache entries");
             const direct="https://covers.openlibrary.org/b/isbn/9780306406157-L.jpg?default=false";
             await act(async()=>tree.update(render({...book,cover:direct})));
             assert.equal(images()[0].props.source.uri,direct,"newly selected direct artwork must display independently of the legacy hold");
@@ -1615,6 +1619,21 @@ async function test() {
     await tap("Manage");assert(button("Profile & Membership"));
     await tap("Home");await tap("Manage");assert(button("Profile & Membership"));
     await act(async()=>ui.unmount());ui=originalUI;
+    // A returning owner can tap immediately before sync; protected screens
+    // mount only a safe responsive shell until the access fence succeeds.
+    let earlyWrites=0;
+    const cachedRepo={snapshot:()=>fixture,edit:async()=>{earlyWrites++;throw Error("No pending writes");}};
+    const props={repo:cachedRepo,account:u,plan:{plan:"lifetime"},startupPending:true,startupSnapshot:fixture};
+    await act(async()=>{ui=renderer.create(React.createElement(Reader,props))});
+    await tap("Manage");assert(button("Profile & Membership")&&!button("Application Updates"));
+    await tap("Sharing & Invitations");assert(button("Checking account access. Your personal library is available while this finishes."));
+    await tap("Library");assert(!button("Checking account access. Your personal library is available while this finishes."));
+    await tap("Add");assert(button("Checking account access. Your personal library is available while this finishes.")&&!button("Manual Entry"));
+    await act(async()=>ui.update(React.createElement(Reader,{...props,startupPending:false})));
+    assert(button("Manual Entry")&&!button("Checking account access. Your personal library is available while this finishes."));
+    assert.equal(earlyWrites,0);
+    await act(async()=>ui.unmount());ui=originalUI;
+    console.log("PASS immediate cached tab navigation, protected route placeholders and verified screen activation without pending writes");
     console.log("PASS no Admin Panel for either owner or standard member, grouped Management and root tab reselection");
 
   }

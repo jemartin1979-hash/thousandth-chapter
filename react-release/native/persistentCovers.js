@@ -3,8 +3,8 @@
 // Only personal-library covers use it; shared/temporary results stay on the
 // platform image cache so revoked grants do not populate persistent storage.
 import React from "react";
-import {allowedCover,visibleCover,coverKey,directOpenLibrary} from "./providerPolicy";
-import {displayCoverReference} from "./openLibraryCovers";
+import {allowedCover,visibleCover,coverKey,directOpenLibrary,subscribeProviderPolicy} from "./providerPolicy";
+import {displayCoverReference,personalBook} from "./openLibraryCovers";
 import {Platform} from "react-native";
 import {count} from "../port/usage";
 const pending=new Map(),queue=[];let active=0;
@@ -31,7 +31,7 @@ const MAX_FILE=10*1024*1024,MAX_TOTAL=256*1024*1024,MAX_COUNT=1600;
 function personal(account,data,book){
  return Platform.OS!=="web"&&/^[a-zA-Z0-9_-]+$/.test(account?.uid||"")&&
    typeof book?.cover==="string"&&/^https:\/\//i.test(book.cover)&&!directOpenLibrary(book.cover)&&!/[\r\n]/.test(book.cover)&&
-   Array.isArray(data?.books)&&data.books.some(b=>b.id===book.id&&b.cover===book.cover);
+   personalBook(data?.books,book.id)?.cover===book.cover;
 }
 function prune(dir,File,keep){
  try{
@@ -105,7 +105,7 @@ export function useCachedCover(account,data,book,allowIO=true){
  // Local/embedded photos remain visible. Remote references cannot trigger
  // normalization, disk queues, policy requests or image loads before paint.
  const raw=book?.cover,remote=!!coverKey(raw);
- const url=allowIO?displayCoverReference(book,data):remote?null:raw;
+ const url=React.useMemo(()=>allowIO?displayCoverReference(book,data):remote?null:raw,[allowIO,remote,raw,book,data?.books]);
  const enabled=allowIO&&!directOpenLibrary(url)&&personal(account,data,book),uid=account?.uid||"";
  const key=enabled?uid+"|"+url:null;
  const [current,setCurrent]=React.useState(null);
@@ -135,10 +135,13 @@ export function useCachedCover(account,data,book,allowIO=true){
  const visible=visibleCover(check);
  const [,refresh]=React.useReducer(n=>n+1,0);
  React.useEffect(()=>{
-  if(!check||visible)return;
+  if(!check||!coverKey(check))return;
   let alive=true;
-  allowedCover(check).then(ok=>{if(ok&&alive)refresh()});
-  return ()=>{alive=false};
+  let lastVisible=visible;
+  const update=()=>{if(!alive)return;const next=visibleCover(check);if(next!==lastVisible){lastVisible=next;refresh();}};
+  const unsubscribe=subscribeProviderPolicy(update);
+  if(!visible)allowedCover(check).then(update);
+  return ()=>{alive=false;unsubscribe()};
  },[check,visible]);
  return {uri:visible?uri:null,fail};
 }

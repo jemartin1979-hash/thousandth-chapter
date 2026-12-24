@@ -2,7 +2,9 @@
 const keys=["finna","dnb","poland","wikidata","catalog","google","open","crossref","googleArt","openArt","publisherArt","otherArt","enrich"];
 const closed=Object.freeze(Object.fromEntries(keys.map(k=>[k,false])));
 export function policyCache(request,clock=Date.now){
- let value,expires=0,pending;
+ let value,expires=0,pending,failed=false;
+ const listeners=new Set();
+ const notify=()=>{for(const fn of [...listeners])try{fn()}catch{}};
  function current(){
   const now=clock();
   return now>=expires-20000&&now<expires?value:null;
@@ -21,14 +23,18 @@ export function policyCache(request,clock=Date.now){
     // Build 117 direct-display capability. Legacy Open Library policy remains
     // unchanged, and older servers cannot enable this new route.
     if(typeof body.flags.openLibraryCoverDisplay==="boolean")next.openLibraryCoverDisplay=body.flags.openLibraryCoverDisplay;
-    value=Object.freeze(next);
-    expires=start+20000;
+    value=Object.freeze(next);failed=false;
+    expires=start+20000;notify();
     return current()||closed;
-   }).catch(()=>{value=closed;expires=clock()+5000;return closed}).finally(()=>{pending=null});
+   }).catch(()=>{value=closed;failed=true;expires=clock()+5000;notify();return closed}).finally(()=>{pending=null});
   }
   return pending;
  }
- return {read,current};
+ function subscribe(fn){listeners.add(fn);return ()=>listeners.delete(fn);}
+ // Recover from an initial transient fetch only on a later real interaction,
+ // with the existing failure cooldown and one shared inflight request.
+ function retryOnInteraction(){if(failed&&!current()&&listeners.size)return read();}
+ return {read,current,subscribe,retryOnInteraction};
 }
 const service=policyCache(async()=>{
  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),4000);
@@ -40,7 +46,21 @@ const service=policyCache(async()=>{
 });
 export const policy=service.read;
 export const currentProviderPolicy=service.current;
+export const subscribeProviderPolicy=service.subscribe;
+export const retryProviderPolicyOnInteraction=service.retryOnInteraction;
+// Native React Native URL implementations and browser URL parsers need not
+// expose the same getters. Match only the exact Open Library HTTPS image
+// syntax; never parse megabyte photo strings or accept arbitrary redirects.
+export function parseOpenLibraryImage(raw){
+ if(typeof raw!=="string"||raw.length>256||/\s/.test(raw))return null;
+ const m=/^https:\/\/covers\.openlibrary\.org(?::443)?\/b\/(id|isbn|olid)\/([a-z0-9]+)-([SML])\.jpg(\?default=false)?$/i.exec(raw);
+ if(!m)return null;
+ const kind=m[1].toLowerCase(),id=m[2].toUpperCase(),size=m[3].toUpperCase();
+ if(!(kind==="id"?/^[1-9]\d*$/.test(id):kind==="isbn"?/^(?:97[89]\d{10}|\d{9}[\dX])$/.test(id):/^OL[1-9]\d*M$/.test(id)))return null;
+ return {kind,id,size,missing:!!m[4]};
+}
 export function coverKey(url){
+ if(parseOpenLibraryImage(url))return "openArt";
  if(!url||/^(data:image\/|file:|blob:|content:)/i.test(url))return null;
  try{
   const u=new URL(url);
@@ -56,15 +76,12 @@ export function coverKey(url){
  }catch{return "blocked"}
 }
 export function directOpenLibrary(url){
- // Never pass an embedded cover/photo (potentially megabytes) to URL.
- // Build 117 added this check to render paths used by existing libraries.
- if(typeof url!=="string"||!/^https:\/\/covers\.openlibrary\.org(?::443)?\//i.test(url))return false;
- try{
-  const u=new URL(url);
-  return u.origin==="https://covers.openlibrary.org"&&!u.username&&!u.password&&
-    /^\/b\/(?:isbn\/97[89]\d{10}|id\/[1-9]\d*)-L\.jpg$/.test(u.pathname)&&
-    u.search==="?default=false"&&!u.hash;
- }catch{return false}
+ const parsed=parseOpenLibraryImage(url);
+ // Canonical delivery only. No arbitrary query, fragment, userinfo, work ID
+ // or alternate source. OLID is an exact saved edition, not a work search.
+ return !!parsed&&parsed.size==="L"&&parsed.missing&&
+  (parsed.kind!=="isbn"||/^97[89]\d{10}$/.test(parsed.id))&&
+  url==="https://covers.openlibrary.org/b/"+parsed.kind+"/"+parsed.id+"-L.jpg?default=false";
 }
 export function coverAllowed(key,url,flags){
  return !key||!!flags?.[key]||

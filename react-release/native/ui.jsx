@@ -9,6 +9,7 @@ import {measureBanner} from "./headerBounds";
 import {SymbolIcon} from "./Symbols";
 import {SignInMethodIcon} from "./SignInMethodIcon";
 import {useCachedCover} from "./persistentCovers";
+import {directOpenLibrary} from "./providerPolicy";
 import { palette, surfaceColors, DEFAULT_THEME } from "./palette";
 import { Badges } from "./Badges";
 export { Badges };
@@ -315,7 +316,7 @@ export function Choices({ options, value, set, compact=false }) {
     </View>
   );
 }
-export function Cover({ book: b, width = 78, compactProgress = false, sliderHeaderHeight = 0 }) {
+export function Cover({ book: b, width = 78, compactProgress = false, sliderHeaderHeight = 0, onImageLoad }) {
   const { t, data, account, deferCoverIO } = useApp(),
     p = bookCompletionPercent(b),
     hasProgress = b.status === "Reading" && p != null;
@@ -324,7 +325,12 @@ export function Cover({ book: b, width = 78, compactProgress = false, sliderHead
   // Record a failure against the particular URI/attempt, never against a
   // book forever. A late native callback from the replaced image must not
   // hide a fresh local or remote cover.
-  const sourceKey=JSON.stringify([b.cover,cachedCover.uri]);
+  // Never serialize embedded image bytes into a huge React key. Use a small
+  // monotonic image identity; retain the original reference for comparisons.
+  const source=React.useRef({raw:null,uri:null,serial:0});
+  if(source.current.raw!==b.cover||source.current.uri!==cachedCover.uri)
+    source.current={raw:b.cover,uri:cachedCover.uri,serial:source.current.serial+1};
+  const sourceKey=source.current.serial;
   const [attempt,setAttempt]=React.useState(null);
   const retry=attempt?.key===sourceKey?attempt.count:0;
   const token=sourceKey+":"+retry;
@@ -391,9 +397,10 @@ export function Cover({ book: b, width = 78, compactProgress = false, sliderHead
             <Image
               key={token}
               accessibilityLabel={b.title}
-              source={{ uri: cachedCover.uri, cache: retry===1?"reload":"force-cache" }}
+              source={{ uri: cachedCover.uri, cache: retry===1?"reload":directOpenLibrary(cachedCover.uri)?"default":"force-cache" }}
               fadeDuration={0}
               onError={imageFailed}
+              onLoad={onImageLoad}
               resizeMode={
                 !cutout && (frame || data.settings.stretchCoverPhotos || (compactProgress && hasProgress && !shelf))
                   ? "stretch"

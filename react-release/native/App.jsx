@@ -1,5 +1,7 @@
 import {attachAppearance,readDeviceTheme,prefetchAppearance} from "../port/deviceAppearance";
 import {STARTUP_FALLBACK_MS,canRevealStartup,afterVisibleFrame,scheduleStartupRecovery} from "../port/startupPresentation";
+import {cachedStartupRoute,scheduleStartupBackground} from "../port/startupResponsiveness";
+import {retryProviderPolicyOnInteraction} from "./providerPolicy";
 import {releaseNativeLaunch} from "./launchScreen";
 import {pageScrollKey,resetPageScroll} from "./pageScroll";
 import {fields as firestoreFields} from "../port/review";
@@ -290,9 +292,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     seen = useRef(""),
     live = useRef(true),
     saving = useRef(false), scrollPositions=useRef({}), navSerial=useRef(0);
-  const queuedNavigation=useRef(null);
   useEffect(()=>{if(startupSnapshot)refresh(startupSnapshot)},[startupSnapshot]);
-  useEffect(()=>{if(!startupPending&&queuedNavigation.current){const next=queuedNavigation.current;queuedNavigation.current=null;next()}},[startupPending]);
   const [profileColors, previewProfile] = useState(null);
   const [theme, preview] = useState(null),
     stage = limited
@@ -388,10 +388,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     );
   }
   function open(name, params = {}) {
-    if(startupPending&&(!["Home","Library","Book Details","Boxed Set Details","Cover Photo","Signature Photo","My Goals","All Genres"].includes(name)||params.shared||params.snapshot||params.filters?.source)){
-      queuedNavigation.current=()=>openAfterCheck(name,params);return;
-    }
-    queuedNavigation.current=null;return openAfterCheck(name,params);
+    return openAfterCheck(name,params);
   }
   function openAfterCheck(name,params={}) {
     // A retired route must not mount or start any retailer/collection lookup.
@@ -452,8 +449,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
       shopping:true,scan:true,navKey:++navSerial.current}]);
   }
   function selectTab(name){
-    if(startupPending&&["Add Book","Manage"].includes(name)){queuedNavigation.current=()=>selectTabAfterCheck(name);return;}
-    queuedNavigation.current=null;return selectTabAfterCheck(name);
+    return selectTabAfterCheck(name);
   }
   function selectTabAfterCheck(name){
     let latest=-1;
@@ -591,7 +587,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
   }
   async function saveSettings(change) { const ok=await save(change); if(ok) back(true); return ok; }
   const activeTab=[...stack].reverse().find(x=>titles.includes(x.name))?.name;
-  const Page =
+  const Page = startupPending&&!cachedStartupRoute(route.name,route) ? StartupProtectedRoute :
     readOnly && route.name === "Library"
       ? Archive
       : (limited && freeScreens[route.name]) || screens[route.name];
@@ -626,7 +622,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
         addFromLog: (text) => transition([{ name: "Add Book", text }]),
       }}
     >
-      <SafeAreaView style={{ ...fill, backgroundColor: t.green }} onStartShouldSetResponderCapture={()=>{reportInteraction.current?.();onActivity?.();publishInteraction(account);return false}}>
+      <SafeAreaView style={{ ...fill, backgroundColor: t.green }} onStartShouldSetResponderCapture={()=>{reportInteraction.current?.();onActivity?.();retryProviderPolicyOnInteraction();publishInteraction(account);return false}}>
         <StatusBar barStyle="light-content" />
         <Banner />
         {!!pendingCloudSave&&<View style={{...row,padding:6,backgroundColor:t.card}}>
@@ -712,6 +708,10 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     </Context.Provider>
   );
 }
+function StartupProtectedRoute(){
+ const {route}=React.useContext(Context);
+ return <Body><Card title={route.name}><Label>Checking account access. Your personal library is available while this finishes.</Label><Label>Use Home or Library to continue browsing.</Label></Card></Body>;
+}
 export function SignedOut(props) {
   return (
     <Context.Provider value={{ t: colors() }}>
@@ -795,10 +795,10 @@ function MainApp() {
     let generation = 0,
       opened,
       pendingImport,
-      timer, maintenanceOff, approvalOff, appStateOff;
+      timer, maintenanceOff, approvalOff, appStateOff, initialBackgroundOff;
     const clear = () => {
       generation++;
-      clearInterval(timer);
+      clearInterval(timer);initialBackgroundOff?.();initialBackgroundOff=null;
       maintenanceOff?.();maintenanceOff=null;approvalOff?.();approvalOff=null;appStateOff?.remove();appStateOff=null;
       pendingImport?.abort();
       pendingImport = null;
@@ -947,18 +947,28 @@ function MainApp() {
                 if(checking||!synced||Date.now()<nextStartupRetry)return false;
                 return !!refreshInBackground(true);
               });
-              let painted=false;
+              let painted=false,backgroundReady=false;
+              const queueStartupWork=()=>{
+                if(!painted||!current())return;
+                if(backgroundReady)return refreshInBackground();
+                if(initialBackgroundOff)return;
+                initialBackgroundOff=scheduleStartupBackground(()=>{
+                  initialBackgroundOff=null;if(!current())return;backgroundReady=true;
+                  if(AppState.currentState==="active"||Platform.OS==="web")startWatches();
+                  refreshInBackground();
+                });
+              };
               const onStartupPaint=()=>{
                 if(painted||!current())return;painted=true;
-                // Make local content responsive before remote cover work.
-                // Independent of the background account/network check.
+                // Release cover rendering separately from access reconciliation.
+                // Let the first visible frame and touch events run before
+                // the Firebase/legacy-sync work starts, without changing fences.
                 setTimeout(()=>{if(current())set(previous=>previous.repo===repo?{...previous,coverIOReady:true}:previous)},200);
-                if(AppState.currentState==="active"||Platform.OS==="web")startWatches();
-                refreshInBackground();
+                queueStartupWork();
               };
-              opened=repo;set({account,repo,plan:lease.plan,startupPending:true,startupSnapshot:cachedSnapshot,onActivity:()=>refreshInBackground(),onStartupPaint});
+              opened=repo;set({account,repo,plan:lease.plan,startupPending:true,startupSnapshot:cachedSnapshot,onActivity:queueStartupWork,onStartupPaint});
               appStateOff=AppState.addEventListener("change",state=>{
-                if(state==="active"&&painted){startWatches();if(!synced)nextStartupRetry=0;refreshInBackground();}
+                if(state==="active"&&painted){if(!synced)nextStartupRetry=0;if(backgroundReady)startWatches();queueStartupWork();}
                 else stopWatches();
               });
               timer=setInterval(()=>{

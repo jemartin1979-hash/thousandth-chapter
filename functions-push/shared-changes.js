@@ -4,9 +4,9 @@ const {isDeepStrictEqual}=require('node:util');
 const {lastFinished}=require('./finished-preview');
 // Every field used by the current full inventory, contribution revision,
 // Home previews, and loan eligibility. Private notes, signature photos,
-// daily reading entries, rating and position do not change the shared view.
+// daily reading entries and position do not change the shared view.
 // updatedAt stays here because shared inventory supports Updated sort.
-const visibleFields=['title','subtitle','author','isbn','publisher','published','pages','narrator','durationMinutes','genre','series','boxedSet','volume','language','edition','format','description','owned','borrowed','lendable','tbr','wishlist','signed','firstEdition','arc','cover','added','updatedAt','coverZoom','coverX','coverY'];
+const visibleFields=['rating','title','subtitle','author','isbn','publisher','published','pages','narrator','durationMinutes','genre','series','boxedSet','volume','language','edition','format','description','owned','borrowed','lendable','tbr','wishlist','signed','firstEdition','arc','cover','added','updatedAt','coverZoom','coverX','coverY'];
 function sharedBookChanged(before,after){
  if(!before||!after)return !!before||!!after;
  // Full inventory substitutes the Firestore document updateTime when

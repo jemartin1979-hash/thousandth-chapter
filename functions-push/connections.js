@@ -32,6 +32,7 @@ function homeSharedProjection(book,kind,shareReading=kind==='reading'){
  }
  if(kind==='recent')out.added=typeof book.added==='string'?book.added.slice(0,32):'';
  if(kind==='finished')out.sharedLastRead=(Array.isArray(book.readings)?book.readings.map(x=>typeof x?.finished==='string'?x.finished.slice(0,10):'').filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)).sort().at(-1):'')||'';
+ if(typeof book.rating==='number'&&Number.isInteger(book.rating*4)&&book.rating>0&&book.rating<=5)out.sharedOwnerRating=book.rating;
  if(shareReading&&book.status==='Reading')out.sharedReading=true;
  if(kind==='tbr'||kind==='wishlist')out[kind]=book[kind]===true;
  return out;

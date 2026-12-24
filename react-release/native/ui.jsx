@@ -316,7 +316,7 @@ export function Choices({ options, value, set, compact=false }) {
     </View>
   );
 }
-export function Cover({ book: b, width = 78, compactProgress = false, sliderHeaderHeight = 0, onImageLoad }) {
+export function Cover({ book: b, width = 78, compactProgress = false, sliderHeaderHeight = 0, onImageLoad, onImageError }) {
   const { t, data, account, deferCoverIO } = useApp(),
     p = bookCompletionPercent(b),
     hasProgress = b.status === "Reading" && p != null;
@@ -340,6 +340,7 @@ export function Cover({ book: b, width = 78, compactProgress = false, sliderHead
   const showImage=hasCover&&cachedCover.uri&&!broken;
   const imageFailed=()=>{
     if(latest.current!==token)return;
+    onImageError?.(cachedCover.uri);
     if(cachedCover.fail())return;
     // On iOS, retry a failed HTTP-cache load once without trusting the
     // stale image-cache entry. A successful disk hit never downloads again.
@@ -400,7 +401,7 @@ export function Cover({ book: b, width = 78, compactProgress = false, sliderHead
               source={{ uri: cachedCover.uri, cache: retry===1?"reload":directOpenLibrary(cachedCover.uri)?"default":"force-cache" }}
               fadeDuration={0}
               onError={imageFailed}
-              onLoad={onImageLoad}
+              onLoad={onImageLoad ? e=>{if(latest.current===token)onImageLoad(e,cachedCover.uri);} : undefined}
               resizeMode={
                 !cutout && (frame || data.settings.stretchCoverPhotos || (compactProgress && hasProgress && !shelf))
                   ? "stretch"

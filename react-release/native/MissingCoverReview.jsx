@@ -5,7 +5,8 @@ import {Popup} from "./Popup";
 import {CoverSourceLink} from "./Photos";
 import {policy,coverAllowed,coverKey} from "./providerPolicy";
 import {openLibraryCovers} from "./openLibraryCoverService";
-import {COVER_REVIEW_BATCH,recoverableCover,reviewBatch,validProposal,approvedCoverChange} from "./missingCoverRecovery";
+import {COVER_REVIEW_BATCH,recoverableCover,reviewBatch,validProposal,approvedCoverChange,foundCoverApprovalPending} from "./missingCoverRecovery";
+import {FoundCoverReviewRow} from "./FoundCoverApproval";
 
 function ReviewImage({choice,book,ready,onReady}){
  const {t}=useApp();
@@ -19,7 +20,7 @@ function ReviewImage({choice,book,ready,onReady}){
 }
 
 // The existing Missing Covers list owns discovery and review. No scan writes.
-export function MissingCoverReview({visible,field,rows=[],page,pager,close,flags,onPolicy}){
+export function MissingCoverReview({visible,field,rows=[],page,pager,close,flags,onPolicy,policyUnavailable=false}){
  const {t,save,busy,open,limited,readOnly}=useApp();
  const [entries,setEntries]=useState(()=>new Map()),[phase,setPhase]=useState(""),
    [message,setMessage]=useState(""),[saving,setSaving]=useState(false);
@@ -34,7 +35,7 @@ export function MissingCoverReview({visible,field,rows=[],page,pager,close,flags
  function pause(){active.current?.abort();active.current=null;if(live.current)setPhase("");}
  useEffect(()=>{live.current=true;return()=>{live.current=false;active.current?.abort();};},[]);
  useEffect(()=>{pause();return()=>{active.current?.abort();active.current=null;};},[visible,page]);
- const eligible=rows.filter(b=>recoverableCover(b,flags));
+ const eligible=rows.filter(b=>recoverableCover(b,flags)&&!foundCoverApprovalPending(b,flags));
  const unattempted=eligible.filter(b=>!entries.has(b.id));
  const canAct=!limited&&!readOnly&&!busy&&!saving;
  const proposed=field?.missing.filter(b=>entries.get(b.id)?.kind==="found").length||0;
@@ -48,7 +49,7 @@ export function MissingCoverReview({visible,field,rows=[],page,pager,close,flags
    if(!usable(ctl))return;
    onPolicy(available);
    if(!available.openLibraryCoverDisplay){setMessage("Online cover search is currently unavailable.");return;}
-   const queue=reviewBatch(rows,available,new Set(records.current.keys()));
+   const queue=reviewBatch(rows.filter(b=>!foundCoverApprovalPending(b,available)),available,new Set(records.current.keys()));
    for(let i=0;i<queue.length;i++){
     if(!usable(ctl))break;
     const b=queue[i];setMessage("Checking "+(i+1)+" of "+queue.length+"…");
@@ -103,9 +104,10 @@ export function MissingCoverReview({visible,field,rows=[],page,pager,close,flags
  function dismiss(){if(saveLock.current)return;pause();close();}
  function edit(b){if(saveLock.current)return;dismiss();open("Edit Book",{id:b.id});}
  if(!visible)return null;
- return <Popup visible={visible} title={"Missing Covers · "+(field?.missing.length||0)+" Books"} close={dismiss}
+ return <Popup visible={visible} title={"Missing & Found Covers · "+(field?.missing.length||0)+" Books"} close={dismiss}
     actions={<Button compact tone="soft" disabled={saving} onPress={dismiss}>Close List</Button>}>
    <View style={{gap:4}}>
+    {policyUnavailable&&<Label style={{fontSize:11}}>Provider availability could not be confirmed; counts may omit other held covers.</Label>}
     <View style={row}>
      <Label style={{...fill,fontSize:12}}>{proposed?proposed+" to review":eligible.length+" eligible on this page"}</Label>
      <Button compact tone="soft" disabled={!phase&&(!canAct||!unattempted.length)} onPress={phase?()=>{pause();setMessage("Paused. Found covers are ready for review.");}:find}
@@ -117,6 +119,9 @@ export function MissingCoverReview({visible,field,rows=[],page,pager,close,flags
    {pager}
    {!rows.length&&<Label>No matching records need attention.</Label>}
    {rows.map(b=>{
+    if(foundCoverApprovalPending(b,flags))return <View key={b.id} style={{paddingVertical:5,borderBottomWidth:1,borderColor:t.line}}>
+     <FoundCoverReviewRow book={b} onPolicy={onPolicy} edit={edit}/>
+    </View>;
     const entry=entries.get(b.id),candidate=entry?.kind==="found"&&validProposal(b,entry.choice)&&coverAllowed(coverKey(entry.choice.url),entry.choice.url,flags)&&flags?.openLibraryCoverDisplay&&approvedCoverChange(b,entry.original,entry.choice,flags)!==b;
     return <View key={b.id} style={{gap:5,paddingVertical:5,borderBottomWidth:1,borderColor:t.line}}>
      {candidate?<View style={{...row,alignItems:"flex-start"}}>
@@ -127,7 +132,7 @@ export function MissingCoverReview({visible,field,rows=[],page,pager,close,flags
        <Label style={{fontSize:11}}>ISBN {b.isbn}</Label>
        <CoverSourceLink book={{...b,cover:entry.choice.url}}/>
        <View style={{flexDirection:"row",flexWrap:"wrap",gap:4}}>
-        <Button compact tone="save" disabled={!canAct||!!phase||!entry.ready} onPress={()=>accept(b,entry)}>Use Cover</Button>
+        <Button compact tone="save" disabled={!canAct||!!phase||!entry.ready} onPress={()=>accept(b,entry)}>Apply Found Cover</Button>
         <Button compact tone="soft" disabled={!canAct||!!phase} onPress={()=>alternatives(b,entry)}>Other Covers</Button>
         <Button compact tone="soft" disabled={!canAct||!!phase} onPress={()=>update(b.id,{...entry,kind:"skipped"})}>Skip</Button>
        </View>

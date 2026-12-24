@@ -14,8 +14,9 @@ import { Button, Label, Cover, useApp, fill, row } from "./ui";
 import { hasBookCover } from "./rules";
 import {Popup} from "./Popup";
 import {openLibraryCovers} from "./openLibraryCoverService";
-import {applyOpenLibraryCover,coverAttribution,openLibraryCover,canSuggestCover,displayCoverReference} from "./openLibraryCovers";
-import {policy,allowedCover,visibleCover} from "./providerPolicy";
+import {applyOpenLibraryCover,coverAttribution,openLibraryCover,canSuggestCover,displayCoverReference,personalBook} from "./openLibraryCovers";
+import {decodedRetainedCover,mergeCurrentCoverChoices,markExplicitOpenLibraryChoice} from "./missingCoverRecovery";
+import {policy,allowedCover,visibleCover,coverKey} from "./providerPolicy";
 
 export function CoverSourceLink({book}){
   const url=coverAttribution(book),{t}=useApp();
@@ -92,6 +93,7 @@ export function Preview({ book, signature = false, compact=false }) {
 export function PhotoButtons({ signature = false, book, patch, show, compact=false }) {
   const key = signature ? "signaturePhoto" : "cover";
   const label = signature ? "Signature Photo" : "Cover Photo";
+  const onlineCover=!signature&&coverKey(book[key])==="openArt";
   return (
     <View style={compact?{...row,flexWrap:"wrap",gap:4}:{gap:5}}>
       <Button compact={compact} onPress={() => show({ signature })}>
@@ -107,7 +109,8 @@ export function PhotoButtons({ signature = false, book, patch, show, compact=fal
         <>
           <Button compact={compact}
             tone="soft"
-            onPress={() => show({ source: book[key], signature, manualCrop: true })}
+            disabled={onlineCover}
+            onPress={() => {if(!onlineCover)show({ source: book[key], signature, manualCrop: true });}}
           >
             Adjust Crop
           </Button>
@@ -136,7 +139,7 @@ import {recoverArt,applyArt,findOnlineArt,hasCoverSearchIdentity} from "./catalo
 import {cleanISBN,validISBN} from "../port/core";
 import {imageChoices,catalogImageChoices,catalogCoverFromProvider} from "./catalog";
 
-export function CoverLookup({book,set,seed,automatic,attempted,correction,compact=false}) {
+export function CoverLookup({book,set,seed,automatic,attempted,correction,compact=false,loadedFoundCover,foundApproval}) {
   const [status,report]=React.useState("");
   const [proposal,offer]=React.useState(null);
   const [choices,setChoices]=React.useState(null);
@@ -144,6 +147,7 @@ export function CoverLookup({book,set,seed,automatic,attempted,correction,compac
   const {t,data}=useApp();
   const request=React.useRef(null);
   const valid=validISBN(cleanISBN(book.isbn||"")) && !book.noISBN;
+  const displayed=decodedRetainedCover(book,personalBook(data?.books,book.id),loadedFoundCover);
   const known=typeof book.cover==="string" && book.cover.startsWith("https:") && catalogCoverFromProvider(book.cover);
   const undo=correction?.current;
   const corrected=undo && undo.url===book.cover && undo.isbn===book.isbn;
@@ -160,10 +164,11 @@ export function CoverLookup({book,set,seed,automatic,attempted,correction,compac
     setChoices(null);
     setChoosing(false);
   }
-  async function pickOpenLibrary(original,result,controller){
+  async function pickOpenLibrary(original,result,controller,explicit=false){
     if(controller.signal.aborted||!(await policy()).openLibraryCoverDisplay||!await allowedCover(result.url)||controller.signal.aborted)return false;
     if(correction)correction.current=null;
-    set(current=>applyOpenLibraryCover(current,original,result.url));
+    set(current=>{const next=applyOpenLibraryCover(current,original,result.url);
+      return explicit&&next!==current?markExplicitOpenLibraryChoice(next,result.url):next;});
     return true;
   }
   async function find(auto=false){
@@ -173,6 +178,21 @@ export function CoverLookup({book,set,seed,automatic,attempted,correction,compac
     if(seed && seed.cover===book.cover && seed.isbn===book.isbn)
       catalogImageChoices.set(original,imageChoices(seed));
     report("Checking covers…");
+    // The cover already visibly decoded for this saved book is a valid
+    // current option. Do not make it depend on a fresh ISBN/edition search.
+    if(!auto&&displayed){
+      const flags=await policy().catch(()=>null);
+      if(controller.signal.aborted)return;
+      if(!flags?.openLibraryCoverDisplay){request.current=null;report("Cover source unavailable.");return;}
+      report("");
+      setChoices({original,hits:[displayed],controller});
+      if(valid){
+        const hits=await openLibraryCovers.findChoices(original,controller.signal).catch(()=>[]);
+        if(controller.signal.aborted)return;
+        setChoices(old=>old?.controller===controller?{...old,hits:mergeCurrentCoverChoices(displayed,hits)}:old);
+      }
+      return;
+    }
     // The user's existing photo is never replaced automatically. Alternatives
     // within an exact ISBN are discovered only on an explicit cover search.
     if(valid){
@@ -213,7 +233,7 @@ export function CoverLookup({book,set,seed,automatic,attempted,correction,compac
     }
     return ()=>request.current?.abort();
   },[book.isbn,book.cover,book.noISBN,book.asin,book.title,book.author,book.format]);
-  if(!hasCoverSearchIdentity(book)&&!known&&!corrected)return null;
+  if(!hasCoverSearchIdentity(book)&&!known&&!corrected&&!displayed)return null;
   return (
     <View style={{gap:4}}>
       {corrected && <Button compact={compact} tone="soft" onPress={()=>{
@@ -223,21 +243,27 @@ export function CoverLookup({book,set,seed,automatic,attempted,correction,compac
       }}>Use Uncropped Cover</Button>}
       {!!status && <Label>{status}</Label>}
       {!!choices&&<Popup title="Choose Cover" close={stop} actions={<Button compact tone="soft" onPress={stop}>Cancel</Button>}>
-        <Label>{choices.hits.length>1?"Select the cover that matches your copy.":"One cover found for this ISBN."}</Label>
+        <Label>{choices.hits.length>1?"Select the cover that matches your copy.":choices.hits[0].current?"Currently displayed cover.":"One cover found for this ISBN."}</Label>
         <View style={{flexDirection:"row",flexWrap:"wrap",justifyContent:"center",gap:8}}>
           {choices.hits.map((hit,i)=><Pressable key={hit.url} accessibilityRole="button"
-            accessibilityLabel={"Use cover "+(i+1)+" for "+book.title}
-            accessibilityState={{selected:hit.url===book.cover,disabled:choosing}} disabled={choosing}
-            style={{borderWidth:1,borderColor:hit.url===book.cover?t.green:t.line,borderRadius:9,padding:6,alignItems:"center",gap:3}}
+            accessibilityLabel={(hit.current?"Current cover":"Use cover "+(i+1))+" for "+book.title}
+            accessibilityState={{selected:hit.current||hit.url===book.cover,disabled:choosing}} disabled={choosing||(hit.current&&foundApproval?.available&&!foundApproval.canApply)}
+            style={{borderWidth:1,borderColor:hit.current||hit.url===book.cover?t.green:t.line,borderRadius:9,padding:6,alignItems:"center",gap:3}}
             onPress={async()=>{
               setChoosing(true);
               try{
-                const accepted=await pickOpenLibrary(choices.original,hit,choices.controller);
+                if(hit.current){
+                  const accepted=foundApproval?.available?await foundApproval.apply():true;
+                  if(accepted)stop();else report("Cover was not applied. Try again.");
+                  return;
+                }
+                const accepted=await pickOpenLibrary(choices.original,hit,choices.controller,true);
                 if(!choices.controller.signal.aborted){stop();if(!accepted)report("Cover source unavailable.");}
               }catch{if(!choices.controller.signal.aborted){stop();report("Cover source unavailable.");}}
+              finally{setChoosing(false);}
             }}>
-            <Cover book={applyOpenLibraryCover(book,choices.original,hit.url)} width={112}/>
-            <Label style={{fontSize:11}}>{hit.url===book.cover?"Current cover":"Use cover "+(i+1)}</Label>
+            <Cover book={hit.current?book:applyOpenLibraryCover(book,choices.original,hit.url)} width={112}/>
+            <Label style={{fontSize:11}}>{hit.current?(foundApproval?.available?"Apply Found Cover":"Current cover"):hit.url===book.cover?"Current cover":"Use cover "+(i+1)}</Label>
           </Pressable>)}
         </View>
         <CoverSourceLink book={{...book,cover:choices.hits[0].url}}/>
@@ -251,7 +277,7 @@ export function CoverLookup({book,set,seed,automatic,attempted,correction,compac
         <Button compact={compact} tone="soft" onPress={stop}>Cancel</Button>
       </> : choices ? null : request.current ?
         <Button compact={compact} tone="soft" onPress={stop}>Cancel Cover Search</Button> :
-        <Button compact={compact} tone="soft" onPress={()=>find(false)}>{hasBookCover(book)&&visibleCover(displayCoverReference(book,data))?"Choose Cover":"Find Cover Online"}</Button>}
+        <Button compact={compact} tone="soft" onPress={()=>find(false)}>{(displayed||hasBookCover(book)&&visibleCover(displayCoverReference(book,data)))?"Choose Cover":"Find Cover Online"}</Button>}
     </View>
   );
 }

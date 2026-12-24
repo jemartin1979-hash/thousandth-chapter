@@ -30,6 +30,8 @@ import { ASINLine, ISBNLine } from "./ISBNLine";
 import { AudioPosition, AudioDetails } from "./AudioPosition";
 import { listeningText } from "./readingText";
 import { Preview, PhotoButtons, CoverLookup, CoverSourceLink } from "./Photos";
+import {ApplyFoundCoverButton,useFoundCoverApproval,useLoadedFoundCover} from "./FoundCoverApproval";
+import {mergeAppliedCoverDraft} from "./missingCoverRecovery";
 import { SupportingRecords } from "./Collection";
 import { attachMember } from "./model";
 import { History } from "./History";
@@ -805,6 +807,17 @@ export function Editor({checklistEntry}={}) {
   const correction = React.useRef(null);
   const attemptedCover = React.useRef(false);
   const baseline = React.useRef({ b, members });
+  const foundProof=useLoadedFoundCover(b);
+  const foundApproval=useFoundCoverApproval({book:b,saved:previous,loaded:foundProof.loaded,
+    onApplied:(applied,original)=>{
+      // Apply only the approved cover. Keep other changes in the editor
+      // unsaved, with the normal Cancel/Save behavior and dirty guard.
+      const oldBaseline=baseline.current.b;
+      const nextBaseline=mergeAppliedCoverDraft(oldBaseline,original,applied);
+      baseline.current={...baseline.current,b:nextBaseline};
+      set(old=>old===oldBaseline?nextBaseline:mergeAppliedCoverDraft(old,original,applied));
+    }});
+
   const dirty =
     !!purchase || !!route.seed?.title ||
     b !== baseline.current.b ||
@@ -1156,10 +1169,11 @@ export function Editor({checklistEntry}={}) {
         <Card compact gap={5}>
           {!limited&&<LookupNotice screen="editor"/>}
           <View style={row}>
-            <Cover book={b} width={74} />
+            <Cover book={b} width={74} onImageLoad={foundProof.onImageLoad} onImageError={foundProof.onImageError} />
             <View style={{ ...fill, gap: 4 }}>
               <PhotoButtons compact book={b} patch={patch} show={show} />
               <CoverSourceLink book={b}/>
+              {!limited&&<ApplyFoundCoverButton approval={foundApproval}/>}
             </View>
           </View>
           {!limited && (
@@ -1170,6 +1184,8 @@ export function Editor({checklistEntry}={}) {
               automatic={!previous && route.onlineEdition}
               attempted={attemptedCover}
               correction={correction}
+              loadedFoundCover={foundProof.loaded}
+              foundApproval={foundApproval}
             />
           )}
           <Pressable accessibilityRole="button" accessibilityLabel="Collections"

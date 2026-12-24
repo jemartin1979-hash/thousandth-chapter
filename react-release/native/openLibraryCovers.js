@@ -84,6 +84,7 @@ export function applyOpenLibraryCover(current,original,url){
   const next={...current,cover:url,coverZoom:1,coverX:50,coverY:50};
   delete next.catalogCoverFrame;
   delete next.catalogCoverApproved;
+  if(next.cover!==current.cover)delete next.openLibraryCoverApprovedUrl;
   return next;
 }
 function waitFor(task,signal,ms){

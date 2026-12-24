@@ -438,6 +438,21 @@ async function test() {
     sample.books[0].title="Changed";
     assert.equal(health(sample).fields.find(f=>f.k==="edition").total,0);
     console.log("PASS health score evidence, invalidation, equivalent ISBNs, linked volumes and 50-row paging");
+    // A retained, displayed but never explicitly approved Open Library cover
+    // must be included in the exact same health field as the review list.
+    const retained={title:"Same book",author:"Writer",isbn:"9780306406157",cover:"https://covers.openlibrary.org/b/id/8503012-M.jpg"};
+    const many={books:Array.from({length:991},(_,i)=>({...retained,id:String(i),cover:i<400?retained.cover:i===990?"":"file:///personal.jpg"})),settings:{}};
+    const coverPolicy={openLibraryCoverDisplay:true,openArt:false};
+    const coverField=flags=>health(many,flags).fields.find(f=>f.k==="cover");
+    const missingCoverField=coverField(coverPolicy);
+    assert.equal(missingCoverField.total,991);assert.equal(missingCoverField.missing.length,401);
+    assert.equal(coverField(undefined).missing.length,401);
+    const allRows=Array.from({length:healthPage(missingCoverField).pages},(_,i)=>healthPage(missingCoverField,i).rows).flat();
+    assert.deepEqual(allRows,missingCoverField.missing);
+    many.books[0]={...many.books[0],cover:"https://covers.openlibrary.org/b/id/8503012-L.jpg?default=false",openLibraryCoverApprovedUrl:"https://covers.openlibrary.org/b/id/8503012-L.jpg?default=false"};
+    assert.equal(coverField(coverPolicy).missing.length,400);
+    console.log("PASS identical health count and paginated missing-cover review, 991 books and 401 outstanding approvals/missing");
+
     const backup=load("backup.js");
     d.settings.seriesSets.splice(3);
     d.settings.customCollections=[{id:"c",name:"Favorites",bookIds:[b.id]}];

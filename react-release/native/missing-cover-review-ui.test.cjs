@@ -20,7 +20,8 @@ const {MissingCoverReview}=load("MissingCoverReview.jsx",{
  "./Popup":{Popup:({children,actions})=>React.createElement("Popup",null,children,actions)},"./Photos":{CoverSourceLink:"CoverSourceLink"},
  "./providerPolicy":{policy:async()=>{reads++;return {...flags,openLibraryCoverDisplay:online}},coverAllowed:()=>true,coverKey:()=>"openArt"},
  "./openLibraryCoverService":{openLibraryCovers:{findDefault:async()=>{probes++;return delayed?await delayed:hit},findChoices:async()=>{alternatives++;return [alt]}}},
- "./missingCoverRecovery":{COVER_REVIEW_BATCH:8,recoverableCover:recoverable,reviewBatch:(rows,f,attempted)=>rows.filter(b=>recoverable(b,f)&&!attempted.has(b.id)).slice(0,8),validProposal:valid,approvedCoverChange:approval},
+ "./FoundCoverApproval":{FoundCoverReviewRow:"FoundCoverReviewRow"},
+ "./missingCoverRecovery":{foundCoverApprovalPending:()=>false,COVER_REVIEW_BATCH:8,recoverableCover:recoverable,reviewBatch:(rows,f,attempted)=>rows.filter(b=>recoverable(b,f)&&!attempted.has(b.id)).slice(0,8),validProposal:valid,approvedCoverChange:approval},
 });
 const buttons=label=>tree.root.findAllByType("Button").filter(x=>x.props.children===label);
 const click=async(label,index=0)=>act(async()=>{const button=buttons(label)[index];assert(button,"Missing "+label);assert(!button.props.disabled,"Disabled "+label);await button.props.onPress()});
@@ -28,22 +29,22 @@ const render=async(visible=true)=>act(async()=>{const rows=books.filter(b=>!b.co
 (async()=>{
  await render();assert.equal(reads,0);assert.equal(probes,0);assert.equal(writes,0);
  await click("Find Missing Covers");assert.equal(probes,2);assert.equal(writes,0);
- assert(buttons("Use Cover").every(x=>x.props.disabled));
- await act(async()=>tree.root.findAllByType("Image")[0].props.onLoad());assert(!buttons("Use Cover")[0].props.disabled);
+ assert(buttons("Apply Found Cover").every(x=>x.props.disabled));
+ await act(async()=>tree.root.findAllByType("Image")[0].props.onLoad());assert(!buttons("Apply Found Cover")[0].props.disabled);
  await click("Other Covers");assert.equal(alternatives,1);assert.equal(writes,0);
  await act(async()=>tree.root.findAllByType("Pressable").find(x=>x.props.accessibilityLabel==="Preview cover 2 for Example").props.onPress());
- assert(buttons("Use Cover")[0].props.disabled);
+ assert(buttons("Apply Found Cover")[0].props.disabled);
  await act(async()=>tree.root.findAllByType("Image")[0].props.onLoad());
- await click("Use Cover");assert.equal(writes,1);assert.equal(books[0].cover,alt.url);assert.equal(books[1].cover,"");
- await render();assert.equal(buttons("Use Cover").length,1);
+ await click("Apply Found Cover");assert.equal(writes,1);assert.equal(books[0].cover,alt.url);assert.equal(books[1].cover,"");
+ await render();assert.equal(buttons("Apply Found Cover").length,1);
  await click("Skip");assert.equal(writes,1);assert.equal(books[1].cover,"");
  await click("Review Again");assert.equal(writes,1);
  let release,operation;delayed=new Promise(resolve=>release=resolve);
  await act(async()=>{operation=buttons("Find Next Covers")[0].props.onPress();await Promise.resolve();await Promise.resolve();});
  assert.equal(buttons("Pause Search").length,1);
- await click("Pause Search");await act(async()=>{release(hit);await operation;});assert.equal(buttons("Use Cover").length,0);assert.equal(writes,1);
+ await click("Pause Search");await act(async()=>{release(hit);await operation;});assert.equal(buttons("Apply Found Cover").length,0);assert.equal(writes,1);
  delayed=null;await click("Find Next Covers");await act(async()=>tree.root.findByType("Image").props.onLoad());
- online=false;await click("Use Cover");assert.equal(writes,1,"Revoked availability must not save");
+ online=false;await click("Apply Found Cover");assert.equal(writes,1,"Revoked availability must not save");
  await click("Close List");assert.equal(closed,1);await render(false);assert.equal(tree.root.findAllByType("Popup").length,0);
  await act(async()=>tree.unmount());
  console.log("PASS missing-cover list discovery is read-only, visible preview approval, alternate choice, single explicit save, skip, pause and revoked source protection");

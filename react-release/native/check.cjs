@@ -258,6 +258,24 @@ async function test() {
     assert(!startupText().some(t=>/Opening|Checking|Verifying/i.test(t)));
     assert.equal(shell.root.findAllByType("ActivityIndicator").length,0);
     await act(async()=>{shell.unmount()});
+    // Real shell: a stalled startup offers recovery, does not offer destructive
+    // actions, and accepts at most one explicit retry for this opening attempt.
+    const priorSetTimeout=global.setTimeout,priorClearTimeout=global.clearTimeout;
+    let recoveryCallback,cleared=false,retries=0;const recoveryTimer={};
+    global.setTimeout=(fn,ms,...args)=>ms===8000?(recoveryCallback=fn,recoveryTimer):priorSetTimeout(fn,ms,...args);
+    global.clearTimeout=timer=>{if(timer===recoveryTimer){cleared=true;return;}return priorClearTimeout(timer);};
+    try{
+      await act(async()=>{shell=renderer.create(React.createElement(StartupShell,{onRetry:()=>retries++}))});
+      assert.equal(shell.root.findAllByType("Pressable").length,0);
+      assert.equal(typeof recoveryCallback,"function");
+      await act(async()=>recoveryCallback());
+      assert(shell.root.findByProps({testID:"startup-recovery"}));
+      const retryButton=shell.root.findByProps({testID:"startup-retry"});
+      assert.equal(shell.root.findAllByType("Pressable").length,1);
+      await act(async()=>{retryButton.props.onPress();retryButton.props.onPress();});
+      assert.equal(retries,1);assert(!startupText().some(t=>/Sign Out|Clear Library|Delete|Reset/i.test(t)));
+      await act(async()=>shell.unmount());shell=null;assert(cleared);
+    }finally{if(shell)await act(async()=>shell.unmount());global.setTimeout=priorSetTimeout;global.clearTimeout=priorClearTimeout;}
     const frames=new Map();let sequence=0,painted=0;
     const previousRAF=global.requestAnimationFrame,previousCancel=global.cancelAnimationFrame;
     global.requestAnimationFrame=cb=>{frames.set(++sequence,cb);return sequence};global.cancelAnimationFrame=id=>frames.delete(id);

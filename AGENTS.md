@@ -10,3 +10,5 @@ For every application, backend, or release change, follow [the permanent release
 - Never label unexecuted, skipped, or deferred checks as passed. Public release readiness is distinct from an explicitly approved closed-beta trial.
 
 - **Runner cost requirement** Start each TTC job on standard GitHub-hosted runners. The owner preauthorized immediate Avrea fallback on December 22, 2026 after three separate verified acquisition or provisioning failures for the same job and candidate. Do not wait for a fourth attempt or another approval. Apply the permanent release quality policy. Failed checks, pending jobs and manual cancellations do not count.
+
+- **Startup is a public-release blocker:** preserve cache-first, responsive startup and non-destructive recovery. The icon and valid-cache navigation budget is 2 seconds on actual supported devices; require retained-data upgrades and offline/stalled-network tests. Every public publication workflow must depend on the permanent startup evidence gate and all existing release gates. No skipped or deferred check counts as a public pass. Review the permanent policy before any release.

@@ -1,5 +1,5 @@
 import {attachAppearance,readDeviceTheme,prefetchAppearance} from "../port/deviceAppearance";
-import {STARTUP_FALLBACK_MS,canRevealStartup,afterVisibleFrame} from "../port/startupPresentation";
+import {STARTUP_FALLBACK_MS,canRevealStartup,afterVisibleFrame,scheduleStartupRecovery} from "../port/startupPresentation";
 import {releaseNativeLaunch} from "./launchScreen";
 import {pageScrollKey,resetPageScroll} from "./pageScroll";
 import {fields as firestoreFields} from "../port/review";
@@ -721,7 +721,10 @@ export function SignedOut(props) {
 }
 // Returning accounts with a verified personal cache render the Reader instead.
 // For first-run, expired or invalid caches show the branded fallback, with actual local milestones when available.
-export function StartupShell({color="#76648b",ink="#76648b",completed,total,quiet=false}={}){
+export function StartupShell({color="#76648b",ink="#76648b",completed,total,quiet=false,onRetry}={}){
+ const [recovery,setRecovery]=useState(false);
+ const tapped=useRef(false);
+ useEffect(()=>{if(!onRetry||quiet)return;return scheduleStartupRecovery(()=>setRecovery(true));},[!!onRetry,quiet]);
  // Keep the native launch screen in front of this during normal restoration.
  // Web and native fallback must also never render an empty content frame.
  if(quiet)return <View testID="startup-local-frame" style={{...fill,alignItems:"center",justifyContent:"center",padding:24}}>
@@ -738,6 +741,12 @@ export function StartupShell({color="#76648b",ink="#76648b",completed,total,quie
      {measured?<LabelStartup color={ink} size={24}>{percent}%</LabelStartup>:<ActivityIndicator testID="startup-activity" size="large" color={color} accessibilityLabel="Opening app"/>}
    </View>
    <LabelStartup color={ink} size={21}>Your Next Chapter Awaits</LabelStartup>
+   {recovery&&onRetry&&<View testID="startup-recovery" style={{gap:12,alignItems:"center",maxWidth:360}}>
+     <LabelStartup color={ink} size={15}>Opening is taking longer than expected. Your library and saved changes will not be cleared.</LabelStartup>
+     <Pressable accessibilityRole="button" accessibilityLabel="Retry opening library" testID="startup-retry" onPress={()=>{if(tapped.current)return;tapped.current=true;onRetry();}} style={{borderWidth:1,borderColor:color,borderRadius:24,paddingHorizontal:20,paddingVertical:12}}>
+       <LabelStartup color={ink} size={16}>Retry</LabelStartup>
+     </Pressable>
+   </View>}
  </View>;
 }
 function LabelStartup({color,size,children}){return <RawStartupText style={{color,fontSize:size,fontWeight:size>18?"700":"400",textAlign:"center"}}>{children}</RawStartupText>}
@@ -762,6 +771,9 @@ function MainApp() {
   useEffect(()=>{let active=true;readDeviceTheme(liveFiles).then(v=>{if(active)setDeviceTheme(v)}).catch(()=>{if(active)setDeviceTheme({theme:"Lavender"})});return()=>{active=false}},[]);
   const [state, set] = useState({loading:true}),
     [attempt, retry] = useState(0),[verificationNotice,setVerificationNotice]=useState("");
+  // Recovery restarts the same startup path, including cache-first account
+  // restoration. Do not turn a stalled startup into force-refresh or sign-out.
+  const [startupRetry,retryStartup]=useState(0);
   const [showStartupFallback,setShowStartupFallback]=useState(false);
   useEffect(()=>{
     setShowStartupFallback(false);
@@ -1138,7 +1150,7 @@ function MainApp() {
       clear();
       off();
     };
-  }, [attempt]);
+  }, [attempt,startupRetry]);
   const logout = async () => {const account=auth.currentUser;set({loading:true});if(account)await clearPreviewLease(liveFiles,account.uid).catch(()=>{});return signOut(auth);};
   const t = colors(deviceTheme||{});
   const startupReady=!state.loading&&!state.error&&!state.status;
@@ -1163,7 +1175,7 @@ function MainApp() {
           <SafeAreaView style={{ ...fill, backgroundColor: t.paper }}>
             <Banner />
             {state.loading ? (
-              <StartupShell color={t.accentInk||t.green} ink={t.ink} quiet={false}/>
+              <StartupShell key={attempt+":"+startupRetry} color={t.accentInk||t.green} ink={t.ink} quiet={false} onRetry={()=>retryStartup(n=>n+1)}/>
             ) : state.status==="maintenance" ? (
               <MaintenanceScreen message={state.maintenanceMessage} check={()=>retry(n=>n+1)} logout={logout}/>
             ) : state.status ? (

@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {STARTUP_FALLBACK_MS,canRevealStartup,afterVisibleFrame,createLaunchRelease}=require('./startupPresentation');
+const {STARTUP_FALLBACK_MS,STARTUP_RECOVERY_MS,canRevealStartup,afterVisibleFrame,createLaunchRelease,scheduleStartupRecovery}=require('./startupPresentation');
 assert(STARTUP_FALLBACK_MS>0&&STARTUP_FALLBACK_MS<=1500);
 assert.equal(canRevealStartup({loading:true,repo:null,fallback:false}),false);
 assert.equal(canRevealStartup({loading:true,repo:null,fallback:true}),true);
@@ -32,5 +32,18 @@ console.log('PASS launch remains until meaningful layout/two frames, fallback bo
  attempts=0;createLaunchRelease({hide:async()=>{attempts++;throw Error("always fails")},schedule,cancel});
  await advance(STARTUP_FALLBACK_MS);for(let i=0;i<4;i++)await advance(100);
  assert.equal(attempts,4);assert.equal(tasks.size,0);
- console.log("PASS independent native splash watchdog, early release, bounded retries without layout/network");
+ attempts=0;let finishLate;
+ const stalled=createLaunchRelease({hide:()=>{attempts++;return new Promise(r=>{if(attempts===1)finishLate=r});},schedule,cancel});
+ await advance(STARTUP_FALLBACK_MS);assert.equal(attempts,1);
+ for(let i=0;i<6;i++)await advance(100);
+ assert.equal(attempts,4,"unsettled native hide receives bounded retries within 1800ms");await advance(100);assert.equal(tasks.size,0);
+ finishLate();await tick();stalled();await advance(1000);assert.equal(attempts,4);
+ attempts=0;let opened=0;
+ const abandon=scheduleStartupRecovery(()=>opened++,schedule,cancel);
+ await advance(STARTUP_RECOVERY_MS-1);assert.equal(opened,0);
+ abandon();await advance(1);assert.equal(opened,0,"a completed or abandoned startup never shows stale recovery");
+ const dismiss=scheduleStartupRecovery(()=>opened++,schedule,cancel);
+ await advance(STARTUP_RECOVERY_MS);assert.equal(opened,1);
+ await advance(STARTUP_RECOVERY_MS);assert.equal(opened,1,"recovery is one-shot, not an automatic retry loop");dismiss();
+ console.log("PASS independent native splash watchdog, early release, bounded retries including nonsettling bridge, one-shot recovery");
 })().catch(e=>{console.error(e);process.exitCode=1});

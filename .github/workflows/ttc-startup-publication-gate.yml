@@ -1,0 +1,82 @@
+name: TTC permanent public startup evidence gate
+on:
+  workflow_call:
+    inputs:
+      candidate_sha:
+        required: true
+        type: string
+      stage_run_id:
+        required: true
+        type: number
+      previous_release:
+        required: true
+        type: string
+      platforms_json:
+        required: true
+        type: string
+      artifact_names_json:
+        required: true
+        type: string
+      evidence_commit:
+        required: true
+        type: string
+      evidence_path:
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  public-startup-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify stage and immutable artifacts (read only)
+        uses: actions/github-script@v8
+        env:
+          CANDIDATE: ${{ inputs.candidate_sha }}
+          STAGE_ID: ${{ inputs.stage_run_id }}
+          PREVIOUS: ${{ inputs.previous_release }}
+          PLATFORMS: ${{ inputs.platforms_json }}
+          ARTIFACT_NAMES: ${{ inputs.artifact_names_json }}
+          EVIDENCE_COMMIT: ${{ inputs.evidence_commit }}
+          EVIDENCE_PATH: ${{ inputs.evidence_path }}
+        with:
+          script: |
+            const fs=require('node:fs'),path=require('node:path');
+            const {owner,repo}=context.repo;
+            const sha=process.env.CANDIDATE,run_id=Number(process.env.STAGE_ID),platforms=JSON.parse(process.env.PLATFORMS),names=JSON.parse(process.env.ARTIFACT_NAMES);
+            if(!/^[a-f0-9]{40}$/.test(sha)||!Number.isSafeInteger(run_id)||run_id<=0)throw Error('Exact signed candidate required');
+            if(!/^[a-f0-9]{40}$/.test(process.env.EVIDENCE_COMMIT)||!/^docs\/evidence\/[A-Za-z0-9_-]+\.json$/.test(process.env.EVIDENCE_PATH))throw Error('Immutable evidence commit and repository evidence file required');
+            if(!Array.isArray(platforms)||!platforms.length||new Set(platforms).size!==platforms.length||platforms.some(p=>!['android','ios','web'].includes(p)))throw Error('Invalid affected-platform scope');
+            if(!names||Object.keys(names).length!==platforms.length||new Set(Object.values(names)).size!==platforms.length||platforms.some(p=>typeof names[p]!=='string'||!names[p].trim()))throw Error('Unique exact platform artifact names required');
+            const stage=(await github.rest.actions.getWorkflowRun({owner,repo,run_id})).data;
+            if(stage.head_sha!==sha||stage.status!=='completed'||stage.conclusion!=='success')throw Error('Signed stage is not green at exact candidate');
+            const all=await github.paginate(github.rest.actions.listWorkflowRunArtifacts,{owner,repo,run_id,per_page:100});
+            const artifacts={};
+            for(const p of platforms){
+              const matching=all.filter(a=>a.name===names[p]&&!a.expired&&a.workflow_run?.id===run_id&&a.workflow_run?.head_sha===sha&&/^sha256:[a-f0-9]{64}$/.test(a.digest||''));
+              if(matching.length!==1)throw Error('No unique verified artifact '+p);
+              const {id,name,digest}=matching[0];artifacts[p]={id,name,digest};
+            }
+            fs.writeFileSync(path.join(process.env.RUNNER_TEMP,'ttc-startup-expected.json'),JSON.stringify({candidateSha:sha,stageRunId:run_id,previousRelease:process.env.PREVIOUS,platforms,artifacts}));
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.evidence_commit }}
+          persist-credentials: false
+          path: reviewed-startup-evidence
+          sparse-checkout: |
+            docs/evidence
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Block public releases without complete measured startup evidence
+        env:
+          EVIDENCE_PATH: ${{ inputs.evidence_path }}
+        run: |
+          set -euo pipefail
+          node react-release/ci/verify-startup-release-evidence.cjs "reviewed-startup-evidence/$EVIDENCE_PATH" "$RUNNER_TEMP/ttc-startup-expected.json"

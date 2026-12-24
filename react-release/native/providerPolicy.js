@@ -39,7 +39,15 @@ export function policyCache(request,clock=Date.now){
 const service=policyCache(async()=>{
  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),4000);
  try{
-  const r=await fetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcBookProviders",{credentials:"omit",cache:"no-store",signal:ctl.signal});
+  // The real React Native Android request with the previous browser-style
+  // options returned HTTP 400 from the public policy endpoint, while an
+  // explicit anonymous GET accepting JSON returned HTTP 200. Use that exact
+  // request shape on native; browser clients retain explicit cache bypass.
+  // The endpoint itself responds Cache-Control: no-store. The policy cache's
+  // validation, 20s lifetime, abort deadline and fail-closed behavior remain.
+  const options={method:"GET",credentials:"omit",headers:{Accept:"application/json"},signal:ctl.signal};
+  if(typeof document!=="undefined")options.cache="no-store";
+  const r=await fetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcBookProviders",options);
   if(!r.ok)throw Error("Provider settings unavailable");
   return await r.json();
  }finally{clearTimeout(timer)}

@@ -10,7 +10,10 @@ function fixture(flags, row={source:"finna"}){
  const fake=async(url,options)=>{
   calls.push(url);
   if(url.endsWith("/ttcBookProviders")){
-   assert(!options.headers&&!options.body);assert.equal(options.credentials,"omit");
+   assert.deepEqual(options.headers,{Accept:"application/json"});assert(!options.body);
+   assert.equal(options.method,"GET");assert.equal(options.credentials,"omit");
+   assert.equal(options.cache,undefined,"native request must omit the rejected browser-style cache option");
+   assert(options.signal instanceof AbortSignal);
    return {ok:true,json:async()=>({revision:1,flags})};
   }
   if(url.endsWith("/ttcCatalogLookup")){
@@ -24,7 +27,7 @@ function fixture(flags, row={source:"finna"}){
   }
   return {ok:true,json:async()=>({items:[],docs:[],totalItems:0})};
  };
- new Function("module","exports","require","fetch","globalThis","setTimeout",raw)(m,m.exports,n=>n==="react-native"?{Platform:{OS:"ios"}}:require(n),fake,{fetch:fake},(fn,ms,...args)=>{budgets.push(ms);return setTimeout(fn,ms,...args)});
+ new Function("module","exports","require","fetch","globalThis","setTimeout","document",raw)(m,m.exports,n=>n==="react-native"?{Platform:{OS:"ios"}}:require(n),fake,{fetch:fake},(fn,ms,...args)=>{budgets.push(ms);return setTimeout(fn,ms,...args)},undefined);
  return {...m.exports,calls,budgets};
 }
 (async()=>{
@@ -214,3 +217,44 @@ function fixture(flags, row={source:"finna"}){
  assert.equal(parsed,0);
  console.log("PASS strict direct cover validation bypasses native URL parser, rejects malformed and oversized strings");
 })();
+
+
+// Reproduce the native HTTP-400 request failure and protect the exact verified
+// anonymous transport shape, browser no-store semantics and fail-closed grant.
+;(async()=>{
+ const code=transformSync(fs.readFileSync("native/providerPolicy.js","utf8"),{loader:"js",format:"cjs"}).code;
+ const direct="https://covers.openlibrary.org/b/id/8503012-L.jpg?default=false";
+ for(const web of [false,true]){
+  for(const result of ["valid","http400","malformed","aborted"]){
+   const mod={exports:{}},calls=[],timers=[],clears=[];
+   let jsonReads=0;
+   const fake=async(url,options)=>{
+    calls.push({url,options});
+    assert.equal(url,"https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcBookProviders");
+    assert.equal(options.method,"GET");assert.equal(options.credentials,"omit");
+    assert.deepEqual(options.headers,{Accept:"application/json"});
+    assert(!options.body&&!options.headers.Authorization&&!options.headers["X-Firebase-AppCheck"]);
+    assert.equal(Object.hasOwn(options,"cache"),web);
+    if(web)assert.equal(options.cache,"no-store");
+    assert(options.signal instanceof AbortSignal);
+    if(result==="aborted"){timers[0].fn();assert(options.signal.aborted);throw Error("Aborted");}
+    return {ok:result!=="http400",status:result==="http400"?400:200,json:async()=>{
+     jsonReads++;
+     if(result==="malformed")return {revision:2,flags:{openLibraryCoverDisplay:true}};
+     return {revision:2,flags:{...initial,open:false,openArt:false,openLibraryCoverDisplay:true}};
+    }};
+   };
+   const setTimer=(fn,ms)=>{timers.push({fn,ms});return timers.length;};
+   const clearTimer=id=>clears.push(id);
+   new Function("module","exports","fetch","document","setTimeout","clearTimeout",code)(mod,mod.exports,fake,web?{}:undefined,setTimer,clearTimer);
+   const values=await Promise.all([mod.exports.allowedCover(direct),mod.exports.allowedCover(direct)]);
+   assert.deepEqual(values,[result==="valid",result==="valid"]);
+   assert.equal(calls.length,1);assert.equal(timers.length,1);assert.equal(timers[0].ms,4000);
+   assert.deepEqual(clears,[1]);
+   if(result==="http400"||result==="aborted")assert.equal(jsonReads,0);
+   assert.equal(await mod.exports.allowedCover("https://covers.openlibrary.org/b/id/8503012-M.jpg"),false);
+   assert.equal(calls.length,1);
+  }
+ }
+ console.log("PASS native explicit anonymous GET, browser no-store, shared 4s abort, HTTP 400 and malformed policy fail closed");
+})().catch(e=>{console.error(e);process.exitCode=1});

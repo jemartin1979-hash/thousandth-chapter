@@ -402,14 +402,14 @@ export function Cover({ book: b, width = 78, compactProgress = false, sliderHead
               style={imageStyle}
             />
           </View>
-        ) : (!hasCover||broken) ? (
+        ) : (
           <Text
             numberOfLines={5}
-            style={{ color: t.headerInk, textAlign: "center", padding: 4 }}
+            style={{ color: hasCover&&!broken?t.ink:t.headerInk, textAlign: "center", padding: 4 }}
           >
             {b.title}
           </Text>
-        ) : null}
+        )}
       </View>
     </View>
   );
@@ -508,4 +508,5 @@ export function Band({children,soft=false}){
  return <View style={{backgroundColor:soft?t.secondary:t.action,borderRadius:6,paddingVertical:soft?4:6}}>
  <Label bold color={soft?t.secondaryInk:t.actionInk} style={{fontSize:soft?15:17,textAlign:"center"}}>{children}</Label></View>
 }
+
 

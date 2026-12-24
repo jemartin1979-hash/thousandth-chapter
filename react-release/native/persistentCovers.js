@@ -4,6 +4,7 @@
 // platform image cache so revoked grants do not populate persistent storage.
 import React from "react";
 import {allowedCover,visibleCover,coverKey,directOpenLibrary} from "./providerPolicy";
+import {displayCoverReference} from "./openLibraryCovers";
 import {Platform} from "react-native";
 import {count} from "../port/usage";
 const pending=new Map(),queue=[];let active=0;
@@ -98,7 +99,10 @@ export async function existingCoverForEdit(account,data,book){
  return null;
 }
 export function useCachedCover(account,data,book){
- const enabled=personal(account,data,book),uid=account?.uid||"",url=book?.cover;
+ // Existing personal references can be restored at display time without
+ // modifying them, using the same direct-only policy as newly chosen covers.
+ // The direct URL must never enter the private persistent image downloader.
+ const url=displayCoverReference(book,data),enabled=!directOpenLibrary(url)&&personal(account,data,book),uid=account?.uid||"";
  const key=enabled?uid+"|"+url:null;
  const [current,setCurrent]=React.useState(null);
  // Consult the resolved index during render, not after an effect or async
@@ -134,4 +138,5 @@ export function useCachedCover(account,data,book){
  },[check,visible]);
  return {uri:visible?uri:null,fail};
 }
+
 

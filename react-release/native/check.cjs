@@ -79,10 +79,10 @@ const mocks = {
   "vision-camera-resize-plugin": {useResizePlugin: () => ({resize: f => f})},
   "react-native-worklets-core": {useRunOnJS: fn => fn},
 };
-function load(file) {
+function load(file,injectProviderFixture=true) {
   const js = require("esbuild").buildSync({
     entryPoints: ["native/" + file],
-    inject: [require("path").resolve("native/providerFixture.js")],
+    ...(injectProviderFixture?{inject: [require("path").resolve("native/providerFixture.js")]}:{}),
     bundle: true,
     platform: "node",
     packages: "external",
@@ -185,6 +185,50 @@ const plan = transfers.externalImportPlan(
 );
 assert.equal(plan.stats.added, 1);
 async function test() {
+  {
+    // Reproduce the post-upgrade blank image using the actual independent
+    // direct-cover policy, not the permissive legacy Open Library fixture.
+    // The image endpoint itself is exercised by the bounded provider QA;
+    // here assert the exact URI passed to the real Cover component.
+    const oldFetch=global.fetch,oldPlatform=stub.Platform.OS;
+    const book={id:"retained-cover",title:"Retained fixture",author:"Writer",isbn:"0306406152",format:"Paperback",
+      cover:"https://covers.openlibrary.org/b/id/123-M.jpg",coverZoom:2,coverX:40};
+    const original=JSON.stringify(book),expected="https://covers.openlibrary.org/b/id/123-L.jpg?default=false";
+    const flags={finna:true,dnb:true,poland:true,wikidata:true,catalog:true,google:false,open:false,crossref:true,
+      googleArt:false,openArt:false,publisherArt:false,otherArt:true,enrich:true,isbnio:true,datacite:false,openLibraryCoverDisplay:true};
+    const requests=[];
+    let display=true,tree;
+    global.fetch=async(url,opts)=>{requests.push(url);assert.equal(url,"https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcBookProviders");
+      assert.equal(opts.credentials,"omit");return {ok:true,json:async()=>({revision:2,flags:{...flags,openLibraryCoverDisplay:display}})};};
+    try{
+      for(const platform of ["android","ios","web"]){
+        stub.Platform.OS=platform;
+        for(const allowed of [true,false]){
+          display=allowed;
+          const {Cover,Context,colors}=load("ui.jsx",false);
+          const value={account:{uid:"fixture"},data:{books:[book],settings:{}},t:colors({})};
+          const render=(b=book,ctx=value)=>React.createElement(Context.Provider,{value:ctx},React.createElement(Cover,{book:b,width:74}));
+          await act(async()=>{tree=renderer.create(render());});
+          const images=()=>tree.root.findAllByType("Image");
+          if(allowed){
+            assert.equal(images().length,1);assert.equal(images()[0].props.source.uri,expected);
+            const direct="https://covers.openlibrary.org/b/isbn/9780306406157-L.jpg?default=false";
+            await act(async()=>tree.update(render({...book,cover:direct})));
+            assert.equal(images()[0].props.source.uri,direct,"newly selected direct artwork must display independently of the legacy hold");
+            await act(async()=>tree.update(render({...book,cover:"data:image/jpeg;base64,custom"})));
+            assert.equal(images()[0].props.source.uri,"data:image/jpeg;base64,custom");
+            await act(async()=>tree.update(render(book,{...value,data:{...value.data,books:[]}})));
+            assert.equal(images().length,0,"unsaved legacy references are not restored");
+          }else assert.equal(images().length,0,"direct cover pause hides restored references");
+          assert(tree.root.findAllByType("Text").some(n=>n.children.join("")===book.title),"unavailable artwork cannot appear as a blank tile");
+          await act(async()=>tree.unmount());tree=null;
+          assert.equal(JSON.stringify(book),original,"rendering never writes the retained cover or crop");
+        }
+      }
+      assert(requests.length<=6,"no search, edition lookup, image download or backend read on rendering");
+    }finally{if(tree)await act(async()=>tree.unmount());global.fetch=oldFetch;stub.Platform.OS=oldPlatform;}
+    console.log("PASS retained Open Library cover rendering with legacy hold, direct-only policy, full-size source, local photo preservation, no write and visible fallback across Android/iOS/web fixtures");
+  }
   // Quiet feedback only when there is no safe cached library to display.
   // The fallback must not appear frozen or show routine verification text.
   {
@@ -6167,4 +6211,5 @@ async function verifyLocalRecovery() {
     mocks["expo-file-system"] = old;
   }
 }
+
 

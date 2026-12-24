@@ -12,12 +12,31 @@ async function moduleAt(file){
 const tick=()=>new Promise(r=>setImmediate(r));
 (async()=>{
  const m=await moduleAt(path.join(__dirname,'openLibraryCovers.js'));await m.evaluate();
- const {coverISBN,isbnCover,coverAttribution,editionCoverIDs,qualityCover,openLibraryCover,canSuggestCover,applyOpenLibraryCover,createCoverService}=m.namespace;
+ const {coverISBN,isbnCover,coverAttribution,editionCoverIDs,qualityCover,openLibraryCover,canSuggestCover,applyOpenLibraryCover,createCoverService,retainedOpenLibraryDisplay,displayCoverReference}=m.namespace;
  const isbn='9780306406157',book={isbn:'0306406152',title:'Fixture',author:'Author',format:'Paperback'};
  const url=isbnCover(book),a='https://covers.openlibrary.org/b/id/11-L.jpg?default=false',b=a.replace('/11-','/12-');
  assert.equal(coverISBN(book),isbn);
  for(const wrong of [{isbn:'9780306406158'},{isbn:'prefix0306406152'},{...book,noISBN:true},{}])assert.equal(coverISBN(wrong),'');
  assert.equal(url,'https://covers.openlibrary.org/b/isbn/'+isbn+'-L.jpg?default=false');
+ const old={...book,id:'saved',cover:'https://covers.openlibrary.org/b/id/11-M.jpg',coverZoom:2};
+ const pristine=JSON.stringify(old);
+ assert.equal(retainedOpenLibraryDisplay(old,old),a);
+ assert.equal(displayCoverReference(old,{books:[old]}),a);
+ assert.equal(displayCoverReference(old,{books:[]}),old.cover);
+ assert.equal(displayCoverReference({...old,sourceId:'shared'},{books:[old]}),old.cover);
+ assert.equal(displayCoverReference({...old,title:'different'},{books:[old]}),old.cover);
+ assert.equal(displayCoverReference({...old,isbn:'9780439023481'},{books:[old]}),old.cover);
+ assert.equal(displayCoverReference({...old,cover:'data:image/jpeg;base64,personal'},{books:[old]}),'data:image/jpeg;base64,personal');
+ for(const [saved,expected] of [[url.replace('?default=false',''),url],['https://covers.openlibrary.org/b/isbn/0306406152-S.jpg',url],
+  [a.replace('-L.jpg?default=false','-S.jpg'),a],[a.replace('?default=false',''),a]]){
+  const row={...old,cover:saved};assert.equal(retainedOpenLibraryDisplay(row,row),expected);
+ }
+ for(const saved of ['https://covers.openlibrary.org/b/isbn/9780439023481-L.jpg','https://covers.openlibrary.org/b/id/11-M.jpg?other=1',
+  'https://covers.openlibrary.org/b/id/11-M.jpg#x','http://covers.openlibrary.org/b/id/11-M.jpg','https://covers.openlibrary.org.evil.invalid/b/id/11-M.jpg',
+  'https://covers.openlibrary.org/b/olid/OL12M-M.jpg','https://covers.openlibrary.org/b/id/0-M.jpg']){
+  const row={...old,cover:saved};assert.equal(retainedOpenLibraryDisplay(row,row),'');
+ }
+ assert.equal(JSON.stringify(old),pristine);
  assert.equal(coverAttribution({...book,cover:a}),'https://openlibrary.org/isbn/'+isbn);
  for(const bad of ['http://covers.openlibrary.org/b/id/11-L.jpg','https://covers.openlibrary.org.attacker.invalid/b/id/11-L.jpg','https://evil@covers.openlibrary.org/b/id/11-L.jpg','https://covers.openlibrary.org/a/id/11-L.jpg'])assert(!openLibraryCover(bad));
  const record={key:'/books/OL12M',isbn_10:[book.isbn],covers:[11,12,12,-1,0,'13',null]};
@@ -90,3 +109,4 @@ const tick=()=>new Promise(r=>setImmediate(r));
  const start=Date.now();assert.equal(await slow.findDefault(book,undefined,40),null);assert(Date.now()-start<250);
  console.log('PASS Open Library exact-ISBN covers, variants, quality, source links, policy, private photo preservation, shared cancellation, revocation, bounds, rate limits and cached misses');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+

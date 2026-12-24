@@ -14,7 +14,7 @@ import { Button, Label, Cover, useApp, fill, row } from "./ui";
 import { hasBookCover } from "./rules";
 import {Popup} from "./Popup";
 import {openLibraryCovers} from "./openLibraryCoverService";
-import {applyOpenLibraryCover,coverAttribution,openLibraryCover,canSuggestCover} from "./openLibraryCovers";
+import {applyOpenLibraryCover,coverAttribution,openLibraryCover,canSuggestCover,displayCoverReference} from "./openLibraryCovers";
 import {policy,allowedCover,visibleCover} from "./providerPolicy";
 
 export function CoverSourceLink({book}){
@@ -141,7 +141,7 @@ export function CoverLookup({book,set,seed,automatic,attempted,correction,compac
   const [proposal,offer]=React.useState(null);
   const [choices,setChoices]=React.useState(null);
   const [choosing,setChoosing]=React.useState(false);
-  const {t}=useApp();
+  const {t,data}=useApp();
   const request=React.useRef(null);
   const valid=validISBN(cleanISBN(book.isbn||"")) && !book.noISBN;
   const known=typeof book.cover==="string" && book.cover.startsWith("https:") && catalogCoverFromProvider(book.cover);
@@ -251,9 +251,10 @@ export function CoverLookup({book,set,seed,automatic,attempted,correction,compac
         <Button compact={compact} tone="soft" onPress={stop}>Cancel</Button>
       </> : choices ? null : request.current ?
         <Button compact={compact} tone="soft" onPress={stop}>Cancel Cover Search</Button> :
-        <Button compact={compact} tone="soft" onPress={()=>find(false)}>{hasBookCover(book)&&visibleCover(book.cover)?"Choose Cover":"Find Cover Online"}</Button>}
+        <Button compact={compact} tone="soft" onPress={()=>find(false)}>{hasBookCover(book)&&visibleCover(displayCoverReference(book,data))?"Choose Cover":"Find Cover Online"}</Button>}
     </View>
   );
 }
+
 
 

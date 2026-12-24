@@ -25,6 +25,34 @@ export function openLibraryCover(url){
       /^\/b\/(?:isbn\/(?:97[89]\d{10}|\d{9}[\dX])|id\/\d+|olid\/OL\d+M)-[SML]\.jpg$/i.test(u.pathname);
   }catch{return false;}
 }
+// Restoring an already retained personal reference is not a new edition
+// search. Preserve its image identity, request only the largest delivery
+// size and missing-image status, and never modify the saved reference.
+// Do not adopt old metadata URLs, work IDs, arbitrary query strings, or a
+// legacy ISBN that differs from the book's validated ISBN.
+export function retainedOpenLibraryDisplay(book,retained){
+  if(!book?.id||book.sourceId||book.catalogCoverApproved||!retained||retained.sourceId||
+    retained.catalogCoverApproved||retained.id!==book.id||retained.cover!==book.cover||
+    !coverISBN(book)||coverISBN(retained)!==coverISBN(book)||
+    ["title","author","format"].some(k=>retained[k]!==book[k]))return "";
+  try{
+    const u=new URL(book.cover);
+    if(u.origin!==COVER_ORIGIN||u.username||u.password||u.hash||
+      (u.search!==""&&u.search!=="?default=false"))return "";
+    const match=u.pathname.match(/^\/b\/(id|isbn)\/([0-9Xx]+)-[SML]\.jpg$/);
+    if(!match)return "";
+    const [,kind,id]=match;
+    if(kind==="id")return /^[1-9]\d*$/.test(id)?idCover(id):"";
+    return coverISBN({isbn:id})===coverISBN(book)?isbnCover(book):"";
+  }catch{return "";}
+}
+export function displayCoverReference(book,data){
+  // Only consult already loaded personal rows. Search results, unsaved
+  // draft photos, and shared books cannot gain a legacy display route.
+  if(!book?.cover||directOpenLibrary(book.cover)||coverKey(book.cover)!=="openArt")return book?.cover;
+  const retained=Array.isArray(data?.books)?data.books.find(b=>b.id===book.id):null;
+  return retainedOpenLibraryDisplay(book,retained)||book.cover;
+}
 export function coverAttribution(book){
   if(!openLibraryCover(book?.cover))return "";
   const isbn=coverISBN(book);
@@ -182,3 +210,4 @@ export function createCoverService({readPolicy,probe,fetchEdition,clock=Date.now
   }
   return {findDefault,findChoices,enrich};
 }
+

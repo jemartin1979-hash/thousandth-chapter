@@ -179,6 +179,22 @@ jobs:
           print('PASS real native React Native Image onLoad decoded dimensions:',dimensions[0])
           PY
           echo 'PASS isolated retained-cover component after a real tap. No actual user library or store-signed device verified.'
+      - name: Diagnose read-only policy delivery from the runner if the runtime test fails
+        if: failure()
+        run: |
+          mkdir -p fixture-evidence
+          curl -sS --max-time 10 -o fixture-evidence/host-policy-body.json -w 'HTTP %{http_code}\n' https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcBookProviders > fixture-evidence/host-policy-status.txt 2>&1 || true
+          cat fixture-evidence/host-policy-status.txt
+          python3 - <<'PY'
+          import json
+          try:
+              body=json.load(open('fixture-evidence/host-policy-body.json'))
+              keys=['finna','dnb','poland','wikidata','catalog','google','open','crossref','googleArt','openArt','publisherArt','otherArt','enrich']
+              flags=body.get('flags') or {}
+              print('Host policy:',json.dumps({'revision':body.get('revision'),'openLibraryCoverDisplay':flags.get('openLibraryCoverDisplay'),'openArt':flags.get('openArt'),'invalidFlags':[k for k in keys if type(flags.get(k)) is not bool]}))
+          except Exception as e:
+              print('Host policy unavailable:',str(e))
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:

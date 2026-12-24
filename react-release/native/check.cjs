@@ -426,7 +426,7 @@ async function test() {
     assert.deepEqual(suggestions(b,[candidate],d.settings.metadataDismissals),{});
     assert.equal(suggestions(b,[candidate,{...candidate,publisher:"Other"}]).publisher,undefined);
     console.log("PASS metadata evidence, author and genre merges, editable validation and dismissal after rescan");
-    const {health,healthPage}=load("health.js");
+    const {health,healthPage,COVER_HEALTH_PAGE_SIZE}=load("health.js");
     const sample={books:Array.from({length:101},(_,i)=>({id:String(i),title:"Sample",isbn:i===0?"0-306-40615-2":i===1?"9780306406157":""})),settings:{seriesSets:[{id:"s",kind:"series",name:"Saga",members:[{bookId:"0",volume:2}]}]}};
     rv.storeChecks(sample,[{b:sample.books[0],patch:{edition:"Special"}}]);
     const report=health(sample),field=k=>report.fields.find(f=>f.k===k);
@@ -449,6 +449,17 @@ async function test() {
     assert.equal(coverField(undefined).missing.length,401);
     const allRows=Array.from({length:healthPage(missingCoverField).pages},(_,i)=>healthPage(missingCoverField,i).rows).flat();
     assert.deepEqual(allRows,missingCoverField.missing);
+    assert.equal(COVER_HEALTH_PAGE_SIZE,8);
+    assert.equal(healthPage(missingCoverField).rows.length,8);
+    assert.equal(healthPage(missingCoverField,999).rows.length,1);
+    const queue=missingCoverField.missing.slice();
+    for(let applied=0;applied<30;applied++){
+      const current=healthPage({...missingCoverField,missing:queue},0);
+      assert.equal(current.rows.length,8);
+      assert.equal(current.rows[0].id,queue[0].id);
+      queue.shift();
+    }
+    assert.equal(queue.length,371);
     many.books[0]={...many.books[0],cover:"https://covers.openlibrary.org/b/id/8503012-L.jpg?default=false",openLibraryCoverApprovedUrl:"https://covers.openlibrary.org/b/id/8503012-L.jpg?default=false"};
     assert.equal(coverField(coverPolicy).missing.length,400);
     console.log("PASS identical health count and paginated missing-cover review, 991 books and 401 outstanding approvals/missing");
@@ -1535,7 +1546,14 @@ async function test() {
   }
 
   {
-    const {rollingMonths,targets,markReached,changeTarget}=load("milestones.js");
+    const {rollingMonths,targets,markReached,changeTarget,bookSnapshotsDiffer}=load("milestones.js");
+    const largeBooks=Array.from({length:991},(_,i)=>({id:String(i),cover:"data:image/jpeg;base64,"+"a".repeat(2048),notes:"original"}));
+    const copy=structuredClone(largeBooks);
+    assert.equal(bookSnapshotsDiffer(copy,largeBooks),false);
+    copy[990]={...copy[990],cover:"https://covers.openlibrary.org/b/id/123-L.jpg?default=false"};
+    assert.equal(bookSnapshotsDiffer(copy,largeBooks),true);
+    assert.equal(bookSnapshotsDiffer(largeBooks.slice(0,-1),largeBooks),true);
+    assert.equal(bookSnapshotsDiffer([largeBooks[1],largeBooks[0]],largeBooks.slice(0,2)),true);
     const d={books:[{owned:true,format:"Paperback",id:"x",readings:[{finished:"2025-12-01"},{finished:"2026-01-01"},{finished:"2026-12-02"},{finished:"2027-01-02"}]}],settings:{ownershipGoal:2}};
     assert.deepEqual(rollingMonths(d,"2027-01-05"),{start:1,bins:[0,0,0,0,0,0,0,0,0,0,1,1]});
     changeTarget(d,null,4);assert.deepEqual(targets(d.settings),[2,4]);

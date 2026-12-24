@@ -71,7 +71,7 @@ export function Connections(){
     const listText=shareChoices.filter(([k])=>r.collections?.includes(k)).map(([,v])=>v).join(", ");
     return <View key={r.key} style={{gap:3,borderTopWidth:1,borderColor:t.line,paddingTop:5}}>
      <View style={{...row,gap:7}}>
-      {profilePhotoValid(r.profile?.photo)?<Image source={{uri:r.profile.photo}} style={{width:32,height:32,borderRadius:16}}/>:<View style={{width:32,height:32,borderRadius:16,backgroundColor:t.line,alignItems:"center",justifyContent:"center"}}><Label bold>{initials}</Label></View>}
+      {profilePhotoValid(r.profile?.photo)?<View style={{width:32,height:32,borderRadius:16,overflow:"hidden"}}><Image source={{uri:r.profile.photo}} resizeMode="cover" style={{width:32,height:32,borderRadius:16}}/></View>:<View style={{width:32,height:32,borderRadius:16,backgroundColor:t.line,alignItems:"center",justifyContent:"center"}}><Label bold>{initials}</Label></View>}
       <Pressable style={fill} accessibilityRole="button" onPress={()=>identify({name,email,libraryName:r.libraryName})}><Label bold numberOfLines={1} style={{fontSize:14}}>{name}</Label>{incoming&&!!r.libraryName&&<Label numberOfLines={1} style={{fontSize:12}}>{r.libraryName}</Label>}{!!email&&email!==name&&<Label numberOfLines={1} style={{fontSize:12}}>{email}</Label>}</Pressable>
       <StatusBadge status={r.hidden?"Removed":r.status==="accepted"&&!local?"Connected":r.status}/>
      </View>

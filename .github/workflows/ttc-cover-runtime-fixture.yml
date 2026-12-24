@@ -1,7 +1,7 @@
 name: TTC real Android retained cover delivery fixture (no signing or distribution)
 on:
   push:
-    branches: ['react-next-cover-runtime-*']
+    branches: ['react-next-cover-runtime-*', 'react-fixture-cover-runtime-119-*']
   workflow_dispatch:
 permissions:
   contents: read
@@ -91,39 +91,74 @@ jobs:
         run: |
           set -euo pipefail
           app=com.saltforkdigital.ttc.coverfixture
+          collect_diagnostics() {
+            set +e
+            adb shell pidof "$app" > fixture-evidence/app-pid.txt
+            pid="$(tr -d '\r\n' < fixture-evidence/app-pid.txt)"
+            if [[ "$pid" =~ ^[0-9]+$ ]]; then
+              adb logcat -d --pid="$pid" -v threadtime > fixture-evidence/app-logcat.txt
+            fi
+            adb logcat -d -b crash > fixture-evidence/crash.log
+            adb logcat -d -v threadtime ReactNativeJS:V ReactNative:V AndroidRuntime:V Expo:V '*:S' > fixture-evidence/react-native-logcat.txt
+            adb exec-out screencap -p > fixture-evidence/final.png
+            adb shell uiautomator dump /sdcard/ttc-final.xml >/dev/null && adb pull /sdcard/ttc-final.xml fixture-evidence/final.xml >/dev/null
+            echo 'Final UI hierarchy:'
+            cat fixture-evidence/final.xml 2>/dev/null
+            echo
+            echo 'React Native and crash diagnostics:'
+            tail -120 fixture-evidence/react-native-logcat.txt 2>/dev/null
+            tail -80 fixture-evidence/crash.log 2>/dev/null
+          }
+          trap collect_diagnostics EXIT
           adb install android/app/build/outputs/apk/release/app-release.apk
           adb logcat -c
           activity="$(adb shell cmd package resolve-activity --brief "$app" | tr -d '\r' | tail -1)"
           [[ "$activity" == "$app/"* ]]
           adb shell am start -W -n "$activity" | tee fixture-evidence/launch.txt
-          for i in {1..15}; do
-            adb shell uiautomator dump /sdcard/ttc-cover.xml >/dev/null
-            adb pull /sdcard/ttc-cover.xml fixture-evidence/before.xml >/dev/null
-            if grep -Fq 'Not started' fixture-evidence/before.xml && grep -Fq 'Enable cover loading' fixture-evidence/before.xml; then break; fi
+          capture_ui() {
+            adb shell uiautomator dump /sdcard/ttc-cover.xml >/dev/null &&
+            adb pull /sdcard/ttc-cover.xml "$1" >/dev/null
+          }
+          for i in {1..20}; do
+            if capture_ui fixture-evidence/before.xml; then
+              if grep -Fq 'Not started' fixture-evidence/before.xml && grep -Fq 'Enable cover loading' fixture-evidence/before.xml; then break; fi
+              if grep -Eq 'Fixture (import|render) error' fixture-evidence/before.xml; then break; fi
+            fi
             sleep 2
           done
-          grep -Fq 'Not started' fixture-evidence/before.xml
           adb exec-out screencap -p > fixture-evidence/before.png
+          grep -Fq 'Not started' fixture-evidence/before.xml
+          grep -Fq 'Enable cover loading' fixture-evidence/before.xml
+          ! grep -Eq 'Remote cover decoded|Fixture (import|render) error' fixture-evidence/before.xml
           read -r x y < <(python3 - <<'PY'
           import re,xml.etree.ElementTree as E
           root=E.parse('fixture-evidence/before.xml')
-          node=next(n for n in root.iter('node') if n.get('content-desc')=='Enable cover loading' or n.get('text')=='Enable cover loading')
+          node=next(n for n in root.iter('node') if n.get('content-desc')=='Enable cover loading' and n.get('enabled')=='true' and n.get('clickable')=='true')
           a,b,c,d=map(int,re.findall(r'\d+',node.get('bounds')))
+          assert c>a and d>b
           print((a+c)//2,(b+d)//2)
           PY
           )
           adb shell input tap "$x" "$y"
-          for i in {1..15}; do
-            adb shell uiautomator dump /sdcard/ttc-cover.xml >/dev/null
-            adb pull /sdcard/ttc-cover.xml fixture-evidence/after.xml >/dev/null
-            if grep -Fq 'Remote cover decoded' fixture-evidence/after.xml; then break; fi
+          for i in {1..20}; do
+            if capture_ui fixture-evidence/after.xml; then
+              if grep -Fq 'Remote cover decoded' fixture-evidence/after.xml; then break; fi
+              if grep -Eq 'Fixture (import|render) error|Remote cover load lacked dimensions' fixture-evidence/after.xml; then break; fi
+            fi
             sleep 2
           done
           adb exec-out screencap -p > fixture-evidence/after.png
           adb logcat -d -b crash > fixture-evidence/crash.log
           if grep -F "Process: $app" fixture-evidence/crash.log; then exit 1; fi
-          grep -Fq 'Remote cover decoded' fixture-evidence/after.xml
-          echo 'PASS real native React Native Image onLoad with nontrivial dimensions on the actual retained-cover component after a real tap. Isolated fixture only; no actual user library or store-signed device verified.'
+          python3 - <<'PY'
+          import re,xml.etree.ElementTree as E
+          root=E.parse('fixture-evidence/after.xml')
+          matches=[re.fullmatch(r'Remote cover decoded ([0-9]+)x([0-9]+)',n.get(k,'')) for n in root.iter('node') for k in ('text','content-desc')]
+          dimensions=[tuple(map(int,m.groups())) for m in matches if m]
+          assert dimensions and all(w>1 and h>1 for w,h in dimensions), dimensions
+          print('PASS real native React Native Image onLoad decoded dimensions:',dimensions[0])
+          PY
+          echo 'PASS isolated retained-cover component after a real tap. No actual user library or store-signed device verified.'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

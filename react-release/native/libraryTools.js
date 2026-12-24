@@ -17,7 +17,7 @@ export function allowedFilters(limited, source, sources) {
         return false;
       return scopes.includes(["tbr", "wishlist"].includes(id) ? id : "owned");
     })
-    .map(([id, name]) => ({ id, name }));
+    .map(([id, name]) => ({ id, name:shared&&id==="owned"?"Inventory":name }));
   if (shared)
     collections.push({ id: "wishlistMatches", name: "Wishlist Matches" });
   const sorts = librarySorts.filter(({ id }) =>

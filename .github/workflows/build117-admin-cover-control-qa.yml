@@ -1,7 +1,7 @@
 name: TTC 117 isolated private admin cover control QA — NO DEPLOY
 on:
   push:
-    branches: [qa/build117-admin-cover-control]
+    branches: [qa/build117-admin-cover-control-regression]
     paths: ['.github/workflows/build117-admin-cover-control-qa.yml']
 permissions:
   contents: read

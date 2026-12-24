@@ -113,7 +113,11 @@ function fixture(flags, row={source:"finna"}){
  let tree;
  await act(async()=>{tree=renderer.create(React.createElement(m.exports.ProviderControl))});
  assert.equal(tree.root.findAllByType("Rocker").length,16);
- const tap=label=>act(async()=>tree.root.findAllByType("Button").find(n=>n.props.children===label).props.onPress());
+ const tap=label=>act(async()=>{
+  const btn=tree.root.findAllByType("Button").find(n=>React.Children.toArray(n.props.children).map(String).join("")===label);
+  assert(btn,"Missing button: "+label);
+  return btn.props.onPress();
+ });
  await tap("Pause all five");
  for(const item of tree.root.findAllByType("Rocker").filter(x=>/Google Books|Open Library|Penguin Random House/.test(x.props.label)))assert.equal(item.props.on,false);
  await tap("Cancel");

@@ -5,6 +5,13 @@ import {annual,today} from "./model";
 export function targets(s){
   return [...new Set((s.milestones ?? [s.ownershipGoal]).map(Number).filter(x=>Number.isInteger(x)&&x>0&&x<=100000))].sort((a,b)=>a-b);
 }
+// Avoid creating two library-sized serialized strings (including embedded
+// photos) on every ordinary save. Snapshot books are JSON data; compare
+// their serialized records individually instead, short-circuiting on change.
+export function bookSnapshotsDiffer(next,previous){
+  return next.length!==previous.length||next.some((book,i)=>
+    book!==previous[i]&&JSON.stringify(book)!==JSON.stringify(previous[i]));
+}
 export function markReached(d,before,date=today()){
   const s=d.settings, goals=targets(s);
   if(!goals.length)return;

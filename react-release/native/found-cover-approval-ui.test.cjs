@@ -42,6 +42,23 @@ async function click(label){const b=buttons(label)[0];assert(b,"Missing "+label)
  // The same approval component is actually present in the Missing Covers row.
  books=[book];await render(React.createElement(found.FoundCoverReviewRow,{book,edit:()=>{}}));
  await decode(331,500);await click("Apply Found Cover");assert.equal(writes,2);await unmount();
+ // Sequential cover approvals on a large retained library. Keep each book's
+ // own keyed row/remount, explicit image proof, and independent save.
+ books=Array.from({length:991},(_,i)=>({...book,id:"repeat-"+i,notes:"Keep "+i}));
+ const startWrites=writes;
+ for(let i=0;i<30;i++){
+  const pending=books[i];
+  await render(React.createElement(found.FoundCoverReviewRow,{key:pending.id,book:pending,edit:()=>{}}));
+  assert.equal(buttons("Apply Found Cover").length,0,"Never use another row's decode proof");
+  await decode(331,500);
+  await click("Apply Found Cover");
+  assert.equal(books[i].openLibraryCoverApprovedUrl,url);
+  assert.equal(books[i].notes,"Keep "+i);
+  assert.equal(writes,startWrites+i+1);
+ }
+ assert.equal(books[30].openLibraryCoverApprovedUrl,undefined);
+ await unmount();
+
  // Already decoded exact reference is available before alternatives return.
  books=[book];const proof={original:book,url,width:331,height:500};
  let release;alternatives=new Promise(r=>release=r);let searching;

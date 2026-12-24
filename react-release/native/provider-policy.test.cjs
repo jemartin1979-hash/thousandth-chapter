@@ -145,20 +145,36 @@ function fixture(flags, row={source:"finna"}){
  assert.deepEqual(calls[1],{uid:"reader",action:"removeLibraryField",caseId:"CASE-1",bookId:"one",field:"cover",expected:"current",confirm:"REMOVE CASE-1"});
  await act(async()=>tree.unmount());
  const seen=[],opened=[],browser={open:(...args)=>opened.push(args)},device={OS:"android"};
- const ui={exports:{}};
+ let savedNotice=null,policyReads=0;
  const deps={...mocks,"./Popup":{Popup:({actions})=>actions},"./ui":mocks["../native/ui"],"react-native":{Platform:device,Linking:{openURL:url=>opened.push([url])}},
-  "./releaseChannel":{betaCandidate:true},"./providerPolicy":{policy:async()=>paused},
-  "@react-native-async-storage/async-storage":{getItem:async()=>null,setItem:async k=>seen.push(k)}};
- new Function("require","module","exports","window",transformSync(fs.readFileSync("native/LookupNotice.jsx","utf8"),{loader:"jsx",format:"cjs"}).code)(n=>deps[n],ui,ui.exports,browser);
- await act(async()=>{tree=renderer.create(React.createElement(ui.exports.LookupNotice,{screen:"add"},"camera"))});
+  "./releaseChannel":{betaCandidate:true},"./providerPolicy":{policy:async()=>{policyReads++;return paused}},
+  "@react-native-async-storage/async-storage":{getItem:async()=>savedNotice,setItem:async(k,v)=>{seen.push(k);savedNotice=v}}};
+ const loadNotice=()=>{const ui={exports:{}};new Function("require","module","exports","window",transformSync(fs.readFileSync("native/LookupNotice.jsx","utf8"),{loader:"jsx",format:"cjs"}).code)(n=>deps[n],ui,ui.exports,browser);return ui.exports};
+ let ui=loadNotice();
+ await act(async()=>{tree=renderer.create(React.createElement(ui.LookupNotice,{screen:"add"},"camera"))});
  assert(!JSON.stringify(tree.toJSON()).includes("camera"));
- await tap("Got it");assert.equal(seen.length,0);assert.equal(tree.toJSON(),"camera");
- const screen=async name=>act(async()=>tree.update(React.createElement(ui.exports.LookupNotice,{screen:name},"content")));
- await screen("shopping");assert.equal(tree.root.findAllByType("Button").length,2);
- await screen("add");assert.equal(tree.toJSON(),"content");
- await screen("metadata");await tap("Don’t show again");assert.equal(seen.length,1);
+ await tap("Remind Me Later");assert.equal(seen.length,0);assert.equal(tree.toJSON(),"camera");
+ const readsAfterDismiss=policyReads;
+ const screen=async name=>act(async()=>tree.update(React.createElement(ui.LookupNotice,{screen:name},"content")));
+ for(const name of ["shopping","add","metadata","editor"]){await screen(name);assert.equal(tree.toJSON(),"content");}
+ assert.equal(policyReads,readsAfterDismiss,"dismissal must suppress checks on later screens in the same app session");
+ await act(async()=>tree.unmount());
+ ui=loadNotice(); // a new app process, with no persisted acknowledgement
+ await act(async()=>{tree=renderer.create(React.createElement(ui.LookupNotice,{screen:"add"},"camera"))});
+ assert.equal(tree.root.findAllByType("Button").length,2);
+ await tap("Don’t Show Again");assert.deepEqual(seen,[ui.LOOKUP_NOTICE_KEY]);assert.equal(savedNotice,"seen");
  await screen("editor");assert.equal(tree.toJSON(),"content");
- await act(async()=>tree.update(React.createElement(ui.exports.OnlineBookSearch,{query:"A & B",notes:"private"})));
+ await act(async()=>tree.unmount());
+ ui=loadNotice(); // persistent dismissal (including existing saved choices)
+ await act(async()=>{tree=renderer.create(React.createElement(ui.LookupNotice,{screen:"add"},"camera"))});
+ assert.equal(tree.toJSON(),"camera");assert.equal(seen.length,1);
+ // A single shared session cannot display two notices simultaneously.
+ const session=ui.createLookupNoticeSession({getItem:async()=>null,setItem:async()=>{}},async()=>paused);
+ assert.deepEqual(await Promise.all([session.check(),session.check()]),[true,true]);
+ const one={},two={};assert(session.claim(one));assert(!session.claim(two));session.release(one);assert(session.claim(two));
+ await session.dismiss(false);assert(!session.claim(one));assert.equal(await session.check(),false);
+ console.log("PASS lookup notice: one per app session, Remind Me Later, durable Don't Show Again, concurrent claim and new process");
+ await act(async()=>tree.update(React.createElement(ui.OnlineBookSearch,{query:"A & B",notes:"private"})));
  assert.equal(opened.length,0);
  for(device.OS of ["ios","android","web"])await tap("Find Book Info Online");
  assert.equal(opened.length,3);assert(opened.every(x=>x[0]==="https://duckduckgo.com/?q=book%20A%20%26%20B"));

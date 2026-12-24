@@ -206,8 +206,10 @@ export async function recommend(uid, profile, paint, signal, services = {}) {
     }),
   );
 }
+// A remount can paint the last ranking immediately without waiting for
+// the suggestions file. Never reuse across sessions or changed libraries.
+const warmSuggestions=new WeakMap();
 export function useSuggestions(data, account) {
-  const [items, set] = useState([]);
   const [loading, load] = useState(false);
   const [attempt, retry] = useState(0);
   // Goal and appearance edits may clone every record without changing recommendations.
@@ -219,15 +221,24 @@ export function useSuggestions(data, account) {
       [key,v.points,v.text,v.book.title,v.book.status])),
     Array.from(candidate.series,([key,v])=>[key,v.author,v.volume])]);
   const profile = useMemo(()=>candidate,[signature,account?.uid]);
+  const previous=account&&warmSuggestions.get(data.books);
+  const warm=previous&&previous.uid===account.uid&&previous.account===account&&
+    previous.signature===signature&&Date.now()>=previous.at&&Date.now()-previous.at<3600000?previous.items:[];
+  const [result,set]=useState(null);
+  const items=result&&result.account===account&&result.profile===profile?result.items:warm;
   const early = useMemo(() => {
     if(profile || data.settings.hideRecommendations || data.settings.earlyRecommendations) return false;
     const trial = recommendationProfile(data.books,{...data.settings,earlyRecommendations:true});
     return !!trial && terms(trial).length>0;
   },[profile,data.books,data.settings]);
   useEffect(() => {
-    set([]);
     load(false);
     if (!profile || !account?.uid || !terms(profile).length) return;
+    // Only skip the disk path on a quick return with the same inputs.
+    if (!attempt && warm.length && Date.now()-previous.at<60000) {
+      set({account,profile,items:warm});
+      return;
+    }
     let request = null,
       timer;
     function stop() {
@@ -249,7 +260,10 @@ export function useSuggestions(data, account) {
         account.uid,
         profile,
         (items) => {
-          if (request === controller && !controller.signal.aborted) set(items);
+          if (request === controller && !controller.signal.aborted) {
+            warmSuggestions.set(data.books,{uid:account.uid,account,signature,items,at:Date.now()});
+            set({account,profile,items});
+          }
         },
         controller.signal,
         {force:attempt>0},
@@ -265,7 +279,7 @@ export function useSuggestions(data, account) {
       stop();
       sub.remove();
     };
-  }, [profile, account?.uid, attempt]);
+  }, [profile, account, attempt]);
   return {items, early, loading, ready:!!account?.uid && !!profile && terms(profile).length>0,
     retry:()=>retry(n=>n+1)};
 }

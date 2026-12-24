@@ -498,7 +498,7 @@ async function readCloudSnapshot(user, guard, report = () => {}, signal, options
   }
   let cursor=grantCursor(user.uid,options.grant),incremental=null;
   if(usableCache(user.uid,options.grant,options.cache)){
-    try{incremental=await getBooks(user,guard,root,options.cache,signal);cursor=incremental.cursor;report(incremental.changed+" changed books found");}
+    try{incremental=await getBooks(user,guard,root,options.cache,signal,undefined,options.verifyIds);cursor=incremental.cursor;report(incremental.changed+" changed books found");}
     catch(e){
       guard();
       // A temporary outage is not proof that the verified local snapshot

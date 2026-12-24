@@ -50,6 +50,22 @@ jobs:
           d['expo']['name']='TTC Isolated Cover Fixture'
           d['expo']['android']['package']='com.saltforkdigital.ttc.coverfixture'
           p.write_text(json.dumps(d))
+          # This throwaway package has no Firebase project or credentials.
+          # Exclude the two native Firebase packages only in this CI worktree;
+          # autolink normally in all application and signed-release builds.
+          p=pathlib.Path('package.json')
+          d=json.loads(p.read_text())
+          android=d.setdefault('expo',{}).setdefault('autolinking',{}).setdefault('android',{})
+          android['exclude']=list(dict.fromkeys(android.get('exclude',[])+['@react-native-firebase/app','@react-native-firebase/app-check']))
+          p.write_text(json.dumps(d))
+          PY
+          mkdir -p fixture-evidence
+          npx expo-modules-autolinking react-native-config --platform android > fixture-evidence/fixture-autolinking.json
+          python3 - <<'PY'
+          import json
+          deps=json.load(open('fixture-evidence/fixture-autolinking.json'))['dependencies']
+          for name in ('@react-native-firebase/app','@react-native-firebase/app-check'):
+              assert not (deps.get(name) or {}).get('platforms',{}).get('android'), f'Fixture unexpectedly autolinks {name}'
           PY
           npx expo prebuild --no-install --platform android
           grep -F "applicationId 'com.saltforkdigital.ttc.coverfixture'" android/app/build.gradle
@@ -57,6 +73,9 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleRelease --no-daemon -I ../native/resize-alignment.gradle -PreactNativeArchitectures=x86_64
           test -s app/build/outputs/apk/release/app-release.apk
+          list="$(find app/build/generated -name PackageList.java -print -quit)"
+          test -s "$list"
+          ! grep -E 'io\.invertase\.firebase|ReactNativeFirebase' "$list"
       - name: Start clean native Android emulator
         run: |
           set -euo pipefail
@@ -108,6 +127,7 @@ jobs:
             echo 'React Native and crash diagnostics:'
             tail -120 fixture-evidence/react-native-logcat.txt 2>/dev/null
             tail -80 fixture-evidence/crash.log 2>/dev/null
+            tail -80 fixture-evidence/app-logcat.txt 2>/dev/null
           }
           trap collect_diagnostics EXIT
           adb install android/app/build/outputs/apk/release/app-release.apk

@@ -353,6 +353,7 @@ export function Home() {
               </HomeCard>
             );
           }
+          if(other&&kind==="owned"&&!list.length&&shelf?.more)return <HomeCard key={"row:"+source+":"+kind} title={shelf.connection.libraryName+" · Inventory"}><Button small onPress={()=>{if(!blocked.current)open("Library",{filters:{source,mode:"owned"}})}}>View Inventory</Button></HomeCard>;
           return list.length ? (
             <HomeShelfCard
               key={"row:" + source + ":" + kind}
@@ -370,7 +371,7 @@ export function Home() {
                     testID={"home-slider-book-"+(b.id||i)}
                     onPress={() =>
                       other
-                        ? open("Shared Shelf", { source, kind })
+                        ? kind==="owned"?open("Library",{filters:{source,mode:"owned"}}):open("Shared Shelf", { source, kind })
                         : recommended
                           ? open("Recommended for You", { book: b })
                           : open("Book Details", { id: b.id })

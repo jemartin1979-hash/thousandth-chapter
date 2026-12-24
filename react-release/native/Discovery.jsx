@@ -15,7 +15,7 @@ import {
   cleanSearchText,
   queryURL,
 } from "./ranking";
-import { previewRows, readConnection, connectionLease, invalidateConnections, peekSharedShelf } from "./sharing";
+import { previewRows, readConnection, connectionLease, invalidateConnections, peekSharedShelf ,sharedInventoryPreview} from "./sharing";
 import { homeRowSelection, homeRowLabels, rowBooks } from "./rules";
 export function terms(profile) {
   return [
@@ -322,6 +322,7 @@ export function useSharedRows(data, account) {
     if(AppState.currentState!=="active"||!account?.uid)return {};
     const next={};
     for(const {source,kind} of JSON.parse(configKey)){
+      if(kind==="owned")continue;
       const cached=peekSharedShelf(account,{action:"homeRow",id:source,kind,preview:true});
       if(!cached||!Array.isArray(cached.payload.books))continue;
       const hit=cached.payload;
@@ -367,10 +368,10 @@ export function useSharedRows(data, account) {
         },Math.max(0,until-Date.now()));
         const next={};
         await Promise.all(allowed.map(async({source,kind,connection})=>{
-          const result=await readConnection(account,{action:"homeRow",id:source,kind,preview:true},signal).catch(()=>null);
+          const result=await (kind==="owned"?sharedInventoryPreview(account,connection,signal):readConnection(account,{action:"homeRow",id:source,kind,preview:true},signal)).catch(()=>null);
           if(seq!==generation||Date.now()>=until||!Array.isArray(result?.books))return;
           const books=rowBooks(kind,result.books).slice(0,20);
-          if(books.length)next[source+":"+kind]={books,connection};
+          if(books.length||kind==="owned"&&result.more)next[source+":"+kind]={books,connection,more:result.more===true};
         }));
         if(seq!==generation)return;
         set(next);expire([]);

@@ -282,10 +282,36 @@ export function previewRows(remote, data, now = Date.now()) {
 }
 // Keep slider setup on the same limited, authorized incoming-grant read as Home.
 // The full list is still required for invitations and outgoing permissions.
-export async function sharedSliderSources(account,data,signal) {
- const result=await readConnection(account,{action:"list",sharedSync:1},signal);
+export async function sharedSliderSources(account,data,signal,options={}) {
+ const result=await readConnection(account,{action:"list",sharedSync:1},signal,options);
  if(!Array.isArray(result?.connections))throw Error("Unable to confirm connected libraries.");
  return previewRows(result.connections,data).filter(r=>r.canOpen);
+}
+// Inventory is a shared collection, but the existing homeRow callable has no
+// owned kind. Use its authorized, paginated view endpoint instead. Never
+// download the whole collection merely to populate a 20-book Home preview.
+export async function sharedInventoryPreview(account,connection,signal,read=readConnection){
+ if(!connection?.canOpen||!connection.collections?.includes("owned"))throw Error("Access unavailable.");
+ const expected=connection.collections.filter(k=>["owned","tbr","wishlist"].includes(k)).sort();
+ const seen=new Set(),records=new Set(),books=[];let cursor=null;
+ for(let i=0;i<3;i++){
+  if(signal?.aborted)throw Error("Search cancelled.");
+  const result=await read(account,{action:"view",id:connection.id,cursor},signal);
+  if(signal?.aborted||!Array.isArray(result?.books)||!Array.isArray(result.collections)||JSON.stringify([...result.collections].sort())!==JSON.stringify(expected))throw Error("Sharing permissions changed.");
+  for(const book of result.books){
+   if(book?.owned!==true||book.borrowed||!book.title)continue;
+   const id=book.sharedRecordId||book.loanBookId||book.id;
+   if(id&&records.has(id))continue;
+   if(id)records.add(id);
+   books.push(book);if(books.length===20)break;
+  }
+  const next=result.nextCursor||null;
+  if(next&&(typeof next!=="string"||seen.has(next)))throw Error("Invalid shared cursor.");
+  if(next)seen.add(next);
+  if(books.length===20||!next)return {books,more:!!next};
+  cursor=next;
+ }
+ return {books,more:!!cursor};
 }
 export function previewChange(d, item, mode, value) {
   const patch = { ...item.patch, ...changePermission(item, mode, value) };

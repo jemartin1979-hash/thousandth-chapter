@@ -62,3 +62,15 @@ test('Only approved Free accounts can claim receipts, with no client UID, plan, 
   data.set('freeScanUsage/a',{receipts:'invalid'});
   await assert.rejects(call(id(2)),{code:'internal'});
 });
+
+test('Feed lookup failure differs from disabled feed and never grants a cursor', async()=>{
+ const plan={mobileLibrary:'premium',canUseWeb:true};
+ let config=null;
+ const db={doc:path=>({get:async()=>{assert.equal(path,'appConfig/bookChangesV1');if(!config)throw Object.assign(Error(),{code:14});return {data:()=>config,readTime:{seconds:50,nanoseconds:1}}}})};
+ const service=freeScanUsage({db,readAccess:async()=>plan});
+ const ask=bookSync=>service.access({auth:{uid:'a'},data:{bookSync}});
+ assert.deepEqual(await ask(1),{...plan,bookSync:{version:1,unavailable:true}});
+ assert.deepEqual(await ask(0),plan);
+ config={enabled:false};assert.deepEqual(await ask(1),plan);
+ config={enabled:true,epoch:'beta'};assert.deepEqual((await ask(1)).bookSync,{version:1,epoch:'beta',seconds:50,nanoseconds:1});
+});

@@ -25,7 +25,8 @@ function freeScanUsage({ db, readAccess, reject }) {
       } catch (error) {
         // A missing sync service must not change a verified entitlement.
         console.warn('Book change service unavailable', error.code);
-        return plan;
+        // Warm clients keep their verified checkpoint until the next retry.
+        return { ...plan, bookSync: { version:1, unavailable:true } };
       }
       const { enabled, epoch } = config.data() || {};
       if (enabled === true && typeof epoch === 'string' && epoch && config.readTime) {

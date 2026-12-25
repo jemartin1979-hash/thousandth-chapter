@@ -41,3 +41,30 @@ export function returnMonthCells(date){
 export function returnDateLabel(date){
  return monthNames[date.getMonth()]+" "+date.getDate()+", "+date.getFullYear();
 }
+
+// Bounds are local date-only keys, inclusive. Do not compare time-of-day,
+// timezone offsets, or UTC strings when deciding which days to enable.
+function dateBoundary(value){
+ if(value instanceof Date&&Number.isFinite(value.getTime()))return initialReturnDate(returnDateKey(value));
+ if(typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value)){
+  const d=initialReturnDate(value);
+  if(returnDateKey(d)===value&&value!=="0000-01-01")return d;
+ }
+ return null;
+}
+export function calendarBounds(minimumDate,maximumDate){
+ const min=dateBoundary(minimumDate)||atNoon(1,0,1),max=dateBoundary(maximumDate)||atNoon(9999,11,31);
+ return returnDateKey(min)<=returnDateKey(max)?{min,max}:{min,max:min};
+}
+export function clampCalendarDate(date,bounds){
+ const key=returnDateKey(date);
+ return key<returnDateKey(bounds.min)?bounds.min:key>returnDateKey(bounds.max)?bounds.max:date;
+}
+export function calendarDateAllowed(date,bounds){
+ const key=returnDateKey(date);
+ return key>=returnDateKey(bounds.min)&&key<=returnDateKey(bounds.max);
+}
+export function calendarMonthAllowed(date,bounds){
+ const month=returnDateKey(date).slice(0,7);
+ return month>=returnDateKey(bounds.min).slice(0,7)&&month<=returnDateKey(bounds.max).slice(0,7);
+}

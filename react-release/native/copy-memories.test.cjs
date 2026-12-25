@@ -50,7 +50,9 @@ const native={View:'View',Pressable:'Pressable',Keyboard:{dismiss(){}},Alert:{al
 const theme={ink:'#322641',accentInk:'#67468d',accentFill:'#a888ce',line:'#e4d7f0',card:'#fff',paper:'#f7efff',negative:'#b00'};
 let busy=false,saves=0,startupPending=false;
 const ui={useApp:()=>({t:theme,busy,startupPending,save:async fn=>{saves++;fn(data);return true}}),Card:'Card',Label:'Label',Button:'Button',Choices:'Choices',Field:'Field',row:{flexDirection:'row'},fill:{flex:1,minWidth:0}};
-const {StoryOfThisCopy,HomeMemory}=load('LibraryMemories.jsx',{'react':React,'react-native':native,'./ui':ui,'./Popup':{Popup:({children,actions,...props})=>React.createElement('Popup',props,children,actions)},'./Symbols':{SymbolIcon:'Symbol'},'./DateSelection':{DateSelection:'Picker'},'./model':{today:()=>day},'./copyMemories':api});
+const popup={Popup:({children,actions,header,...props})=>React.createElement('Popup',props,header,children,actions)};
+const calendar=load('DateSelection.jsx',{'react':React,'react-native':native,'./ui':ui,'./Popup':popup,'./returnDueDate':load('returnDueDate.js')});
+const {StoryOfThisCopy,HomeMemory}=load('LibraryMemories.jsx',{'react':React,'react-native':native,'./ui':ui,'./Popup':popup,'./Symbols':{SymbolIcon:'Symbol'},'./DateSelection':calendar,'./model':{today:()=>day},'./copyMemories':api});
 (async()=>{
  let tree;const draw=()=>React.createElement(StoryOfThisCopy,{book:data.books[0]});
  await act(async()=>{tree=renderer.create(draw())});
@@ -61,6 +63,14 @@ const {StoryOfThisCopy,HomeMemory}=load('LibraryMemories.jsx',{'react':React,'re
  await act(async()=>tree.root.findByProps({accessibilityLabel:'Add memory'}).props.onPress());
  assert.equal(tree.root.findByType('Popup').props.title,'Add Memory');
  await act(async()=>tree.root.findByProps({title:'What do you remember?'}).props.set('Gift'));
+ // Date selection stays in the same popup on every device; cancel retains the note.
+ const existingPopup=tree.root.findByType('Popup');
+ await act(async()=>tree.root.findByProps({testID:'memory-date-field'}).props.onPress());
+ assert.equal(tree.root.findByType('Popup').props.title,'Memory Date');
+ assert.equal(tree.root.findByType('Popup'),existingPopup);
+ await act(async()=>tree.root.findAllByType('Button').find(b=>b.props.accessibilityLabel==='Cancel Memory Date').props.onPress());
+ assert.equal(tree.root.findByType('Popup').props.title,'Add Memory');
+ assert.equal(tree.root.findByProps({title:'What do you remember?'}).props.value,'Gift');
  await act(async()=>tree.root.findAllByType('Button').find(b=>b.props.children==='Save').props.onPress());
  assert.equal(saves,1);assert.equal(data.books[0].copyMemories[0].note,'Gift');
  data.books[0]=structuredClone(data.books[0]);await act(async()=>tree.update(draw()));

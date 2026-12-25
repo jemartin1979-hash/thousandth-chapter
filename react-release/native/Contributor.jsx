@@ -2,6 +2,8 @@ import {userError} from "../port/userError";
 import React, { useState, useEffect, useRef } from "react";
 import { AppState, View } from "react-native";
 import { useApp, Body, Card, Field, Label, Button, row } from "./ui";
+import { Publication } from "./PublicationEditor";
+import { publicationDateLabel } from "./publication";
 import { Time } from "./AudioPosition";
 import {
   reference,
@@ -52,7 +54,7 @@ export function Contributor() {
   const [book, setBook] = useState(null),
     [draft, edit] = useState({}),
     [status, show] = useState(""),
-    [working, wait] = useState(false);
+    [working, wait] = useState(false), [publication,setPublication]=useState(false);
   const hidden = useRef(null),
     latest = useRef(null);
   const request = useRef(null),
@@ -64,7 +66,7 @@ export function Contributor() {
       ([k]) => String(draft[k] ?? "") !== String(saved[k] ?? book[k] ?? ""),
     );
   latest.current = { dirty, draft };
-  guard.current = dirty || hidden.current ? "dirty" : null;
+  guard.current = publication&&book ? ()=>setPublication(false) : dirty || hidden.current ? "dirty" : null;
   async function run(submit) {
     if (request.current || busy || !live.current) return;
     const controller = new AbortController();
@@ -93,7 +95,7 @@ export function Contributor() {
     } catch (e) {
       if (!controller.signal.aborted && live.current) {
         if (latest.current?.dirty) hidden.current = latest.current.draft;
-        setBook(null);
+        setBook(null);setPublication(false);
         edit({});
         show(userError(e));
       }
@@ -111,7 +113,7 @@ export function Contributor() {
       request.current?.abort();
       request.current = null;
       if (latest.current?.dirty) hidden.current = latest.current.draft;
-      setBook(null);
+      setBook(null);setPublication(false);
       edit({});
       wait(false);
       show("Refresh to confirm contributor access.");
@@ -131,7 +133,7 @@ export function Contributor() {
       if (latest.current?.dirty) hidden.current = latest.current.draft;
       request.current?.abort();
       request.current = null;
-      setBook(null);
+      setBook(null);setPublication(false);
       edit({});
       wait(false);
       show("Refresh to confirm contributor access.");
@@ -147,6 +149,7 @@ export function Contributor() {
       show(userError(e));
     }
   }
+  if(publication&&book)return <Publication value={draft.published} cancel={()=>setPublication(false)} apply={published=>{edit(prev=>({...prev,published}));setPublication(false)}}/>;
   return (
     <>
       <View style={{ ...row, padding: 8 }}>
@@ -171,7 +174,7 @@ export function Contributor() {
           {book &&
             contributionFields(book).map(([k, title]) => {
               const set = (value) => edit((prev) => ({ ...prev, [k]: value }));
-              return k === "durationMinutes" ? (
+              return k==="published"?<View key={k} style={{...row,justifyContent:"space-between"}}><Label bold>{title}</Label><Button compact tone="soft" icon="calendar" disabled={working} onPress={()=>setPublication(true)}>{publicationDateLabel(draft[k])}</Button></View>:k === "durationMinutes" ? (
                 <Time key={k} title={title} value={draft[k]} set={set} />
               ) : (
                 <Field

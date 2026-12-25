@@ -1303,6 +1303,19 @@ async function test() {
     );
   });
   const pressLabel=label=>act(async()=>ui.root.findAllByType("Pressable").find(n=>n.props.accessibilityLabel===label).props.onPress());
+  async function selectCalendarDate(prefix,date){
+    const year=Number(date.slice(0,4)),month=Number(date.slice(5,7));
+    const byId=id=>ui.root.findAllByType("Pressable").find(n=>n.props.testID===id);
+    await pressLabel("Choose year");
+    for(let i=0;!byId(prefix+"-year-"+year)&&i<900;i++){
+      const years=ui.root.findAllByType("Pressable").filter(n=>n.props.testID?.startsWith(prefix+"-year-")).map(n=>Number(n.props.testID.split("-").at(-1)));
+      assert(years.length);
+      await pressLabel(year<Math.min(...years)?"Previous years":"Next years");
+    }
+    await act(async()=>byId(prefix+"-year-"+year).props.onPress());
+    await act(async()=>byId(prefix+"-month-"+month).props.onPress());
+    await act(async()=>byId(prefix+"-day-"+date).props.onPress());
+  }
   const challenge=y=>ui.root.findAllByType("Text").some(n=>n.children.join("")===String(y))&&button("Reading Challenge");
   const button = (t) =>
     ui.root.findAllByType("Text").find((n) => n.children.join("").replaceAll("\n"," ") === t) || ui.root.findAllByType("Pressable").find(n=>n.props.accessibilityLabel===t);
@@ -3847,9 +3860,12 @@ async function test() {
   await tap("Apply");
   await tap("February 2024");
   await tap("Full Date");
-  await enter("Full Publication Date", "2023-02-29");
-  assert(button("Enter a valid publication date."));
-  await enter("Full Publication Date", "2024-02-29");
+  assert(!ui.root.findAllByType("TextInput").some(n=>n.props.accessibilityLabel==="Full Publication Date"));
+  assert(!button("Choose From Calendar"));
+  await pressLabel("Full Publication Date");
+  // Choose the leap-day date with the same popup, regardless of the OS.
+  await selectCalendarDate("publication","2024-02-29");
+  await tap("Confirm Full Publication Date");
   await tap("Apply");
   await enter("ISBN", "9780593405741junk");
   assert(button("Invalid ISBN"));
@@ -4925,15 +4941,16 @@ async function test() {
     await tap("Clear");
     stub.Platform.OS="android";
     await tap("Choose Date");
-    const nativeDue=ui.root.findByType("MockDatePicker");
-    assert.equal(model.today(nativeDue.props.value),model.today());
-    await act(async()=>nativeDue.props.onChange({type:"set"},new Date(2027,0,5,12)));
+    assert.equal(selectedDue().props.testID,"return-due-day-"+model.today());
+    assert.equal(ui.root.findAllByType("MockDatePicker").length,0);
+    await selectCalendarDate("return-due","2027-01-05");
+    await tap("Confirm Return Due Date");
     assert(button("2027-01-05"));
     await tap("Clear");
     await tap("Collections");
     await act(async()=>borrowed().props.onPress());
     await tap("Collections");
-    console.log("PASS actual Add Book borrowed Return Due Date: iOS local current-date calendar, month navigation, cancel and confirm, Android native path");
+    console.log("PASS actual Add Book borrowed Return Due Date: iOS and Android identical local date popup, month navigation, cancel and confirm");
     // The acquired date used to append an inline calendar below every field.
     // Verify this exact Book Editor route now presents a local Popup in iOS.
     await tap("Collections");
@@ -4968,25 +4985,25 @@ async function test() {
   try{
     stub.Platform.OS="ios";
     await tap("Started · Choose Date");
-    const picker=()=>ui.root.findByType("MockDatePicker");
-    assert.equal(picker().props.display,"inline");
-    await act(async()=>picker().props.onChange({type:"set"},new Date(2025,0,15,12)));
-    assert(button("Started · Choose Date"),"iOS must not commit intermediate month/year selection");
-    await act(async()=>picker().props.onChange({type:"set"},new Date(2025,1,16,12)));
-    assert.equal(picker().props.value.getMonth(),1);
-    await tap("Done");
-    assert(button("Started · 2025-02-16"));
     assert.equal(ui.root.findAllByType("MockDatePicker").length,0);
+    await selectCalendarDate("history-started","2025-02-16");
+    assert(button("Started · Choose Date"),"Calendar must not commit intermediate selection");
+    await tap("Confirm Started Date");
+    assert(button("Started · 2025-02-16"));
     await tap("Finished · Choose Date");
-    await act(async()=>picker().props.onChange({type:"set"},new Date(2025,2,17,12)));
-    await tap("Cancel");
-    assert(button("Finished · Choose Date"),"iOS Cancel must not commit the draft");
-    stub.Platform.OS="android";
+    await selectCalendarDate("history-finished","2025-03-17");
+    await tap("Cancel Finished Date");
+    assert(button("Finished · Choose Date"),"Cancel must not commit the draft");
+    for(const os of ["android","web"]){
+      stub.Platform.OS=os;
+      await tap("Finished · Choose Date");
+      await selectCalendarDate("history-finished","2025-03-17");
+      await tap("Cancel Finished Date");
+      assert(button("Finished · Choose Date"));
+    }
     await tap("Finished · Choose Date");
-    await act(async()=>picker().props.onChange({type:"dismissed"},new Date(2025,2,17,12)));
-    assert(button("Finished · Choose Date"));
-    await tap("Finished · Choose Date");
-    await act(async()=>picker().props.onChange({type:"set"},new Date(2025,2,17,12)));
+    await selectCalendarDate("history-finished","2025-03-17");
+    await tap("Confirm Finished Date");
     assert(button("Finished · 2025-03-17"));
     assert.equal(ui.root.findAllByType("MockDatePicker").length,0);
     await tap("Cancel"); // discard the unsaved reading-date session

@@ -1,6 +1,6 @@
 import {userError} from "../port/userError";
 import React, { useState } from "react";
-import { View, Alert } from "react-native";
+import { View, Alert, Keyboard } from "react-native";
 import { DateSelection } from "./DateSelection";
 import { today } from "./model";
 import { Button, Card, Label, wrap, useApp } from "./ui";
@@ -130,7 +130,7 @@ export function History({ book, existing, onApply, draft, setDraft }) {
         <>
           {["started", "finished"].map((k) => (
             <View key={k} style={wrap}>
-              <Button compact disabled={busy} onPress={() => pick(k)}>
+              <Button compact disabled={busy} onPress={() => {Keyboard?.dismiss?.();pick(k);}}>
                 {(k === "started" ? "Started · " : "Finished · ") +
                   (draft[k] || "Choose Date")}
               </Button>
@@ -142,19 +142,10 @@ export function History({ book, existing, onApply, draft, setDraft }) {
             </View>
           ))}
           {!!picker && (
-            <DateSelection
-              key={picker}
-              maximumDate={new Date()}
-              value={
-                draft[picker]
-                  ? new Date(draft[picker] + "T12:00:00")
-                  : new Date()
-              }
-              onChange={(event, value) => {
-                pick("");
-                if (value && event.type !== "dismissed")
-                  setDraft({ ...draft, [picker]: today(value) });
-              }}
+            <DateSelection key={picker} title={picker==="started"?"Started Date":"Finished Date"}
+              idPrefix={"history-"+picker} maximumDate={today()} value={draft[picker]}
+              apply={value=>{setDraft({...draft,[picker]:value});pick("");}}
+              close={()=>pick("")}
             />
           )}
           <Label style={{fontSize:13}}>

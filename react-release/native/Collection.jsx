@@ -1,3 +1,4 @@
+import {DateField} from "./DateSelection";
 import {LookupNotice} from "./LookupNotice";
 import {userError} from "../port/userError";
 import {RankedSection} from "../port/RankChart";
@@ -651,18 +652,12 @@ export function Evidence({ book, change, item, edit, photo }) {
             value={item.kind}
             set={(kind) => update({ kind })}
           />
-          {["title", "issuer", "date", "amount", "url", "notes"].map((k) => (
-            <Field compact
-              key={k}
-              title={
-                k === "date"
-                  ? "Date (YYYY-MM-DD)"
-                  : k[0].toUpperCase() + k.slice(1)
-              }
-              value={item[k]}
-              set={(v) => update({ [k]: v })}
-            />
-          ))}
+          {["title", "issuer", "date", "amount", "url", "notes"].map((k) => k==="date"?
+            <DateField key={k} title="Date" idPrefix="insurance-document-date" value={item.date}
+              apply={date=>update({date})} clear={()=>update({date:""})}/>:
+            <Field compact key={k} title={k[0].toUpperCase()+k.slice(1)}
+              value={item[k]} set={v=>update({[k]:v})}/>
+          )}
           {item.attachment && (
             <>
               <Label>{item.attachment.name}</Label>

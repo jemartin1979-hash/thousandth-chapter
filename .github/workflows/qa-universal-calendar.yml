@@ -1,0 +1,47 @@
+name: TTC held universal date calendar QA (no distribution)
+on:
+  push:
+    branches: [ttc-next-universal-calendar]
+    paths:
+      - 'react-release/native/DateSelection.jsx'
+      - 'react-release/native/check.cjs'
+      - '.github/workflows/qa-universal-calendar.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: react-release
+    env:
+      CI: '1'
+      EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+      TTC_RELEASE_PLATFORM: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install exact locked dependencies
+        run: npm ci --legacy-peer-deps --include=dev
+      - name: All registered tests, including universal calendar and actual book editor
+        env:
+          TZ: Pacific/Honolulu
+        run: npm test
+      - name: Compile actual web app without deploying
+        run: npx expo export --platform web --max-workers 2 --output-dir calendar-app-dist
+      - name: Actual calendar browser fixture at mobile, tablet and desktop sizes
+        run: |
+          cp native/index.js /tmp/ttc-calendar-entry.js
+          trap 'cp /tmp/ttc-calendar-entry.js native/index.js; if [ -n "${SERVER:-}" ]; then kill "$SERVER" || true; fi' EXIT
+          sed 's|../native/ui|./ui|;s|../native/DateSelection|./DateSelection|;s|../native/Popup|./Popup|;s|../native/PublicationEditor|./PublicationEditor|' ci/calendar-runtime-fixture.jsx > native/index.js
+          npx expo export --platform web --max-workers 2 --output-dir calendar-fixture-dist
+          python3 -m http.server 8374 --bind 127.0.0.1 --directory calendar-fixture-dist >/tmp/calendar-fixture.log 2>&1 &
+          SERVER=$!
+          for i in {1..20}; do curl -fsS http://localhost:8374/ >/dev/null && break || sleep 1; done
+          python3 -m pip install --quiet playwright==1.52.0
+          python3 ci/calendar-runtime-smoke.py

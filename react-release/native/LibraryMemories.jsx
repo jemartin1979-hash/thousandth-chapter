@@ -1,9 +1,9 @@
 import React,{useMemo,useState} from "react";
-import {View,Pressable,Alert,Platform,Keyboard} from "react-native";
+import {View,Pressable,Alert,Keyboard} from "react-native";
 import {useApp,Card,Label,Button,Choices,Field,row,fill} from "./ui";
 import {Popup} from "./Popup";
 import {SymbolIcon} from "./Symbols";
-import {DateSelection} from "./DateSelection";
+import {DateSelection,DateField} from "./DateSelection";
 import {today} from "./model";
 import {applyCopyMemory,copyTimeline,memoryEntries,memoryTypes,memoryDateLabel,memoryLimit,memoryNoteLimit,validMemoryDate} from "./copyMemories";
 
@@ -20,7 +20,7 @@ function MemoryEditor({book,entry,close}) {
     if(await save(d=>applyCopyMemory(d,book,{...draft,remove})))close();
   };
   const dismiss=()=>{if(!busy)close()};
-  return <Popup title={entry?"Edit Memory":"Add Memory"} keyboard close={dismiss} actions={<>
+  const editor=<Popup title={entry?"Edit Memory":"Add Memory"} keyboard close={dismiss} actions={<>
     <Button compact tone="save" disabled={!ready||busy||startupPending} onPress={()=>submit()}>Save</Button>
     <Button compact tone="soft" disabled={busy} onPress={dismiss}>Cancel</Button>
     {!!entry&&<Button compact tone="mutedDanger" icon="trash" accessibilityLabel="Delete memory" disabled={busy||startupPending} onPress={()=>Alert.alert("Delete this memory?","This will not change the book's other history.",[{text:"Cancel",style:"cancel"},{text:"Delete",style:"destructive",onPress:()=>submit(true)}])}>Delete</Button>}
@@ -28,15 +28,13 @@ function MemoryEditor({book,entry,close}) {
     <Label bold style={{fontSize:14}}>{book.title}</Label>
     <Choices compact options={Object.values(memoryTypes)} value={memoryTypes[draft.kind]} set={name=>patch({kind:Object.keys(memoryTypes).find(k=>memoryTypes[k]===name)})}/>
     <Field compact title="What do you remember?" value={draft.note} set={note=>patch({note})} multiline maxLength={memoryNoteLimit} placeholder="A gift, a special day, a memory…"/>
-    {Platform.OS==="web"?<Field compact title="Date (optional)" placeholder="YYYY-MM-DD" autoCapitalize="none" value={draft.date} set={date=>patch({date})} maxLength={10}/>:<View style={{...row,flexWrap:"wrap",gap:4}}>
-      <Label style={{...fill,fontSize:13}}>Date (optional)</Label>
-      <Button compact tone="soft" icon="calendar" onPress={()=>{Keyboard?.dismiss?.();show(v=>!v)}}>{draft.date?memoryDateLabel(draft.date):"Choose date"}</Button>
-      {!!draft.date&&<Button compact tone="plain" onPress={()=>{patch({date:""});show(false)}}>Clear</Button>}
-    </View>}
-    {picker&&<DateSelection maximumDate={new Date()} value={draft.date?new Date(draft.date+"T12:00:00"):new Date()} onChange={(event,date)=>{show(false);if(date&&event?.type!=="dismissed")patch({date:today(date)})}}/>}
+    <DateField title="Date (optional)" idPrefix="memory-date" value={draft.date} onOpen={()=>show(true)}
+      clear={()=>patch({date:""})}/>
     {!!draft.date&&(!validMemoryDate(draft.date)||draft.date>today())&&<Label color={t.negative} style={{fontSize:12}}>Enter a valid date on or before today.</Label>}
     <Label style={{fontSize:12}}>Private to your library.</Label>
   </Popup>;
+  return <DateSelection active={picker} fallback={editor} title="Memory Date" idPrefix="memory-date"
+    maximumDate={today()} value={draft.date} apply={date=>{patch({date});show(false)}} close={()=>show(false)}/>;
 }
 function TimelineRow({event,last,onEdit,expanded}) {
   const {t}=useApp();

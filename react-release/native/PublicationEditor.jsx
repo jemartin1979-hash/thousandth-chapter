@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { View,Pressable,Keyboard } from "react-native";
-import { PopupChoice } from "./Popup";
-import { DateSelection } from "./DateSelection";
+import { PopupChoice,Popup } from "./Popup";
+import { DateField,DateSelection } from "./DateSelection";
 import { Button, Body, Card, Field, Label, wrap, useApp } from "./ui";
 import {
   publicationMonths,
@@ -9,11 +9,14 @@ import {
   publicationDateValue,
   publicationDateLabel,
 } from "./publication";
-import { today } from "./model";
-export function Publication({ value, cancel, apply }) {
+export function Publication({ value, cancel, apply, popup=false, active=true, fallback=null }) {
   const { t } = useApp();
   const [part, set] = useState(() => publicationDateParts(value)),
-    [calendar, show] = useState(false),[monthOpen,setMonthOpen]=useState(false);
+    [monthOpen,setMonthOpen]=useState(false),[calendar,showCalendar]=useState(false),[source,setSource]=useState({active,value});
+  // An embedded editor shares its existing Popup, with no stacked native modal.
+  if(source.active!==active||source.value!==value){
+    setSource({active,value});set(publicationDateParts(value));setMonthOpen(false);showCalendar(false);
+  }
   const { year, month, date, mode, custom } = part;
   const edit = (patch) => set((old) => ({ ...old, ...patch }));
   const result = publicationDateValue(mode, year, month, date, custom);
@@ -25,9 +28,8 @@ export function Publication({ value, cancel, apply }) {
   ];
   if (publicationDateParts(value).mode === "custom")
     options.push(["custom", "Original / Custom Date"]);
-  return (
-    <Body compact>
-      <Card compact gap={5} title="Publication Date">
+  const form=(
+      <Card compact gap={5} title={popup?undefined:"Publication Date"}>
         <View style={wrap}>
           {options.map(([id, name]) => (
             <Button compact
@@ -35,8 +37,7 @@ export function Publication({ value, cancel, apply }) {
               small
               tone={id === mode ? "selected" : "plain"} selected={id===mode}
               onPress={() => {
-                show(false);
-                edit({ mode: id });
+                showCalendar(false);edit({ mode: id });
               }}
             >
               {name}
@@ -64,26 +65,8 @@ export function Publication({ value, cancel, apply }) {
         )}
         {mode === "full" && (
           <>
-            <Field compact
-              title="Full Publication Date"
-              placeholder="YYYY-MM-DD"
-              value={date}
-              set={(date) => edit({ date })}
-            />
-            <Button compact tone="soft" onPress={() => show(!calendar)}>
-              Choose From Calendar
-            </Button>
-            {calendar && (
-              <DateSelection
-                mode="date"
-                value={result ? new Date(result + "T12:00:00") : new Date()}
-                onChange={(event, d) => {
-                  show(false);
-                  if (d && event?.type !== "dismissed")
-                    edit({ date: today(d) });
-                }}
-              />
-            )}
+            <DateField title="Full Publication Date" value={date} idPrefix="publication"
+              onOpen={()=>showCalendar(true)}/>
           </>
         )}
         {mode === "custom" && (
@@ -115,6 +98,11 @@ export function Publication({ value, cancel, apply }) {
           </Button>
         </View>
       </Card>
-    </Body>
   );
+  const initialDate=date||(/^\d{4}$/.test(year)&&Number(year)>0?year+"-"+(/^(0[1-9]|1[0-2])$/.test(month)?month:"01")+"-01":"");
+  const calendarProps={title:"Full Publication Date",idPrefix:"publication",value:initialDate,
+    apply:date=>{edit({date});showCalendar(false)},close:()=>showCalendar(false)};
+  if(popup)return <DateSelection {...calendarProps} active={active&&calendar}
+    fallback={active?<Popup title="Publication Date" close={cancel}>{form}</Popup>:fallback}/>;
+  return <Body compact>{form}{calendar&&<DateSelection {...calendarProps}/>}</Body>;
 }

@@ -1,3 +1,4 @@
+import { Keyboard } from "react-native";
 import {userError} from "../port/userError";
 import {StatusBadge} from "./Symbols";
 import {discoveryCopy,hasBookCover} from "./rules";
@@ -352,7 +353,7 @@ export function Loans() {
                 <View style={{...row,justifyContent:"space-between"}}>
                 <Label bold style={{...fill,fontSize:12}}>Return Date (optional)</Label>
                 <View style={{...wrap,gap:4}}>
-                  <Button compact tone="soft" icon="calendar" onPress={() => pick(key)}>
+                  <Button compact tone="soft" icon="calendar" onPress={() => {Keyboard?.dismiss?.();pick(key);}}>
                     {date || "Choose Date"}
                   </Button>
                   {!!date && (
@@ -362,19 +363,10 @@ export function Loans() {
                   )}
                 </View></View>
                 {picker === key && (
-                  <DateSelection
-                    key={key}
-                    minimumDate={new Date()}
-                    value={
-                      date && date >= today()
-                        ? new Date(date + "T12:00:00")
-                        : new Date()
-                    }
-                    onChange={(event, v) => {
-                      pick("");
-                      if (v && event.type !== "dismissed")
-                        type({ ...due, [key]: today(v) });
-                    }}
+                  <DateSelection key={key} title="Return Date" idPrefix="loan-due"
+                    minimumDate={today()} value={date}
+                    apply={value=>{type({...due,[key]:value});pick("");}}
+                    close={()=>pick("")}
                   />
                 )}
               </View>

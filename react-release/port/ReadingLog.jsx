@@ -9,6 +9,7 @@ import {
   TextInput,
   ScrollView,
   Alert,
+  Keyboard,
 } from "react-native";
 import { DateSelection } from "../native/DateSelection";
 import { Popup } from "../native/Popup";
@@ -22,10 +23,6 @@ const row = {
   gap: 5,
   flexWrap: "wrap",
 };
-const dateString = (d) =>
-  [d.getFullYear(), d.getMonth() + 1, d.getDate()]
-    .map((n) => String(n).padStart(2, "0"))
-    .join("-");
 function load(book, date) {
   const audio = core.media(book) === "audio",
     saved = book.readings?.find((r) => r.daily?.[date])?.daily[date];
@@ -289,7 +286,7 @@ export default function ReadingLog({
         <View style={{...row,flexWrap:"nowrap",alignItems:"flex-end"}}>
           <View style={{flex:1,gap:3}}>
             {text("Reading Date",true,13,"left")}
-            <Pressable accessibilityRole="button" accessibilityLabel="Reading Date" style={{...field,flexDirection:"row",alignItems:"center",justifyContent:"space-between"}} onPress={()=>D(!calendar)}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Reading Date" style={{...field,flexDirection:"row",alignItems:"center",justifyContent:"space-between"}} onPress={()=>{Keyboard?.dismiss?.();D(true)}}>
               {text(date.toLocaleDateString(),true,14,"left")}
               {text("⌄",true,14)}
             </Pressable>
@@ -297,17 +294,9 @@ export default function ReadingLog({
           {!audio&&input("Current Page",p.value,value=>T({...p,value,edited:true}))}
         </View>
         {calendar && (
-          <DateSelection
-            value={date}
-            maximumDate={new Date(session.today() + "T23:59:59")}
-            mode="date"
-            onChange={(event, v) => {
-              D(false);
-              if (v && event?.type !== "dismissed") {
-                const d = dateString(v);
-                T(p.edited ? { ...p, date: d } : load(b, d));
-              }
-            }}
+          <DateSelection title="Reading Date" idPrefix="reading-log-date" value={p.date}
+            maximumDate={session.today()} apply={d=>{T(p.edited?{...p,date:d}:load(b,d));D(false)}}
+            close={()=>D(false)}
           />
         )}
         {audio ? (

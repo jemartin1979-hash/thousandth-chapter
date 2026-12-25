@@ -1,3 +1,5 @@
+import {Publication} from "./PublicationEditor";
+import {publicationDateLabel} from "./publication";
 import {Popup,PopupChoice} from "./Popup";
 import {Field} from "./ui";
 import {Alert} from "react-native";
@@ -103,7 +105,7 @@ function ShelfSummary(){
 }
 function Drafts(){
  const {data,open,save,busy,t}=useApp();
- const [query,setQuery]=useState(""),[all,setAll]=useState(false),[limit,show]=useState(25),[editor,setEditor]=useState(null);
+ const [query,setQuery]=useState(""),[all,setAll]=useState(false),[limit,show]=useState(25),[editor,setEditor]=useState(null),[publication,setPublication]=useState(false);
  const drafts=data.bookMetadataDrafts||[];
  const books=data.books.filter(b=>!b.demo&&!b.sourceId);
  const rows=books.filter(b=>(all||drafts.some(d=>d.id===b.id))&&[b.title,b.author].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
@@ -111,7 +113,7 @@ function Drafts(){
   const d=drafts.find(x=>x.id===b.id),base=d?.base||draftBase(b);
   setEditor({id:b.id,title:b.title,base,values:{...base,...d?.changes},existing:d});
  }
- const close=()=>setEditor(null);
+ const close=()=>{setPublication(false);setEditor(null)};
  const labels={title:"Title",author:"Author",publisher:"Publisher",published:"Publication Date",genre:"Genres",language:"Language",edition:"Edition"};
  const current=editor&&books.find(b=>b.id===editor.id);
  const conflicts=editor?.existing&&current?draftConflicts(current,editor.existing):[];
@@ -127,13 +129,13 @@ function Drafts(){
    </View>)}
    {rows.length>limit&&<Button small tone="soft" onPress={()=>show(limit+25)}>Show More</Button>}
   </Card>
-  {editor&&<Popup title={editor.title} close={close}>
+  {editor&&<Publication popup active={publication} value={editor.values.published} cancel={()=>setPublication(false)} apply={published=>{setEditor(e=>({...e,values:{...e.values,published}}));setPublication(false)}} fallback={<Popup title={editor.title} close={close}>
    {!!conflicts.length&&<><Label color={t.negative} bold>Changed since you saved: {conflicts.map(k=>labels[k]).join(", ")}</Label><Label style={{fontSize:12}}>Compare these values with the book before applying.</Label><Button small tone="soft" onPress={()=>{const base=draftBase(current);setEditor({...editor,base,values:{...base,...editor.existing.changes},existing:null})}}>Review Against Latest Book</Button></>}
-   {draftFields.map(k=><Field key={k} title={labels[k]} value={editor.values[k]} set={v=>setEditor(e=>({...e,values:{...e.values,[k]:v}}))}/>)}
+   {draftFields.map(k=>k==="published"?<View key={k} style={row}><Label bold style={fill}>{labels[k]}</Label><Button compact tone="soft" icon="calendar" onPress={()=>setPublication(true)}>{publicationDateLabel(editor.values[k])}</Button></View>:<Field key={k} title={labels[k]} value={editor.values[k]} set={v=>setEditor(e=>({...e,values:{...e.values,[k]:v}}))}/>)}
    <Button small tone="save" disabled={busy} onPress={async()=>{if(await save(d=>stageDraft(d,editor.id,editor.base,editor.values)))close()}}>Save Draft</Button>
    <Button small tone="soft" disabled={busy||!editor.existing||!!conflicts.length||draftFields.some(k=>editor.values[k]!==({...editor.base,...editor.existing.changes})[k])} onPress={()=>Alert.alert("Apply draft?","Apply the saved metadata changes to this book?",[{text:"Cancel"},{text:"Apply",onPress:async()=>{if(await save(d=>applyDraft(d,editor.id,updateBook)))close()}}])}>Apply Draft</Button>
    {editor.existing&&<Button small tone="danger" disabled={busy} onPress={()=>Alert.alert("Discard draft?","Saved draft changes will be removed.",[{text:"Cancel"},{text:"Discard",style:"destructive",onPress:async()=>{if(await save(d=>discardDraft(d,editor.id)))close()}}])}>Discard Draft</Button>}
-  </Popup>}
+  </Popup>}/>}
   <Card gap={4}><View style={row}><Label bold style={fill}>Sharing & Invitations</Label><Label>{Object.keys(data.connectionDrafts||{}).length}</Label><Button small tone="soft" onPress={()=>open("Manage",{section:"sharing"})}>Open</Button></View><View style={{...row,borderTopWidth:1,borderColor:t.line,paddingTop:4}}><Label bold style={fill}>Borrowing & Lending</Label><Label>{Object.keys(data.loanDrafts||{}).length}</Label><Button small tone="soft" onPress={()=>open("Borrowing & Lending")}>Open</Button></View></Card>
  </>
 }

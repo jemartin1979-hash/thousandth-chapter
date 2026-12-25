@@ -1,4 +1,6 @@
 import {LookupNotice,OnlineBookSearch} from "./LookupNotice";
+import {ExistingISBNPopup} from "./ExistingISBNPopup";
+import {exactISBN,existingISBNBooks,membershipSummary} from "./existingISBN";
 import {ShoppingSample} from "./Shop";
 import {recordScan,tripIndex,isbnKey,edition,summary as cartSummary,dollars,cents} from "./shopping";
 import {contrast} from "./palette";
@@ -65,7 +67,7 @@ export function Add(){
     Keyboard?.dismiss?.();
     guard.current=null;
     // Never carry an Add result, automatic lookup or scan-save flag across modes.
-    remember({shopping:value,page:null,index:0,scanned:false,startLookup:false,unmatched:false,
+    remember({shopping:value,page:null,index:0,scanned:false,startLookup:false,unmatched:false,localISBN:"",
       scan:route.scan!==false&&!route.text,mode:route.mode||"auto"});
   }
   return <View style={{flex:1}}>
@@ -90,6 +92,8 @@ function AddPanel({shopping}) {
     [text, type] = useState(route.text || ""),
     [author, name] = useState(route.author || ""),
     [review, reviewBooks] = useState(null),
+    [localISBN,setLocalISBN]=useState(route.localISBN||""),
+    [existing,setExisting]=useState(null),
     [page, setPage] = useState(route.page || null),
     [index, setIndex] = useState(route.index || 0),
     [busy, wait] = useState(false),
@@ -126,10 +130,10 @@ function AddPanel({shopping}) {
     scanner(false);
     cancel();
     show("");
-    reviewBooks(null);
+    reviewBooks(null);setExisting(null);setLocalISBN("");
     setPage(null);
     setIndex(0);
-    remember({ ...patch, page:null, index:0, scanned:false, scan:false });
+    remember({ ...patch, page:null, index:0, scanned:false, scan:false,localISBN:"" });
   }
   // Do not probe a saved library or run a cover fetch on component mount.
   // Only explicit external search / result pagination starts discovery.
@@ -174,7 +178,7 @@ function AddPanel({shopping}) {
   const summary =
     batch.added || batch.duplicates || batch.review ? (
       <Label bold>
-        {batch.added} Added · {batch.duplicates} Duplicate · {batch.review}{" "}
+        {batch.added} Added · {batch.duplicates} Existing · {batch.review}{" "}
         Unmatched
       </Label>
     ) : null;
@@ -187,7 +191,7 @@ function AddPanel({shopping}) {
   const { inventorySearch: session } = useApp();
   function dismiss() {
     cancel();
-    reviewBooks(null);
+    reviewBooks(null);setExisting(null);
   }
   React.useEffect(() => {
     const sub = AppState.addEventListener("change", state => {
@@ -219,11 +223,16 @@ function AddPanel({shopping}) {
       search(route.text,route.mode||"title");
     }
   },[]);
-  useBackOverlay(canScan&&scan&&!review,stop);
+  useBackOverlay(canScan&&scan&&!review&&!existing,stop);
   guard.current = review ? dismiss : null;
   async function accept(hit) {
     if (busy || pending.current) return;
     cancelCovers();
+    // A personal edition from a title search still gets the same exact-ISBN
+    // collection decision, before doing any metadata enrichment.
+    if(!hit.proof&&existingISBNBooks(data.books,hit.book.isbn).length){
+      return showExisting(exactISBN(hit.book.isbn),!!route.scanned);
+    }
     if (!hit.proof && (limited || !hit.book.isbn || hit.book.matchingLinks)) {
       guard.current = null;
       return edit(hit.book, !!route.scanned, !!hit.book.matchingLinks);
@@ -252,34 +261,40 @@ function AddPanel({shopping}) {
       }
     }
   }
-  function edit(seed = {}, rapid = false, onlineEdition = false) {
+  function showExisting(isbn,rapid,preferredId){
+    const matches=existingISBNBooks(data.books,isbn);
+    if(!matches.length)return false;
+    cancelCovers();reviewBooks(null);guard.current=null;
+    setLocalISBN(isbn);remember({localISBN:isbn,scan:false});
+    setExisting({isbn,rapid,preferredId});
+    return true;
+  }
+  function openNew(seed,rapid,onlineEdition,duplicateApprovedISBN=""){
+    guard.current=null;
+    if(rapid&&!limited&&seed.cover&&seed.title)
+      return open("Review Scanned Book",{seed,rapid:true,onlineEdition,scannedISBN:seed.isbn,duplicateApprovedISBN});
+    return open("New Book",{seed,onlineEdition,rapid:rapid&&!limited,scannedISBN:rapid?seed.isbn:"",duplicateApprovedISBN});
+  }
+  function edit(seed={},rapid=false,onlineEdition=false){
     if(shopping)return inspect(seed.isbn,seed);
-    if(rapid&&!limited&&seed.cover&&seed.title){
-      guard.current=null;
-      return open("Review Scanned Book",{seed,rapid:true,onlineEdition,scannedISBN:seed.isbn});
-    }
-    const existing =
-      seed.isbn &&
-      data.books.find(
-        (b) => b.isbn && normISBN(b.isbn) === normISBN(seed.isbn),
-      );
-    const proceed = () =>
-      open("New Book", {
-        seed,
-        onlineEdition,
-        rapid: rapid && !limited,
-        scannedISBN: rapid ? seed.isbn : "",
-      });
-    if (existing)
-      Alert.alert("Already In Your Library", existing.title, [
-        { text: "Cancel" },
-        {
-          text: "Open Book",
-          onPress: () => open("Book Details", { id: existing.id }),
-        },
-        { text: "Add Another Copy", onPress: proceed },
-      ]);
-    else proceed();
+    if(showExisting(exactISBN(seed.isbn),rapid))return;
+    openNew(seed,rapid,onlineEdition);
+  }
+  // An explicit connected-library search remains available without making
+  // every ordinary Add Book lookup enumerate other people's inventories.
+  async function searchConnected(){
+    if(!active.current||shopping||limited||!text.trim()||busy||AppState.currentState!=="active")return;
+    Keyboard?.dismiss?.();focus(false);scanner(false);cancel();show("");reviewBooks(null);setExisting(null);
+    const id=seq.current,controller=pending.current=new AbortController();
+    wait(true);
+    try{
+      const isbn=["auto","isbn","asin"].includes(mode)?exactISBN(text):"";
+      const matches=(await session.find(data,[text,mode,mode==="title-author"?author:"",isbn],controller.signal,true,true));
+      if(seq.current!==id||controller.signal.aborted)return;
+      if(matches.length)reviewBooks(matches);
+      else show("No matching books found in connected libraries.");
+    }catch(e){if(seq.current===id&&!controller.signal.aborted)show(userError(e));}
+    finally{if(seq.current===id){pending.current=null;wait(false)}}
   }
   async function search(q = text, kind = mode, action = "new") {
     if(!active.current)return;
@@ -289,6 +304,7 @@ function AddPanel({shopping}) {
     const id = seq.current;
     const controller = pending.current = new AbortController();
     const fresh = ["new","scan","outside"].includes(action);
+    const declinedTTC=action==="outside"&&review?.some(hit=>hit.source==="TTC Catalog");
     reviewBooks(null);
     if(shopping&&!shopReady){pending.current=null;return;}
     if(shopping&&fresh&&["auto","isbn","asin"].includes(kind)&&isbnKey(q)){
@@ -303,9 +319,10 @@ function AddPanel({shopping}) {
     const by = kind === "title-author" ? author : "";
     const query = {text:q, author:by, mode:kind, scan:false, scanned:rapid};
     if (fresh) {
+      setExisting(null);setLocalISBN("");
       setPage(null);
       setIndex(0);
-      remember({...query, page:null, index:0, batch:counts, unmatched:action === "scan" ? false : route.unmatched});
+      remember({...query, page:null, index:0, localISBN:"",batch:counts, unmatched:action === "scan" ? false : route.unmatched});
     }
     wait(true);
     show("");
@@ -318,19 +335,22 @@ function AddPanel({shopping}) {
         if (!q.trim() || (kind === "title-author" && !by.trim()))
           throw Error("Enter the search details.");
         if (limited && rapid && data.used >= limits.savedIsbnScans) throw Error("All "+limits.savedIsbnScans+" free scans have been used.");
+        if (isbn && !limited) {
+          const box = seriesState(data.settings).find(s => setKind(s)==="box" && s.isbn && normISBN(s.isbn) === isbn);
+          if (box) return open("Boxed Set Details", {id:box.id});
+        }
+        if(isbn&&existingISBNBooks(data.books,isbn).length){
+          showExisting(isbn,rapid);return;
+        }
         if (limited && !rapid) {
           if (isbn) return edit({isbn});
           if (kind === "asin" || kind === "isbn" || searchIdentifier(q.trim(),"auto") ||
               /^(isbn|asin|oclc|lccn):/i.test(q.trim()))
             throw Error("Search by title or author, or enter the book manually. Link and ASIN searches require Premium.");
         }
-        if (isbn && !limited) {
-          const box = seriesState(data.settings).find(s => setKind(s)==="box" && s.isbn && normISBN(s.isbn) === isbn);
-          if (box) return open("Boxed Set Details", {id:box.id});
-        }
         if (kind === "isbn" && !isbn) throw Error("Check the ISBN before searching.");
-        const matches = shopping?[]:await session.find(data, [q,kind,by,isbn], controller.signal,
-          !limited && AppState.currentState === "active");
+        // Check personal rows locally only; the next lookup stage is TTC Catalog.
+        const matches = shopping?[]:await session.find(data, [q,kind,by,isbn], controller.signal,false);
         if (seq.current !== id) return;
         if (matches.length) return reviewBooks(matches);
       }
@@ -338,7 +358,8 @@ function AddPanel({shopping}) {
       const target = fresh ? 0 : index + Number(action === "more");
       for (let n = 0; n < 3; n++) {
         next = await lookupPage(account, q, kind, by, {
-          review:!shopping&&check && n===0,
+          review:!shopping&&!declinedTTC&&(check||action==="outside")&&n===0,
+          skipCatalog:!!declinedTTC,
           expand:true, previous:next, visible:fresh ? 0 : Math.min(rows.length, (index+1)*10), retry:action === "retry", signal:controller.signal,
         });
         if (id !== seq.current) return;
@@ -391,7 +412,8 @@ function AddPanel({shopping}) {
       <Body
         actions={(
           <>
-            <Button disabled={busy} onPress={() => search(text,mode,"outside")}>No, Continue Searching</Button>
+            {review.length===1&&<Button compact tone="save" disabled={busy} onPress={()=>accept(review[0])}>Yes, Add Book</Button>}
+            <Button compact disabled={busy} onPress={() => search(text,mode,"outside")}>{review.length===1?"No, Expand Search":"Expand Search"}</Button>
             <Button tone="soft" onPress={dismiss}>Cancel</Button>
           </>
         )}
@@ -409,7 +431,7 @@ function AddPanel({shopping}) {
         </Card>
       </Body>
     );
-  const visibleCamera=canScan&&scan&&!focused&&!busy&&(!limited||data.used<limits.savedIsbnScans);
+  const visibleCamera=canScan&&scan&&!focused&&!busy&&!existing&&(!limited||data.used<limits.savedIsbnScans);
   const isbnStatus=canScan?isbnSearchStatus(text,{explicit:mode==="isbn",focused}):null;
   const placeholders={auto:"Title, author, ISBN or ASIN",isbn:"Enter ISBN",asin:"Enter ASIN",title:"Enter title",author:"Enter author","title-author":"Enter title"};
   const searchPanel=<View style={{backgroundColor:t.card,borderColor:t.line,borderWidth:1,borderRadius:12,padding:8,gap:7}}>
@@ -432,6 +454,7 @@ function AddPanel({shopping}) {
     {mode==="asin"&&validASIN(text)&&<Text accessibilityLabel="Valid ASIN format" style={{color:t.positive,fontSize:16,fontWeight:"700"}}>✓</Text>}
     {canScan&&<Pressable accessibilityRole="button" accessibilityLabel="Open Scanner" disabled={busy||(limited&&data.used>=limits.savedIsbnScans)} style={{width:36,minHeight:40,alignItems:"center",justifyContent:"center",opacity:busy||(limited&&data.used>=limits.savedIsbnScans)?.5:1}} onPress={()=>{cameraWanted.current=true;Keyboard?.dismiss?.();focus(false);remember({scan:true});scanner(true)}}><Glyph name="scan" color={t.accentInk}/></Pressable>}
    </View>
+   {!shopping&&!limited&&!!text.trim()&&!busy&&<View style={{alignItems:"center"}}><Button compact tone="plain" onPress={searchConnected}>Search Connected Libraries</Button></View>}
    {mode==="title-author"&&<Field title="Author" value={author} set={v=>{name(v);revise({author:v})}} onSubmitEditing={()=>search()}/>}
    {busy&&<View style={{flexDirection:"row",alignItems:"center",gap:7}}><ActivityIndicator size="small" color={t.accentInk}/><Label style={{flex:1,fontSize:12}}>Searching for book…</Label><Pressable accessibilityRole="button" onPress={cancel} style={{padding:7}}><Label bold style={{fontSize:12}}>Cancel Search</Label></Pressable></View>}
    <View style={{flexDirection:"row",gap:6,flexWrap:shopping?"wrap":"nowrap",justifyContent:"center"}}>
@@ -451,13 +474,14 @@ function AddPanel({shopping}) {
   return <View style={{flex:1,padding:7,gap:6}}>
     {shopReady?<TripBar trip={trip} open={open}/>:summary}
     {searchPanel}
-    <LookupNotice screen={shopping?"shopping":"add"}>{visibleCamera?<View style={{flex:1,minHeight:0,gap:4}}>
+    {!existing&&<LookupNotice screen={shopping?"shopping":"add"}>{visibleCamera?<View style={{flex:1,minHeight:0,gap:4}}>
     {limited&&<Label style={{fontSize:11}}>{data.used} of {limits.savedIsbnScans} free scans used</Label>}
     <ISBNScanner accent={t.green} onClose={stop} onScan={q=>{if(!active.current||AppState.currentState==="background")return;guard.current=null;scanner(false);name("");choose("isbn");type(q);return search(q,"isbn","scan")}}/>
-  </View>:null}</LookupNotice>
+  </View>:null}</LookupNotice>}
   {!visibleCamera&&<ScrollView {...pageScroll.props} style={{flex:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:7,paddingBottom:20}}>
       {limited&&<Label>{data.used} of {limits.savedIsbnScans} free scans used</Label>}
       {!!message && <Label>{message}</Label>}
+      {!!localISBN&&<Card title="In Your Library" compact>{existingISBNBooks(data.books,localISBN).map(b=><View key={b.id} style={{gap:3}}><BookRow book={b} action={()=>showExisting(localISBN,!!route.scanned,b.id)}/><Label style={{fontSize:12}}>{membershipSummary(data,b).labels.join(" · ")||"Not Owned"}</Label></View>)}</Card>}
       {!busy && !!page?.failed.length && (
         <Card title="Some Databases Were Unavailable">
           <Label>{page.failed.map(k => ({openISBN:"Open ISBN sources",feed:"Google Books Feed",crossref:"Crossref",openAlt:"Open Library Editions",googleAlt:"Google Books Alternate",catalog:"TTC Catalog",open:"Open Library",editions:"Open Library",google:"Google Books"})[k]).join(", ")}</Label>
@@ -480,7 +504,13 @@ function AddPanel({shopping}) {
       {rows.slice(index*10,index*10+10).map((b,i) => (
         <BookRow key={index*10+i} book={b} action={() => { cancel(); edit(b, !!route.scanned, true); }} />
       ))}
-    </ScrollView>}</View>;
+    </ScrollView>}
+    {!!existing&&<ExistingISBNPopup key={existing.isbn+":"+(existing.preferredId||"")} isbn={existing.isbn} preferredId={existing.preferredId}
+      allowNew={!limited||data.books.length<limits.books}
+      close={()=>setExisting(null)} viewBook={b=>{setExisting(null);guard.current=null;open("Book Details",{id:b.id})}}
+      addCopy={b=>{setExisting(null);openNew(bookSeed(b),existing.rapid,false,existing.isbn)}}
+      onSaved={title=>{setExisting(null);show("Updated Collections · "+title)}}/>}
+    </View>;
 }
 function TripBar({trip,open}){
   const {amount,unknown}=cartSummary(trip.cart),limit=cents(trip.budget);
@@ -765,4 +795,5 @@ export function SetEditor() {
       </Body>
   );
 }
+
 

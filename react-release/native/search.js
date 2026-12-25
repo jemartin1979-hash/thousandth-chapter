@@ -113,7 +113,7 @@ export async function lookupPage(
   text,
   mode = "auto",
   author = "",
-  {offset=0, previous, evidence, recoverEdition=false, review=false, expand=false, visible=0, retry=false, signal, timeout=12000} = {},
+  {offset=0, previous, evidence, recoverEdition=false, review=false, skipCatalog=false, expand=false, visible=0, retry=false, signal, timeout=12000} = {},
 ) {
   const q = text.trim(),
     numericISBN = ["isbn","auto","asin"].includes(mode) &&
@@ -136,7 +136,7 @@ export async function lookupPage(
   const catalogOnly=flags.catalog&&!flags.open&&!flags.google;
   const enabled=name=>(name!=="crossref"||!Number.isSafeInteger(flags.routerRevision))&&!!flags[({catalog:"catalog",editions:"open",open:"open",openAlt:"open",google:"google",googleAlt:"google",feed:"google",crossref:"crossref"})[name]];
   let catalogUnavailable=false;
-  if (review && flags.catalog && !key && account?.getIdToken) {
+  if (review && !skipCatalog && flags.catalog && !key && account?.getIdToken) {
     if(signal?.aborted)throw Error("Search cancelled.");
     const startUID=account.uid;
     const cacheKey=isbn?isbn+":"+[flags.google,flags.open,flags.googleArt,flags.openArt].join(":"):"";
@@ -197,7 +197,7 @@ export async function lookupPage(
   }
   const providers = key ? {
     editions: (child, start) => fetchIdentifierEditions(key, start, url => fetchJSON(url, child))
-  } : { ...(account?.getIdToken && !offset && (!expand||catalogOnly) && !review ? {catalog} : {}), open, google };
+  } : { ...(account?.getIdToken && !offset && (!expand||catalogOnly) && !review && !skipCatalog ? {catalog} : {}), open, google };
   const cursors = {...(previous?.cursors || Object.fromEntries(
     Object.keys(providers).map(name => [name, offset])
   ))};
@@ -350,3 +350,4 @@ export async function shoppingEdition(account,code,signal) {
   if(!hit&&(page.paused||page.failed?.length))throw Error("Edition lookup unavailable.");
   return hit||null;
 }
+

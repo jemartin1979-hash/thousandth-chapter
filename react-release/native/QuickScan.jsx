@@ -4,7 +4,7 @@ import React,{useEffect,useRef,useState} from "react";
 import {Alert,View,AppState} from "react-native";
 import {Body,Button,Card,Cover,Label,Toggle,row,wrap,fill,useApp} from "./ui";
 import {Select,formats} from "./Books";
-import {normISBN} from "../port/core";
+import {exactISBN,existingISBNBooks} from "./existingISBN";
 import {updateBook} from "./model";
 import {catalogCoverFromProvider} from "./catalog";
 import {recoverArt,applyArt} from "./catalogArt";
@@ -21,7 +21,7 @@ export function QuickScan(){
  const [dirty,mark]=useState(false);
  const live=useRef(true),lock=useRef(false),request=useRef(null);
  guard.current=dirty?"dirty":null;
- const duplicate=!!book.isbn&&data.books.some(b=>b.isbn&&normISBN(b.isbn)===normISBN(book.isbn));
+ const duplicate=existingISBNBooks(data.books,book.isbn).length>0&&exactISBN(book.isbn)!==route.duplicateApprovedISBN;
  useEffect(()=>{
    live.current=true;
    const ctl=request.current=new AbortController();
@@ -83,4 +83,5 @@ export function QuickScan(){
  <Button tone="save" disabled={busy||checking} onPress={()=>commit(false)}>Save &amp; Finish</Button>
  </View></>
 }
+
 

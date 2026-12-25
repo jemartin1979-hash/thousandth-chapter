@@ -2079,8 +2079,9 @@ async function test() {
     await tap("Open Scanner");
     const scan=async()=>{
       await act(async()=>{await cameraEvent("9780306406157")});
-      assert(button("Is This Your Book?"));
-      await tap("Test Scan");
+      assert(button("Book Already In Your Library"));
+      if(state.books.length>1)await pressLabel("Select Copy 1 · Test Scan");
+      await tap("Add Another Copy");
       assert(button("Review Scanned Book")&&button("This Is A Boxed Set"));
     };
     await scan();
@@ -2120,10 +2121,8 @@ async function test() {
     let confirmation;
     stub.Alert.alert=(title,message,options)=>{assert.equal(title,"Confirm Book");confirmation={message,options}};
     await tap("Save & Next");
-    assert.equal(state.books.length,1);
-    assert(confirmation.message.includes("another copy"));
-    await act(async()=>confirmation.options.find(x=>x.text==="Save").onPress());
     assert.equal(state.books.length,2);
+    assert.equal(confirmation,undefined,"explicit duplicate-copy choice must not trigger a second duplicate prompt");
     const second=state.books[1];
     assert(second.owned&&second.signed&&second.arc&&!second.notes&&second.rating===0&&second.id!=="original");
     await scan();
@@ -2154,6 +2153,21 @@ async function test() {
     assert.equal(input("Name"),"Test Scan");
     assert.equal(input("Boxed Set ISBN"),"0306406152");
     assert.equal(state.books.length,3);
+    await act(async()=>ui.unmount());
+    // Exact ISBN-10/13 match must act on the existing wishlist/TBR record
+    // before any shared inventory or provider lookup, without duplicating it.
+    state.books=[{id:"to-own",title:"Existing TBR",author:"Writer",isbn:"0306406152",format:"Paperback",tbr:true,wishlist:true,owned:false,cover:"https://covers.openlibrary.org/b/isbn/9780306406157-L.jpg",notes:"keep",rating:4,readings:[{started:"2026-12-01"}]}];
+    await act(async()=>{ui=renderer.create(React.createElement(ScanReader,{repo:localRepo,account:u,plan:{plan:"lifetime"}}))});
+    await tap("Add");await enter("Search","9780306406157");
+    let localReads=0;const beforeLocal=global.fetch;
+    global.fetch=async()=>{localReads++;throw Error("unexpected remote lookup")};
+    try{await tap("Search Book Databases");assert(button("Book Already In Your Library"));assert(button("This book is already in your TBR and Wishlist, but you do not own it."));assert.equal(localReads,0);}
+    finally{global.fetch=beforeLocal}
+    await tap("Add To Owned");
+    assert.equal(state.books.length,1);assert.equal(state.books[0].id,"to-own");
+    assert(state.books[0].owned&&state.books[0].tbr&&!state.books[0].wishlist);
+    assert.equal(state.books[0].notes,"keep");assert.equal(state.books[0].rating,4);
+    assert.deepEqual(state.books[0].readings,[{started:"2026-12-01"}]);
     await act(async()=>ui.unmount());
     ui=originalUI;global.fetch=oldFetch;stub.AppState.currentState=oldState;stub.Vibration=oldVibration;stub.Alert.alert=oldAlert;
     if(beforeCore)mocks["expo-modules-core"]=beforeCore;else delete mocks["expo-modules-core"];
@@ -4693,7 +4707,7 @@ async function test() {
     throw Error("Unexpected external search");
   };
   await enter("Search","Review Shared Copy");
-  await tap("Search Book Databases");
+  await tap("Search Connected Libraries");
   assert(button("Test Shared Library") && button("Review Shared Copy"));
   revokedAtTap = true;
   await tap("Review Shared Copy");
@@ -4701,7 +4715,7 @@ async function test() {
   assert(button("This shared edition could not be confirmed. Search again or enter the book manually."));
   assert.deepEqual(shareCalls,["list","view","list"]);
   revokedAtTap = false;
-  await tap("Search Book Databases");
+  await tap("Search Connected Libraries");
   const addBefore = ui;
   const lengthBefore = data.books.length;
   await act(async () => {
@@ -4709,7 +4723,7 @@ async function test() {
   });
   await tap("Add");
   await enter("Search","Review Shared Copy");
-  await tap("Search Book Databases");
+  await tap("Search Connected Libraries");
   await tap("Review Shared Copy");
   assert(button("Save & Finish"));
   assert(!ui.root.findAllByType("TextInput").some(x=>x.props.accessibilityLabel==="Subtitle"),"New Book must not display Subtitle");
@@ -4758,8 +4772,8 @@ async function test() {
   await tap("Search Book Databases");
   assert(button("Is This Your Book?") && button("TTC Catalog"));
   assert.equal(reviewCalls.length,1);
-  pinned("No, Continue Searching", "Cancel");
-  await tap("No, Continue Searching");
+  pinned("No, Expand Search", "Cancel");
+  await tap("No, Expand Search");
   assert(button("No matching books found."));
   assert.equal(reviewCalls.filter(url=>url.includes("ttcCatalogLookup")).length,1);
   console.log("PASS personal-first edition review, private field exclusion, catalog confirmation and decline");

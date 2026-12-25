@@ -156,8 +156,8 @@ export function sharedSearch(account, read = readConnection, now = Date.now) {
     timer = setTimeout(clear, Math.max(0, until - now()));
     return cache;
   }
-  async function find(data, query, signal, enabled) {
-    const hits = rankedMatches(data.books, ...query).map(({ book, score }) => ({
+  async function find(data, query, signal, enabled, sharedOnly=false) {
+    const hits = (sharedOnly?[]:rankedMatches(data.books, ...query)).map(({ book, score }) => ({
       book: bookSeed(book),
       score,
       source: "My Personal Library",
@@ -284,3 +284,4 @@ export function sharedSearch(account, read = readConnection, now = Date.now) {
   }
   return { find, confirm, clear, browse, loanCover, invalidate:()=>{clear();if(read===readConnection)invalidateConnections(account)} };
 }
+

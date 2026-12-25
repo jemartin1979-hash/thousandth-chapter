@@ -17,7 +17,7 @@ const mocks={
  "expo-file-system":{File,Paths:{cache:"test"}},"expo-image-manipulator":{},
  "./ranking":{recommendationProfile:()=>({topics,blocked:new Set(),saved:new Map(),authors:new Map(),genres:new Map(),series:new Map()}),
  uniqueSuggestions:x=>x,rankSuggestions:(_,rows)=>rows.map(book=>({book}))},
- "./rules":{},"./sharing":{},"./ui":{},"./SharedActions":{},"../port/activityPolicy":{}
+ "./rules":{},"./sharing":{},"./shelfRefresh":{},"./ui":{},"./SharedActions":{},"../port/activityPolicy":{}
 };
 const code=require("@babel/core").transformSync(fs.readFileSync(__dirname+"/Discovery.jsx","utf8"),
  {babelrc:false,configFile:false,presets:[require("@babel/preset-react")],plugins:[require("@babel/plugin-transform-modules-commonjs")]}).code;
@@ -39,3 +39,4 @@ async function visit(){
  assert.equal(reads,3);
  console.log("PASS 20 immediate recommendation returns without disk reload, new library and user invalidate, hidden rows stay hidden");
 })().catch(e=>{console.error(e);process.exitCode=1});
+

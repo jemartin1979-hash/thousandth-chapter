@@ -23,8 +23,8 @@ async function readPart(files,key,uid,manifest,i){
  if(!value||value.uid!==uid||value.index!==i||value.marker!==p.marker||!Array.isArray(value.documents)||!value.documents.length||value.documents.length>PART_SIZE)throw Error("Incomplete cached library part.");
  return value.documents;
 }
-async function readSnapshot(files,key,uid){
- const m=parseManifest(await files.read(key),uid);
+async function readSnapshot(files,key,uid,preloaded){
+ const m=parseManifest(preloaded===undefined?await files.read(key):preloaded,uid);
  if(!m)return {record:null,manifest:null};
  if(m.schema!==2)return {record:m,manifest:null};
  const documents=[];
@@ -64,3 +64,4 @@ async function writeSnapshot(files,key,record,previous,priorManifest,guard=()=>{
  return manifest;
 }
 module.exports={readSnapshot,readSnapshotPreference,writeSnapshot,PART_SIZE};
+

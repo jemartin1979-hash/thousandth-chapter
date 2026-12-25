@@ -1,4 +1,4 @@
-name: TTC Build 127 seamless Home sliders and page roller regression (no publish)
+name: TTC Build 127 seamless Home sliders, page roller and fast local startup regression (no publish)
 on:
   push:
     branches: [candidate-build127-seamless-sliders]
@@ -28,7 +28,7 @@ jobs:
           node-version: '22'
       - run: npm ci --legacy-peer-deps --include=dev
       - run: npm audit --include=dev --audit-level=high
-      - name: Run all registered regression tests including page roller and seamless shelf
+      - name: Run all registered regression tests including fast local startup, page roller and seamless shelf
         env:
           TZ: Pacific/Honolulu
         run: npm test

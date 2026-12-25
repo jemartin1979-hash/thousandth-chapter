@@ -64,6 +64,7 @@ async function attachAppearance(repo,{files,uid,prior,changed=()=>{},preloaded,i
  const wrapped={...repo,snapshot:()=>display(repo.snapshot()),edit};
  if(repo.refreshCloud)wrapped.refreshCloud=async(...args)=>display(await repo.refreshCloud(...args));
  if(repo.syncStartup)wrapped.syncStartup=async(...args)=>display(await repo.syncStartup(...args));
+ if(repo.hydrateStartup)wrapped.hydrateStartup=async(...args)=>display(await repo.hydrateStartup(...args));
  if(repo.resolvePending)wrapped.resolvePending=async(...args)=>display(await repo.resolvePending(...args));
  if(repo.readingSession)wrapped.readingSession=(options,onSaved)=>repo.readingSession(options,data=>onSaved(display(data)));
  // The caller already copied/validated the raw personal snapshot. Reuse it
@@ -72,3 +73,4 @@ async function attachAppearance(repo,{files,uid,prior,changed=()=>{},preloaded,i
  return wrapped;
 }
 module.exports={attachAppearance,readDeviceTheme,prefetchAppearance,validTheme,layoutKeys};
+

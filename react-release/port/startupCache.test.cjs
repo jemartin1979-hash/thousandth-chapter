@@ -97,7 +97,7 @@ const wait=()=>{let resolve,reject;const promise=new Promise((r,j)=>{resolve=r;r
  let stillAllowed=true;
  const denied=wait();let localReads=0,cloudReads=0,cloudWrites=0;
  const big=await openLiveLibrary({...args,allowed:uid=>uid===user.uid&&stillAllowed,files:{read:async k=>{localReads++;return files.read(k)},write:files.write},checkAccess:async()=>denied.promise,read:async()=>{cloudReads++;throw Error("Unexpected bulk read")},commit:async()=>{cloudWrites++;throw Error("Unexpected write")}});
- assert.equal(big.snapshot().books.length,864);assert.equal(localReads,2);assert.equal(cloudReads,0);
+ assert.equal(big.snapshot().books.length,864);assert.equal(localReads,3,"journal, manifest and optional local index only");assert.equal(cloudReads,0);
  const checking=big.syncStartup();assert.equal(big.snapshot().books.length,864);
  await assert.rejects(big.edit(big.snapshot().revision,d=>d.books=[]),/Reconnect/);
  // The app's definitive-denial handler removes and closes this repository.
@@ -106,3 +106,4 @@ const wait=()=>{let resolve,reject;const promise=new Promise((r,j)=>{resolve=r;r
  assert.equal(cloudReads,0);assert.equal(cloudWrites,0);
  console.log("PASS 864 books appear from local cache before any cloud read; confirmed denial closes repository without exposing or mutating cloud data");
 })().catch(e=>{console.error(e);process.exitCode=1});
+

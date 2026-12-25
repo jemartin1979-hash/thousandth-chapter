@@ -283,7 +283,7 @@ const freeScreens = {
   Manage: FreeManage,
   "My Goals": FreeGoals,
 };
-export function Reader({ repo, account, plan, font, logout, recheck, feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery, startupPending=false, startupSnapshot, onActivity, startupNoticePending=false,coverIOReady=false }) {
+export function Reader({ repo, account, plan, font, logout, recheck, feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery, startupPending=false, startupCompact=false, startupSnapshot, onActivity, startupNoticePending=false,coverIOReady=false }) {
   const limited = !!repo.mode,
     readOnly = repo.mode === "annual-read-only";
   const root = readOnly ? "Library" : "Home";
@@ -590,14 +590,17 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
   }
   async function saveSettings(change) { const ok=await save(change); if(ok) back(true); return ok; }
   const activeTab=[...stack].reverse().find(x=>titles.includes(x.name))?.name;
-  const Page = startupPending&&!cachedStartupRoute(route.name,route) ? StartupProtectedRoute :
+  // The compact index is enough for Home and personal Library browsing.
+  // Detail/photo/archive screens wait only for raw local hydration, not cloud.
+  const compactBlocked=startupCompact&&![ "Home","Library","Manage" ].includes(route.name);
+  const Page = startupPending&&(!cachedStartupRoute(route.name,route)||compactBlocked) ? StartupProtectedRoute :
     readOnly && route.name === "Library"
       ? Archive
       : (limited && freeScreens[route.name]) || screens[route.name];
   return (
     <Context.Provider
       value={{
-        repo,startupPending,deferCoverIO:startupPending&&!coverIOReady,trip,
+        repo,startupPending,startupCompact,deferCoverIO:startupPending&&!coverIOReady,trip,
         feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery,
         limited,
         readOnly,
@@ -712,8 +715,8 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
   );
 }
 function StartupProtectedRoute(){
- const {route}=React.useContext(Context);
- return <Body><Card title={route.name}><Label>Checking account access. Your personal library is available while this finishes.</Label><Label>Use Home or Library to continue browsing.</Label></Card></Body>;
+ const {route,startupCompact}=React.useContext(Context);
+ return <Body><Card title={route.name}><Label>{startupCompact?"Opening the rest of your saved library…":"Checking account access. Your personal library is available while this finishes."}</Label><Label>Use Home or Library to continue browsing.</Label></Card></Body>;
 }
 export function SignedOut(props) {
   return (
@@ -918,6 +921,10 @@ function MainApp() {
                 if(checking||!current()||!activityRecheck({active:AppState.currentState==="active"||Platform.OS==="web",synced,plan:activePlan,lastChecked:lastAccessCheck,signalReady,signalMismatch:force||mismatch(activePlan)&&Date.now()-lastAccessCheck>=60000})||Date.now()<nextStartupRetry)return checking;
                 checking=(async()=>{
                   try{
+                    if(!synced&&repo.hydrateStartup){
+                      const local=await repo.hydrateStartup();guard();
+                      if(local)set(previous=>previous.repo===repo?{...previous,startupCompact:false,startupSnapshot:local}:previous);
+                    }
                     // A lease refreshed immediately before opening this cache
                     // already supplied the sync fence. Do not verify twice.
                     const initial=Date.now()-lastAccessCheck>=0&&Date.now()-lastAccessCheck<90000?freshStartupPlan:null;freshStartupPlan=null;
@@ -969,7 +976,7 @@ function MainApp() {
                 setTimeout(()=>{if(current())set(previous=>previous.repo===repo?{...previous,coverIOReady:true}:previous)},200);
                 queueStartupWork();
               };
-              opened=repo;set({account,repo,plan:lease.plan,startupPending:true,startupSnapshot:cachedSnapshot,onActivity:queueStartupWork,onStartupPaint});
+              opened=repo;set({account,repo,plan:lease.plan,startupPending:true,startupCompact:repo.isCompactStartup?.()===true,startupSnapshot:cachedSnapshot,onActivity:queueStartupWork,onStartupPaint});
               appStateOff=AppState.addEventListener("change",state=>{
                 if(state==="active"&&painted){if(!synced)nextStartupRetry=0;if(backgroundReady)startWatches();queueStartupWork();}
                 else stopWatches();
@@ -1275,4 +1282,5 @@ function ClaimPage(){
 export default function App(){
  return betaCandidate&&Platform.OS==="web"&&claimRoute(globalThis.location?.pathname)?<ClaimPage/>:<MainApp/>;
 }
+
 

@@ -7,6 +7,7 @@ const {cachedLibrary}=require("./startupCache");
 const {copyStartupSnapshot}=require("./startupResponsiveness");
 const {Buffer}=require("buffer");
 const {readSnapshot,writeSnapshot}=require("./snapshotStorage");
+const {readLaunchIndex,writeLaunchIndex}=require("./launchIndex");
 const clone=copyStartupSnapshot;
 // Compare JSON-shaped data directly so even photo strings never get copied
 // into temporary serialized buffers during unchanged-record detection.
@@ -256,7 +257,7 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
  rootFor(uid);
  if(user.isAnonymous||user.emailVerified!==true||!allowed(uid))throw Error("Verified Premium sign-in required.");
  const key="ttc-live-v1-"+uid;if(locks.has(key))throw Error("Library already open.");locks.add(key);
- let closed=false,busy=false,revision=1,state,docs,local={},pending=null,loadedAt=0,cursor=null,cache=null,cacheManifest=null,initializing=cacheOnly;
+ let closed=false,busy=false,revision=1,state,docs,local={},pending=null,loadedAt=0,cursor=null,cache=null,cacheManifest=null,initializing=cacheOnly,compact=false,indexToken=null;
  function guard(){if(closed||auth.currentUser!==user||!allowed(uid)||signal?.aborted)throw Error("Library access ended.");}
  function close(){closed=true;if(!busy)locks.delete(key)}
  function snapshot(){guard();const next=clone({...state,...local,settings:{...defaults,...state.settings},revision});prepare(next);return next}
@@ -264,6 +265,9 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
  async function saveCache(){
   const record={schema:1,uid,count:state.books.length,cursor:cursor?{...cursor,count:state.books.length}:null,documents:[...docs.values()]};
   cacheManifest=await writeSnapshot(files,key+"-snapshot",record,cache,cacheManifest,guard);cache=record;
+  // Optional local accelerator. Its failure never changes the committed
+  // raw cache or turns a successful book save into a cloud failure.
+  try{indexToken=await writeLaunchIndex(files,key+"-snapshot",cacheManifest,state,indexToken,guard)}catch{}
  }
  async function load(force=false){
   guard();
@@ -297,24 +301,51 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
  try{
   // Both records are local, account-scoped, and validated together before
   // displaying anything. Read concurrently rather than serially on startup.
-  guard();const [raw,saved]=await Promise.all([files.read(key),readSnapshot(files,key+"-snapshot",uid).catch(()=>({record:null,manifest:null}))]);guard();
+  guard();const manifestRead=cacheOnly?files.read(key+"-snapshot").catch(()=>null):Promise.resolve(undefined);
+  const [raw,launch,eager,manifestRaw]=await Promise.all([files.read(key),cacheOnly?manifestRead.then(value=>readLaunchIndex(files,key+"-snapshot",uid,value)):Promise.resolve(null),cacheOnly?Promise.resolve(null):readSnapshot(files,key+"-snapshot",uid).catch(()=>({record:null,manifest:null})),manifestRead]);guard();
   if(raw!==null){const record=JSON.parse(raw);if(record.uid!==uid||!record.local||typeof record.local!=="object")throw Error("Invalid account-specific sync record.");local=localFields(record.local);pending=record.pending||null}
-  cache=saved.record;cacheManifest=saved.manifest;
   validatePending();
-  if(cacheOnly){
-   // A valid uncertain receipt does not erase the last confirmed personal
-   // snapshot. Never reconcile against cached data or allow edits until sync.
-   if(!cache)throw Object.assign(Error("No safe startup snapshot."),{cacheMiss:true});
-   const result=cachedLibrary(uid,cache);
-   state=result.data;docs=result.documents;cursor=result.cursor;bookMap(state.books);
-  }else await load(!!pending);
+  if(cacheOnly&&launch){
+   // Present only the compact index while retaining the full repository
+   // fence. No raw parts, Cloud API or uncertain receipt can be applied here.
+   state=launch.data;compact=true;indexToken=launch.token;bookMap(state.books);
+  }else{
+   const saved=eager||await readSnapshot(files,key+"-snapshot",uid,manifestRaw).catch(()=>({record:null,manifest:null}));guard();
+   cache=saved.record;cacheManifest=saved.manifest;
+   if(cacheOnly){
+    if(!cache)throw Object.assign(Error("No safe startup snapshot."),{cacheMiss:true});
+    const result=cachedLibrary(uid,cache);
+    state=result.data;docs=result.documents;cursor=result.cursor;bookMap(state.books);
+   }else await load(!!pending);
+  }
   if(!cacheOnly)await reconcilePending();
   if(!cacheOnly)signal=undefined;
  }catch(e){close();throw e}
+ let hydration=null;
+ async function hydrateStartup(){
+  guard();if(!initializing)return null;
+  if(hydration)return hydration;
+  hydration=(async()=>{
+   if(compact){
+    // Hydrate the exact authoritative raw part documents before any edit or
+    // cloud reconciliation. No cursor is derived from the preview index.
+    const saved=await readSnapshot(files,key+"-snapshot",uid);guard();
+    if(!saved.record)throw Error("Local startup snapshot unavailable.");
+    const result=cachedLibrary(uid,saved.record);bookMap(result.data.books);
+    cache=saved.record;cacheManifest=saved.manifest;state=result.data;docs=result.documents;cursor=result.cursor;compact=false;
+    return snapshot();
+   }
+   // One-time backfill for existing installations, after the first visible
+   // frame. It is local only and uses the current validated raw manifest.
+   try{indexToken=await writeLaunchIndex(files,key+"-snapshot",cacheManifest,state,indexToken,guard)}catch{}
+   return null;
+  })().finally(()=>{hydration=null});
+  return hydration;
+ }
  async function syncStartup(){
   guard();if(!initializing)return snapshot();
   if(busy)throw Error("Library synchronization is in progress.");
-  busy=true;try{await checkAccess("startup");guard();await load(false);guard();await reconcilePending();guard();initializing=false;signal=undefined;revision++;return snapshot()}
+  busy=true;try{if(compact)await hydrateStartup();guard();await checkAccess("startup");guard();await load(false);guard();await reconcilePending();guard();initializing=false;signal=undefined;revision++;return snapshot()}
   finally{busy=false;if(closed)locks.delete(key)}
  }
  async function refreshCloud(force=false){
@@ -408,7 +439,8 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
    guard();onSaved(result);
   }}
  }
- return {snapshot,edit,readingSession,refreshCloud,resolvePending,pendingSave,close,...(cacheOnly?{syncStartup}:null)};
+ return {snapshot,edit,readingSession,refreshCloud,resolvePending,pendingSave,close,...(cacheOnly?{syncStartup,hydrateStartup,isCompactStartup:()=>compact}:null)};
 }
 module.exports={openLiveLibrary,planWrites,receiptState,applyReceipt,rootFor,commitFirestore,readAffectedDocuments,rebaseMaskedWrites};
+
 

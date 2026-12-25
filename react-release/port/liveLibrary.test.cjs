@@ -170,11 +170,11 @@ async function open(){return openLiveLibrary({auth,allowed:uid=>uid===user.uid,f
   const photo="data:image/jpeg;base64,"+"A".repeat(95000),stressDocs=new Map();
   for(let i=0;i<991;i++){
    const name=base+"/books/b"+i;
-   stressDocs.set(name,{name,updateTime:time(),fields:{title:{stringValue:"Book "+i},notes:{stringValue:"private notes "+i},cover:{stringValue:i<300?photo:""}}});
+   stressDocs.set(name,{name,updateTime:time(),fields:{title:{stringValue:"Book "+i},author:{stringValue:"An author name"},notes:{stringValue:"private notes "+i},cover:{stringValue:i<300?photo:""},isbn:{stringValue:"9781234567890"},owned:{booleanValue:true},wishlist:{booleanValue:false},tbr:{booleanValue:true},format:{stringValue:"Paperback"},status:{stringValue:"Not Started"},pages:{integerValue:"325"},currentPage:{integerValue:"0"},added:{stringValue:"2026-01-01"},publisher:{stringValue:"A book publisher"},genre:{stringValue:"Historical fiction"},published:{stringValue:"2025-01-01"},rating:{integerValue:"0"},signed:{booleanValue:false},firstEdition:{booleanValue:false},shelf:{stringValue:"Bookshelf A"}}});
   }
   const prefName=base+"/preferences/library";stressDocs.set(prefName,{name:prefName,updateTime:time(),fields:{theme:{stringValue:"Lavender"}}});
-  const snapshots=new Map(),writes=[],key="ttc-live-v1-"+id+"-snapshot";let failure=false,stressCommits=0,stressReads=0;
-  const disk={read:async k=>snapshots.get(k)??null,write:async(k,v)=>{if(failure&&k===key)throw Error("interrupted manifest");writes.push(k);snapshots.set(k,v)}};
+  const snapshots=new Map(),writes=[],diskReads=[],key="ttc-live-v1-"+id+"-snapshot";let failure=false,stressCommits=0,stressReads=0;
+  const disk={read:async k=>{diskReads.push(k);return snapshots.get(k)??null},write:async(k,v)=>{if(failure&&k===key)throw Error("interrupted manifest");writes.push(k);snapshots.set(k,v)}};
   const oldRecord={schema:1,uid:id,count:991,cursor:null,documents:[...stressDocs.values()]};
   // Legacy installation data is read without rewriting it as one huge string.
   snapshots.set(key,JSON.stringify(oldRecord));
@@ -204,13 +204,30 @@ async function open(){return openLiveLibrary({auth,allowed:uid=>uid===user.uid,f
     assert.equal(writes.filter(k=>k.startsWith(key+"-part-")).length,1,"one changed part per approval");
    }
    assert.equal(stressCommits,30);assert.equal(stressReads,1);
-   large.close();const cloudBeforeCache=stressReads;large=await stressOpen(true);
+   large.close();const cloudBeforeCache=stressReads;diskReads.length=0;large=await stressOpen(true);
+   assert.equal(large.isCompactStartup(),true);
+   assert.equal(diskReads.filter(k=>k.startsWith(key+"-part-")).length,0,"first snapshot must not read any photo-heavy parts");
    assert.equal(stressReads,cloudBeforeCache,"displaying the validated local cache must not read the cloud");
    assert.equal(large.snapshot().books.length,991);
    assert.equal(large.snapshot().books.filter(b=>b.cover.startsWith("https://covers.openlibrary.org/")).length,30);
    assert.equal(stressReads,cloudBeforeCache,"the first cached snapshot is independent of cloud reconciliation");
+   assert.equal(large.snapshot().books[0].cover,"","inline photos are deferred");
+   await assert.rejects(large.edit(large.snapshot().revision,()=>{}),/Reconnect/);
+   const hydrated=await large.hydrateStartup();assert.equal(hydrated.books[0].cover,photo);assert.equal(large.isCompactStartup(),false);
+   assert(diskReads.some(k=>k.startsWith(key+"-part-")),"raw parts load only after the preview");
+   assert.equal(stressReads,cloudBeforeCache,"full local hydration adds no cloud reads");
    await large.syncStartup();assert.equal(stressReads,cloudBeforeCache+1,"the explicitly scheduled background sync performs the cloud read");
    large.close();large=null;
+   // Reject corrupt, stale and wrong-account indices without displaying them.
+   const {readLaunchIndex,keyFor}=require("./launchIndex"),indexKey=keyFor(key),validIndex=snapshots.get(indexKey),validManifest=snapshots.get(key);
+   assert(validIndex);
+   snapshots.set(indexKey,JSON.stringify({...JSON.parse(validIndex),uid:"other"}));
+   assert.equal(await readLaunchIndex(disk,key,id),null);
+   snapshots.set(indexKey,validIndex);snapshots.set(key,JSON.stringify({...JSON.parse(validManifest),preferencePart:-1}));
+   assert.equal(await readLaunchIndex(disk,key,id),null);
+   snapshots.set(key,validManifest);snapshots.set(indexKey,"bad json");
+   assert.equal(await readLaunchIndex(disk,key,id),null);
+   snapshots.set(indexKey,validIndex);assert(await readLaunchIndex(disk,key,id));
    // Interruption while writing a new part must not expose half-written data.
    const prior=await readSnapshot(disk,key,id),changedDocs=prior.record.documents.slice();
    changedDocs[1]={...changedDocs[1],updateTime:time(),fields:{...changedDocs[1].fields,title:{stringValue:"changed"}}};
@@ -218,7 +235,8 @@ async function open(){return openLiveLibrary({auth,allowed:uid=>uid===user.uid,f
    const recovered=await readSnapshot(disk,key,id);assert.equal(recovered.record.documents[1].fields.title.stringValue,"Book 1");
    failure=false;await writeSnapshot(disk,key,{...prior.record,documents:changedDocs},prior.record,prior.manifest);
    assert.equal((await readSnapshot(disk,key,id)).record.documents[1].fields.title.stringValue,"changed");
-   console.log("PASS Build 120 regression: 991 books, 300 embedded photos, 30 individual cover saves, bounded serialization, one changed cache part, legacy migration, cached reopen and interrupted manifest recovery");
+   console.log("PASS large-library photo save regression: 991 books, 300 embedded photos, 30 individual cover saves, bounded serialization, one changed cache part, legacy migration and interrupted manifest recovery");
+   console.log("PASS Build 127 fast local startup: 991 books render before any raw part or cloud read, photos hydrate without Firestore reads, edits remain fenced, invalid and stale launch indices rejected");
   }finally{JSON.stringify=originalStringify;large?.close()}
  }
 
@@ -252,4 +270,5 @@ async function open(){return openLiveLibrary({auth,allowed:uid=>uid===user.uid,f
  assert.equal(userError(null),"Something went wrong. Please try again. Reference: TTC-ERR-001.");
  console.log("PASS user-facing errors allow only reviewed messages; unknown provider/native errors, URLs, private paths, identifiers and tokens replaced with safe references");
 }
+
 

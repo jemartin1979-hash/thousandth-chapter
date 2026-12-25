@@ -1251,7 +1251,7 @@ async function test() {
   {
     const {matchesFor,applyShared,checkShared}=load("sharedLists.js");
     const grant={id:"a".repeat(64),direction:"incoming",status:"accepted",collections:["owned","readingStatus"],borrowingAllowed:true,libraryName:"Fixture"};
-    const book={title:"Test",author:"Jane",isbn:"0306406152",owned:true,loanBookId:"b",loanAvailability:"available",notes:"secret",rating:5};
+    const book={title:"Test",author:"Jane",isbn:"0306406152",owned:true,loanBookId:"b",loanAvailability:"available",notes:"secret",rating:5,sharedOwnerRating:4.75};
     const d={books:[{...book,id:"a",isbn:"9780306406157",wishlist:true,notes:"mine"}]};
     const other={...book,isbn:"9780593405741"};
     assert.equal(matchesFor(d.books,book).wish,"edition");
@@ -1260,6 +1260,7 @@ async function test() {
     assert.equal(d.books.length,2);
     assert.equal(d.books[1].notes,undefined);
     assert.equal(d.books[1].rating,0);
+    assert.equal(d.books[1].sharedOwnerRating,undefined,"Owner rating must never become the viewer’s rating or private metadata");
     assert.equal(d.books[1].owned,false);
     assert.throws(()=>applyShared(d,grant,other,"wishlist"));
     d.books.push({...d.books[0],id:"b"});
@@ -2805,6 +2806,7 @@ async function test() {
     const c={id:"d".repeat(64),libraryName:"North Library",status:"accepted",direction:"incoming",collections:["owned","readingStatus"]};
     const remote={...sample,sharedRecordId:"book1",title:"Exact edition",isbn:"9780306406157",author:"M Red",sharedReading:true,notes:"Remote private note",price:100,editionUrl:"https://private.invalid/"};
     const row=publicRow(remote,c,null);
+    for(const x of [undefined,null,0,-1,5.25,"4",4.33,0.25,3.75,5]){const projected=publicRow({...remote,rating:4,sharedOwnerRating:x},c,null);assert.equal(projected.sharedOwnerRating,[0.25,3.75,5].includes(x)?x:undefined);assert(!Object.hasOwn(projected,"rating"));}
     assert(!row.notes&&!row.editionUrl&&!row.price&&!row.wishlist&&!row.signed&&!row.currentPage);
     assert.equal(badgeRows(row).flat().find(x=>x.activity).percent,null);
     assert(!publicRow(remote,{...c,collections:["tbr"]},null).sharedReading);

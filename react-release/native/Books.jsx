@@ -643,6 +643,7 @@ export function Details() {
         )}
       >
       {route.shared&&<Label bold>{b.sourceName}</Label>}
+      {route.shared&&typeof b.sharedOwnerRating==="number"&&Number.isInteger(b.sharedOwnerRating*4)&&b.sharedOwnerRating>0&&b.sharedOwnerRating<=5&&<Label bold>{(b.sourceName||"Library owner")+" rated this · "+b.sharedOwnerRating.toFixed(2)+" / 5"}</Label>}
       <Card compact gap={5}>
         <View style={row}>
           {route.shared?<Cover book={b}/>:<Preview book={b} compact />}

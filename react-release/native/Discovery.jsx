@@ -477,6 +477,7 @@ export function SharedShelf() {
           <Card key={i} title={b.title}>
             <Cover book={b} />
             <Label>{b.author}</Label>
+            {typeof b.sharedOwnerRating==="number"&&Number.isInteger(b.sharedOwnerRating*4)&&b.sharedOwnerRating>0&&b.sharedOwnerRating<=5&&<Label bold>{(result.connection.libraryName||"Library owner")+" rated this · "+b.sharedOwnerRating.toFixed(2)+" / 5"}</Label>}
             <SharedActions
               book={b}
               context={{

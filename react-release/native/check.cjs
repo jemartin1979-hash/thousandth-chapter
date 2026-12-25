@@ -450,13 +450,13 @@ async function test() {
     assert.equal(coverField(undefined).missing.length,401);
     const allRows=Array.from({length:healthPage(missingCoverField).pages},(_,i)=>healthPage(missingCoverField,i).rows).flat();
     assert.deepEqual(allRows,missingCoverField.missing);
-    assert.equal(COVER_HEALTH_PAGE_SIZE,8);
-    assert.equal(healthPage(missingCoverField).rows.length,8);
+    assert.equal(COVER_HEALTH_PAGE_SIZE,20);
+    assert.equal(healthPage(missingCoverField).rows.length,20);
     assert.equal(healthPage(missingCoverField,999).rows.length,1);
     const queue=missingCoverField.missing.slice();
     for(let applied=0;applied<30;applied++){
       const current=healthPage({...missingCoverField,missing:queue},0);
-      assert.equal(current.rows.length,8);
+      assert.equal(current.rows.length,20);
       assert.equal(current.rows[0].id,queue[0].id);
       queue.shift();
     }

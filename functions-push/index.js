@@ -49,6 +49,7 @@ async function finishJobs(tasks) {
 const {retiredFieldsOnlyChange,migrate}=require('./retired-book-field');
 const {matchingEvent,service:matchingService}=require('./private-book-matching');
 const indexBookMatch=matchingEvent(getFirestore);
+const indexCatalogCandidate=require('./catalog-candidates').candidateEvent({db:getFirestore,serverTimestamp:()=>FieldValue.serverTimestamp()});
 const recordBookChange=require('./book-changes').bookChangeRecorder({
  db:getFirestore,serverTimestamp:()=>FieldValue.serverTimestamp()
 });
@@ -61,7 +62,7 @@ exports.notifySharedBookPush=onDocumentWritten({region:'us-central1',maxInstance
  // connection/permission snapshots across events or bypass their live checks.
  let ownerLinks;
  const readOwnerLinks=()=>ownerLinks??=getFirestore().collection('libraryConnectionsV1').where('ownerUid','==',event.params.uid).limit(200).get();
- await finishJobs([recordBookChange(event),indexBookMatch(event),alerts.bookEvent(event,readOwnerLinks),loans.bookEvent(event),goals.bookEvent(event),discovery.bookEvent(event,readOwnerLinks),betaSync('book',event,readOwnerLinks)]);
+ await finishJobs([recordBookChange(event),indexBookMatch(event),indexCatalogCandidate(event),alerts.bookEvent(event,readOwnerLinks),loans.bookEvent(event),goals.bookEvent(event),discovery.bookEvent(event,readOwnerLinks),betaSync('book',event,readOwnerLinks)]);
 });
 exports.trackLibraryAlertPreferences=onDocumentWritten({region:'us-central1',maxInstances:3,timeoutSeconds:120,retry:true,document:'users/{uid}/preferences/{preferenceId}'},async event=>{
  if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev')return;

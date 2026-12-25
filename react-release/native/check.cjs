@@ -1730,14 +1730,14 @@ async function test() {
     const dataBySection={
       "Memberships":{levels,foundingSold:4,asOf:Date.now()},
       "Registration Settings":{mode:"invite"},
-      "Tester Approvals":{mode:"invite",requests:[{uid:"pending-1",email:"pending@example.invalid"}],roster:[{email:"roster@example.invalid",status:"approved"}]},
+      "Tester Approvals":{mode:"invite",testerInviteDeduplicationVersion:1,requests:[{uid:"pending-1",email:"pending@example.invalid"}],roster:[{email:"roster@example.invalid",status:"approved"}]},
       "App Access":{members:[{uid:"member-1",email:"member@example.invalid",enabled:true,subscription:{plan:"monthly",revision:"a".repeat(64)}}]},
       "Invitation History":{entries:[{email:"invite@example.invalid",status:"pending",platforms:["android"]}]},
       "Feature Availability":{revision:4,flags:{emailPassword:true,google:true,apple:true,facebook:false,replacementLookup:false}},
       "TTC Catalog":{verified:1,items:[{id:"b".repeat(64),record:{title:"Fake Catalog",author:"Example Author",isbn:"9781234567890"}}]}
     };
     const read=async(_a,section)=>structuredClone(dataBySection[section]);
-    const send=async(_a,action,values)=>{calls.push({action,values});if(action==="mode")dataBySection["Registration Settings"].mode=values.mode;return {status:"fixture"}};
+    const send=async(_a,action,values)=>{calls.push({action,values});if(action==="mode")dataBySection["Registration Settings"].mode=values.mode;return {status:action==="approveTesterEmailOnce"?"approved":"fixture"}};
     async function mountAdmin(section,account=u){
       if(ui!==prior)await act(async()=>ui.unmount());
       await act(async()=>{ui=renderer.create(React.createElement(AdminFixture,{section,account,read,send}));});
@@ -1756,8 +1756,9 @@ async function test() {
       await tap("Apply");await tap("Confirm");assert.deepEqual(calls.pop(),{action:"mode",values:{mode:"closed",previous:"invite"}});
       assert(button("Current: Closed"));
       await mountAdmin("Tester Approvals");
-      await enter("Tester Email Address","new@example.invalid");await pressLabel("Approve Tester Email");assert.equal(calls.length,0);await tap("Confirm");
-      assert.deepEqual(calls.pop(),{action:"approveTesterEmail",values:{email:"new@example.invalid"}});
+      await enter("Tester Email Addresses","new@example.invalid, NEW@example.invalid, roster@example.invalid, next@example.invalid");await pressLabel("Review Tester Email Approvals");assert.equal(calls.length,0);await tap("Confirm");
+      assert.deepEqual(calls.splice(0),[{action:"approveTesterEmailOnce",values:{email:"new@example.invalid"}},{action:"approveTesterEmailOnce",values:{email:"next@example.invalid"}}]);
+      assert(button("2 Approved · 1 Skipped · 0 Unconfirmed"));
       await pressLabel("Approve · pending@example.invalid");await tap("Confirm");assert.deepEqual(calls.pop(),{action:"approve",values:{uid:"pending-1",email:"pending@example.invalid"}});
       await mountAdmin("App Access");await tap("Edit Membership");await pressLabel("Lifetime · member@example.invalid");assert.equal(calls.length,0);await tap("Confirm");
       assert.deepEqual(calls.pop(),{action:"setMemberPlan",values:{uid:"member-1",email:"member@example.invalid",plan:"lifetime",revision:"a".repeat(64)}});

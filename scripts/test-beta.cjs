@@ -102,6 +102,34 @@ const call=(data,auth=session)=>service({auth,data});
  assert.equal((await claim(newcomerSession,{email,platform:'ios'})).status,'unlisted');
  assert(!rows.has('approvedUsers/new'));
  await assert.rejects(call({action:'approveTesterEmail',email:newcomer},newcomerSession),{code:'permission-denied'});
+ // Batch-safe action: every address is checked against its exact records,
+ // including old invitations absent from the current page, without resending.
+ const countMail=()=>[...rows.keys()].filter(k=>k.startsWith('adminEmailIssues/beta-approval-')).length;
+ const initialMail=countMail();
+ assert.deepEqual(await call({action:'approveTesterEmailOnce',email}),{status:'alreadyInvited',reason:'accepted'});
+ for(const status of ['pending','accepted','revoked','beta-paused','expired']){
+   const previous='legacy-'+status+'@example.org';
+   rows.set('invitations/'+previous,{createdBy:OWNER_UID,status,expiresAt:0});
+   assert.deepEqual(await call({action:'approveTesterEmailOnce',email:previous}),{status:'alreadyInvited',reason:status});
+   assert(!rows.has('betaTesterRoster/'+previous));
+ }
+ for(const status of ['approved','removed','claimed']){
+   const previous='roster-'+status+'@example.org';
+   rows.set('betaTesterRoster/'+previous,{email:previous,status});
+   assert.deepEqual(await call({action:'approveTesterEmailOnce',email:previous}),{status:'alreadyInvited',reason:status});
+ }
+ assert.equal(countMail(),initialMail);
+ const fresh='fresh-batch@example.org';
+ await assert.rejects(call({action:'approveTesterEmailOnce',email:fresh},newcomerSession),{code:'permission-denied'});
+ assert.deepEqual(await call({action:'approveTesterEmailOnce',email:fresh.toUpperCase()}),{status:'approved'});
+ assert.deepEqual(await call({action:'approveTesterEmailOnce',email:fresh}),{status:'alreadyInvited',reason:'approved'});
+ assert.equal(countMail(),initialMail+1);
+ assert.equal((await call({action:'list'})).testerInviteDeduplicationVersion,1);
+ // Leave the existing test dataset unchanged outside this targeted check.
+ rows.delete('betaTesterRoster/'+fresh);
+ for(const [k,v] of [...rows])if(k.startsWith('adminEmailIssues/')&&v.email===fresh)rows.delete(k);
+ for(const k of [...rows.keys()])if(k.startsWith('invitations/legacy-')||k.startsWith('betaTesterRoster/roster-'))rows.delete(k);
+
  await call({action:'approveTesterEmail',email:newcomer.toUpperCase()});
  assert(!rows.has('invitations/'+newcomer));
  assert(!rows.has('approvedUsers/new'));

@@ -37,11 +37,19 @@ function betaService({auth, db, fail, timestamp, documentId}) {
     if (action === 'setFeatureAvailability') return featureAvailabilityService({auth, db, fail, timestamp}).save(data);
     const jobId='beta-approval-'+createHash('sha256').update(randomUUID()).digest('hex');
     const mail=(tx,email)=>tx.set(db.doc('adminEmailIssues/'+jobId),{type:'betaApproval',email,approvedBy:OWNER_UID,status:'pending',createdAt:Date.now(),attempt:0,nextAttempt:Date.now()+600000});
-    if (action === 'approveTesterEmail' || action === 'removeTesterEmail') {
+    if (action === 'approveTesterEmail' || action === 'approveTesterEmailOnce' || action === 'removeTesterEmail') {
       const email = validatedEmail(data.email, fail);
       const rosterRef = db.doc('betaTesterRoster/' + email);
       return db.runTransaction(async tx => {
         const entry = (await tx.get(rosterRef)).data();
+        // New private-console action: exact, transactional duplicate check over
+        // both the current roster and legacy invitation records (not a page of
+        // results). There is no resend or reactivation through this action.
+        if (action === 'approveTesterEmailOnce') {
+          if (entry) return {status:'alreadyInvited', reason:entry.status || 'previousApproval'};
+          const prior = (await tx.get(invitations.doc(email))).data();
+          if (prior?.createdBy === OWNER_UID) return {status:'alreadyInvited', reason:prior.status || 'previousInvitation'};
+        }
         if (entry?.status === 'claimed') fail('failed-precondition', 'This tester has joined. Use App Access to manage the account.');
         if (action === 'removeTesterEmail') {
           const legacyRef = invitations.doc(email);
@@ -122,7 +130,7 @@ function betaService({auth, db, fail, timestamp, documentId}) {
         return {email: doc.id, status: ['pending','beta-paused'].includes(row.status) && row.expiresAt <= Date.now() ? 'expired' : row.status === 'beta-paused' ? 'paused' : row.status,
           platforms: row.platforms || ['web'], emailStatus: row.delivery?.status || 'unknown', hasAccount: Boolean(row.acceptedUid)};
       });
-      return {mode: config.data()?.mode || 'invite', entries, next: page.size > 50 ? entries.at(-1).email : '',
+      return {mode: config.data()?.mode || 'invite', testerInviteDeduplicationVersion:1, entries, next: page.size > 50 ? entries.at(-1).email : '',
         roster:roster.docs.map(doc=>({email:doc.id,status:doc.data().status})),requests: pending.docs.map(doc => ({uid: doc.id, email: doc.data().email}))};
     }
     if (action === 'mode') {

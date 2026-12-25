@@ -5,7 +5,7 @@ const {act}=renderer;
 const flags={openLibraryCoverDisplay:true,openArt:false};
 const hit={url:"https://covers.openlibrary.org/b/id/123-L.jpg?default=false",width:500,height:750},alt={...hit,url:"https://covers.openlibrary.org/b/id/124-L.jpg?default=false"};
 const b={id:"one",isbn:"9780306406157",title:"Example",author:"Writer",cover:""},b2={...b,id:"two",title:"Second"};
-let books=[b,b2],reads=0,writes=0,probes=0,alternatives=0,delayed=null,tree,closed=0,online=true;
+let books=[b,b2],reads=0,writes=0,probes=0,alternatives=0,delayed=null,tree,opened=[],online=true;
 function load(file,mocks){
  const code=transformSync(fs.readFileSync(path.join(__dirname,file),"utf8"),{loader:"jsx",format:"cjs"}).code,mod={exports:{}};
  new Function("require","module","exports",code)(name=>{assert(Object.hasOwn(mocks,name),"Unexpected import "+name);return mocks[name]},mod,mod.exports);
@@ -15,9 +15,9 @@ const recoverable=(b,f)=>!!b&&!b.cover;
 const valid=(_b,c)=>!!c?.url;
 const approval=(current,original,choice,f)=>f.openLibraryCoverDisplay&&current.cover===original.cover&&current.title===original.title?{...current,cover:choice.url}:current;
 const {MissingCoverReview}=load("MissingCoverReview.jsx",{
- "react":React,"react-native":{View:"View",Image:"Image",Pressable:"Pressable"},
- "./ui":{Label:"Label",Button:"Button",BookRow:"BookRow",row:{},fill:{},useApp:()=>({t:{line:"#aaa",green:"#629",ink:"#222"},save:async change=>{writes++;const d={books:[...books]};try{change(d);books=d.books;return true}catch{return false}},open:()=>{}})},
- "./Popup":{Popup:({children,actions})=>React.createElement("Popup",null,children,actions)},"./Photos":{CoverSourceLink:"CoverSourceLink"},
+ "react":React,"react-native":{View:"View",Image:"Image",Pressable:"Pressable",FlatList:({data,keyExtractor,renderItem,ListEmptyComponent,...props})=>React.createElement("FlatList",props,data.length?data.map(item=>React.createElement(React.Fragment,{key:keyExtractor(item)},renderItem({item}))):ListEmptyComponent)},
+ "./ui":{Label:"Label",Button:"Button",BookRow:"BookRow",row:{},fill:{},useApp:()=>({t:{line:"#aaa",green:"#629",ink:"#222"},save:async change=>{writes++;const d={books:[...books]};try{change(d);books=d.books;return true}catch{return false}},open:(...args)=>opened.push(args)})},
+ "./Photos":{CoverSourceLink:"CoverSourceLink"},
  "./providerPolicy":{policy:async()=>{reads++;return {...flags,openLibraryCoverDisplay:online}},coverAllowed:()=>true,coverKey:()=>"openArt"},
  "./openLibraryCoverService":{openLibraryCovers:{findDefault:async()=>{probes++;return delayed?await delayed:hit},findChoices:async()=>{alternatives++;return [alt]}}},
  "./FoundCoverApproval":{FoundCoverReviewRow:"FoundCoverReviewRow"},
@@ -25,7 +25,7 @@ const {MissingCoverReview}=load("MissingCoverReview.jsx",{
 });
 const buttons=label=>tree.root.findAllByType("Button").filter(x=>x.props.children===label);
 const click=async(label,index=0)=>act(async()=>{const button=buttons(label)[index];assert(button,"Missing "+label);assert(!button.props.disabled,"Disabled "+label);await button.props.onPress()});
-const render=async(visible=true)=>act(async()=>{const rows=books.filter(b=>!b.cover);const el=React.createElement(MissingCoverReview,{visible,field:{missing:rows},rows,page:0,flags,close:()=>closed++,onPolicy:()=>{}});if(tree)tree.update(el);else tree=renderer.create(el)});
+const render=async(visible=true)=>act(async()=>{const rows=books.filter(b=>!b.cover);const el=React.createElement(MissingCoverReview,{visible,field:{missing:rows},rows,page:0,flags,onPolicy:()=>{}});if(tree)tree.update(el);else tree=renderer.create(el)});
 (async()=>{
  await render();assert.equal(reads,0);assert.equal(probes,0);assert.equal(writes,0);
  await click("Find Missing Covers");assert.equal(probes,2);assert.equal(writes,0);
@@ -45,7 +45,9 @@ const render=async(visible=true)=>act(async()=>{const rows=books.filter(b=>!b.co
  await click("Pause Search");await act(async()=>{release(hit);await operation;});assert.equal(buttons("Apply Found Cover").length,0);assert.equal(writes,1);
  delayed=null;await click("Find Next Covers");await act(async()=>tree.root.findByType("Image").props.onLoad());
  online=false;await click("Apply Found Cover");assert.equal(writes,1,"Revoked availability must not save");
- await click("Close List");assert.equal(closed,1);await render(false);assert.equal(tree.root.findAllByType("Popup").length,0);
+ await click("Skip");
+ await act(async()=>tree.root.findByType("BookRow").props.action());assert.deepEqual(opened,[["Edit Book",{id:"two"}]]);
+ await render(false);assert.equal(tree.root.findAllByType("FlatList").length,0);
  await act(async()=>tree.unmount());
- console.log("PASS missing-cover list discovery is read-only, visible preview approval, alternate choice, single explicit save, skip, pause and revoked source protection");
+ console.log("PASS missing-cover list discovery is read-only, visible preview approval, alternate choice, single explicit save, skip, pause revoked source protection and editor navigation");
 })().catch(e=>{console.error(e);process.exitCode=1});

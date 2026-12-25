@@ -1,7 +1,6 @@
 import React,{useEffect,useRef,useState} from "react";
-import {View,Image,Pressable} from "react-native";
+import {View,Image,Pressable,FlatList} from "react-native";
 import {useApp,Label,Button,BookRow,row,fill} from "./ui";
-import {Popup} from "./Popup";
 import {CoverSourceLink} from "./Photos";
 import {policy,coverAllowed,coverKey} from "./providerPolicy";
 import {openLibraryCovers} from "./openLibraryCoverService";
@@ -20,7 +19,7 @@ function ReviewImage({choice,book,ready,onReady}){
 }
 
 // The existing Missing Covers list owns discovery and review. No scan writes.
-export function MissingCoverReview({visible,field,rows=[],page,pager,close,flags,onPolicy,policyUnavailable=false}){
+export function MissingCoverReview({visible=true,field,rows=[],page,pager,scrollProps,flags,onPolicy,policyUnavailable=false}){
  const {t,save,busy,open,limited,readOnly}=useApp();
  const [entries,setEntries]=useState(()=>new Map()),[phase,setPhase]=useState(""),
    [message,setMessage]=useState(""),[saving,setSaving]=useState(false);
@@ -101,12 +100,11 @@ export function MissingCoverReview({visible,field,rows=[],page,pager,close,flags
   }catch{if(live.current)setMessage("Cover was not saved. Review the book again.");}
   finally{saveLock.current=false;if(live.current)setSaving(false);}
  }
- function dismiss(){if(saveLock.current)return;pause();close();}
- function edit(b){if(saveLock.current)return;dismiss();open("Edit Book",{id:b.id});}
+ function edit(b){if(saveLock.current||busy||saving)return;pause();open("Edit Book",{id:b.id});}
  if(!visible)return null;
- return <Popup visible={visible} title={"Missing & Found Covers · "+(field?.missing.length||0)+" Books"} close={dismiss}
-    actions={<Button compact tone="soft" disabled={saving} onPress={dismiss}>Close List</Button>}>
-   <View style={{gap:4}}>
+ return <View style={fill}>
+   <View style={{gap:4,paddingHorizontal:10,paddingBottom:6}}>
+    <Label bold>{field?.missing.length||0} Books Needing Covers</Label>
     {policyUnavailable&&<Label style={{fontSize:11}}>Provider availability could not be confirmed; counts may omit other held covers.</Label>}
     <View style={row}>
      <Label style={{...fill,fontSize:12}}>{proposed?proposed+" to review":eligible.length+" eligible on this page"}</Label>
@@ -116,9 +114,11 @@ export function MissingCoverReview({visible,field,rows=[],page,pager,close,flags
     {!!message&&<Label style={{fontSize:12}}>{message}</Label>}
     {unattempted.length>0&&<Label style={{fontSize:11}}>Up to {COVER_REVIEW_BATCH} at a time. Approve each cover to save it.</Label>}
    </View>
-   {pager}
-   {!rows.length&&<Label>No matching records need attention.</Label>}
-   {rows.map(b=>{
+   <FlatList {...scrollProps} testID="missing-covers-list" data={rows} keyExtractor={b=>String(b.id)}
+     style={{...fill,minHeight:0}} contentContainerStyle={{paddingHorizontal:10,paddingBottom:12}}
+     initialNumToRender={4} maxToRenderPerBatch={3} windowSize={3}
+     ListEmptyComponent={<Label>No matching records need attention.</Label>}
+     renderItem={({item:b})=>{
     if(foundCoverApprovalPending(b,flags))return <View key={b.id} style={{paddingVertical:5,borderBottomWidth:1,borderColor:t.line}}>
      <FoundCoverReviewRow book={b} onPolicy={onPolicy} edit={edit}/>
     </View>;
@@ -151,7 +151,7 @@ export function MissingCoverReview({visible,field,rows=[],page,pager,close,flags
      {!candidate&&(!entry||entry.kind==="found")&&!recoverableCover(b,flags)&&<Label style={{fontSize:11}}>Edit book to add or choose a cover.</Label>}
      {!candidate&&entry?.kind==="found"&&recoverableCover(b,flags)&&<Button compact tone="soft" disabled={!canAct||!!phase} onPress={()=>update(b.id,null)}>Review Again</Button>}
     </View>;
-   })}
-   {rows.length>10&&pager}
- </Popup>;
+   }}/>
+   {pager?.({disabled:saving||busy,onChange:()=>{pause();setMessage("");}})}
+ </View>;
 }

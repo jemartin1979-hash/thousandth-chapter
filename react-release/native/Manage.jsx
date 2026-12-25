@@ -5,7 +5,6 @@ import {ScoreRing,IssueCount} from "./HealthIndicators";
 import {MembershipBadge,membershipStyle} from "./MembershipBadge";
 import {SignInMethodIcon} from "./SignInMethodIcon";
 import {Rocker} from "./Preferences";
-import {MissingCoverReview} from "./MissingCoverReview";
 import {recoverableCover,foundCoverApprovalPending,coverPolicyKnown} from "./missingCoverRecovery";
 import {policy,currentProviderPolicy,subscribeProviderPolicy} from "./providerPolicy";
 import {priorEstimate,Offer} from "./Valuation";
@@ -155,10 +154,10 @@ function Health() {
  const coverField=fields.find(f=>f.k==="cover");
  const foundCovers=useMemo(()=>data.books.filter(b=>foundCoverApprovalPending(b,coverFlags)),[data.books,coverFlags]);
  // All cover counts and the popup share the exact same health field.
- const selected=healthField==="cover"?coverField:healthField==="review"?{l:"Books Needing Review",missing:consolidated}:fields.find(f=>f.k===healthField);
+ const selected=healthField==="cover"?null:healthField==="review"?{l:"Books Needing Review",missing:consolidated}:fields.find(f=>f.k===healthField);
  const {rows,current,pages}=selected?healthPage(selected,route.healthPage):{};
  const close=()=>remember({healthField:"",healthPage:0});
- const issue=(key)=>{remember({healthField:key,healthPage:0});if(key==="cover"){refreshCoverPolicy();}};
+ const issue=(key)=>{if(key==="cover"){open("Missing Covers");return;}remember({healthField:key,healthPage:0});};
 
  const pager=pages>1&&<View style={{...row,justifyContent:"space-between"}}><Button small tone="soft" disabled={!current} onPress={()=>remember({healthPage:current-1})}>‹</Button><Label>Page {current+1} of {pages}</Label><Button small tone="soft" disabled={current+1===pages} onPress={()=>remember({healthPage:current+1})}>›</Button></View>;
  return <>
@@ -177,12 +176,8 @@ function Health() {
    <Button small tone="soft" onPress={()=>open("View Book Metadata")}>View Book Metadata</Button>
   </Card>
   {healthScore&&<Popup title="Fields Included In Your Score" close={()=>remember({healthScore:false})}><Label style={{fontSize:13}}>The score measures applicable core fields. Format determines which identifiers and details apply.</Label>{core.map(f=><View style={row} key={f.k}><Label style={fill}>{f.l}</Label><Label bold>{f.total?(f.total-f.missing.length)+" / "+f.total:"N/A"}</Label></View>)}<Label style={{fontSize:12}}>For audiobooks and Kindle eBooks, use an applicable ISBN or 10-character ASIN. Select a format to determine which details are required.</Label></Popup>}
-  {healthField==="cover"&&!coverPolicyKnown(coverFlags)&&coverStatus==="checking"&&<Popup title="Missing Covers" close={close} actions={<Button compact tone="soft" onPress={close}>Close List</Button>}>
-   <Label>Checking cover availability…</Label>
-  </Popup>}
-  <MissingCoverReview visible={healthField==="cover"&&(coverPolicyKnown(coverFlags)||coverStatus==="unavailable")} field={coverField} rows={healthField==="cover"?rows:[]} page={current??0} pager={pager} close={close} flags={coverFlags} onPolicy={acceptCoverPolicy} policyUnavailable={coverStatus==="unavailable"}/>
   {selected&&healthField!=="cover"&&<Popup title={selected.l+" · "+selected.missing.length+" Books"} close={close} actions={<Button small tone="soft" onPress={close}>Close List</Button>}>
-   {pager}{!rows.length&&<Label>No matching records need attention.</Label>}{rows.map(b=><BookRow small compact key={b.id} book={b} action={()=>{close();open("Edit Book",{id:b.id})}}/>)}{rows.length>10&&pager}
+   {pager}{!rows.length&&<Label>No matching records need attention.</Label>}{rows.map(b=><BookRow small compact key={b.id} book={b} action={()=>open("Edit Book",{id:b.id})}/>)}{rows.length>10&&pager}
   </Popup>}
   <Card gap={3}>
    <View style={row}><Label bold style={{...fill,fontSize:18}}>Field Review</Label><Button small tone="soft" onPress={()=>issue("review")}>Review Books ({consolidated.length})</Button></View>

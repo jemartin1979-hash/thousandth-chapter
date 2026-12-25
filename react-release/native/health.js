@@ -61,13 +61,13 @@ export function health(data,coverPolicy) {
     score: healthPercent(total - missing, total),
   };
 }
-// Cover review uses full-resolution provider images in a nonvirtualized sheet.
-// Bound its mounted image count, without changing other health-list pagination.
-export const COVER_HEALTH_PAGE_SIZE = 8;
+// Cover review is paginated independently of discovery batch size. The screen
+// virtualizes image rows so the 20-book page does not mount every image at once.
+export const COVER_HEALTH_PAGE_SIZE = 20;
 export function healthPage(field, page = 0) {
   const size = field.k === "cover" ? COVER_HEALTH_PAGE_SIZE : 50;
   const pages = Math.max(1, Math.ceil(field.missing.length / size));
-  const current = Math.min(Math.max(0, page), pages - 1);
+  const current = Math.min(Math.max(0, Number.isInteger(page) ? page : 0), pages - 1);
   return {
     pages,
     current,

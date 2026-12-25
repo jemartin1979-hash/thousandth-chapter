@@ -109,6 +109,7 @@ import {configureTtcAppCheck} from "./appCheckSetup";
 import { Library, Editor, Details } from "./Books";
 import { Home, Goals, Log, Genres } from "./Reading";
 import { Manage, Organization, DEFAULT_MANAGE_SECTION } from "./Manage";
+import { MissingCovers } from "./MissingCovers";
 const firebaseApp=initializeApp(config,betaCandidate?"ttc-beta":"private-review");
 if(betaCandidate)configureTtcAppCheck(firebaseApp);
 const auth = initializeAuth(firebaseApp, {
@@ -141,6 +142,7 @@ const screens = {
   "Review Scanned Book":QuickScan,
   "My Goals": Goals,
   Manage: Manage,
+  "Missing Covers": MissingCovers,
   "Book Details": Details,
   "Title Link": TitleLink,
   "Edit Book": Editor,

@@ -1,3 +1,4 @@
+import {parseTesterEmails,knownTesterInvites,approveTesterEmailBatch,MAX_TESTER_EMAIL_BATCH} from "../admin/testerEmailBatch";
 import {CopyrightReview} from "../admin/CopyrightReview";
 import {CatalogSubmittedCovers} from "./CatalogSubmittedCovers";
 import {adminRequest} from "../admin/transport";
@@ -221,7 +222,7 @@ export function AdminSection({section}) {
 // All mutations go through the existing owner-authorized callable. The
 // review build cannot send writes; no local draft is ever submitted implicitly.
 const liveActions={
- mode:"betaAdministration",approveTesterEmail:"betaAdministration",removeTesterEmail:"betaAdministration",
+ mode:"betaAdministration",approveTesterEmail:"betaAdministration",approveTesterEmailOnce:"betaAdministration",removeTesterEmail:"betaAdministration",
  approve:"betaAdministration",decline:"betaAdministration",revoke:"betaAdministration",
  setMemberPlan:"betaAdministration",suspendMember:"betaAdministration",restoreMember:"betaAdministration",
  previewMemberEmail:"adminTesterEmail",sendMemberEmail:"adminTesterEmail",
@@ -242,12 +243,11 @@ const liveModeDescription={
 };
 const featureKeys=["emailPassword","google","apple","facebook","replacementLookup"];
 const completeFlags=value=>Number.isSafeInteger(value?.revision)&&value.revision>=0&&value.flags&&Object.keys(value.flags).length===featureKeys.length&&featureKeys.every(k=>typeof value.flags[k]==="boolean");
-const validEmail=value=>/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(value.trim())&&value.trim().length<=254;
 export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
- const {account,t,route,remember,scrollPositions}=useApp();
+ const {account,t,route,remember,scrollPositions,setAdminOperationBusy}=useApp();
  const [after,cursor]=useState(route.adminAfter||""),[result,show]=useState(null),[error,fail]=useState(""),[notice,notify]=useState(""),[iteration,retry]=useState(0);
  const [mode,chooseMode]=useState(null),[flags,setFlags]=useState(null),[email,setEmail]=useState(""),[membership,chooseMembership]=useState(null),[decision,confirm]=useState(null),[writing,wait]=useState(false);
- const [emailMember,chooseEmailMember]=useState(null),[emailPreparing,setEmailPreparing]=useState(false);
+ const [emailMember,chooseEmailMember]=useState(null),[emailPreparing,setEmailPreparing]=useState(false),[batchResult,setBatchResult]=useState([]);
  const lock=React.useRef(false),alive=React.useRef(true),emailLock=React.useRef(false);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  const scroll=usePageScroll(scrollPositions,pageScrollKey(route),{ready:!!result});
@@ -261,6 +261,11 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
  },[account,section,after,iteration,read]);
  if(!isBetaOwner(account))return null;
  const busy=writing||!!decision||emailPreparing;
+ const parsedEmails=parseTesterEmails(email),knownInvites=knownTesterInvites(result);
+ const newEmails=parsedEmails.emails.filter(address=>!knownInvites.has(address));
+ const existingEmails=parsedEmails.emails.filter(address=>knownInvites.has(address));
+ const dedupReady=result?.testerInviteDeduplicationVersion===1;
+ const canApprove=dedupReady&&!busy&&!parsedEmails.invalid.length&&!parsedEmails.tooMany&&newEmails.length>0;
  function refresh(){pageReads.invalidate(account,"admin");show(null);fail("");retry(n=>n+1);}
  function page(next){if(busy)return;scroll.reset();show(null);cursor(next);remember({adminAfter:next});}
  function propose(action,values,title,detail){if(!lock.current&&!decision&&result){confirm({action,values,title,detail});}}
@@ -281,11 +286,27 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
   if(!decision||lock.current)return;
   lock.current=true;wait(true);notify("");
   const pending=decision;
+  const isBatch=pending.action==="approveTesterEmailBatch";
+  if(isBatch){setAdminOperationBusy?.(true);setBatchResult([]);}
   try{
+   if(isBatch){
+    const results=await approveTesterEmailBatch(pending.values.emails,address=>send(account,"approveTesterEmailOnce",{email:address}),{
+     canContinue:()=>alive.current,
+     onProgress:(done,total)=>{if(alive.current)notify("Checking and approving "+done+" of "+total+" addresses…");}
+    });
+    if(alive.current){
+     const combined=[...pending.values.skipped,...results];
+     setBatchResult(combined);setEmail("");
+     const count=status=>combined.filter(x=>x.status===status).length;
+     notify(count("approved")+" Approved · "+count("skipped")+" Skipped · "+(count("unconfirmed")+count("notAttempted"))+" Unconfirmed");
+    }
+    return;
+   }
    const response=await send(account,pending.action,pending.values);
    if(alive.current){notify(pending.action==="sendMemberEmail"?(response.status==="accepted"?(response.duplicate?"This email was already accepted today.":"Email accepted by delivery provider."):(response.status==="rejected"?"Email rejected by provider.":"Email delivery unconfirmed. Do not retry blindly.")):pending.action==="verify"&&response.status==="conflictReview"?"Conflicting Edition · Not Published":pending.action==="verify"&&response.status==="verified"?(response.coverApproved===true?"Edition and Cover Approved":"Edition Details Verified"):"Change Confirmed By Server");if(pending.action==="approveTesterEmail")setEmail("");}
   }catch(e){if(alive.current)notify("Change Not Confirmed. Review the refreshed server status before trying again.")}
   finally{
+   if(isBatch)setAdminOperationBusy?.(false);
    lock.current=false;
    if(alive.current){confirm(null);chooseMembership(null);wait(false);refresh();}
   }
@@ -320,9 +341,16 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
      <Label style={{fontSize:12}}>Changes affect registration, not the Database Maintenance control.</Label>
     </CompactGroup>}
     {section==="Tester Approvals"&&<>
-     <CompactGroup title="Preapprove A Tester"><Field title="Tester Email Address" value={email} set={setEmail} editable={!busy} autoCapitalize="none" keyboardType="email-address"/>
-       <Label style={{fontSize:12}}>Preapprove the exact email for TTC. The existing approval-email service is triggered; platform invitations remain separate in Google Play or TestFlight.</Label>
-       <Button accessibilityLabel="Approve Tester Email" disabled={busy||!validEmail(email)} onPress={()=>propose("approveTesterEmail",{email:email.trim().toLowerCase()},"Approve Tester Email?","Approve "+email.trim()+" to register and verify their email in TTC. Lifetime Premium is included after verified beta claim. This does not enroll them in a mobile store.")}>Approve Tester Email</Button>
+     <CompactGroup title="Preapprove Tester Emails">
+       <Field title="Tester Email Addresses" value={email} set={value=>{setEmail(value);setBatchResult([]);}} editable={!busy} multiline autoCapitalize="none" autoCorrect={false} keyboardType="email-address" placeholder="reader@example.com, another@example.com"/>
+       <Label style={{fontSize:12}}>Enter up to {MAX_TESTER_EMAIL_BATCH} email addresses, separated by commas or new lines. TTC queues approval emails only for new addresses. TestFlight and Google Play invitations remain separate.</Label>
+       {!dedupReady&&<Label color={t.negative}>Safe invitation checks are unavailable. Refresh after the server update; nothing will be sent until duplicate protection is confirmed.</Label>}
+       {!!parsedEmails.invalid.length&&<Label color={t.negative}>Invalid email addresses: {parsedEmails.invalid.slice(0,5).join(", ")}{parsedEmails.invalid.length>5?" and more":""}. Correct them before continuing.</Label>}
+       {parsedEmails.tooMany&&<Label color={t.negative}>Enter no more than {MAX_TESTER_EMAIL_BATCH} unique email addresses per batch.</Label>}
+       {!!parsedEmails.duplicates&&<Label style={{fontSize:12}}>{parsedEmails.duplicates} duplicate {parsedEmails.duplicates===1?"entry":"entries"} removed.</Label>}
+       {!!existingEmails.length&&<View style={{gap:3}}><Label bold>{existingEmails.length} Previously Invited — Will Skip</Label>{existingEmails.map(address=><Label key={address} style={{fontSize:12}}>{address} · {labelize(knownInvites.get(address))}</Label>)}</View>}
+       <Button accessibilityLabel="Review Tester Email Approvals" disabled={!canApprove} onPress={()=>propose("approveTesterEmailBatch",{emails:newEmails,skipped:existingEmails.map(address=>({email:address,status:"skipped",reason:knownInvites.get(address)}))},"Approve "+newEmails.length+" Tester "+(newEmails.length===1?"Email?":"Emails?"),"Check and approve:\n"+newEmails.join("\n")+"\n\nPreviously invited addresses will be skipped. New TTC approval emails will be queued; mobile store invitations remain separate.")}>Review {newEmails.length||""} Tester {newEmails.length===1?"Email":"Emails"}</Button>
+       {!!batchResult.length&&<View style={{gap:4}}><Label bold>Approval Results</Label>{batchResult.map(item=><Label key={item.email} style={{fontSize:12}} color={item.status==="unconfirmed"||item.status==="notAttempted"?t.negative:t.ink}>{item.email} · {item.status==="approved"?"Approved; email queued":item.status==="skipped"?"Skipped — "+labelize(item.reason||"previous invitation"):item.status==="notAttempted"?"Not attempted":"Not confirmed — check roster before retrying"}</Label>)}</View>}
      </CompactGroup>
      <CompactGroup title="Pending Approvals" count={items.length}>
       {!items.length&&<Label>No Pending Requests</Label>}

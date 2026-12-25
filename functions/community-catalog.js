@@ -1,6 +1,8 @@
 'use strict';
 const {createHash}=require('node:crypto');
 const coverSubmissions=require('./community-cover-submissions');
+const candidateCatalog=require('./catalog-candidates');
+const openLibraryText=require('./open-library-text');
 const FIELDS=['isbn','title','author','genre','format','publisher','published','pages','narrator','durationMinutes','series','boxedSet','volume','language','edition'];
 const tidy=(x,max=400)=>typeof x==='string'?x.trim().replace(/[\x00-\x1f\x7f]/g,' ').replace(/\s+/g,' ').slice(0,max):'';
 const searchKey=x=>tidy(x).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -123,6 +125,8 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
   if(isbn&&!access.premiumFeatures.includes('fullLookup')&&
      !(access.mobileLibrary==='free'&&access.savedIsbnScans<access.limits.savedIsbnScans))
    fail('permission-denied','No Free scans remaining.');
+  if(d.externalText===1&&!isbn)return openLibraryText.lookup({db,request,fail,fetcher,now,isbn13});
+  if(d.candidatePage===1&&!isbn)return candidateCatalog.textPage({db,documentId,request,publicEdition,fail});
   if(isbn){const book=publicEdition((await editions.doc(isbn).get()).data());return {books:book?[book]:[]}}
   const title=searchKey(d.title),author=searchKey(d.author),q=title||author;if(q.length<3)return {books:[]};
   const field=title?'titleKey':'authorKey';

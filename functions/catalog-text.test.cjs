@@ -1,0 +1,72 @@
+"use strict";
+const assert=require("node:assert/strict");
+const {candidate,textPage,candidateEvent}=require("./catalog-candidates");
+const online=require("./open-library-text");
+const fail=(code,msg)=>{throw Object.assign(Error(msg),{code})};
+const isbn=n=>{const p="978000"+String(n).padStart(6,"0");return p+((10-[...p].reduce((s,c,i)=>s+Number(c)*(i%2?3:1),0)%10)%10)};
+function fixture(){
+ const maps=new Map(),calls={gets:0,creates:0,sets:0,fetches:0};
+ const getMap=name=>{if(!maps.has(name))maps.set(name,new Map());return maps.get(name)};
+ const ref=(map,id)=>({get:async()=>{calls.gets++;return {data:()=>map.get(id)}},set:async row=>{calls.sets++;map.set(id,row)},create:async row=>{if(map.has(id))throw Object.assign(Error("exists"),{code:6});calls.creates++;map.set(id,row)}});
+ const db={
+  doc(path){const i=path.lastIndexOf("/");return ref(getMap(path.slice(0,i)),path.slice(i+1))},
+  collection(name){
+   const m=getMap(name);
+   const collection={doc:id=>ref(m,id)};
+   collection.where=(field,op,bound)=>{
+     let rows=[...m.entries()].map(([id,row])=>({id,data:()=>row})).filter(d=>d.data()[field]>=bound),cursor=null,limit=100;
+     const query={where:(k,o,v)=>{rows=rows.filter(d=>d.data()[k]<=v);return query},orderBy:()=>query,startAfter:(...v)=>{cursor=v;return query},limit:n=>{limit=n;return query},get:async()=>{
+      calls.gets++;
+      rows.sort((a,b)=>a.data()[field].localeCompare(b.data()[field])||a.id.localeCompare(b.id));
+      if(cursor)rows=rows.filter(d=>d.data()[field]>cursor[0]||d.data()[field]===cursor[0]&&d.id.localeCompare(cursor[1])>0);
+      return {docs:rows.slice(0,limit)};
+     }};return query;
+   };return collection;
+  },
+  runTransaction:async f=>f({get:r=>r.get(),set:(r,row)=>r.set(row)})
+ };
+ return {db,calls,getMap};
+}
+(async()=>{
+ const f=fixture(),{db,calls,getMap}=f;
+ const event=candidateEvent({db:()=>db,serverTimestamp:()=>1});
+ const rows=Array.from({length:23},(_,n)=>({title:"Fixture title "+n,author:"Colleen Hoover",isbn:isbn(n),format:n<3?"Paperback":"Hardcover",cover:"private cover",owner:"private user",rating:5,notes:"private note"}));
+ for(let n=0;n<3;n++){const r=candidate(rows[n]);getMap("ttcCatalogEditionsV1").set(r.record.isbn,{...r.record,...{titleKey:r.titleKey,authorKey:r.authorKey}})}
+ for(let n=3;n<23;n++)await event({data:{after:{data:()=>rows[n]}}});
+ assert.equal(calls.creates,20);
+ await event({data:{before:{data:()=>rows[5]},after:{data:()=>({...rows[5],notes:"changed",rating:1,cover:"new"})}}});
+ assert.equal(calls.creates,20);
+ for(const row of getMap("ttcCatalogCandidatesV1").values())for(const k of ["notes","cover","rating","owner"])assert(!Object.hasOwn(row.record,k));
+ for(const mode of ["author","auto"]){
+  const data={queryMode:mode,query:"Colleen Hoover",author:mode==="author"?"Colleen Hoover":"",title:""};
+  let cursor=null,found=[];
+  do{const r=await textPage({db,documentId:()=>"$id",request:{data:{...data,cursor}},publicEdition:r=>r,fail});found.push(...r.books);cursor=r.nextCursor}while(cursor);
+  assert.equal(new Set(found.map(b=>b.isbn)).size,23);
+  assert.equal(found.slice(0,3).filter(b=>b.catalogStatus==="verified").length,3);
+  assert.equal(found.filter(b=>b.format==="Hardcover").length,20);
+ }
+ const query={data:{queryMode:"author",query:"Danielle Steel",author:"Danielle Steel",offset:0}};
+ let time=Date.UTC(2026,11,24),response={docs:[{key:"/works/OL123W",title:"Fixture",author_name:["Danielle Steel"],editions:{docs:[{key:"/books/OL123M",isbn:[isbn(100)]},{key:"/books/OL124M",isbn:[isbn(101)]}]}},{key:"/works/OL99W",title:"Unrelated",author_name:["Other Author"]}],numFound:2};
+ const fetcher=async (url,options)=>{
+  calls.fetches++;
+  const u=new URL(url);assert.equal(u.searchParams.get("author"),"Danielle Steel");assert(!u.searchParams.get("fields").includes("cover"));
+  assert(options.headers["User-Agent"].includes("support@thethousandthchapter.com"));
+  return {ok:true,json:async()=>response};
+ };
+ const lookup=(request=query)=>online.lookup({db,request,fail,fetcher,now:()=>time,isbn13:v=>/^97\d{11}$/.test(v)?v:""});
+ assert.equal((await lookup()).enabled,false);assert.equal(calls.fetches,0);
+ await online.setEnabled({db,request:{data:{enabled:true}},fail,now:()=>time});
+ const first=await lookup();
+ assert.equal(first.books.length,2);assert.equal(first.books[0].catalogStatus,"external");assert(!first.books.some(b=>b.cover||b.rating||b.matchingLinks));
+ assert.notEqual(first.books[0].isbn,first.books[1].isbn);
+ const reads=calls.gets;await lookup();assert.equal(calls.fetches,1);assert.equal(calls.gets,reads,"Warm repeat text search: zero additional gate/cache reads");
+ await assert.rejects(()=>lookup({data:{...query.data,offset:20}}),{code:"resource-exhausted"});
+ time+=1001;await lookup({data:{...query.data,offset:20}});assert.equal(calls.fetches,2);
+ await online.setEnabled({db,request:{data:{enabled:false}},fail,now:()=>time});
+ assert.equal((await lookup()).books.length,0);
+ const auto=online.paramsFor({queryMode:"auto",query:"Colleen Hoover"},fail);
+ assert.equal(auto.p.q,"Colleen Hoover");
+ const title=online.paramsFor({queryMode:"title",title:"It Ends with Us"},fail);
+ assert.equal(title.p.title,"It Ends with Us");
+ console.log("PASS: TTC 23 distinct editions in Auto and Author (3 verified paperbacks, 20 provisional hardcovers); anonymous candidates; independent Open Library text route default off, separate editions, cache, limit, source attribution; Auto/title/author parameters.");
+})().catch(e=>{console.error(e);process.exitCode=1});

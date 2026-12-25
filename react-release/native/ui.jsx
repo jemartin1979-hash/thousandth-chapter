@@ -225,12 +225,12 @@ export function ActionBar({ children, justifyContent="center" }) {
     </View>
   );
 }
-export function Body({ children, actions, stickyHeaderIndices, compact=false }) {
+export function Body({ children, actions, stickyHeaderIndices, compact=false, scrollEnabled=true }) {
   const {route,scrollPositions}=useApp()||{};
   const scroll=usePageScroll(scrollPositions,pageScrollKey(route));
   const content = (
     <KeyboardAwareScroll testID="page-scroll" {...scroll.props}
-      stickyHeaderIndices={stickyHeaderIndices} style={actions ? fill : undefined}
+      scrollEnabled={scrollEnabled} stickyHeaderIndices={stickyHeaderIndices} style={actions ? fill : undefined}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: compact?8:10, gap: compact?5:10, paddingBottom: actions ? 12 : compact?24:40 }}
     >
@@ -520,5 +520,6 @@ export function Band({children,soft=false}){
  return <View style={{backgroundColor:soft?t.secondary:t.action,borderRadius:6,paddingVertical:soft?4:6}}>
  <Label bold color={soft?t.secondaryInk:t.actionInk} style={{fontSize:soft?15:17,textAlign:"center"}}>{children}</Label></View>
 }
+
 
 

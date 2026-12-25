@@ -1,3 +1,4 @@
+import {PageRoller} from "./PageRoller";
 import {StoryOfThisCopy} from "./LibraryMemories";
 import {personalCopy} from "./copyMemories";
 import {LookupNotice} from "./LookupNotice";
@@ -785,6 +786,7 @@ export function Editor({checklistEntry}={}) {
     ...(purchase&&previous?.wishlist?{owned:true,wishlist:false,acquired:today(),...(amount===null?{}:{price:amount/100})}:{}),
   });
   const [collectionsOpen, setCollectionsOpen] = useState(false);
+  const [wheelActive,setWheelActive]=useState(false);
   const [scanned, setScanned] = useState(route.scannedISBN || "");
   const [b, set] = useState(init),
     [camera, show] = useState(""),
@@ -1022,7 +1024,10 @@ export function Editor({checklistEntry}={}) {
       />
     );
   const field = (k) =>
-    k === "signatureType" ? (
+    k === "currentPage" ? (
+      <PageRoller key={k} value={b[k]} total={b.pages} set={v=>change(k,v)} theme={t}
+        editable={checklistEntry?.field!==k} onInteractionChange={setWheelActive}/>
+    ) : k === "signatureType" ? (
       <Select compact key={k} title={labels[k]} all="Choose Signature Type"
         options={signatureTypeOptions(b[k])} value={b[k]} set={v=>change(k,v)}/>
     ) : k === "published" ? (
@@ -1113,7 +1118,7 @@ export function Editor({checklistEntry}={}) {
   );
   const audio = media(b) === "audio";
   return (
-    <Body compact actions={<>
+    <Body compact scrollEnabled={!wheelActive} actions={<>
         <Button compact icon="check"
           tone="save"
           disabled={!!session || !dirty || busy}
@@ -1265,7 +1270,7 @@ export function Editor({checklistEntry}={}) {
               {field("narrator")}
             </>
           ) : (
-            pair("pages", "currentPage")
+            <>{field("pages")}{field("currentPage")}</>
           )}
           {media(b) !== "physical" && field("digitalPlatform")}
           {field("notes")}
@@ -1325,5 +1330,6 @@ export function Editor({checklistEntry}={}) {
     </Body>
   );
 }
+
 
 

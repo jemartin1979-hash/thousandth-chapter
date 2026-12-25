@@ -6,7 +6,8 @@ const {subscribeInteraction,publishInteraction}=require('./activityPolicy');
 const source=fs.readFileSync('native/Discovery.jsx','utf8');
 const begin=source.indexOf('export function useSharedRows('),end=source.indexOf('export function SharedShelf()',begin);
 assert(begin>=0&&end>begin);
-const fixture=source.slice(begin,end).replace('export function','function');
+const retention=fs.readFileSync('native/shelfRefresh.js','utf8').replace('export function','function');
+const fixture=retention+'\n'+source.slice(begin,end).replace('export function','function');
 let now=1000,until=0,count=0,loads=0,revoked=false,seq=0;
 const jobs=new Map(),states=[],cleanups=[],account={uid:'fixture'},id='shared',key=id+':wishlist',book={title:'Fixture'};
 const listeners=new Set();
@@ -20,7 +21,7 @@ const context=vm.createContext({
  useState(initial){const i=states.length;states.push(typeof initial==='function'?initial():initial);return[states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value}]},
  useEffect(fn){const off=fn();if(off)cleanups.push(off)},
  homeRowSelection:()=>[{source:id,kind:'wishlist'}],
- peekSharedShelf:()=>null,previewRows:v=>v,
+ peekSharedShelf:()=>null,peekSharedGrants:()=>until>now?{connections:revoked?[]:[{id,canOpen:true}],until}:null,previewRows:v=>v,
  approvedRows:(config,links)=>links.length?config.map(row=>({...row,connection:links[0]})):[],
  rowBooks:(_kind,rows)=>rows,
  connectionLease:()=>until,
@@ -31,7 +32,7 @@ const context=vm.createContext({
   loads++;return {books:[book]};
  }
 });
-vm.runInContext(fixture+'\nuseSharedRows({},globalAccount);',Object.assign(context,{globalAccount:account,data:undefined})); // data may omit settings only in mock
+vm.runInContext(fixture+'\nuseSharedRows({settings:{}},globalAccount);',Object.assign(context,{globalAccount:account,data:undefined})); // data may omit settings only in mock
 const flush=()=>new Promise(r=>setImmediate(r));
 function advance(to){
  for(;;){const due=[...jobs.entries()].sort((a,b)=>a[1].at-b[1].at).find(([,x])=>x.at<=to);if(!due)break;now=due[1].at;jobs.delete(due[0]);due[1].fn()}
@@ -48,3 +49,4 @@ function advance(to){
  cleanups.forEach(fn=>fn());advance(now+3600000);publishInteraction(account);await flush();assert.equal(count,3);
  console.log('PASS real shared Home effect: idle 1h zero requests, hide on expiry, renew only on account interaction, denied grant stays hidden, no requests after cleanup');
 })().catch(e=>{console.error(e);process.exitCode=1});
+

@@ -1,3 +1,4 @@
+import {PageRoller} from "../native/PageRoller";
 import {isbnSearchStatus,SearchISBNStatus} from "./ISBNStatus";
 import {Glyph} from "./camera/Controls";
 import ISBNScanner from "./camera/ISBNScanner";
@@ -50,6 +51,7 @@ export default function ReadingLog({
   navigationGuard,
 }) {
   const [scanning, scan] = useState(false);
+  const [wheelActive,setWheelActive]=useState(false);
   const f = useReading({ ...core, ...session });
   const [time, T] = useState(null),
     [notes, N] = useState(null),
@@ -291,8 +293,9 @@ export default function ReadingLog({
               {text("⌄",true,14)}
             </Pressable>
           </View>
-          {!audio&&input("Current Page",p.value,value=>T({...p,value,edited:true}))}
         </View>
+        {!audio&&<PageRoller key={b.id} theme={theme} value={p.value} total={b.pages}
+          set={value=>T({...p,value,edited:true})} editable={!busy} onInteractionChange={setWheelActive}/>}
         {calendar && (
           <DateSelection title="Reading Date" idPrefix="reading-log-date" value={p.date}
             maximumDate={session.today()} apply={d=>{T(p.edited?{...p,date:d}:load(b,d));D(false)}}
@@ -366,7 +369,7 @@ export default function ReadingLog({
         {button("Cancel",session.close)}
       </View>
       <View style={{backgroundColor:theme.card,borderWidth:1,borderColor:theme.line,flexShrink:1,marginHorizontal:10,marginBottom:8,borderRadius:12,padding:9}}>
-        <ScrollView key={f.step} keyboardShouldPersistTaps="handled" style={{flexShrink:1}} contentContainerStyle={{gap:7,paddingVertical:2}}>
+        <ScrollView key={f.step} scrollEnabled={!wheelActive} keyboardShouldPersistTaps="handled" style={{flexShrink:1}} contentContainerStyle={{gap:7,paddingVertical:2}}>
           {body}
         </ScrollView>
         {!!actions&&<View testID="page-actions" style={{...row,gap:5,paddingTop:7,marginTop:5,borderTopWidth:1,borderColor:theme.line}}>{actions}</View>}
@@ -381,3 +384,4 @@ export default function ReadingLog({
     </View>
   );
 }
+

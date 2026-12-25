@@ -1,4 +1,4 @@
-name: TTC Build 126 shared-library and supported-provider regression (no publish)
+name: TTC Build 126 shared-library and cover-isolation regression (no publish)
 on:
   push:
     branches: [candidate-build126-shared-catalog]

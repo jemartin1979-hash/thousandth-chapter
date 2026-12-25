@@ -1,0 +1,35 @@
+name: TTC private admin scroll and batch QA — NO DEPLOY
+on:
+  push:
+    branches: [qa/ttc-admin-scroll-batch-only]
+    paths: ['.github/workflows/admin-invite-once-ui-qa.yml']
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: react-release
+env:
+  CI: '1'
+  NODE_ENV: test
+  EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+jobs:
+  regression-and-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Clean exact-lockfile dependency installation
+        run: npm ci --legacy-peer-deps --include=dev
+      - name: Audit runtime and build dependencies
+        run: npm audit --include=dev --audit-level=high
+      - name: Record and execute all registered regression tests
+        env:
+          TZ: Pacific/Honolulu
+        run: npm test
+      - name: Compile separate private admin web entry without deploying it
+        run: node admin/build.cjs

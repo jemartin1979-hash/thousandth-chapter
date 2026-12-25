@@ -1,0 +1,13 @@
+name: TTC Build 126 shared-library and search preflight (no publish)
+on:
+  push:
+    branches: [candidate-build126-shared-catalog]
+    paths: ['.github/workflows/qa-build126-shared-catalog.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ttc-126-shared-catalog-qa
+  cancel-in-progress: false
+jobs:
+  preflight:
+    uses: ./.github/workflows/build125-avrea-preflight.yml

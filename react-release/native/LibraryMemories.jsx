@@ -75,19 +75,27 @@ export function StoryOfThisCopy({book,focusEvent}) {
     {!!editor&&<MemoryEditor book={book} entry={editor.entry} close={()=>edit(null)}/>}
   </Card>;
 }
-export function HomeMemory({memory,open}) {
+export function HomeMemory({memory,open,dismiss}) {
   const {t}=useApp();
   const {book,event,years,anniversary}=memory;
   const when=anniversary?(years===1?"1 year ago":years+" years ago"):"From your library";
-  return <Pressable accessibilityRole="button" accessibilityLabel={"Library Memories, "+book.title+", "+event.label+", "+when} onPress={open} style={({pressed})=>({backgroundColor:t.card,borderRadius:10,padding:8,gap:5,opacity:pressed?.8:1})}>
-    <View style={row}><Label bold style={{...fill,fontSize:17}}>Library Memories</Label><Label bold color={t.accentInk} style={{fontSize:12}}>{when} ›</Label></View>
-    <View style={{...row,gap:8}}>
-      <View accessible={false} style={{width:42,height:48,borderRadius:8,backgroundColor:t.paper,borderColor:t.line,borderWidth:1,alignItems:"center",justifyContent:"center"}}><SymbolIcon name="Library" color={t.accentInk} size={25}/></View>
-      <View style={{...fill,gap:2}}>
-        <Label bold numberOfLines={2} style={{fontSize:14}}>{book.title}</Label>
-        <Label style={{fontSize:13}}>{event.label}{event.date?" · "+memoryDateLabel(event.date):""}</Label>
-        {!!event.note&&<Label numberOfLines={2} style={{fontSize:13}}>{event.note}</Label>}
-      </View>
+  return <View style={{backgroundColor:t.card,borderRadius:10,padding:8,gap:5}}>
+    <View style={row}>
+      <Pressable accessibilityRole="button" accessibilityLabel={"Library Memories, "+book.title+", "+event.label+", "+when} onPress={open} style={({pressed})=>({...fill,gap:5,opacity:pressed?.8:1})}>
+        <View style={row}><Label bold style={{...fill,fontSize:17}}>Library Memories</Label><Label bold color={t.accentInk} style={{fontSize:12}}>{when} ›</Label></View>
+        <View style={{...row,gap:8}}>
+          <View accessible={false} style={{width:42,height:48,borderRadius:8,backgroundColor:t.paper,borderColor:t.line,borderWidth:1,alignItems:"center",justifyContent:"center"}}><SymbolIcon name="Library" color={t.accentInk} size={25}/></View>
+          <View style={{...fill,gap:2}}>
+            <Label bold numberOfLines={2} style={{fontSize:14}}>{book.title}</Label>
+            <Label style={{fontSize:13}}>{event.label}{event.date?" · "+memoryDateLabel(event.date):""}</Label>
+            {!!event.note&&<Label numberOfLines={2} style={{fontSize:13}}>{event.note}</Label>}
+          </View>
+        </View>
+      </Pressable>
+      {!!dismiss&&<Pressable accessibilityRole="button" accessibilityLabel="Dismiss this memory for today" onPress={dismiss}
+        hitSlop={4} style={{alignSelf:"flex-start",minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}>
+        <Label bold style={{fontSize:23}}>×</Label>
+      </Pressable>}
     </View>
-  </Pressable>;
+  </View>;
 }

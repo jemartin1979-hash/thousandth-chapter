@@ -69,6 +69,10 @@ const {StoryOfThisCopy,HomeMemory}=load('LibraryMemories.jsx',{'react':React,'re
  await act(async()=>tree.unmount());
  let opened=0;await act(async()=>{tree=renderer.create(React.createElement(HomeMemory,{memory:libraryMemory(data.books,day),open:()=>opened++}))});
  await act(async()=>tree.root.findByType('Pressable').props.onPress());assert.equal(opened,1);assert.equal(saves,1);
+ let dismissed=0;
+ await act(async()=>tree.update(React.createElement(HomeMemory,{memory:libraryMemory(data.books,day),open:()=>opened++,dismiss:()=>dismissed++})));
+ await act(async()=>tree.root.findAllByType("Pressable").find(p=>p.props.accessibilityLabel==="Dismiss this memory for today").props.onPress());
+ assert.equal(opened,1);assert.equal(dismissed,1);assert.equal(saves,1);
  await act(async()=>tree.unmount());
  console.log('PASS per-copy memory CRUD, bounds, date and duplicate handling, deterministic cache-only anniversary, shared/Free UI gates, timeline expansion and Home navigation');
 })().catch(e=>{console.error(e);process.exitCode=1});

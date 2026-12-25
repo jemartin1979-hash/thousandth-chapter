@@ -1,4 +1,4 @@
-import {HomeMemory} from "./LibraryMemories";
+import {MemoryBanner} from "./MemoryBanner";
 import {libraryMemory} from "./copyMemories";
 import {usePageScroll,pageScrollKey} from "./pageScroll";
 import {useYearSwipe} from "./useYearSwipe";
@@ -236,7 +236,8 @@ export function Home() {
   const suggestions = useSuggestions(data, startupPending?null:account);
   const shared = useSharedRows(data, startupPending?null:account);
   return (
-    <Layout blocked={blocked} onTouchHome={()=>clock.releaseAll()} before={startupPending?null:<><YearPrompt /><FreeOffer /></>}>
+    <Layout blocked={blocked} onTouchHome={()=>clock.releaseAll()} before={<>{memory&&account?.uid&&<MemoryBanner key={account.uid+":"+memoryDay} uid={account.uid} day={memoryDay} memory={memory} open={()=>open("Book Details",{id:memory.book.id,memoryEventId:memory.event.id})}/>}
+      {!startupPending&&<><YearPrompt /><FreeOffer /></>}</>}>
         {(s.showReadingStreak ?? s.homeTiles?.includes("streak")) &&
           s.trackReadingLog !== false && (
             <HomeCard key="summary:streak">
@@ -312,7 +313,6 @@ export function Home() {
         {s.homeRollingChart===true&&<HomeCard key="summary:rollingChart" title="Rolling 12 Months Reading">
           <MonthlyChart t={t} months={rolling.bins} start={rolling.start}/>
         </HomeCard>}
-        {memory&&<HomeMemory key="summary:memories" memory={memory} open={()=>open("Book Details",{id:memory.book.id,memoryEventId:memory.event.id})}/>}
         {tiles.map((k) => {
           const other = [
             "shelves",

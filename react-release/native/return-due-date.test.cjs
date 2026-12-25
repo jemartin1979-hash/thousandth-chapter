@@ -26,17 +26,18 @@ assert.equal(returnMonthCells(initialReturnDate("2025-02-03",now)).filter(Boolea
 assert.equal(returnMonthCells(initialReturnDate("2026-12-03",now))[2].getDate(),1);
 assert.equal(key(shiftReturnDate(initialReturnDate("9999-12-31",now),1)),"9999-12-31");
 
-const {ReturnDueDateSelection}=load("ReturnDueDateSelection.jsx",{
+const {ReturnDueDateSelection,BookDateSelection}=load("ReturnDueDateSelection.jsx",{
  "react":React,"react-native":{View:"View",Pressable:"Pressable"},"./Popup":{Popup:"Popup"},
  "./ui":{Button:"Button",Label:"Label",useApp:()=>({t:{ink:"#333",green:"#78538e"}})},"./returnDueDate":dates
 });
 const books=fs.readFileSync(path.join(__dirname,"Books.jsx"),"utf8");
-assert(books.includes('date==="returnDueDate"&&Platform.OS==="ios"?\n          <ReturnDueDateSelection'),"The workaround must target only the affected iOS field");
+assert(books.includes('Platform.OS==="ios"?\n          <BookDateSelection'),"Every iOS Book Editor date uses the visible local calendar popup");
+assert(books.includes('title={labels[date]}')&&books.includes('value={b[date]}'));
 assert(books.includes('date==="returnDueDate"?initialReturnDate(b[date]):'),"Android return date uses the same safe initialization without changing its native picker");
-assert(books.includes('apply={value=>{change("returnDueDate",value);pick("");}}'));
+assert(books.includes('apply={value=>{change(date,value);pick("");}}'));
 (async()=>{
  let tree,saved=[],closed=0;
- const mount=async value=>act(async()=>{tree=renderer.create(React.createElement(ReturnDueDateSelection,{value,now,apply:v=>saved.push(v),close:()=>closed++}))});
+ const mount=async (value,extra={})=>act(async()=>{tree=renderer.create(React.createElement(extra.title?BookDateSelection:ReturnDueDateSelection,{value,now,apply:v=>saved.push(v),close:()=>closed++,...extra}))});
  const unmount=async()=>act(async()=>tree.unmount());
  const selected=()=>tree.root.findAllByType("Pressable").find(p=>p.props.accessibilityState?.selected);
  const click=async label=>act(async()=>tree.root.findAllByType("Button").find(b=>b.props.accessibilityLabel===label||b.props.children===label).props.onPress());
@@ -58,5 +59,13 @@ assert(books.includes('apply={value=>{change("returnDueDate",value);pick("");}}'
  await action("Cancel");assert.equal(closed,1);assert.deepEqual(saved,["2027-01-04"]);await unmount();
  await mount("2027-01-04");await act(async()=>tree.root.findByType("Popup").props.close());
  assert.equal(closed,2);assert.deepEqual(saved,["2027-01-04"]);await unmount();
- console.log("PASS iOS Return Due Date: blank/invalid local today, month/year/day navigation, existing dates, leap/year boundaries, confirm/cancel, Android native path retained");
+ await mount("2025-03-07",{title:"Date Acquired",idPrefix:"acquired"});
+ assert.equal(tree.root.findByType("Popup").props.title,"Date Acquired");
+ assert.equal(selected().props.testID,"acquired-day-2025-03-07");
+ await click("Previous month");await action("Cancel");assert.deepEqual(saved,["2027-01-04"]);await unmount();
+ await mount("",{title:"Date Acquired",idPrefix:"acquired"});
+ assert.equal(selected().props.testID,"acquired-day-2026-12-19");
+ await act(async()=>tree.root.findByProps({testID:"acquired-day-2026-12-01"}).props.onPress());
+ await action("Done");assert.deepEqual(saved,["2027-01-04","2026-12-01"]);await unmount();
+ console.log("PASS iOS Book Editor date popups: acquired and Return Due Date, blank/invalid local today, month/year/day navigation, existing dates, leap/year boundaries, confirm/cancel, Android native path retained");
 })().catch(e=>{console.error(e);process.exitCode=1});

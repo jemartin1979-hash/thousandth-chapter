@@ -4873,6 +4873,34 @@ async function test() {
     await act(async()=>borrowed().props.onPress());
     await tap("Collections");
     console.log("PASS actual Add Book borrowed Return Due Date: iOS local current-date calendar, month navigation, cancel and confirm, Android native path");
+    // The acquired date used to append an inline calendar below every field.
+    // Verify this exact Book Editor route now presents a local Popup in iOS.
+    await tap("Collections");
+    const ownedSwitch=()=>ui.root.findAllByType("Pressable").find(n=>n.props.accessibilityRole==="switch"&&n.props.accessibilityLabel==="Owned");
+    assert(ownedSwitch()&&!ownedSwitch().props.accessibilityState.checked);
+    await act(async()=>ownedSwitch().props.onPress());
+    await tap("Collections");
+    stub.Platform.OS="ios";
+    await pressLabel("Choose Date Acquired");
+    const selectedAcquired=()=>ui.root.findAllByType("Pressable").find(n=>n.props.testID?.startsWith("acquired-day-")&&n.props.accessibilityState?.selected);
+    assert.equal(selectedAcquired().props.testID,"acquired-day-"+model.today());
+    assert.equal(ui.root.findAllByType("MockDatePicker").length,0);
+    assert(button("Date Acquired"));
+    await tap("Previous month");
+    const acquiredDate=selectedAcquired().props.testID.replace("acquired-day-","");
+    await tap("Cancel Date Acquired");
+    assert(!button(acquiredDate));
+    await pressLabel("Choose Date Acquired");
+    await tap("Previous month");
+    await tap("Confirm Date Acquired");
+    assert(button(acquiredDate));
+    await pressLabel("Choose Date Acquired");
+    assert.equal(selectedAcquired().props.testID,"acquired-day-"+acquiredDate);
+    await tap("Cancel Date Acquired");
+    await tap("Collections");
+    await act(async()=>ownedSwitch().props.onPress());
+    await tap("Collections");
+    console.log("PASS actual Add Book Date Acquired popup at visible modal, cancellation and retained selection");
   }finally{stub.Platform.OS=returnPlatform}
   await tap("Add Reading Session");
   const oldDatePlatform=stub.Platform.OS;

@@ -5,8 +5,8 @@ import {Button,Label,useApp} from "./ui";
 import {initialReturnDate,returnDateKey,returnDateLabel,returnMonthCells,shiftReturnDate,monthNames} from "./returnDueDate";
 
 // iOS inline native pickers can open at the Unix epoch and fail to navigate.
-// Use a local, deterministic date-only calendar for this affected field.
-export function ReturnDueDateSelection({value,apply,close,now}){
+// Use the same local, deterministic date-only popup for all Book Editor dates.
+export function BookDateSelection({value,apply,close,now,title="Return Due Date",idPrefix="return-due"}){
  const {t}=useApp();
  const [draft,setDraft]=useState(()=>initialReturnDate(value,now));
  const cells=returnMonthCells(draft),selected=returnDateKey(draft),today=returnDateKey(initialReturnDate("",now));
@@ -15,9 +15,9 @@ export function ReturnDueDateSelection({value,apply,close,now}){
  const shiftEnabled=months=>shiftReturnDate(draft,months)!==draft;
  const line={flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:4};
  const cell={flex:1,minWidth:0,minHeight:40,alignItems:"center",justifyContent:"center"};
- return <Popup title="Return Due Date" close={close} actions={<>
-  <Button compact tone="soft" accessibilityLabel="Cancel Return Due Date" onPress={close}>Cancel</Button>
-  <Button compact tone="save" accessibilityLabel="Confirm Return Due Date" onPress={()=>apply(selected)}>Done</Button>
+ return <Popup title={title} close={close} actions={<>
+  <Button compact tone="soft" accessibilityLabel={"Cancel "+title} onPress={close}>Cancel</Button>
+  <Button compact tone="save" accessibilityLabel={"Confirm "+title} onPress={()=>apply(selected)}>Done</Button>
  </>}>
   <View style={line}>
    <Button compact tone="soft" accessibilityLabel="Previous year" disabled={!shiftEnabled(-12)} onPress={()=>change(-12)}>«</Button>
@@ -35,7 +35,7 @@ export function ReturnDueDateSelection({value,apply,close,now}){
    {cells.slice(week*7,week*7+7).map((date,i)=>{
     if(!date)return <View key={"empty"+i} style={cell}/>;
     const key=returnDateKey(date),active=key===selected,isToday=key===today;
-    return <Pressable key={key} testID={"return-due-day-"+key} accessibilityRole="button"
+    return <Pressable key={key} testID={idPrefix+"-day-"+key} accessibilityRole="button"
       accessibilityLabel={returnDateLabel(date)+(isToday?", today":"")} accessibilityState={{selected:active}}
       onPress={()=>setDraft(date)} style={{...cell,borderRadius:8,backgroundColor:active?t.green:"transparent",borderWidth:isToday&&!active?1:0,borderColor:t.green}}>
       <Label bold={active||isToday} color={active?"#fff":t.ink}>{date.getDate()}</Label>
@@ -48,3 +48,6 @@ export function ReturnDueDateSelection({value,apply,close,now}){
   </View>
  </Popup>;
 }
+
+// Retain the existing due-date entry point for callers and regression fixtures.
+export const ReturnDueDateSelection=BookDateSelection;

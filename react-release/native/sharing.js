@@ -44,6 +44,13 @@ export function invalidateConnections(account){
 export function connectionLease(account,shared=false){
  return pageReads.peek(account,shared?"sharedGrants":"connections",readKey({action:"list",...(shared?{sharedSync:1}:{})}))?.until||Date.now();
 }
+// Only an unexpired, server-validated grant can authorize a visible cached
+// strip while a newer payload is loading; this is an in-memory check only.
+export function peekSharedGrants(account){
+ if(!account?.uid)return null;
+ const cached=pageReads.peek(account,"sharedGrants",readKey({action:"list",sharedSync:1}));
+ return cached&&Array.isArray(cached.value?.connections)?{connections:cached.value.connections,until:cached.until}:null;
+}
 export function peekSharedShelf(account,request){
  if(!account?.uid)return null;
  const cached=pageReads.peek(account,"sharedGrants",readKey({action:"list",sharedSync:1}));
@@ -455,4 +462,5 @@ export function recordLoan(
     };
   }
 }
+
 

@@ -198,6 +198,13 @@ function challengeYears(data, days, now, browsing=false) {
 // Keep computed personal shelves across navigation. New book snapshots
 // invalidate the cache automatically. Never retain shared permission data.
 const homeShelves=new WeakMap();
+// Shared Home previews deliberately omit private copy IDs. Use only public
+// bibliographic identity for those rows; cover and progress changes are not keys.
+function shelfCellKey(b,seen){
+ const base=String(b.sharedRecordId||b.loanBookId||b.id||JSON.stringify([b.isbn,b.asin,b.title,b.author,b.format,b.edition,b.publisher,b.published,b.added]));
+ const n=seen.get(base)||0;seen.set(base,n+1);
+ return JSON.stringify([base,n]);
+}
 function personalShelf(books,kind){
  let rows=homeShelves.get(books);
  if(!rows){rows=new Map();homeShelves.set(books,rows)}
@@ -367,6 +374,7 @@ export function Home() {
             );
           }
           if(other&&kind==="owned"&&!list.length&&shelf?.more)return <HomeCard key={"row:"+source+":"+kind} title={shelf.connection.libraryName+" · Inventory"}><Button small onPress={()=>{if(!blocked.current)open("Library",{filters:{source,mode:"owned"}})}}>View Inventory</Button></HomeCard>;
+          const shelfKeys=new Map();
           return list.length ? (
             <HomeShelfCard
               key={"row:" + source + ":" + kind}
@@ -390,7 +398,7 @@ export function Home() {
                           ? open("Recommended for You", { book: b })
                           : open("Book Details", { id: b.id })
                     }
-                    key={b.id || i}
+                    key={shelfCellKey(b,shelfKeys)}
                     style={{ width: SHELF_PITCH, gap: 4, flexShrink:0 }}
                   >
                     <Cover thumbnail book={b} width={87} sliderHeaderHeight={band} hideProgress={recommended||other&&kind!=="reading"} />
@@ -602,4 +610,5 @@ export function Genres() {
     </Body>
   );
 }
+
 

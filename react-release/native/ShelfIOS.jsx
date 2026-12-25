@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from "react";
 import {AccessibilityInfo, Animated, AppState, PanResponder, ScrollView, View} from "react-native";
+import {useShelfOrder} from "./useShelfOrder";
 import {SHELF_PITCH, SHELF_RESUME_MS, mod, rejoinStep, shelfWrapCount} from "./shelfClock";
 
 const held = s => s.touching || s.dragging;
@@ -26,6 +27,9 @@ export default function ShelfIOS({children, paused, clock}) {
     offset.current = glide && width ? mod(x,width) : Math.max(0,Math.min(x,Math.max(0,width-viewport)));
     shift.setValue(-offset.current);
   };
+  const ordered=useShelfOrder(children,offset,viewport,glide,x=>{
+    origin.current+=x-offset.current;position(x);
+  });
   const stop = kind => {
     const s = state.current;
     s[kind] = true;
@@ -94,17 +98,17 @@ export default function ShelfIOS({children, paused, clock}) {
           if(advance===null)return;
           s.moving=true;
         }
-        position(offset.current+advance);
+        controls.current.position(offset.current+advance);
       },
       release(){if(!held(s))s.deadline=0;},
     });
-  },[clock,paused,glide,active,width,viewport]);
+  },[clock,paused,glide,active]);
   const onLayout=e=>measure(e.nativeEvent.layout.width);
   // Use normal user-driven native scrolling for Reduce Motion and VoiceOver.
   // No duplicate accessibility elements and no artificial momentum events.
   if(nativeOnly)return <ScrollView horizontal scrollEnabled={!paused}
     showsHorizontalScrollIndicator={false} removeClippedSubviews={false}
-    onLayout={onLayout}><View style={{flexDirection:"row"}}>{children}</View></ScrollView>;
+    onLayout={onLayout}><View style={{flexDirection:"row"}}>{ordered}</View></ScrollView>;
   return <View testID="ios-shelf-viewport" onLayout={onLayout}
     style={{overflow:"hidden",alignSelf:"stretch"}}
     {...pan.panHandlers}
@@ -112,9 +116,10 @@ export default function ShelfIOS({children, paused, clock}) {
     onTouchEnd={()=>resume("touching")} onTouchCancel={()=>resume("touching")}>
     <Animated.View testID="ios-shelf-strip" collapsable={false}
       style={{width:width+wrapCount*SHELF_PITCH,flexDirection:"row",flexShrink:0,transform:[{translateX:shift}]}}>
-      <View style={{width,flexDirection:"row",flexShrink:0}}>{children}</View>
+      <View style={{width,flexDirection:"row",flexShrink:0}}>{ordered}</View>
       {wrapCount>0&&<View style={{width:wrapCount*SHELF_PITCH,flexDirection:"row",flexShrink:0}}
-        accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{React.Children.toArray(children).slice(0,wrapCount)}</View>}
+        accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{ordered.slice(0,wrapCount)}</View>}
     </Animated.View>
   </View>;
 }
+

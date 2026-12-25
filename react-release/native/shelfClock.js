@@ -48,3 +48,31 @@ export function createShelfClock(raf = fn => requestAnimationFrame(fn), caf = id
     releaseAll() { for (const entry of entries) entry.release(); },
   };
 }
+
+
+// Reconcile only when the incoming sequence changes, not per animation frame.
+// The visible run plus two upcoming books keeps its position. New arrivals
+// enter just beyond that buffer, followed by the remaining latest results.
+// Removed books are never carried into the new strip.
+export function reconcileShelfOrder(previous, incoming, offset, viewport, loop, pitch=SHELF_PITCH){
+ const length=incoming.length, width=length*pitch;
+ if(!length)return {keys:[],offset:0};
+ if(!previous.length||!loop||!(viewport>0)){
+  return {keys:incoming,offset:Math.max(0,Math.min(offset,Math.max(0,width-viewport)))};
+ }
+ const before=mod(offset,previous.length*pitch),start=Math.floor(before/pitch),fraction=before-start*pitch;
+ const next=new Set(incoming),old=new Set(previous);
+ const count=Math.min(previous.length,Math.ceil((fraction+viewport)/pitch)+2);
+ const protectedKeys=[];
+ for(let i=0;i<count;i++){
+  const k=previous[(start+i)%previous.length];if(next.has(k))protectedKeys.push(k);
+ }
+ if(!protectedKeys.length){
+  return {keys:incoming,offset:mod(before,width)};
+ }
+ const keep=new Set(protectedKeys);
+ const sequence=[...protectedKeys,...incoming.filter(k=>!old.has(k)),...incoming.filter(k=>old.has(k)&&!keep.has(k))];
+ const anchor=start%length;
+ const keys=anchor?[...sequence.slice(length-anchor),...sequence.slice(0,length-anchor)]:sequence;
+ return {keys,offset:anchor*pitch+fraction};
+}

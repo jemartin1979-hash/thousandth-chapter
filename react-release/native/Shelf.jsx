@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ScrollView, AccessibilityInfo, AppState, View, Platform } from "react-native";
 import { SHELF_PITCH, SHELF_RESUME_MS, mod, rejoinStep, shelfWrapCount } from "./shelfClock";
 
 import ShelfIOS from "./ShelfIOS";
+import {useShelfOrder} from "./useShelfOrder";
 
 const holding = s => s.touching || s.dragging || s.momentum;
 
@@ -20,6 +21,10 @@ function ShelfNative({ children, paused, clock }) {
   const state = useRef({deadline:0, touching:false, dragging:false, momentum:false, moving:false});
   const glide = motion && viewport > 0 && width > viewport;
   const wrapCount=glide?shelfWrapCount(count,viewport):0;
+  const dimensions=useRef({width});
+  useLayoutEffect(()=>{dimensions.current={width}},[width]);
+  const applyPosition=x=>{offset.current=x;scroll.current?.scrollTo({x,animated:false})};
+  const ordered=useShelfOrder(children,offset,viewport,glide,applyPosition);
   useEffect(() => {
     let current = true;
     const changed = (value) => {
@@ -56,14 +61,16 @@ function ShelfNative({ children, paused, clock }) {
           if (advance === null) return;
           s.moving = true;
         }
-        offset.current = mod(offset.current + advance, width);
+        const span=dimensions.current.width;
+        if(span<=0)return;
+        offset.current = mod(offset.current + advance, span);
         scroll.current?.scrollTo({ x: offset.current, animated: false });
       },
       release() {
         if (!holding(s)) s.deadline = 0;
       },
     });
-  }, [clock, paused, active, glide, width]);
+  }, [clock, paused, active, glide]);
   const stop = kind => {
     const s = state.current;
     s[kind] = true;
@@ -113,11 +120,12 @@ function ShelfNative({ children, paused, clock }) {
           offset.current = Math.max(0, e.nativeEvent.contentOffset.x);
       }}
     >
-      <View style={{flexDirection:"row"}}>{children}</View>
+      <View style={{flexDirection:"row"}}>{ordered}</View>
       {wrapCount>0 && (
         <View style={{flexDirection:"row"}} accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants">{React.Children.toArray(children).slice(0,wrapCount)}</View>
+          importantForAccessibility="no-hide-descendants">{ordered.slice(0,wrapCount)}</View>
       )}
     </ScrollView>
   );
 }
+

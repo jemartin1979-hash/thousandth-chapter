@@ -15,8 +15,9 @@ import {
   cleanSearchText,
   queryURL,
 } from "./ranking";
-import { previewRows, readConnection, connectionLease, invalidateConnections, peekSharedShelf ,sharedInventoryPreview} from "./sharing";
+import { previewRows, readConnection, connectionLease, invalidateConnections, peekSharedShelf, peekSharedGrants, sharedInventoryPreview} from "./sharing";
 import { homeRowSelection, homeRowLabels, rowBooks } from "./rules";
+import {retainAuthorizedShelves} from "./shelfRefresh";
 export function terms(profile) {
   return [
     ...profile.topics.authors.map(
@@ -344,7 +345,7 @@ export function useSharedRows(data, account) {
       // display metadata. Do not expose a row for a local permission draft.
       if(data.connectionDrafts?.["incoming:"+source])continue;
       const books=rowBooks(kind,hit.books).slice(0,20);
-      if(books.length)next[source+":"+kind]={books,connection:cached.grant};
+      if(books.length)next[source+":"+kind]={books,connection:cached.grant,account};
     }
     return next;
   }
@@ -363,8 +364,15 @@ export function useSharedRows(data, account) {
       stop(false);
       if(!active)return;
       loading=true;
-      set(warmRows());
+      const warm=warmRows();
+      const cached=peekSharedGrants(account);
+      const oldAllowed=cached?approvedRows(config,previewRows(cached.connections,data)):[];
+      set(current=>({...retainAuthorizedShelves(current,oldAllowed,account),...warm}));
       const seq=generation;
+      // Never extend an old authorization lease just to keep a slider visible.
+      // A slow request may finish after this deadline; hide old rows, but let
+      // that request complete and publish a newly authorized snapshot.
+      if(cached)timeout=setTimeout(()=>{if(seq===generation)set({})},Math.max(0,cached.until-Date.now()));
       controller=new AbortController();
       const {signal}=controller;
       try{
@@ -372,6 +380,10 @@ export function useSharedRows(data, account) {
         if(seq!==generation)return;
         const allowed=approvedRows(config,previewRows(connections,data));
         const until=connectionLease(account,true);
+        clearTimeout(timeout);
+        // Version/head changes do not revoke an unchanged grant. Scope or
+        // grant changes remove the old strip immediately, before fetching.
+        set(current=>retainAuthorizedShelves(current,allowed,account));
         // Expire locally without performing any network work. A new grant is
         // requested only when the user interacts, resumes, or requests refresh.
         leaseUntil=until;
@@ -386,7 +398,7 @@ export function useSharedRows(data, account) {
           if(seq!==generation||Date.now()>=until)return;
           if(!Array.isArray(result?.books)){failed.push(source+":"+kind);return;}
           const books=rowBooks(kind,result.books).slice(0,20);
-          if(books.length||kind==="owned"&&result.more)next[source+":"+kind]={books,connection,more:result.more===true};
+          if(books.length||kind==="owned"&&result.more)next[source+":"+kind]={books,connection,more:result.more===true,account};
         }));
         if(seq!==generation)return;
         set(next);expire(failed);
@@ -407,7 +419,11 @@ export function useSharedRows(data, account) {
     change(AppState.currentState);
     return()=>{active=false;generation++;controller?.abort();clearTimeout(timeout);offInteraction();sub.remove()};
   }, [configKey, account, accessKey, attempt]);
-  return {items,expired,refresh:()=>{invalidateConnections(account);retry(n=>n+1)}};
+  // A previous account or a changed sharing draft must not flash its rows
+  // for even a render while the effect is revalidating.
+  const configured=new Set(JSON.parse(configKey).map(x=>x.source+":"+x.kind));
+  const visible=Object.fromEntries(Object.entries(items).filter(([key,v])=>v.account===account&&configured.has(key)&&!data.connectionDrafts?.["incoming:"+v.connection.id]));
+  return {items:visible,expired,refresh:()=>{invalidateConnections(account);retry(n=>n+1)}};
 }
 export function SharedShelf() {
   const { route, account, data, save } = useApp();
@@ -494,4 +510,5 @@ export function SharedShelf() {
     </Body>
   );
 }
+
 

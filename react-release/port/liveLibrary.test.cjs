@@ -204,8 +204,13 @@ async function open(){return openLiveLibrary({auth,allowed:uid=>uid===user.uid,f
     assert.equal(writes.filter(k=>k.startsWith(key+"-part-")).length,1,"one changed part per approval");
    }
    assert.equal(stressCommits,30);assert.equal(stressReads,1);
-   large.close();large=await stressOpen(true);
-   assert.equal(large.snapshot().books.filter(b=>b.cover.startsWith("https://covers.openlibrary.org/")).length,30);large.close();large=null;
+   large.close();const cloudBeforeCache=stressReads;large=await stressOpen(true);
+   assert.equal(stressReads,cloudBeforeCache,"displaying the validated local cache must not read the cloud");
+   assert.equal(large.snapshot().books.length,991);
+   assert.equal(large.snapshot().books.filter(b=>b.cover.startsWith("https://covers.openlibrary.org/")).length,30);
+   assert.equal(stressReads,cloudBeforeCache,"the first cached snapshot is independent of cloud reconciliation");
+   await large.syncStartup();assert.equal(stressReads,cloudBeforeCache+1,"the explicitly scheduled background sync performs the cloud read");
+   large.close();large=null;
    // Interruption while writing a new part must not expose half-written data.
    const prior=await readSnapshot(disk,key,id),changedDocs=prior.record.documents.slice();
    changedDocs[1]={...changedDocs[1],updateTime:time(),fields:{...changedDocs[1].fields,title:{stringValue:"changed"}}};

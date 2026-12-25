@@ -46,4 +46,30 @@ console.log('PASS launch remains until meaningful layout/two frames, fallback bo
  await advance(STARTUP_RECOVERY_MS);assert.equal(opened,1);
  await advance(STARTUP_RECOVERY_MS);assert.equal(opened,1,"recovery is one-shot, not an automatic retry loop");dismiss();
  console.log("PASS independent native splash watchdog, early release, bounded retries including nonsettling bridge, one-shot recovery");
+ // Large cached libraries read the existing manifest with bounded local I/O.
+ // Delay each read to prove concurrency rather than merely test final values.
+ const {readSnapshot,writeSnapshot,PART_SIZE}=require("./snapshotStorage");
+ const uid="startup-cache",key="snapshot",records=new Map();
+ const documents=Array.from({length:1001},(_,i)=>({name:"doc-"+i,updateTime:"t",fields:{title:{stringValue:"Book "+i}}}));
+ const record={schema:1,uid,count:documents.length,cursor:null,documents};
+ const local={write:async(k,v)=>records.set(k,v),read:async k=>records.get(k)??null};
+ await writeSnapshot(local,key,record);
+ let active=0,peak=0,partReads=0;
+ const delayed={...local,read:async k=>{
+  if(k===key)return local.read(k);
+  active++;peak=Math.max(peak,active);partReads++;
+  try{await tick();return local.read(k);}finally{active--;}
+ }};
+ const restored=await readSnapshot(delayed,key,uid);
+ assert.deepEqual(restored.record.documents,documents);
+ assert.equal(partReads,Math.ceil(documents.length/PART_SIZE));
+ assert.equal(peak,3,"bounded parallel local reads; do not enqueue every cache part");
+ const manifest=JSON.parse(records.get(key)),part=key+"-part-2-"+manifest.parts[2].slot;
+ const originalPart=records.get(part);
+ records.set(part,JSON.stringify({...JSON.parse(originalPart),uid:"different-account"}));
+ await assert.rejects(readSnapshot(delayed,key,uid),/Incomplete cached library part/);
+ records.set(part,originalPart);
+ assert.deepEqual((await readSnapshot(delayed,key,uid)).record.documents,documents);
+ console.log("PASS 1,001 cached documents, 3 parallel local reads max, exact manifest order, corrupt/cross-account part rejection, no cache writes");
+
 })().catch(e=>{console.error(e);process.exitCode=1});

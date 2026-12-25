@@ -250,8 +250,8 @@ async function test() {
     assert(startupText().includes("Your Next Chapter Awaits"));
     assert(!startupText().some(t=>/Opening|Checking|Verifying/i.test(t)));
     assert.equal(shell.root.findAllByType("Pressable").length,0);
-    assert.equal(shell.root.findAllByType("ActivityIndicator").length,1);
-    assert(shell.root.findByProps({testID:"startup-activity"}));
+    assert.equal(shell.root.findAllByType("ActivityIndicator").length,0,"unmeasured startup never displays an indefinite spinner");
+    assert.equal(shell.root.findAllByType("Svg").length,0,"no empty progress ring");
     assert(shell.root.findByProps({testID:"startup-neutral-shell"}));
     await act(async()=>shell.update(React.createElement(StartupShell,{completed:2,total:4})));
     assert(startupText().includes("50%"));
@@ -1335,6 +1335,54 @@ async function test() {
     for(const label of paths[name]||[name])await tap(label);
   }
   assert(!button("Create Your Profile"));
+  // Regression: the actual Catalog Health -> Found Covers -> Choose Cover
+  // route (not a mock review row) returns to the same page on phone/tablet.
+  {
+    const originalUI=ui,originalOS=stub.Platform.OS,originalDimensions=stub.useWindowDimensions;
+    const originalBackHandler=stub.BackHandler.addEventListener;
+    const initial=repo.snapshot(),books=Array.from({length:45},(_,i)=>({
+      id:"cover-fixture-"+i,title:"Cover Fixture "+i,author:"Fixture Author",owned:true,format:"Paperback",
+      isbn:"9780306406157",added:"2026-01-01",cover:i%2===0?"https://covers.openlibrary.org/b/id/"+(1000+i)+"-L.jpg?default=false":""
+    }));
+    const sample={...initial,books};
+    const sampleRepo={snapshot:()=>structuredClone(sample),edit:async()=>{throw Error("Navigation must not save or mutate the library");}};
+    try{
+      for(const [platform,width] of [["android",390],["ios",390],["ios",820]]){
+        stub.Platform.OS=platform;stub.useWindowDimensions=()=>({width,height:844});
+        let hardwareBack;
+        stub.BackHandler.addEventListener=(event,handler)=>{if(event==="hardwareBackPress")hardwareBack=handler;return {remove(){}}};
+        await act(async()=>{ui=renderer.create(React.createElement(Reader,{repo:sampleRepo,account:u,plan:{plan:"lifetime"}}))});
+        await goManage("Collection Health");
+        assert(button("Found Covers to Approve"),platform+" "+width+" found-cover entry");
+        await tap("Found Covers to Approve");
+        const list=()=>ui.root.findAllByType(stub.FlatList).find(n=>n.props.testID==="missing-covers-list");
+        assert(button("Missing & Found Covers"));assert.equal(list().props.data.length,20);
+        const first=list().props.data.map(b=>b.id);
+        await pressLabel("Next Page");
+        assert.equal(list().props.data.length,20);const second=list().props.data.map(b=>b.id);
+        assert(second.every(id=>!first.includes(id)));
+        // A retained image has the actual FoundCoverReviewRow's Choose Cover.
+        await tap("Choose Cover");
+        assert(button("Edit Book"));assert(!list());
+        await tap("‹ Back");assert(button("Missing & Found Covers"));
+        assert.deepEqual(list().props.data.map(b=>b.id),second);
+        if(platform==="android"){
+          await tap("Choose Cover");assert(button("Edit Book"));
+          await act(async()=>assert.equal(hardwareBack(),true));
+          assert.deepEqual(list().props.data.map(b=>b.id),second);
+        }
+        await pressLabel("Next Page");assert.equal(list().props.data.length,5);
+        await pressLabel("Previous Page");assert.deepEqual(list().props.data.map(b=>b.id),second);
+        await tap("‹ Back");assert(button("Found Covers to Approve"));assert(!list());
+        await tap("Missing Covers");assert.equal(list().props.data.length,20);
+        await act(async()=>ui.unmount());ui=originalUI;
+      }
+    }finally{
+      if(ui!==originalUI){await act(async()=>ui.unmount());ui=originalUI;}
+      stub.Platform.OS=originalOS;stub.useWindowDimensions=originalDimensions;stub.BackHandler.addEventListener=originalBackHandler;
+    }
+    console.log("PASS retained-cover Choose Cover and back preserve 20-book page; Android hardware Back and iOS phone/tablet navigation");
+  }
   {
     const shop=load("shopping.js"),key="9780306406157",trip=shop.newTrip();
     const saved={id:"local",title:"Print",author:"A. Reader",isbn:"0306406152",wishlist:true,owned:false,notes:"keep private",format:"Paperback"};

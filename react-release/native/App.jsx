@@ -654,7 +654,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
                   </Button>
                 )}
                 <Label style={fill} big>
-                  {route.name}
+                  {route.name==="Missing Covers"?"Missing & Found Covers":route.name}
                 </Label>
                 {busy ? (
                   <ActivityIndicator />
@@ -736,13 +736,13 @@ export function StartupShell({color="#76648b",ink="#76648b",completed,total,quie
  const measured=Number.isFinite(completed)&&Number.isFinite(total)&&total>0&&completed>=0&&completed<=total;
  const percent=measured?Math.floor(completed/total*100):null,r=46,c=2*Math.PI*r;
  return <View testID="startup-neutral-shell" style={{...fill,alignItems:"center",justifyContent:"center",gap:12,padding:24}}>
-   <View style={{width:114,height:114,alignItems:"center",justifyContent:"center"}}>
+   {measured&&<View style={{width:114,height:114,alignItems:"center",justifyContent:"center"}}>
      <Svg width={114} height={114} style={{position:"absolute",top:0,left:0}}>
        <Circle cx={57} cy={57} r={r} fill="none" stroke={color+"35"} strokeWidth={8}/>
        {measured&&<Circle cx={57} cy={57} r={r} fill="none" stroke={color} strokeWidth={8} strokeLinecap="round" strokeDasharray={[c,c]} strokeDashoffset={c*(1-percent/100)} transform="rotate(-90 57 57)"/>}
      </Svg>
-     {measured?<LabelStartup color={ink} size={24}>{percent}%</LabelStartup>:<ActivityIndicator testID="startup-activity" size="large" color={color} accessibilityLabel="Opening app"/>}
-   </View>
+     <LabelStartup color={ink} size={24}>{percent}%</LabelStartup>
+   </View>}
    <LabelStartup color={ink} size={21}>Your Next Chapter Awaits</LabelStartup>
    {recovery&&onRetry&&<View testID="startup-recovery" style={{gap:12,alignItems:"center",maxWidth:360}}>
      <LabelStartup color={ink} size={15}>Opening is taking longer than expected. Your library and saved changes will not be cleared.</LabelStartup>
@@ -782,8 +782,8 @@ function MainApp() {
     setShowStartupFallback(false);
     if(!state.loading)return;
     // A returning account stays on the OS launch surface until the actual
-    // Reader frame. A slow or missing local cache uses the approved neutral
-    // ring instead of an indefinitely blank or stuck screen.
+    // Reader frame. A slow or missing local cache uses a static branded
+    // message with non-destructive recovery, not an indefinite spinner.
     const timer=setTimeout(()=>setShowStartupFallback(true),STARTUP_FALLBACK_MS);
     return()=>clearTimeout(timer);
   },[state.loading]);

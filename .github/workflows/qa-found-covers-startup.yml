@@ -1,0 +1,43 @@
+name: TTC held cover navigation and cached startup QA (no distribution)
+on:
+  push:
+    branches: [ttc-next-cover-navigation-admin-batch]
+    paths:
+      - 'react-release/native/App.jsx'
+      - 'react-release/native/check.cjs'
+      - 'react-release/port/snapshotStorage.js'
+      - 'react-release/port/startupPresentation.test.cjs'
+      - 'react-release/port/liveLibrary.test.cjs'
+      - '.github/workflows/qa-found-covers-startup.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: react-release
+    env:
+      CI: '1'
+      EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --legacy-peer-deps --include=dev
+      - name: Cached startup and large-library storage checks
+        run: |
+          node port/startupPresentation.test.cjs
+          node port/startupResponsiveness.test.cjs
+          node port/startupCache.test.cjs
+          node port/liveLibrary.test.cjs
+      - name: Missing and found cover UI, 20-book pages and exact native return path
+        run: |
+          node native/missing-covers-pages.test.cjs
+          node native/missing-cover-review-ui.test.cjs
+          node native/found-cover-approval-ui.test.cjs
+          node native/check.cjs

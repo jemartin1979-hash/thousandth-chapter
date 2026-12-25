@@ -3,6 +3,10 @@
 // remain readable. Two alternating slots per part preserve the last confirmed
 // manifest if a write is interrupted; unchanged groups are not rewritten.
 const PART_SIZE=8;
+// Bounded parallel local reads: a 1,000-book cache no longer waits on
+// about 125 serial storage round trips. Limit in-flight parts to three
+// (24 documents) to protect memory on lower-memory phones.
+const READ_CONCURRENCY=3;
 const partKey=(key,index,slot)=>key+"-part-"+index+"-"+slot;
 const validPart=p=>p&&[0,1].includes(p.slot)&&typeof p.marker==="string"&&/^[a-z0-9-]+$/.test(p.marker);
 function parseManifest(raw,uid){
@@ -24,7 +28,12 @@ async function readSnapshot(files,key,uid){
  if(!m)return {record:null,manifest:null};
  if(m.schema!==2)return {record:m,manifest:null};
  const documents=[];
- for(let i=0;i<m.parts.length;i++)documents.push(...await readPart(files,key,uid,m,i));
+ for(let i=0;i<m.parts.length;i+=READ_CONCURRENCY){
+  const indices=Array.from({length:Math.min(READ_CONCURRENCY,m.parts.length-i)},(_,n)=>i+n);
+  const parts=await Promise.all(indices.map(index=>readPart(files,key,uid,m,index)));
+  // Promise.all retains manifest order, even if storage completes out of order.
+  for(const part of parts)documents.push(...part);
+ }
  return {record:{schema:1,uid,count:m.count,cursor:m.cursor,documents},manifest:m};
 }
 async function readSnapshotPreference(files,key,uid){

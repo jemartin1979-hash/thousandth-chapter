@@ -5,7 +5,7 @@ SPEC=importlib.util.spec_from_file_location('release_helper',Path(__file__).with
 R=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(R);S=R.SOURCE
 NAME='ttcCatalogLookup'
 CONFIG='https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents/appConfig/openLibraryTextSearchV1'
-BEFORE='2f74a82a2478cce3df41a5a5fd2c3267ee59aa65'
+BEFORE='e43be87530cd0c60596e8de5e66e1db9d25a2127'
 def config(method='GET',suffix='',data=None):
     token=S.command('gcloud','auth','print-access-token').decode().strip()
     req=urllib.request.Request(CONFIG+suffix,method=method,data=json.dumps(data).encode() if data is not None else None,
@@ -34,7 +34,7 @@ def main():
     S.ensure(source.count(module_anchor)==1 and source.count(lookup_anchor)==1,'Live catalog differs from reviewed anchor; stop without deploy')
     S.ensure(b'externalText' not in source and b'candidatePage' not in source and b'await approved(request)' in source and b'await readAccess(request)' in source,'Unexpected catalog route/authorization')
     updated=dict(old)
-    updated['community-catalog.js']=source.replace(module_anchor,module_anchor+b"\nconst candidateCatalog=require('./catalog-candidates');\nconst openLibraryText=require('./open-library-text');",1).replace(lookup_anchor,b"  if(d.externalText===1&&!isbn)return openLibraryText.lookup({db,request,fail,fetcher:fetch,now,isbn13});\n"+lookup_anchor.replace(b"  if(isbn){",b"  if(d.candidatePage===1&&!isbn)return candidateCatalog.textPage({db,documentId,request,publicEdition:raw=>readerEdition(raw,flags,allowSharedCovers),fail});\n  if(isbn){",1),1)
+    updated['community-catalog.js']=source.replace(module_anchor,module_anchor+b"\nconst candidateCatalog=require('./catalog-candidates');\nconst openLibraryText=require('./open-library-text');",1).replace(lookup_anchor,b"  if(d.externalText===1&&!isbn)return openLibraryText.lookup({db,request,fail,fetcher:fetch,now,isbn13,enabledByDefault:true});\n"+lookup_anchor.replace(b"  if(isbn){",b"  if(d.candidatePage===1&&!isbn)return candidateCatalog.textPage({db,documentId,request,publicEdition:raw=>readerEdition(raw,flags,allowSharedCovers),fail});\n  if(isbn){",1),1)
     for name in ('catalog-candidates.js','open-library-text.js'):
         S.ensure(name not in old,'New runtime module is already present; inspect first')
         updated[name]=Path('functions',name).read_bytes()
@@ -52,12 +52,12 @@ def main():
         attempted=True
         R.apply_source(NAME,before,R.pack(updated),updated)
         S.ensure(R.unpack(R.download(NAME))==updated and R.projection()==projection and denial()==signed_out,'Post-deploy verification failed')
-        # One new feature-specific document, with an existence precondition.
-        status,created=config('PATCH','?currentDocument.exists=false',{'fields':{'enabled':{'booleanValue':True}}})
-        S.ensure(status==200 and created.get('fields',{}).get('enabled',{}).get('booleanValue') is True,'Separate beta text gate could not be activated')
-        check,doc=config()
-        S.ensure(check==200 and doc.get('fields',{}).get('enabled',{}).get('booleanValue') is True and R.projection()==projection,'Activation verification failed')
-        print('ONLINE TEXT GATE ENABLED: exact live lookup patch verified; old Google/Open Library flags unchanged, signed-out access denied.',flush=True)
+        # The owner approved this one default-on text-only route. Its explicit
+        # disabled config override is preserved; no deployer role or database
+        # write permissions are changed. Verify source and missing override.
+        check,_=config()
+        S.ensure(check==404 and b'enabledByDefault:true' in R.unpack(R.download(NAME))['community-catalog.js'] and R.projection()==projection,'Approved text-only activation verification failed')
+        print('ONLINE TEXT GATE ENABLED BY OWNER-APPROVED SOURCE: exact active lookup verified; old Google/Open Library flags unchanged, signed-out access denied.',flush=True)
     except Exception:
         # If activation was confirmed, do not blindly roll back or change other features.
         current_status,current=config()

@@ -64,6 +64,11 @@ function fixture(){
  time+=1001;await lookup({data:{...query.data,offset:20}});assert.equal(calls.fetches,2);
  await online.setEnabled({db,request:{data:{enabled:false}},fail,now:()=>time});
  assert.equal((await lookup()).books.length,0);
+ const newDb=fixture().db;
+ const approved=await online.lookup({db:newDb,request:query,fail,fetcher,now:()=>time,isbn13:v=>v,enabledByDefault:true});
+ assert.equal(approved.enabled,true);assert.equal(approved.books.length,2);
+ await online.setEnabled({db:newDb,request:{data:{enabled:false}},fail,now:()=>time});
+ assert.equal((await online.lookup({db:newDb,request:query,fail,fetcher,now:()=>time,isbn13:v=>v,enabledByDefault:true})).enabled,false);
  const auto=online.paramsFor({queryMode:"auto",query:"Colleen Hoover"},fail);
  assert.equal(auto.p.q,"Colleen Hoover");
  const title=online.paramsFor({queryMode:"title",title:"It Ends with Us"},fail);

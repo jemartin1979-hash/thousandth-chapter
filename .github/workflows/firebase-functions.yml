@@ -2633,7 +2633,7 @@ jobs:
         run: python3 -B scripts/audit-126-live-lookup.py
 
   deploy-shared-read-catalog-126:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/backend-release' && github.event.before == '783113e738f75f41be14b2708a9616ab0b5cf471' && github.event.head_commit.message == 'Deploy isolated shared read-budget and anonymous catalog candidate trigger' && github.run_attempt == 1 }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/backend-release' && github.event.before == 'ac60cf57738fe89ea58a3c07197832c6a53ffd46' && github.event.head_commit.message == 'Deploy isolated shared read-budget and anonymous catalog candidate trigger' && github.run_attempt == 1 }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -2653,8 +2653,8 @@ jobs:
           WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 783113e738f75f41be14b2708a9616ab0b5cf471
-          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/firebase-functions.yml functions-push/shared-changes.js functions-push/index.js functions-push/catalog-candidates.js functions-push/shared-change-read-budget.test.cjs scripts/release-shared-read-catalog-126.py | sort)"
+          test "$(git rev-parse HEAD^)" = ac60cf57738fe89ea58a3c07197832c6a53ffd46
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/firebase-functions.yml functions-push/shared-change-read-budget.test.cjs scripts/release-shared-read-catalog-126.py | sort)"
           test "$ENABLED" = true
           test "$WIF_PROVIDER" = projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github
           node functions-push/shared-change-read-budget.test.cjs

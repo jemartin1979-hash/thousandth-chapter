@@ -4,7 +4,7 @@ from pathlib import Path
 SPEC=importlib.util.spec_from_file_location('release_helper',Path(__file__).with_name('release-build117.py'))
 R=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(R);S=R.SOURCE
 NAME='notifySharedBookPush'
-BEFORE='783113e738f75f41be14b2708a9616ab0b5cf471'
+BEFORE='ac60cf57738fe89ea58a3c07197832c6a53ffd46'
 R.TARGETS[NAME]=('functions-push',False)
 def live(name):
     S.ensure(name==NAME,'Unexpected trigger target')
@@ -26,27 +26,39 @@ def main():
     S.ensure(subprocess.check_output(['git','rev-parse','HEAD^']).decode().strip()==BEFORE,'Unexpected backend predecessor')
     before=R.live(NAME);archive=R.download(NAME);old=R.unpack(archive)
     updated=dict(old);source=old['shared-changes.js'];index=old['index.js']
-    reviewed=Path('functions-push/shared-changes.js').read_bytes()
-    head=b'function sharedEvents({db,serverTimestamp}){'
-    check=b' function book(event,readOwnerLinks){\n  const before=event.data?.before?.data(),after=event.data?.after?.data();\n'
-    end=b'module.exports={sharedHead,sharedEvents,grantFor};'
-    S.ensure(source.count(head)==1 and source.count(check)==1 and source.count(end)==1 and b'guestVisibleChange' not in source,'Live sharing source differs from reviewed anchors')
-    start=reviewed.index(b'// Only an actual guest-visible change');endpos=reviewed.index(head,start)
-    inject=reviewed[start:endpos]
-    patched=source.replace(head,inject+head,1).replace(check,check+b'  if(!guestVisibleChange(before,after))return;\n',1).replace(end,b'module.exports={sharedHead,sharedEvents,grantFor,guestVisibleChange};',1)
-    S.ensure(patched.rstrip()==reviewed.rstrip(),'Actual sharing module would differ from the reviewed and tested patch')
+    fields=b"const visibleFields=['title','subtitle','author','isbn','publisher','published','pages','narrator','durationMinutes','genre','series','boxedSet','volume','language','edition','format','description','owned','borrowed','lendable','tbr','wishlist','signed','firstEdition','arc','cover','added','updatedAt','coverZoom','coverX','coverY'];"
+    prior=b"""// Every field used by the current full inventory, contribution revision,
+ // Home previews, and loan eligibility. Private notes, signature photos,
+ // daily reading entries, rating and position do not change the shared view.
+ // updatedAt stays here because shared inventory supports Updated sort.""".replace(b"\n //",b"\n//")
+    guard=b""" // Full inventory substitutes the Firestore document updateTime when
+ // updatedAt is absent or unrepresentable. A private edit then changes the
+ // visible Updated sort even if no projected book field itself changed.
+ const explicitUpdated=v=>typeof v==='string'&&v.length>0||v===true||typeof v==='number'&&Number.isFinite(v)&&v!==0;
+ if(!explicitUpdated(before.updatedAt)||!explicitUpdated(after.updatedAt))return true;
+"""
+    S.ensure(source.count(fields)==1 and source.count(prior)==1 and source.count(guard)==1 and b"if(!sharedBookChanged(before,after))return;" in source and b"lastFinished(before)!==lastFinished(after)" in source,'Live shared projection no longer matches exact read-only audit')
+    newfields=fields.replace(b"'updatedAt',",b"").replace(b"'coverY'];",b"'coverY','rating'];")
+    comment=b"// Guest-visible content, Home previews and loan eligibility invalidate the shared view.\n// Private notes, signatures, reading position and timestamp-only saves do not.\n// Updated sorting reorders on the next actual shared content change or full reload.\n// Ratings are now a guest-visible field."
+    patched=source.replace(prior,comment,1).replace(fields,newfields,1).replace(guard,b'',1)
     anchor=b'const indexBookMatch=matchingEvent(getFirestore);\n'
-    call=b'recordBookChange(event),indexBookMatch(event),alerts.bookEvent(event,readOwnerLinks)'
+    call=b'recordBookChange(event),invalidateFinishedPreview(getFirestore(),event),indexBookMatch(event),alerts.bookEvent(event,readOwnerLinks)'
     S.ensure(index.count(anchor)==1 and index.count(call)==1 and b'exports.notifySharedBookPush=' in index and b'indexCatalogCandidate' not in index,'Live notification trigger differs from reviewed anchors')
     updated['shared-changes.js']=patched
-    updated['index.js']=index.replace(anchor,anchor+b"const indexCatalogCandidate=require('./catalog-candidates').candidateEvent({db:getFirestore,serverTimestamp:()=>FieldValue.serverTimestamp()});\n",1).replace(call,b'recordBookChange(event),indexBookMatch(event),indexCatalogCandidate(event),alerts.bookEvent(event,readOwnerLinks)',1)
+    updated['index.js']=index.replace(anchor,anchor+b"const indexCatalogCandidate=require('./catalog-candidates').candidateEvent({db:getFirestore,serverTimestamp:()=>FieldValue.serverTimestamp()});\n",1).replace(call,b'recordBookChange(event),invalidateFinishedPreview(getFirestore(),event),indexBookMatch(event),indexCatalogCandidate(event),alerts.bookEvent(event,readOwnerLinks)',1)
     S.ensure('catalog-candidates.js' not in old,'Unexpected existing candidate module')
     updated['catalog-candidates.js']=Path('functions-push/catalog-candidates.js').read_bytes()
     S.ensure({k for k,v in old.items() if updated[k]!=v}=={'shared-changes.js','index.js'},'Unexpected live source delta')
     with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp).resolve()
+        for name,body in updated.items():
+            p=(root/name).resolve()
+            S.ensure(p.is_relative_to(root),'Unsafe archive entry')
+            if p.suffix not in ('.js','.json','.cjs','.mjs'):continue
+            p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(body)
         for name in ('index.js','shared-changes.js','catalog-candidates.js'):
-            p=Path(tmp,name);p.write_bytes(updated[name]);subprocess.check_call(['node','--check',str(p)])
-    subprocess.check_call(['node','functions-push/shared-change-read-budget.test.cjs'])
+            subprocess.check_call(['node','--check',str(root/name)])
+        subprocess.check_call(['node','functions-push/shared-change-read-budget.test.cjs'],env={**os.environ,'TTC_SHARED_TEST_DIR':str(root)})
     subprocess.check_call(['node','functions/catalog-text.test.cjs'])
     S.ensure(S.capture(R.live(NAME))==S.capture(before),'Live trigger changed after preflight')
     try:

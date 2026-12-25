@@ -1,0 +1,86 @@
+name: TTC private admin invite-once source-only deployment
+on:
+  push:
+    branches: [backend-release]
+    paths: ['.github/workflows/admin-invite-once-deploy.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ttc-dev-functions-deploy
+  cancel-in-progress: false
+jobs:
+  deploy-private-admin-guard:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/backend-release' && github.event.before == '040e5cd0dea23db3c7e55fde3e9463fc2c18f9aa' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact authorization, isolation, and successful QA runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENABLED: ${{ vars.TTC_FUNCTIONS_DEPLOY_ENABLED }}
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 040e5cd0dea23db3c7e55fde3e9463fc2c18f9aa
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/admin-invite-once-deploy.yml scripts/release-admin-invite-once.py | sort)"
+          test "$ENABLED" = true
+          test "$WIF_PROVIDER" = projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github
+          verify_run() {
+            local id="$1" sha="$2" branch="$3" file="$4" status conclusion
+            for i in $(seq 1 30); do
+              result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id")"
+              jq -e --arg sha "$sha" --arg branch "$branch" --arg file "$file" '.head_sha==$sha and .head_branch==$branch and .path==$file and .event=="push" and .run_attempt==1' <<<"$result" >/dev/null
+              status="$(jq -r '.status' <<<"$result")"
+              conclusion="$(jq -r '.conclusion' <<<"$result")"
+              if [ "$status" = completed ]; then
+                test "$conclusion" = success
+                echo "Exact QA run $id passed."
+                return 0
+              fi
+              sleep 10
+            done
+            return 1
+          }
+          verify_run 51712972630 24b12297db0c63f0eaa1a4b0a8ebdcf0599e2958 qa/ttc-admin-invite-once-live .github/workflows/qa-ttc-admin-invite-once.yml
+          verify_run 51713132509 cff181deb91dafefbc3917ab58165aa48cd1ec8c qa/ttc-admin-scroll-batch-only .github/workflows/admin-invite-once-ui-qa.yml
+      - uses: actions/checkout@v4
+        with:
+          ref: 24b12297db0c63f0eaa1a4b0a8ebdcf0599e2958
+          path: reviewed
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: e98528341dba489ea14ba482c283681e653350a2
+          path: prior-reviewed
+          persist-credentials: false
+      - name: Confirm only reviewed guard/test/workflow changed from the prior callable source
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib
+          import subprocess
+          def blobs(root):
+              result=subprocess.check_output(['git','-C',root,'ls-tree','-r','HEAD']).decode().splitlines()
+              return dict((line.split('\t',1)[1],line.split('\t',1)[0]) for line in result)
+          a,b=blobs('prior-reviewed'),blobs('reviewed')
+          assert {k for k in set(a)|set(b) if a.get(k)!=b.get(k)}=={'functions-push/beta.js','scripts/test-beta.cjs','.github/workflows/qa-ttc-admin-invite-once.yml'}
+          print('Exact reviewed backend contains only the duplicate guard and its verification changes.')
+          PY
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Preserve live archive and configuration, deploy only betaAdministration source delta
+        env:
+          TTC_ADMIN_INVITE_GATE: verified-51712972630-51713132509
+        run: python3 -B scripts/release-admin-invite-once.py

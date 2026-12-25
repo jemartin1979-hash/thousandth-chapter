@@ -33,9 +33,10 @@ const cfg=JSON.parse(fs.readFileSync(path.join(__dirname,"wrangler.jsonc"),"utf8
   if(url.endsWith("/cdn-cgi/access/certs"))return Response.json({keys:[jwk]});
   upstreams++;assert(url.endsWith("/betaAdministration"));assert.equal(options.headers.Authorization,"Bearer fixture.jwt.token");const body=JSON.parse(options.body);const {_ttcAdminGateway:proof,...data}=body.data;
   const hash=value=>createHash("sha256").update(value).digest("base64url");
-  assert(Number.isSafeInteger(proof.iat));assert.equal(data.action,"members");
+  assert(Number.isSafeInteger(proof.iat));assert(["members","approveTesterEmailOnce"].includes(data.action));
+  if(data.action==="approveTesterEmailOnce")assert(["fresh@example.invalid","prior@example.invalid"].includes(data.email));
   const msg=["ttc-private-admin-v1:thousandth-chapter-dev","betaAdministration",String(proof.iat),hash(options.headers.Authorization),hash(JSON.stringify(data))].join("\n");
-  assert(verify("sha256",Buffer.from(msg),{key:signerPublic,dsaEncoding:"ieee-p1363"},Buffer.from(proof.sig,"base64url")));return Response.json({result:{members:[]}});
+  assert(verify("sha256",Buffer.from(msg),{key:signerPublic,dsaEncoding:"ieee-p1363"},Buffer.from(proof.sig,"base64url")));return Response.json({result:data.action==="members"?{members:[]}:data.email==="prior@example.invalid"?{status:"alreadyInvited",reason:"approved"}:{status:"approved"}});
  };
  function req(path,token=valid,ip=env.APPROVED_HOME_IP,extra={}){
   return new Request("https://"+env.ADMIN_HOSTNAME+path,{...extra,headers:{"CF-Connecting-IP":ip,"Cf-Access-Jwt-Assertion":token,...extra.headers}});
@@ -50,11 +51,22 @@ const cfg=JSON.parse(fs.readFileSync(path.join(__dirname,"wrangler.jsonc"),"utf8
  assert.equal((await handle(post("members"),{...env,ADMIN_GATEWAY_SIGNING_KEY:""},gateway)).status,403);
  assert.equal((await handle(post("mode"),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-legacy"},gateway)).status,403);
  assert.equal((await handle(post("mode"),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-strict"},gateway)).status,403);
- for(const action of ["getBookProviders","setBookProviders","providerImpact","providerHistory","reviewLibraryFields","removeLibraryField"])assert.equal((await handle(post(action),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-strict"},gateway)).status,403);
+ for(const action of ["getBookProviders","setBookProviders","providerImpact","providerHistory","reviewLibraryFields","removeLibraryField","approveTesterEmailOnce"])assert.equal((await handle(post(action),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-strict"},gateway)).status,403);
  assert.equal(upstreams,0);
  assert.equal((await handle(post("members"),env,gateway)).status,200);assert.equal(upstreams,1);
  assert.equal((await handle(post("members"),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-strict"},gateway)).status,200);
  assert.equal(upstreams,2);
+ // Exercise the exact new production action through the real Worker.
+ // No real Firebase call or mail: the upstream is a signed test fixture.
+ for(const [email,result] of [["fresh@example.invalid",{status:"approved"}],["prior@example.invalid",{status:"alreadyInvited",reason:"approved"}]]){
+  const response=await handle(post("approveTesterEmailOnce",undefined,{email}),env,gateway);
+  assert.equal(response.status,200);assert.deepEqual(await response.json(),{result});
+ }
+ assert.equal(upstreams,4);
+ assert.equal((await handle(post("approveTesterEmailOnce",undefined,{email:"fresh@example.invalid"}),{...env,ADMIN_GATEWAY_MIGRATION_MODE:"read-only-legacy"},gateway)).status,403);
+ assert.equal((await handle(post("approveTesterEmailOnce",undefined,{email:"fresh@example.invalid",_ttcAdminGateway:"spoof"}),env,gateway)).status,400);
+ assert.equal((await handle(post("approveTesterEmailOnce","https://wrong.example.invalid",{email:"fresh@example.invalid"}),env,gateway)).status,403);
+ assert.equal(upstreams,4);
  const redirect=async(url,options)=>url.endsWith("/cdn-cgi/access/certs")?Response.json({keys:[jwk]}):new Response(null,{status:302,headers:{Location:"https://example.invalid"}});
  assert.equal((await handle(post("members"),env,redirect)).status,502);
  console.log("PASS reader bundle exclusion, private console controls, signed Access identity, home IP, no-store assets, same-origin allowlist and private gateway signature");

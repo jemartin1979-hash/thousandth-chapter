@@ -1,7 +1,7 @@
-name: TTC private admin scroll and batch QA — NO DEPLOY
+name: TTC private admin gateway batch regression QA — NO DEPLOY
 on:
   push:
-    branches: [qa/ttc-admin-scroll-batch-only]
+    branches: [qa/ttc-admin-approve-once-gateway]
     paths: ['.github/workflows/admin-invite-once-ui-qa.yml']
 permissions:
   contents: read

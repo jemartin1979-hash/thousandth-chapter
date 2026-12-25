@@ -64,25 +64,32 @@ async function readPlans(db, docs) {
     return snap;
   };
 }
-async function countPlans({db, documentId},report=false) {
-  // Independent of the displayed page. A single snapshot avoids double-counting changes.
-  return db.runTransaction(async tx => {
+async function countPlans({db, documentId, auth},report=false) {
+  // The report's counts and member identities are produced from the same
+  // read-only snapshot. The popup never scans approvedUsers or grants again.
+  const result=await db.runTransaction(async tx => {
     const counts = {betaTester:0, free:0, monthly:0, annual:0, lifetime:0}, now = Date.now();
     const levels=Object.fromEntries(['free','betaTester','monthly','annual','founding','lifetime','sandbox','unverified'].map(k=>
       [k,{free:0,paid:0,complimentary:0,review:0}]));
-    const query = db.collection('approvedUsers').where('enabled','==',true).orderBy(documentId()).select().limit(200);
+    const membershipMembers=[];
+    let query = db.collection('approvedUsers').where('enabled','==',true).orderBy(documentId());
+    query=(report?query.select('email'):query.select()).limit(200);
     let cursor;
     do {
       const page = await tx.get(cursor ? query.startAfter(cursor) : query);
       if (!page.size) break;
       const grants = await tx.getAll(...page.docs.map(d=>db.doc(grantPath(d.id))));
-      if (grants.length !== page.size) throw Error('Incomplete account lookup.');
-      for (const s of grants) {
+      const byPath=new Map(grants.map(s=>[s.ref.path,s]));
+      if (grants.length !== page.size || byPath.size!==page.size) throw Error('Incomplete account lookup.');
+      for (const member of page.docs) {
+        const s=byPath.get(grantPath(member.id));
+        if(!s)throw Error('Incomplete account lookup.');
         const raw=s.data(),access=resolveSubscriptionAccess(raw,now);
         counts[adminPlan(access)]++;
         if(report){
           const {level,funding}=classification(raw,access);
           levels[level][funding]++;
+          membershipMembers.push({uid:member.id,email:emailKey(member.data()?.email),level,funding});
         }
       }
       cursor = page.size === 200 ? page.docs.at(-1).id : null;
@@ -90,8 +97,22 @@ async function countPlans({db, documentId},report=false) {
     if(!report)return counts;
     const sold=(await tx.get(db.doc('billingStats/foundingLifetime'))).data()?.sold ?? 0;
     if(!Number.isSafeInteger(sold)||sold<0||sold>500)throw Error('Invalid founding count.');
-    return {levels,asOf:now,foundingSold:sold};
+    return {levels,asOf:now,foundingSold:sold,membershipMembersVersion:1,membershipMembers};
   }, {readOnly:true});
+  if(report&&auth?.getUsers){
+    // Legacy grants sometimes lack an email. Only those use an Auth lookup,
+    // outside the Firestore transaction. Never read private library/profile data.
+    const missing=result.membershipMembers.filter(m=>!m.email);
+    for(let i=0;i<missing.length;i+=100){
+      const batch=missing.slice(i,i+100);
+      try{
+        const {users}=await auth.getUsers(batch.map(({uid})=>({uid})));
+        const emails=new Map(users.map(u=>[u.uid,emailKey(u.email)]));
+        for(const item of batch)item.email=emails.get(item.uid)||'';
+      }catch{/* The count still reconciles; the console displays the account ID. */}
+    }
+  }
+  return result;
 }
 async function setMemberPlan({db, auth, fail, timestamp}, data) {
   const {uid, email, plan, revision} = data;

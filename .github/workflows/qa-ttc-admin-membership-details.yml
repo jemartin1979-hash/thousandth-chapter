@@ -1,0 +1,28 @@
+name: TTC isolated membership report details QA — NO DEPLOY
+on:
+  push:
+    branches: [qa/ttc-membership-report-details-backend]
+    paths: ['.github/workflows/qa-ttc-admin-membership-details.yml']
+permissions:
+  contents: read
+jobs:
+  invitation-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix functions-push --ignore-scripts
+      - run: npm ci --prefix functions --ignore-scripts
+      - run: |
+          node --check functions-push/beta.js
+          node scripts/test-membership-report-details.cjs
+          node scripts/test-beta.cjs
+          node scripts/test-current-beta-access.cjs
+          node --test scripts/test-feature-availability.cjs
+          node scripts/test-beta-matches.cjs
+          node functions-push/test-role-122.cjs

@@ -42,7 +42,7 @@ async function main(){
     const batch=db.batch();
     for (const id of [OWNER_UID,uid,'disabled','store','unverified','locked','conflict','newuser','expired'])
       batch.set(db.doc('approvedUsers/'+id),{enabled:id!=='disabled',email:email(id)});
-    for(let i=0;i<205;i++)batch.set(db.doc('approvedUsers/z'+i),{enabled:true,email:email('z'+i)});
+    for(let i=0;i<205;i++)batch.set(db.doc('approvedUsers/z'+i),{enabled:true,...(i===204?{}:{email:email('z'+i)})});
     batch.set(db.doc(book),prior);
     for(let i=1;i<=72;i++)batch.set(db.doc('users/active/books/book'+i),{added:String(i).padStart(3,'0'),title:'Saved '+i});
     batch.set(db.doc(profile),prefs);
@@ -64,6 +64,17 @@ async function main(){
     assert.equal(report.levels.monthly.paid,1);
     assert.equal(report.levels.free.free,210);
     assert.equal(report.foundingSold,0);
+    assert.equal(report.membershipMembersVersion,1);
+    assert.equal(report.membershipMembers.length,213);
+    assert.equal(new Set(report.membershipMembers.map(m=>m.uid)).size,213);
+    assert.equal(report.membershipMembers.some(m=>m.uid==='disabled'),false);
+    assert.deepEqual(report.membershipMembers.find(m=>m.uid==='z204'),{uid:'z204',email:email('z204'),level:'free',funding:'free'});
+    assert.equal(report.membershipMembers.find(m=>m.uid==='store').funding,'paid');
+    assert.equal(report.membershipMembers.find(m=>m.uid===uid).funding,'complimentary');
+    for(const [level,groups] of Object.entries(report.levels))for(const [funding,count] of Object.entries(groups)){
+      assert.equal(report.membershipMembers.filter(m=>m.level===level&&m.funding===funding).length,count);
+    }
+    assert(report.membershipMembers.every(m=>Object.keys(m).sort().join(',')==='email,funding,level,uid'));
     assert.deepEqual((await members()).find(m=>m.uid===uid).profile,prefs.userProfile);
     assert.equal((await details('expired')).archive,'annual');
     const update=await request(uid,'monthly');

@@ -15,6 +15,7 @@ import {
   fetchJSON,
 } from "./catalog";
 import {searchEditionRows} from "./ranking";
+import {finnaText,crossrefText} from "./openTextSearch";
 
 export function bookSeed(book, catalog = false) {
   const seed = {};
@@ -77,8 +78,8 @@ async function catalogRead(account,data,signal,fresh=false){
   const active=await policy();
   const modern=Number.isSafeInteger(active.routerRevision);
   const scope=data.openISBN?["finna","wikidata","poland","dnb",...(modern?["isbnio","datacite","crossref"]:[])].filter(k=>active[k]):[];
-  if(data.openISBN?!scope.length:!active.catalog)return [];
-  return pageReads.read(account,"catalog",[data.isbn,data.title,data.author,active.google,active.open,active.googleArt,active.openArt,active.routerRevision,...scope],async child=>{
+  if(data.externalText===1?false:data.openISBN?!scope.length:!active.catalog)return [];
+  return pageReads.read(account,"catalog",[data.isbn,data.title,data.author,data.candidatePage||0,data.externalText||0,data.offset||0,data.queryMode||"",data.query||"",data.cursor||null,active.google,active.open,active.googleArt,active.openArt,active.routerRevision,...scope],async child=>{
     const token=await account.getIdToken();
     if(child.aborted)throw Error("Cancelled");
     const response=await firebaseFetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcCatalogLookup",{
@@ -95,10 +96,13 @@ async function catalogRead(account,data,signal,fresh=false){
     }
     // Older catalog servers can return approved community uploads. Hide the pixels
     // at the network boundary only. Never mutate personal library photos.
-    return result.books.map(book=>{
+    const rows=result.books.map(book=>{
       if(!book?.catalogCoverApproved&&!String(book?.cover||"").startsWith("data:"))return book;
       const {cover,catalogCoverApproved,...metadata}=book;return metadata;
     });
+    if(data.externalText===1)return result.externalText===1?{rows,enabled:result.enabled===true,nextOffset:result.nextOffset}: {rows:[],enabled:false,nextOffset:null};
+    if(data.candidatePage===1)return {rows,nextCursor:result.nextCursor||null,modern:Object.hasOwn(result,"nextCursor")};
+    return rows;
   },{signal,ttl:300000,fresh});
 }
 export async function findBooks(account,text,mode,author,offset=0) {
@@ -129,12 +133,36 @@ export async function lookupPage(
   const parts = searchTerms(q, mode, author.trim());
   async function catalog(signal) {
     const data={isbn,title:isbn?"":parts.title||(!parts.author?q:""),author:isbn?"":parts.author||""};
-    return (await catalogRead(account,data,signal,retry)).filter(b=>b?.title).map(b=>bookSeed(b,true));
+    let found=await catalogRead(account,data,signal,retry);
+    // An unqualified Auto search can be a person's name. Try the author
+    // index only when the initial title lookup did not find anything.
+    if(!found.length&&!review&&!isbn&&mode==="auto"&&!parts.title&&!parts.author)
+      found=await catalogRead(account,{isbn:"",title:"",author:q},signal,retry);
+    return found.filter(b=>b?.title).map(b=>({...bookSeed(b,true),referenceSource:"TTC Catalog"}));
+  }
+  async function catalogText(child,start){
+    const queryMode=mode==="auto"&&parts.author&&parts.title?"title-author":mode==="author"?"author":mode==="title-author"?"title-author":mode==="title"?"title":"auto";
+    const data={isbn:"",title:parts.title||(!parts.author?q:""),author:parts.author||"",candidatePage:1,queryMode,query:q,
+      ...(start&&typeof start==="object"?{cursor:start}:{})};
+    let found=await catalogRead(account,data,child,retry);
+    if(!found.modern&&!found.rows?.length&&queryMode==="auto")
+      found=await catalogRead(account,{...data,title:"",author:q},child,retry);
+    const rows=(found.rows||[]).filter(b=>b?.title).map(b=>{
+      if(b.catalogStatus==="unverified")return {...bookSeed({...b,cover:""}),catalogStatus:"unverified",referenceSource:"TTC Catalog · Unverified"};
+      return {...bookSeed(b,true),catalogStatus:"verified",referenceSource:"TTC Catalog"};
+    });
+    return {rows,count:rows.length,nextCursor:found.nextCursor};
+  }
+  async function openLibraryText(child,start){
+    const queryMode=mode==="auto"&&parts.author&&parts.title?"title-author":mode==="author"?"author":mode==="title-author"?"title-author":mode==="title"?"title":"auto";
+    const found=await catalogRead(account,{isbn:"",externalText:1,queryMode,query:q,title:parts.title,author:parts.author,offset:start||0},child,retry);
+    const rows=(found.rows||[]).filter(b=>b?.catalogStatus==="external"&&b.title).map(b=>({...bookSeed({...b,cover:""}),catalogStatus:"external",referenceSource:"Open Library",referenceURL:b.referenceURL,workKey:b.workKey,editionKey:b.editionKey}));
+    return {rows,count:rows.length,nextOffset:found.nextOffset};
   }
   const flags=await policy();
   if(signal?.aborted)throw Error("Search cancelled.");
   const catalogOnly=flags.catalog&&!flags.open&&!flags.google;
-  const enabled=name=>(name!=="crossref"||!Number.isSafeInteger(flags.routerRevision))&&!!flags[({catalog:"catalog",editions:"open",open:"open",openAlt:"open",google:"google",googleAlt:"google",feed:"google",crossref:"crossref"})[name]];
+  const enabled=name=>name==="openLibraryText"?!!account?.getIdToken:(name!=="crossref"||!Number.isSafeInteger(flags.routerRevision))&&!!flags[({catalog:"catalog",catalogText:"catalog",editions:"open",open:"open",openAlt:"open",google:"google",googleAlt:"google",feed:"google",crossref:"crossref",finnaText:"finna",crossrefText:"crossref"})[name]];
   let catalogUnavailable=false;
   if (review && !skipCatalog && flags.catalog && !key && account?.getIdToken) {
     if(signal?.aborted)throw Error("Search cancelled.");
@@ -197,7 +225,20 @@ export async function lookupPage(
   }
   const providers = key ? {
     editions: (child, start) => fetchIdentifierEditions(key, start, url => fetchJSON(url, child))
-  } : { ...(account?.getIdToken && !offset && (!expand||catalogOnly) && !review && !skipCatalog ? {catalog} : {}), open, google };
+  } : { ...(account?.getIdToken && !isbn && expand && !skipCatalog ? {catalogText} : {}),
+    ...(account?.getIdToken && !offset && (!expand||catalogOnly) && !review && !skipCatalog && (isbn||!expand) ? {catalog} : {}), open, google };
+  // Author/title searches use the already authorized open metadata providers
+  // as real in-app results, not an external web-search link. These
+  // requests only run after the explicit search flow's TTC Catalog step.
+  if (!isbn && !key && expand) {
+    if(account?.getIdToken)providers.openLibraryText=openLibraryText;
+    for(const [name,fn] of [["finnaText",finnaText],["crossrefText",crossrefText]]){
+      providers[name]=(child,start)=>{
+        const request=signal=>fn(terms,start,url=>fetchJSON(url,signal));
+        return account?.uid?pageReads.read(account,"publicTextMetadata",[name,mode,q,author,start],request,{signal:child,ttl:300000,fresh:retry}):request(child);
+      };
+    }
+  }
   const cursors = {...(previous?.cursors || Object.fromEntries(
     Object.keys(providers).map(name => [name, offset])
   ))};
@@ -230,10 +271,18 @@ export async function lookupPage(
       const count = value.count ?? value.length;
       const incoming = value.rows ?? value;
       if(evidence){
-        const reviewSource=({catalog:"TTC Catalog",google:"Google Books",open:"Open Library",openAlt:"Open Library",googleAlt:"Google Books"})[name];
+        const reviewSource=({catalog:"TTC Catalog",catalogText:"TTC Catalog",openLibraryText:"Open Library",google:"Google Books",open:"Open Library",openAlt:"Open Library",googleAlt:"Google Books",finnaText:"Finna",crossrefText:"Crossref"})[name];
         if(reviewSource)for(const row of incoming)evidence.push({...row,reviewSource});
       }
       mergeSearchBooks(rows, isbn ? incoming.filter(b => normISBN(b.isbn || "") === isbn) : incoming);
+      if(name==="openLibraryText"){
+        if(Number.isInteger(value.nextOffset)&&value.nextOffset>0)cursors[name]=value.nextOffset;else delete cursors[name];
+        return;
+      }
+      if(name==="catalogText"){
+        if(value.nextCursor)cursors[name]=value.nextCursor;else delete cursors[name];
+        return;
+      }
       // An Open Library work may contain several editions. Advance by works.
       cursors[name] += count;
       if (isbn || name === "catalog" || !count ||
@@ -260,7 +309,7 @@ export async function lookupPage(
   if (!isbn && !key) {
 
     const rest = rows.splice(visible);
-    rest.sort((a,b) => searchRank(a,terms) - searchRank(b,terms));
+    rest.sort((a,b) => searchRank(a,terms) - searchRank(b,terms) || Number(!a.referenceSource?.startsWith("TTC Catalog"))-Number(!b.referenceSource?.startsWith("TTC Catalog")));
     rows.push(...rest);
   }
   // v1.24.3 alternate-title exception, original/app.js lines 2774–2786.
@@ -294,7 +343,7 @@ export async function lookupPage(
       failed.push("openISBN");
     }
   }
-  const paused=!flags.catalog&&!flags.open&&!flags.google&&!(isbn&&flags.crossref&&!Number.isSafeInteger(flags.routerRevision))&&!supplemental;
+  const paused=!flags.catalog&&!flags.open&&!flags.google&&!(isbn&&flags.crossref&&!Number.isSafeInteger(flags.routerRevision))&&!supplemental&&!(expand&&!isbn&&!key&&(flags.finna||flags.crossref));
   return {rows, cursors, failed, ...(paused?{paused:true}:{}),
     more:Object.keys(cursors).some(name => !failed.includes(name))};
 }

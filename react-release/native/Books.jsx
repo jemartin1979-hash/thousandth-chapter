@@ -170,7 +170,7 @@ export function Library() {
     else update({ search: item.label, source: item.source }, true);
   }
   const connected = !startupPending && !limited && !!f.source;
-  const inventory = useInventory(inventorySearch, data, connected);
+  const inventory = useInventory(inventorySearch, data, connected, false, f.source);
   const pageScroll=usePageScroll(scrollPositions,pageScrollKey(route),{
     list:true,initial:route.offset??0,ready:!connected||!!inventory.rows.length});
   const {offset}=pageScroll;
@@ -391,7 +391,7 @@ export function Library() {
   const active=visibleFields.filter(([k])=>!["sort","mode"].includes(k)&&!!f[k]);
   const draft = draftFilters;
   const draftShared = !limited && !!draft.source;
-  const draftKnown = !draftShared || (connected && !inventory.message);
+  const draftKnown = !draftShared || (connected && !inventory.message && !inventory.hasMore);
   const draftVisible = !draftShared ? books : !draftKnown ? [] :
     draft.source==="all"?combined:draft.source==="shared"?inventory.rows:inventory.rows.filter(b=>b.sourceId===draft.source);
   const draftAllowed=allowedFilters(limited,draft.source,inventory.sources);
@@ -411,7 +411,7 @@ export function Library() {
       {R.libraryPageLinks(p.page,p.pages).map((n,i)=>n?pagerButton(String(n),n,n===p.page,false):<Label key={"gap"+i}>…</Label>)}
       {pagerButton("Next Page",p.page+1,false,p.page>=p.pages)}
     </View>
-    <Label style={{textAlign:"center",fontSize:12}}>Showing {p.start}–{p.end} Of {p.total} Books</Label>
+    <Label style={{textAlign:"center",fontSize:12}}>Showing {p.start}–{p.end} Of {p.total}{connected&&inventory.hasMore?" Loaded":""} Books</Label>
   </View>;
   function go(n) {
     jump(n);
@@ -451,6 +451,7 @@ export function Library() {
       {!!f.origin&&<Label bold>{origin?f.by==="author"?"By "+origin.author:"Matches for "+origin.title:inventory.message||"This match is no longer available."}</Label>}
       {Object.values(f).some(Boolean)&&<View style={{...row,justifyContent:"flex-end",gap:8}}>{connected&&<Pressable onPress={inventory.refresh}><Label style={{fontSize:12}}>Refresh</Label></Pressable>}<Pressable onPress={()=>update(null)}><Label style={{fontSize:12}}>Clear Filters</Label></Pressable></View>}
       {connected&&!!inventory.message&&<Label>{inventory.message}</Label>}
+      {connected&&inventory.hasMore&&<Button small disabled={inventory.loadingMore} onPress={inventory.loadMore}>{inventory.loadingMore?"Loading Shared Books…":"Load More Shared Books"}</Button>}
       {!!choice&&<PopupChoice label={choice==="source"?"Library Source":choice==="mode"?"Collection":"Sort"} options={choice==="source"?sourceOptions:choice==="mode"?modeOptions:sortOptions} value={choice==="source"?f.source:choice==="mode"?f.mode==="all"?"":f.mode:f.sort==="title"?"":f.sort} choose={v=>choice==="source"?switchSource(v):update({[choice]:v})} close={()=>choose("")}/>}
       {filters&&<Popup title={limited?"Browse Library":"Advanced Search"} close={()=>expand(false)} top actionAlignment="space-between"
         actions={<><Button small tone="soft" onPress={()=>setDraftFilters({})}>Clear Filters</Button><Button tone="save" onPress={()=>{expand(false);if(JSON.stringify(draft)!==JSON.stringify(f))update(draft,true)}}>{draftShow}</Button></>}>

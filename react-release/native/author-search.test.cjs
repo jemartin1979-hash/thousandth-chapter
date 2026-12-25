@@ -1,0 +1,66 @@
+"use strict";
+const vm=require("node:vm"),fs=require("node:fs"),assert=require("node:assert/strict");
+const requests=[],calls=[];
+let enabled=true,legacy=false,unavailable=false;
+const active={catalog:true,finna:true,crossref:true,open:false,google:false,routerRevision:2};
+const account={uid:"fixture",getIdToken:async()=>"fixture"};
+const isbn=n=>{const p="978000"+String(n).padStart(6,"0");return p+((10-[...p].reduce((s,c,i)=>s+Number(c)*(i%2?3:1),0)%10)%10)};
+const rows=Array.from({length:23},(_,i)=>({isbn:isbn(i),title:"Fixture "+i,author:"Colleen Hoover",format:i<3?"Paperback":"Hardcover",catalogStatus:i<3?"verified":"unverified"}));
+const context=vm.createContext({console,URL,URLSearchParams,AbortController,setTimeout,clearTimeout,fetch:async url=>{
+ calls.push(url);
+ if(url.includes("api.finna.fi"))return {ok:true,json:async()=>({records:[{title:"Fixture external Finna",nonPresenterAuthors:[{name:"Hoover, Colleen"}],isbns:[isbn(24)]}],resultCount:1})};
+ if(url.includes("api.crossref.org"))return {ok:true,json:async()=>({message:{items:[{type:"book",title:["Fixture external Crossref"],author:[{given:"Colleen",family:"Hoover"}],ISBN:[isbn(25)]}],"total-results":1}})};
+ throw Error("Unexpected network");
+},require:n=>({allowMetadata:async()=>{}})});
+const stubs={
+ "./providerPolicy":{policy:async()=>active},
+ "../port/firebaseTransport":{firebaseFetch:async(_,options)=>{
+  const d=JSON.parse(options.body).data;requests.push(d);
+  let result;
+  if(d.externalText===1){
+   if(unavailable)throw Error("Unavailable");
+   result={externalText:1,enabled,books:enabled?[{title:"Fixture external OL",author:"Colleen Hoover",isbn:isbn(26),catalogStatus:"external",workKey:"/works/OL1W",referenceURL:"https://openlibrary.org/works/OL1W"}]:[],nextOffset:null};
+  }else if(d.candidatePage===1){
+   if(legacy)result={books:d.author?rows.slice(0,3):[]};
+   else result={books:d.cursor?rows.slice(20):rows.slice(0,20),nextCursor:d.cursor?null:{phase:1,last:["colleen hoover","fixture"]}};
+  }else result={books:[]};
+  return {ok:true,json:async()=>({result})};
+ }},
+ "../port/readCache":{pageReads:{read:async(a,b,c,fn,{signal})=>fn(signal)}},
+ "./editionCache":{verifiedEditions:{get:()=>null,put:()=>{}}},
+ "../port/core":{validISBN:v=>/^97\d{11}$/.test(v),normISBN:v=>v,cleanISBN:v=>v,quarterRating:v=>v},
+ "../port/camera/geometry":{detectCoverQuad:()=>null,validQuad:()=>false},"./catalogCoverWire":{approvedCoverData:()=>false},
+ "./rules":{known:()=>false},"./model":{today:()=>""},"./ranking":{searchEditionRows:()=>[]}
+};
+const modules=new Map();
+function resolve(name){
+ if(modules.has(name))return modules.get(name);
+ let m;
+ if(stubs[name]){const s=stubs[name];m=new vm.SyntheticModule(Object.keys(s),function(){for(const [k,v] of Object.entries(s))this.setExport(k,v)},{context});}
+ else m=new vm.SourceTextModule(fs.readFileSync("native/"+name.replace(/^\.\//,"")+".js","utf8"),{context,identifier:name});
+ modules.set(name,m);return m;
+}
+(async()=>{
+ const m=resolve("./search");await m.link(name=>resolve(name));await m.evaluate();
+ const {lookupPage}=m.namespace;
+ for(const mode of ["author","auto"]){
+  const first=await lookupPage(account,"Colleen Hoover",mode,"",{expand:true});
+  assert(first.rows.some(b=>b.catalogStatus==="unverified"&&!b.matchingLinks));
+  assert(first.rows.some(b=>b.referenceSource==="Open Library"&&!b.matchingLinks));
+  assert(first.rows.some(b=>b.referenceSource.startsWith("Finna")));
+  assert(first.rows.some(b=>b.referenceSource==="Crossref"));
+  const next=await lookupPage(account,"Colleen Hoover",mode,"",{expand:true,previous:first,visible:10});
+  assert.equal(next.rows.filter(b=>b.referenceSource?.startsWith("TTC Catalog")).length,23);
+  assert(requests.some(d=>d.queryMode===mode&&d.externalText===1));
+ }
+ enabled=false;legacy=true;
+ const old=await lookupPage(account,"Colleen Hoover","auto","",{expand:true});
+ assert(old.rows.some(b=>b.referenceSource==="TTC Catalog"));
+ assert(!old.rows.some(b=>b.referenceSource==="Open Library"));
+ unavailable=true;
+ const fail=await lookupPage(account,"Colleen Hoover","author","",{expand:true});
+ assert(fail.failed.includes("openLibraryText"));
+ assert(fail.rows.some(b=>b.referenceSource==="Crossref"));
+ assert(calls.every(u=>!/googleapis|openlibrary\.org/.test(u)));
+ console.log("PASS client Author and Auto return both TTC and external text results; distinct hardcover/paperback ISBNs; legacy Auto fallback; gated Open Library and unavailable-provider reporting; no legacy provider calls.");
+})().catch(e=>{console.error(e);process.exitCode=1});

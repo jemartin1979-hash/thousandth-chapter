@@ -292,7 +292,7 @@ function AddPanel({shopping}) {
       const matches=(await session.find(data,[text,mode,mode==="title-author"?author:"",isbn],controller.signal,true,true));
       if(seq.current!==id||controller.signal.aborted)return;
       if(matches.length)reviewBooks(matches);
-      else show("No matching books found in connected libraries.");
+      else show(matches.incomplete?"No match in the loaded shared books. Use Search Connected Libraries again to check more books or retry unavailable libraries.":"No matching books found in connected libraries.");
     }catch(e){if(seq.current===id&&!controller.signal.aborted)show(userError(e));}
     finally{if(seq.current===id){pending.current=null;wait(false)}}
   }
@@ -358,7 +358,7 @@ function AddPanel({shopping}) {
       const target = fresh ? 0 : index + Number(action === "more");
       for (let n = 0; n < 3; n++) {
         next = await lookupPage(account, q, kind, by, {
-          review:!shopping&&!declinedTTC&&(check||action==="outside")&&n===0,
+          review:!shopping&&kind!=="author"&&!declinedTTC&&(check||action==="outside")&&n===0,
           skipCatalog:!!declinedTTC,
           expand:true, previous:next, visible:fresh ? 0 : Math.min(rows.length, (index+1)*10), retry:action === "retry", signal:controller.signal,
         });
@@ -484,7 +484,7 @@ function AddPanel({shopping}) {
       {!!localISBN&&<Card title="In Your Library" compact>{existingISBNBooks(data.books,localISBN).map(b=><View key={b.id} style={{gap:3}}><BookRow book={b} action={()=>showExisting(localISBN,!!route.scanned,b.id)}/><Label style={{fontSize:12}}>{membershipSummary(data,b).labels.join(" · ")||"Not Owned"}</Label></View>)}</Card>}
       {!busy && !!page?.failed.length && (
         <Card title="Some Databases Were Unavailable">
-          <Label>{page.failed.map(k => ({openISBN:"Open ISBN sources",feed:"Google Books Feed",crossref:"Crossref",openAlt:"Open Library Editions",googleAlt:"Google Books Alternate",catalog:"TTC Catalog",open:"Open Library",editions:"Open Library",google:"Google Books"})[k]).join(", ")}</Label>
+          <Label>{page.failed.map(k => ({openISBN:"Open ISBN sources",finnaText:"Finna",crossrefText:"Crossref",openLibraryText:"Open Library",feed:"Google Books Feed",crossref:"Crossref",openAlt:"Open Library Editions",googleAlt:"Google Books Alternate",catalog:"TTC Catalog",catalogText:"TTC Catalog",open:"Open Library",editions:"Open Library",google:"Google Books"})[k]).join(", ")}</Label>
           <Button onPress={() => search(text, mode, "retry")}>Retry Failed Sources</Button>
         </Card>
       )}
@@ -502,7 +502,7 @@ function AddPanel({shopping}) {
         </View>
       )}
       {rows.slice(index*10,index*10+10).map((b,i) => (
-        <BookRow key={index*10+i} book={b} action={() => { cancel(); edit(b, !!route.scanned, true); }} />
+        <View key={index*10+i} style={{gap:2}}><BookRow book={b} action={() => { cancel(); edit(b, !!route.scanned, true); }} />{!!b.referenceSource&&<Label style={{fontSize:11}}>{b.referenceSource}</Label>}</View>
       ))}
     </ScrollView>}
     {!!existing&&<ExistingISBNPopup key={existing.isbn+":"+(existing.preferredId||"")} isbn={existing.isbn} preferredId={existing.preferredId}

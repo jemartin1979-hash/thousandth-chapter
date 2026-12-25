@@ -380,15 +380,16 @@ export function useSharedRows(data, account) {
             stop();expire(config.map(x=>x.source+":"+x.kind));
           }
         },Math.max(0,until-Date.now()));
-        const next={};
+        const next={},failed=[];
         await Promise.all(allowed.map(async({source,kind,connection})=>{
           const result=await (kind==="owned"?sharedInventoryPreview(account,connection,signal):readConnection(account,{action:"homeRow",id:source,kind,preview:true},signal)).catch(()=>null);
-          if(seq!==generation||Date.now()>=until||!Array.isArray(result?.books))return;
+          if(seq!==generation||Date.now()>=until)return;
+          if(!Array.isArray(result?.books)){failed.push(source+":"+kind);return;}
           const books=rowBooks(kind,result.books).slice(0,20);
           if(books.length||kind==="owned"&&result.more)next[source+":"+kind]={books,connection,more:result.more===true};
         }));
         if(seq!==generation)return;
-        set(next);expire([]);
+        set(next);expire(failed);
       }catch{
         if(seq===generation){retryAfter=Date.now()+60000;expire(config.map(x=>x.source+":"+x.kind));set({});}
       }finally{if(seq===generation)loading=false}

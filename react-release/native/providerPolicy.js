@@ -105,9 +105,9 @@ export function visibleCover(url){
 }
 export async function allowMetadata(url,signal){
  const u=new URL(url),flags=await policy();
- const key=({"www.googleapis.com":"google","books.google.com":"google","openlibrary.org":"open","api.crossref.org":"crossref"})[u.hostname];
+ const key=({"www.googleapis.com":"google","books.google.com":"google","openlibrary.org":"open","api.crossref.org":"crossref","api.finna.fi":"finna"})[u.hostname];
  if(signal?.aborted)throw Error("Search cancelled.");
- if(u.protocol!=="https:"||u.port||u.username||u.password||flags[key]!==true)throw Error("Book source paused.");
+ if(u.protocol!=="https:"||u.port||u.username||u.password||flags[key]!==true||key==="finna"&&u.pathname!=="/v1/search")throw Error("Book source paused.");
 }
 
 

@@ -2,6 +2,7 @@ import { publicRow } from "./libraryIndex";
 import { previewRows, readConnection, connectionLease, invalidateConnections } from "./sharing";
 import { bookSeed, rankedMatches, bounded } from "./search";
 
+const syncKey=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
 function scope(connection) {
   return (connection.collections || [])
     .filter((k) => ["owned", "wishlist", "tbr"].includes(k))
@@ -15,7 +16,7 @@ function validate(page, grant) {
     JSON.stringify([...page.collections].sort()) !==
       JSON.stringify(scope(grant))
   )
-    throw Error("Sharing permissions changed.");
+    throw Object.assign(Error("Sharing permissions changed."), {code:"SHARED_ACCESS"});
 }
 
 // Keep only edition fields and an opaque page/record reference in memory.
@@ -39,20 +40,16 @@ export function sharedSearch(account, read = readConnection, now = Date.now) {
       (c) => c.canOpen && c.id && scope(c).length,
     );
   }
-  async function inventory(data, signal) {
+  async function inventory(data, signal, more=false, source="", renew=false) {
     if (signal.aborted || account.uid !== uid) return null;
-    if (
-      cache &&
-      cache.until > now() &&
-      cache.drafts === JSON.stringify(data.connectionDrafts || {})
-    )
-      return cache;
     const key = JSON.stringify(data.connectionDrafts || {});
+    const previous=cache?.retainedUntil>now()&&cache.drafts===key?cache:null;
+    if(previous&&previous.until>now()&&!more&&!renew&&(read!==readConnection||connectionLease(account,true)===previous.until))return previous;
     if (!pending || pending.key !== key) {
-      clear();
+      if(!previous)clear();
       const job = { key, ctl: new AbortController(), users: 0 };
       pending = job;
-      job.promise = loadPages(data, job.ctl.signal).finally(() => {
+      job.promise = loadPages(data, job.ctl.signal, previous, source, more, renew).finally(() => {
         if (pending === job) pending = null;
       });
     }
@@ -74,86 +71,106 @@ export function sharedSearch(account, read = readConnection, now = Date.now) {
         : null;
     } finally {
       signal.removeEventListener("abort", release);
-      if (--job.users === 0 && pending === job) clear();
+      if (--job.users === 0 && pending === job) { pending=null;job.ctl.abort(); }
     }
   }
-  async function loadPages(data, signal) {
-    const version = generation;
-    const entries = [];
-    let incomplete = false;
-    const authorized=await grants(data,signal);
+  // Open large libraries with at most two pages each, never a complete
+  // catalog scan. Continue from saved cursors only on an explicit request.
+  // A valid page remains visible if a subsequent transient request fails;
+  // authorization/scope errors discard that entire grant immediately.
+  async function loadPages(data, signal, previous, source, more, renew) {
+    const version = generation, deadline=Date.now()+12500;
+    const authorized=await bounded(child=>grants(data,child,renew),signal,4500);
     const until = read===readConnection?connectionLease(account,true):now()+90000;
-    for (const grant of authorized) {
-      const books = [],
-        seen = new Set(),
-        records = new Set();
-      let cursor = null;
+    const valid=()=>!signal.aborted&&account.uid===uid&&version===generation&&now()<until&&
+      (read!==readConnection||connectionLease(account,true)===until);
+    const entries=[];
+    const prior=previous;
+    async function load(grant){
+      const previousEntry=prior?.entries.find(e=>e.grant.id===grant.id&&e.grant.fingerprint===grant.fingerprint);
+      const sameVersion=previousEntry&&JSON.stringify(previousEntry.grant.sync||null)===JSON.stringify(grant.sync||null)&&
+        (prior.until===until||syncKey(grant.sync?.grant)&&typeof grant.sync?.head==="string");
+      const old=sameVersion?previousEntry:null;
+      let entry={grant,books:[...(old?.books||[])],cursor:old?.cursor||null,
+        done:old?.done===true,seen:new Set(old?.seen||[]),bad:old?.bad===true,failed:false};
+      const selected=!source||source==="all"||source==="shared"||grant.id===source;
+      const canDelta=!sameVersion&&previousEntry&&syncKey(grant.sync?.grant)&&
+        grant.sync.grant===previousEntry.grant.sync?.grant&&Number.isSafeInteger(previousEntry.grant.sync?.at)&&
+        previousEntry.seen?.size>0&&previousEntry.books.every(b=>syncKey(b.syncKey));
       try {
-        do {
-          if (
-            signal.aborted ||
-            account.uid !== uid ||
-            version !== generation ||
-            now() >= until
-          )
-            return null;
-          if (seen.has(cursor) || seen.size >= 200)
-            throw Error("Invalid shared cursor.");
-          seen.add(cursor);
-          const page = await read(
-            account,
-            { action: "view", id: grant.id, cursor },
-            signal,
-          );
-          validate(page, grant);
-          for (const b of page.books) {
-            if (books.length >= 10000) {
-              incomplete = true;
-              break;
+        if(canDelta){
+          if(!valid())return null;
+          const left=deadline-Date.now();
+          if(left<=0)return {...entry,failed:true};
+          const delta=await bounded(child=>read(account,{action:"view",id:grant.id,grant:grant.sync.grant,after:Math.max(0,previousEntry.grant.sync.at-1)},child),signal,Math.min(5000,left));
+          if(!valid())return null;
+          if(delta?.reset!==true){
+            validate(delta,grant);
+            if(delta.delta!==true||delta.grant!==grant.sync.grant||!Array.isArray(delta.removed)||
+              delta.removed.some(k=>!syncKey(k))||delta.books.some(b=>!syncKey(b.sharedSyncKey)||typeof b.sharedRecordId!=="string"||!b.title))
+              throw Object.assign(Error("Invalid shared change response."),{code:"SHARED_ACCESS"});
+            const removed=new Set(delta.removed),known=new Map(previousEntry.books.filter(b=>!removed.has(b.syncKey)).map(b=>[b.syncKey,b]));
+            const cursorFor=id=>[...previousEntry.seen].filter(c=>typeof c==="string"&&c<id).sort().at(-1)||null;
+            for(const b of delta.books){
+              const oldRow=known.get(b.sharedSyncKey);
+              if(oldRow&&oldRow.record!==b.sharedRecordId)throw Object.assign(Error("Shared record changed."),{code:"SHARED_ACCESS"});
+              if(!oldRow&&!previousEntry.done&&previousEntry.cursor&&b.sharedRecordId>previousEntry.cursor)continue;
+              const cursor=oldRow?.cursor??cursorFor(b.sharedRecordId);
+              known.set(b.sharedSyncKey,{...bookSeed(b),record:b.sharedRecordId,syncKey:b.sharedSyncKey,cursor,row:publicRow(b,grant,cursor)});
             }
-            if (
-              !b?.title ||
-              typeof b.sharedRecordId !== "string" ||
-              !b.sharedRecordId ||
-              b.sharedRecordId.length > 1500
-            ) {
-              incomplete = true;
-              continue;
-            }
-            if (!records.has(b.sharedRecordId)) {
-              records.add(b.sharedRecordId);
-              books.push({
-                ...bookSeed(b),
-                record: b.sharedRecordId,
-                cursor,
-                row: publicRow(b, grant, cursor),
-              });
-            }
+            entry={grant,books:[...known.values()],cursor:previousEntry.cursor,done:previousEntry.done,
+              seen:new Set(previousEntry.seen),bad:previousEntry.bad,failed:false};
+            if(!more||entry.done||!selected)return entry;
           }
-          cursor = page.nextCursor || null;
-        } while (cursor && books.length < 10000);
-        if (cursor) incomplete = true;
-        entries.push({ grant, books });
-      } catch {
-        incomplete = true;
-        // Discard all pages of a library if a later page fails validation.
-        if (signal.aborted) return null;
+          // Too many changes: discard the older snapshot, then page from
+          // the beginning rather than replaying or displaying stale content.
+        }
+        if(entry.done||(!more&&old&&!old.failed)||!selected)return entry;
+        const records=new Set(entry.books.map(b=>b.record));
+        for(let pageNumber=0;pageNumber<2&&!entry.done;pageNumber++){
+          if(!valid())return null;
+          const left=deadline-Date.now();
+          if(left<=0){entry.failed=true;break;}
+          const cursor=entry.cursor;
+          if(entry.seen.has(cursor)||entry.seen.size>=400)
+            throw Object.assign(Error("Invalid shared cursor."),{code:"SHARED_ACCESS"});
+          const page=await bounded(child=>read(account,{action:"view",id:grant.id,cursor},child),signal,Math.min(5000,left));
+          if(!valid())return null;
+          validate(page,grant);
+          const next=page.nextCursor||null;
+          if(next&&(typeof next!=="string"||next===cursor||entry.seen.has(next)))
+            throw Object.assign(Error("Invalid shared cursor."),{code:"SHARED_ACCESS"});
+          entry.seen.add(cursor);
+          for(const b of page.books){
+            if(!b?.title||typeof b.sharedRecordId!=="string"||!b.sharedRecordId||b.sharedRecordId.length>1500){entry.bad=true;continue;}
+            if(records.has(b.sharedRecordId))continue;
+            if(entry.books.length>=10000){entry.bad=true;entry.done=true;break;}
+            records.add(b.sharedRecordId);
+            entry.books.push({...bookSeed(b),record:b.sharedRecordId,syncKey:syncKey(b.sharedSyncKey)?b.sharedSyncKey:null,cursor,row:publicRow(b,grant,cursor)});
+          }
+          entry.cursor=next;
+          if(!next)entry.done=true;
+        }
+        return entry;
+      }catch(error){
+        if(!valid())return null;
+        if(error?.code==="SHARED_ACCESS")return {denied:true,grant,books:[],done:true,bad:true};
+        entry.failed=true;
+        return entry;
       }
     }
-    if (
-      signal.aborted ||
-      account.uid !== uid ||
-      version !== generation ||
-      now() >= until
-    )
-      return null;
-    cache = {
-      entries,
-      incomplete,
-      until,
-      drafts: JSON.stringify(data.connectionDrafts || {}),
-    };
-    timer = setTimeout(clear, Math.max(0, until - now()));
+    // Limit parallel transport/decoding. Do not start more work after the
+    // deadline. Unloaded sources still appear with their loadable cursor.
+    for(let i=0;i<authorized.length;i+=4){
+      const batch=await Promise.all(authorized.slice(i,i+4).map(load));
+      if(!valid()||batch.some(x=>!x))return null;
+      entries.push(...batch);
+    }
+    if(!valid())return null;
+    cache={entries:entries.filter(e=>!e.denied),incomplete:entries.some(e=>e.bad||e.failed),until,retainedUntil:now()+30*60*1000,
+      drafts:JSON.stringify(data.connectionDrafts||{})};
+    clearTimeout(timer);
+    timer=setTimeout(clear,Math.max(0,cache.retainedUntil-now()));
     return cache;
   }
   async function find(data, query, signal, enabled, sharedOnly=false) {
@@ -162,12 +179,19 @@ export function sharedSearch(account, read = readConnection, now = Date.now) {
       score,
       source: "My Personal Library",
     }));
+    let incomplete=false;
     if (enabled && uid && account.uid === uid) {
-      const snapshot = await bounded(
-        (child) => inventory(data, child),
-        signal,
-        5500,
-      ).catch(() => null);
+      let snapshot;
+      await bounded(async child=>{
+        snapshot=await inventory(data,child);
+        // This is an explicit book search, not a background or navigation
+        // scan. Reuse pages already loaded, and cap further search work.
+        if(snapshot&&!snapshot.incomplete&&snapshot.entries.some(e=>!e.done)&&
+          !snapshot.entries.some(e=>rankedMatches(e.books,...query).length))
+          snapshot=await inventory(data,child,true)||snapshot;
+      },signal,5500).catch(()=>null);
+      if(!snapshot||snapshot!==cache||snapshot.until<=now())snapshot=null;
+      incomplete=!snapshot||snapshot.incomplete||snapshot.entries.some(e=>!e.done);
       for (const { grant, books } of snapshot?.entries || []) {
         for (const { book, score } of rankedMatches(books, ...query)) {
           hits.push({
@@ -187,7 +211,7 @@ export function sharedSearch(account, read = readConnection, now = Date.now) {
       }
     }
     if (signal.aborted) throw Error("Search cancelled.");
-    return hits
+    const results=hits
       .sort(
         (a, b) =>
           a.score - b.score ||
@@ -195,6 +219,8 @@ export function sharedSearch(account, read = readConnection, now = Date.now) {
           a.book.title.localeCompare(b.book.title),
       )
       .slice(0, 8);
+    if(incomplete)Object.defineProperty(results,"incomplete",{value:true});
+    return results;
   }
   async function confirm(data, hit, signal) {
     const p = hit.proof;
@@ -239,7 +265,7 @@ export function sharedSearch(account, read = readConnection, now = Date.now) {
       throw error;
     }
   }
-  async function browse(data, signal, cacheOnly = false) {
+  async function browse(data, signal, cacheOnly = false, more=false, source="", renew=false) {
     if (
       cacheOnly &&
       (!cache ||
@@ -250,7 +276,7 @@ export function sharedSearch(account, read = readConnection, now = Date.now) {
     if (!uid || uid !== account.uid) throw Error("Sign in again.");
     const snap = cacheOnly
       ? cache
-      : await bounded((child) => inventory(data, child), signal, 15000);
+      : await bounded((child) => inventory(data, child, more, source, renew), signal, 15000);
     if (!snap || snap !== cache || signal.aborted || account.uid !== uid)
       throw Error("Refresh shared libraries.");
     const rows = snap.entries.flatMap(({ grant, books }) =>
@@ -271,6 +297,8 @@ export function sharedSearch(account, read = readConnection, now = Date.now) {
       rows,
       until: snap.until,
       incomplete: snap.incomplete,
+      hasMore: snap.entries.some(e=>!e.done&&(!source||source==="shared"||source==="all"||e.grant.id===source)),
+      pendingSources: snap.entries.filter(e=>!e.done).map(e=>e.grant.id),
       sources: snap.entries.map(({ grant }) => ({
         id: grant.id,
         name: grant.libraryName || "Shared Library",

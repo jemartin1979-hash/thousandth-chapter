@@ -1,6 +1,7 @@
 import {firebaseFetch} from "../port/firebaseTransport";
 import {pageReads} from "../port/readCache";
 import {scheduledSharedVersion,SIX_HOURS} from "../port/activityPolicy";
+const sharedAccessError=message=>Object.assign(Error(message),{code:"SHARED_ACCESS"});
 const LEASE=90000, PAYLOAD_TTL=30*60*1000, VERSIONED_PREVIEW_TTL=7*24*60*60*1000;
 const refreshSchedules=new WeakMap(),knownGrants=new WeakMap();
 const scheduled=r=>r.action==="homeRow"&&r.preview===true&&["wishlist","tbr","finished","reading"].includes(r.kind);
@@ -24,7 +25,7 @@ function noteVersion(account,request,key,version){
  }
 }
 const scopeFor={recent:"recent",finished:"readHistory",reading:"readingStatus",tbr:"tbr",wishlist:"wishlist"};
-const readKey=r=>[r.action,r.id||"",r.kind||"",r.cursor||null,r.direction||"",r.after||"",r.preview===true,r.sharedSync===1];
+const readKey=r=>[r.action,r.id||"",r.kind||"",r.cursor||null,r.direction||"",r.after??"",r.preview===true,r.sharedSync===1];
 // Version validation is performed by the authenticated server before any
 // previously cached protected data is returned. No shared content is written
 // to disk. Older servers without a versioned grant use a bounded lease only.
@@ -61,7 +62,8 @@ export async function readConnection(account,request,signal,{fresh=false}={}){
  if(!["list","view","loanList","loanGet","homeRow"].includes(action))throw Error("Only read operations are enabled in private review.");
  if(action==="homeRow"&&(!/^[a-f0-9]{64}$/.test(request.id)||!scopeFor[request.kind]))throw Error("Invalid shared shelf.");
  if(action==="loanGet"&&(typeof request.id!=="string"||!/^[A-Za-z0-9_-]{1,150}$/.test(request.id)))throw Error("Invalid loan reference.");
- const load=child=>fetchConnection(account,request,child);
+ let effective=request;
+ const load=child=>fetchConnection(account,effective,child);
  const key=readKey(request);
  if(action==="list"){
   const group=request.sharedSync===1?"sharedGrants":"connections";
@@ -84,14 +86,22 @@ export async function readConnection(account,request,signal,{fresh=false}={}){
  await readConnection(account,{action:"list",sharedSync:1},signal);
  const grantSnapshot=()=>pageReads.peek(account,"sharedGrants",readKey({action:"list",sharedSync:1}));
  const initial=grantSnapshot(),grantResult=initial?.value;
- if(!Array.isArray(grantResult?.connections))throw Error("Unable to confirm sharing permissions.");
+ if(!Array.isArray(grantResult?.connections))throw sharedAccessError("Unable to confirm sharing permissions.");
  const grant=grantResult.connections.find(c=>c.id===request.id&&c.direction==="incoming"&&c.status==="accepted");
  if(!grant||!Array.isArray(grant.collections)||action==="homeRow"&&!grant.collections.includes(scopeFor[request.kind])||
- action==="view"&&!grant.collections.some(k=>["owned","tbr","wishlist"].includes(k)))throw Error("Access unavailable.");
+ action==="view"&&!grant.collections.some(k=>["owned","tbr","wishlist"].includes(k)))throw sharedAccessError("Access unavailable.");
  const sync=grantResult.sharedSync===1&&grant.sync;
+ if(action==="view"){
+  const grantKey=typeof sync?.grant==="string"&&/^[a-f0-9]{64}$/.test(sync.grant)?sync.grant:null;
+  if(request.after!==undefined&&(!grantKey||request.grant!==grantKey||!Number.isSafeInteger(request.after)||request.after<0||request.cursor!=null))
+   throw sharedAccessError("Sharing permissions changed.");
+  // Versioned views include the opaque change key used for authorized
+  // delta reconciliation. The initial page still shares Home's cache key.
+  if(grantKey)effective={...request,grant:grantKey};
+ }
  const version=sync&&typeof sync.grant==="string"&&typeof sync.head==="string"?[sync.grant,sync.head]:null;
  const until=initial.until;
- if(until<=Date.now())throw Error("Refresh to confirm sharing permissions.");
+ if(until<=Date.now())throw sharedAccessError("Refresh to confirm sharing permissions.");
  const selected=selectVersion(account,request,key,version);
  // Only a currently authorized grant can unlock these in-memory previews.
  // Recent additions and full inventory/loan actions retain immediate freshness.
@@ -100,7 +110,7 @@ export async function readConnection(account,request,signal,{fresh=false}={}){
  // payload work. No extra network query: unchanged versioned payloads stay reusable.
  const current=grantSnapshot();
  const currentGrant=current?.value?.connections?.find(c=>c.id===request.id&&c.direction==="incoming"&&c.status==="accepted");
- if(Date.now()>=until||!currentGrant||current.until!==until||JSON.stringify(currentGrant.collections)!==JSON.stringify(grant.collections)||JSON.stringify(currentGrant.sync||null)!==JSON.stringify(grant.sync||null))throw Error("Refresh to confirm sharing permissions.");
+ if(Date.now()>=until||!currentGrant||current.until!==until||JSON.stringify(currentGrant.collections)!==JSON.stringify(grant.collections)||JSON.stringify(currentGrant.sync||null)!==JSON.stringify(grant.sync||null))throw sharedAccessError("Refresh to confirm sharing permissions.");
  noteVersion(account,request,key,selected);
  return payload;
 }
@@ -130,7 +140,7 @@ async function fetchConnection(account, request, signal) {
         : action === "list"
           ? { action, ...(request.sharedSync===1?{sharedSync:1}:{}) }
           : action === "view"
-            ? { action, id: request.id, cursor: request.cursor || null }
+            ? { action, id: request.id, cursor: request.cursor || null, ...(typeof request.grant==="string"&&/^[a-f0-9]{64}$/.test(request.grant)?{grant:request.grant}:{}), ...(Number.isSafeInteger(request.after)&&request.after>=0?{after:request.after}:{}) }
             : {
                 action,
                 direction: request.direction,
@@ -152,7 +162,10 @@ async function fetchConnection(account, request, signal) {
       body: JSON.stringify({ data }),
     },
   );
-  if (!r.ok) throw Error("Cannot confirm access. Reconnect and retry.");
+  if (!r.ok) {
+    if(r.status===401||r.status===403)throw sharedAccessError("Access unavailable.");
+    throw Error("Could not load shared books. Reconnect and retry.");
+  }
   return (await r.json()).result;
 }
 import { loanActions, loanClosed } from "./rules";
@@ -291,7 +304,7 @@ export async function sharedSliderSources(account,data,signal,options={}) {
 // owned kind. Use its authorized, paginated view endpoint instead. Never
 // download the whole collection merely to populate a 20-book Home preview.
 export async function sharedInventoryPreview(account,connection,signal,read=readConnection){
- if(!connection?.canOpen||!connection.collections?.includes("owned"))throw Error("Access unavailable.");
+ if(!connection?.canOpen||!connection.collections?.includes("owned"))throw sharedAccessError("Access unavailable.");
  const expected=connection.collections.filter(k=>["owned","tbr","wishlist"].includes(k)).sort();
  const seen=new Set(),records=new Set(),books=[];let cursor=null;
  for(let i=0;i<3;i++){

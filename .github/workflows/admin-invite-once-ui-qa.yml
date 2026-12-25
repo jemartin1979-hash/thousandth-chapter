@@ -1,7 +1,7 @@
-name: TTC private admin gateway batch regression QA — NO DEPLOY
+name: TTC membership report count popup QA — NO DEPLOY
 on:
   push:
-    branches: [qa/ttc-admin-approve-once-gateway]
+    branches: [qa/ttc-membership-count-popups]
     paths: ['.github/workflows/admin-invite-once-ui-qa.yml']
 permissions:
   contents: read

@@ -1601,9 +1601,13 @@ async function test() {
     // must never reach a production write, even for a valid owner fixture.
     const prior=ui, {AdminFixture,writeAdmin}=load("adminFixture.jsx"),calls=[];
     const levels=Object.fromEntries(["free","betaTester","monthly","annual","founding","lifetime","sandbox","unverified"].map(k=>[k,{paid:0,complimentary:0,review:0,free:0}]));
-    levels.founding.paid=1;levels.lifetime.complimentary=2;levels.betaTester.complimentary=3;
+    levels.founding.paid=1;levels.lifetime.complimentary=2;levels.betaTester.complimentary=3;levels.free.free=26;
+    const membershipMembers=[{uid:"founding-1",email:"founding@example.invalid",level:"founding",funding:"paid"},
+      ...Array.from({length:2},(_,i)=>({uid:"life-"+i,email:"life-"+i+"@example.invalid",level:"lifetime",funding:"complimentary"})),
+      ...Array.from({length:3},(_,i)=>({uid:"beta-"+i,email:"beta-"+i+"@example.invalid",level:"betaTester",funding:"complimentary"})),
+      ...Array.from({length:26},(_,i)=>({uid:"free-"+i,email:"free-"+String(i).padStart(2,"0")+"@example.invalid",level:"free",funding:"free"}))];
     const dataBySection={
-      "Memberships":{levels,foundingSold:4,asOf:Date.now()},
+      "Memberships":{levels,foundingSold:4,asOf:Date.now(),membershipMembersVersion:1,membershipMembers},
       "Registration Settings":{mode:"invite"},
       "Tester Approvals":{mode:"invite",testerInviteDeduplicationVersion:1,requests:[{uid:"pending-1",email:"pending@example.invalid"}],roster:[{email:"roster@example.invalid",status:"approved"}]},
       "App Access":{members:[{uid:"member-1",email:"member@example.invalid",enabled:true,subscription:{plan:"monthly",revision:"a".repeat(64)}}]},
@@ -1621,6 +1625,12 @@ async function test() {
       await assert.rejects(writeAdmin(u,"mode",{mode:"open",previous:"invite"}),/Live owner access required/);
       await mountAdmin("Memberships");
       assert(button("Paid · 1")&&button("Complimentary · 5")&&button("4 of 500 issued · 496 remaining"));
+      await pressLabel("Show members: All Paid · 1");assert(button("founding@example.invalid")&&!button("beta-0@example.invalid"));await tap("Close");
+      await pressLabel("Show members: Beta Tester — Complimentary · 3");assert(button("beta-0@example.invalid")&&button("beta-2@example.invalid")&&!button("life-0@example.invalid"));await tap("Close");
+      await pressLabel("Show members: Free · 26");assert(button("free-00@example.invalid")&&button("free-24@example.invalid")&&!button("free-25@example.invalid"));await tap("Next");assert(button("free-25@example.invalid")&&!button("free-00@example.invalid"));await tap("Previous");assert(button("free-00@example.invalid"));await tap("Close");
+      await pressLabel("Show members: Annual · 0");assert(button("No members in this group."));await tap("Close");
+      assert.equal(calls.length,0);
+      console.log("PASS membership report drilldowns reconcile paid, complimentary, empty and 26-member paginated groups without writes.");
       assert.equal(calls.length,0);
       await mountAdmin("Registration Settings");
       assert(button("Current: Invite")&&button("Refresh")&&!button("Approval"));

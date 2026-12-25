@@ -42,28 +42,72 @@ const planOptions=["Free","Monthly","Annual","Lifetime",...(betaCandidate?["Beta
 const planKey=label=>label==="Beta Tester"?"betaTester":label.toLowerCase();
 const sourceLabels={free:"Free",paid:"Paid",complimentary:"Complimentary",review:"Needs review"};
 const levelLabels={free:"Free",betaTester:"Beta Tester",monthly:"Monthly",annual:"Annual",founding:"Founding Lifetime",lifetime:"Lifetime",sandbox:"Sandbox",unverified:"Unverified"};
+const MEMBERS_PER_POPUP_PAGE=25;
+function validMembershipMembers(report){
+ const members=report.membershipMembers;
+ if(report.membershipMembersVersion!==1||!Array.isArray(members))return null;
+ const counts=Object.fromEntries(Object.keys(levelLabels).map(k=>[k,Object.fromEntries(Object.keys(sourceLabels).map(f=>[f,0]))])),seen=new Set();
+ for(const m of members){
+  if(!m||typeof m.uid!=="string"||!m.uid||seen.has(m.uid)||typeof m.email!=="string"||
+    !Object.hasOwn(levelLabels,m.level)||!Object.hasOwn(sourceLabels,m.funding))return null;
+  seen.add(m.uid);counts[m.level][m.funding]++;
+ }
+ for(const k of Object.keys(levelLabels))for(const f of Object.keys(sourceLabels)){
+  if(counts[k][f]!==report.levels?.[k]?.[f])return null;
+ }
+ return members;
+}
 function MembershipReport({report}){
+ const {t}=useApp();
+ const [group,selectGroup]=useState(null),[page,setPage]=useState(0);
  const keys=Object.keys(sourceLabels), levels=report.levels;
+ const members=React.useMemo(()=>validMembershipMembers(report),[report]);
+ const shown=React.useMemo(()=>group&&members?members.filter(m=>(!group.level||m.level===group.level)&&(!group.funding||m.funding===group.funding))
+  .sort((a,b)=>(a.email||a.uid).localeCompare(b.email||b.uid)||a.uid.localeCompare(b.uid)):[],[group,members]);
  if(!levels||!Number.isSafeInteger(report.asOf)||!Number.isSafeInteger(report.foundingSold)||
    Object.keys(levelLabels).some(k=>keys.some(f=>!Number.isSafeInteger(levels[k]?.[f])||levels[k][f]<0)))
    return <Label>Report unavailable. Refresh to retry.</Label>;
  const total=f=>Object.keys(levelLabels).reduce((n,k)=>n+levels[k][f],0);
+ const open=(title,level=null,funding=null)=>{selectGroup({title,level,funding});setPage(0)};
+ const close=()=>{selectGroup(null);setPage(0)};
+ const countLink=(title,count,level=null,funding=null,bold=false,display=title)=>members?
+  <Pressable key={title} accessibilityRole="button" accessibilityLabel={"Show members: "+title+" · "+count}
+    onPress={()=>open(title,level,funding)} style={{minHeight:32,justifyContent:"center",alignSelf:"flex-start"}}>
+   <Label bold={bold} color={t.ink} style={{textDecorationLine:"underline"}}>{display} · {count}</Label>
+  </Pressable>:<Label key={title} bold={bold}>{display} · {count}</Label>;
+ const last=Math.max(0,Math.ceil(shown.length/MEMBERS_PER_POPUP_PAGE)-1),current=Math.min(page,last),first=current*MEMBERS_PER_POPUP_PAGE;
  return <>
-  <CompactGroup title="Enabled accounts" count={keys.reduce((n,f)=>n+total(f),0)}>
+  <CompactGroup title="Enabled accounts">
+   {countLink("All enabled accounts",keys.reduce((n,f)=>n+total(f),0),null,null,true)}
    <Label>As of {new Date(report.asOf).toLocaleString()} • All pages</Label>
-   {keys.map(f=><Label bold key={f}>{sourceLabels[f]} · {total(f)}</Label>)}
+   {members?<Label style={{fontSize:12}}>Select a count to view its members.</Label>:<Label style={{fontSize:12}}>Member details unavailable. Refresh to retry.</Label>}
+   {keys.map(f=>countLink("All "+sourceLabels[f],total(f),null,f,true,sourceLabels[f]))}
    <Label>Each account appears once under its current access. Sandbox and uncertain records are excluded from paid totals. Local accounts without a server record are not counted.</Label>
   </CompactGroup>
   <CompactGroup title="Membership levels">
    {Object.entries(levelLabels).map(([k,label],i)=><CompactRow key={k} first={!i}>
-    <Label bold>{label} · {keys.reduce((n,f)=>n+levels[k][f],0)}</Label>
-    <Label>{(k==="free"?["free"]:["paid","complimentary","review"]).map(f=>sourceLabels[f]+" "+levels[k][f]).join("   ·   ")}</Label>
+    {countLink(label,keys.reduce((n,f)=>n+levels[k][f],0),k,null,true)}
+    <View style={{flexDirection:"row",flexWrap:"wrap",columnGap:14}}>
+     {(k==="free"?["free"]:["paid","complimentary","review"]).map(f=>countLink(label+" — "+sourceLabels[f],levels[k][f],k,f,false,sourceLabels[f]))}
+    </View>
    </CompactRow>)}
   </CompactGroup>
   <CompactGroup title="Paid founding memberships">
    <Label bold>{report.foundingSold} of 500 issued · {500-report.foundingSold} remaining</Label>
-   <Label>Lifetime sales count once, even after cancellation or refund. Complimentary grants and beta testers do not use a place.</Label>
+   <Label>Lifetime sales count once, even after cancellation or refund. Complimentary grants and beta testers do not use a place. Select Founding Lifetime above for current members.</Label>
   </CompactGroup>
+  {!!group&&!!members&&<Popup title={group.title+" members"} close={close} actions={<>
+   {last>0&&<><Button small disabled={current===0} onPress={()=>setPage(current-1)}>Previous</Button>
+    <Label>{current+1} / {last+1}</Label><Button small disabled={current===last} onPress={()=>setPage(current+1)}>Next</Button></>}
+   <Button small onPress={close}>Close</Button>
+  </>}>
+   <Label bold>{shown.length} {shown.length===1?"member":"members"}</Label>
+   {shown.length>0?<Label style={{fontSize:12}}>Showing {first+1}–{Math.min(first+MEMBERS_PER_POPUP_PAGE,shown.length)} of {shown.length}</Label>:<Label>No members in this group.</Label>}
+   {shown.slice(first,first+MEMBERS_PER_POPUP_PAGE).map((m,i)=><CompactRow key={m.uid} first={!i}>
+    <Label bold>{m.email||"Account ID: "+m.uid}</Label>
+    <Label style={{fontSize:12}}>{levelLabels[m.level]} · {sourceLabels[m.funding]}</Label>
+   </CompactRow>)}
+  </Popup>}
  </>;
 }
 const registrationOptions=[["open","Open"],["invite","Invite"],["approval","Approval"],["closed","Closed"]];

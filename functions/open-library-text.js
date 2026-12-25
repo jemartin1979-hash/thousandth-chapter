@@ -1,10 +1,11 @@
 "use strict";
 const {createHash}=require("node:crypto");
+const {candidate,addCandidate}=require("./catalog-candidates");
 const SIZE=20, TTL=86400000, MAX_DAY=150, CONFIG_TTL=30000;
 // Warm instances reuse public factual results without another Firestore read.
 // The persisted cache still protects the upstream quota across cold instances.
 const local=new WeakMap();
-function cacheFor(db){if(!local.has(db))local.set(db,{gate:null,pages:new Map()});return local.get(db)}
+function cacheFor(db){if(!local.has(db))local.set(db,{gate:null,pages:new Map(),indexed:new Map()});return local.get(db)}
 function remember(pages,id,row){pages.delete(id);pages.set(id,row);while(pages.size>100)pages.delete(pages.keys().next().value);}
 const clean=(x,n=400)=>typeof x==="string"?x.trim().replace(/[\x00-\x1f\x7f]/g," ").replace(/\s+/g," ").slice(0,n):"";
 const key=x=>clean(x).normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
@@ -39,6 +40,22 @@ function rowsFrom(body,isbn13,author){
   for(const record of records)rows.push({...record,workKey,referenceSource:"Open Library",referenceURL:"https://openlibrary.org"+(record.editionKey||workKey),catalogStatus:"external"});
  }
  return rows;
+}
+// Only fresh, authorized provider results are considered; no read-before-write.
+async function indexFresh(db,state,books,stamp){
+ const pending=[];
+ for(const book of books){
+  const row=candidate(book);if(!row||state.indexed.has(row.id))continue;
+  state.indexed.set(row.id,true);
+  while(state.indexed.size>1000)state.indexed.delete(state.indexed.keys().next().value);
+  pending.push([row.id,book]);
+  if(pending.length===20)break;
+ }
+ for(let i=0;i<pending.length;i+=5){
+  await Promise.all(pending.slice(i,i+5).map(async ([id,book])=>{
+   try{await addCandidate(db,book,stamp)}catch{state.indexed.delete(id);}
+  }));
+ }
 }
 async function setEnabled({db,request,fail,now}){
  if(typeof request.data.enabled!=="boolean")fail("invalid-argument","Select enabled or disabled.");
@@ -84,6 +101,7 @@ async function lookup({db,request,fail,fetcher=fetch,now=Date.now,isbn13,enabled
  const total=Number(body.numFound??body.num_found),nextOffset=body.docs.length===SIZE&&offset+SIZE<1000&&(!Number.isFinite(total)||offset+SIZE<total)?offset+SIZE:null;
  const result={books,nextOffset,expiresAt:elapsed+TTL};
  await ref.set(result);remember(state.pages,id,result);
+ await indexFresh(db,state,books,elapsed);
  return {...marker,enabled:true,books,nextOffset};
 }
 module.exports={lookup,setEnabled,rowsFrom,paramsFor};

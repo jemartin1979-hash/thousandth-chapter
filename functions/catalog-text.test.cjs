@@ -59,9 +59,10 @@ function fixture(){
  const first=await lookup();
  assert.equal(first.books.length,2);assert.equal(first.books[0].catalogStatus,"external");assert(!first.books.some(b=>b.cover||b.rating||b.matchingLinks));
  assert.notEqual(first.books[0].isbn,first.books[1].isbn);
- const reads=calls.gets;await lookup();assert.equal(calls.fetches,1);assert.equal(calls.gets,reads,"Warm repeat text search: zero additional gate/cache reads");
+ assert.equal(calls.creates,22,"Fresh external search creates two anonymous ISBN candidates");
+ const writes=calls.creates,reads=calls.gets;await lookup();assert.equal(calls.creates,writes);assert.equal(calls.fetches,1);assert.equal(calls.gets,reads,"Warm repeat text search: zero additional gate/cache reads");
  await assert.rejects(()=>lookup({data:{...query.data,offset:20}}),{code:"resource-exhausted"});
- time+=1001;await lookup({data:{...query.data,offset:20}});assert.equal(calls.fetches,2);
+ time+=1001;await lookup({data:{...query.data,offset:20}});assert.equal(calls.fetches,2);assert.equal(calls.creates,writes,"Same ISBN results on another page do not write again");
  await online.setEnabled({db,request:{data:{enabled:false}},fail,now:()=>time});
  assert.equal((await lookup()).books.length,0);
  const newDb=fixture().db;
@@ -69,6 +70,7 @@ function fixture(){
  assert.equal(approved.enabled,true);assert.equal(approved.books.length,2);
  await online.setEnabled({db:newDb,request:{data:{enabled:false}},fail,now:()=>time});
  assert.equal((await online.lookup({db:newDb,request:query,fail,fetcher,now:()=>time,isbn13:v=>v,enabledByDefault:true})).enabled,false);
+ assert.equal(online.rowsFrom({docs:[{key:"/works/OL1W",title:"No ISBN",author_name:["Author"]}]},v=>v)[0].isbn,undefined);
  const auto=online.paramsFor({queryMode:"auto",query:"Colleen Hoover"},fail);
  assert.equal(auto.p.q,"Colleen Hoover");
  const title=online.paramsFor({queryMode:"title",title:"It Ends with Us"},fail);

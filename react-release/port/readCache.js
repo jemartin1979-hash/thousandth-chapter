@@ -59,6 +59,10 @@ function createReadCache({now=Date.now,maxEntries=160,maxBytes=64*1024*1024}={})
      const json=JSON.stringify(value);
      if(json&&json.length<=maxBytes){
       remove(s,k);s.rows.set(k,{group,value:JSON.parse(json),size:json.length,at,until:expires});s.bytes+=json.length;
+      // Reclaim expired entries before sacrificing any still-valid result.
+      if(s.rows.size>maxEntries||s.bytes>maxBytes){
+       for(const [id,row] of s.rows)if(at>=row.until||at<row.at)remove(s,id);
+      }
       while(s.rows.size>maxEntries||s.bytes>maxBytes)remove(s,s.rows.keys().next().value);
      }
     }

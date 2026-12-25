@@ -10,7 +10,7 @@ export function useInventory(session, data, enabled, cacheOnly = false, source="
   useEffect(() => {
     const more=nextMore.current,renew=nextRenew.current;
     nextMore.current=false;nextRenew.current=false;
-    set(old=>more&&old?.session===session&&old.until>Date.now()?{...old,loadingMore:true}:null);
+    set(old=>more&&old&&session&&old.session===session&&old.until>Date.now()?{...old,loadingMore:true}:null);
     if (!enabled || !session) return;
     const ctl = new AbortController();
     let timer, foreground=activeState(AppState.currentState);
@@ -33,7 +33,7 @@ export function useInventory(session, data, enabled, cacheOnly = false, source="
     if (foreground) {
       // Retain a previous result while loading more, but never past its
       // original authorization lease (including when the request stalls).
-      if(more&&state?.session===session){
+      if(more&&state&&session&&state.session===session){
         timer=setTimeout(()=>hide(),Math.max(0,state.until-Date.now()));
       }
       session
@@ -60,7 +60,7 @@ export function useInventory(session, data, enabled, cacheOnly = false, source="
       sub.remove();
     };
   }, [session, enabled, attempt, cacheOnly]);
-  const current = enabled && state?.session === session && state.until>Date.now() ? state : null;
+  const current = enabled && session && state && state.session === session && state.until>Date.now() ? state : null;
   const more=!!current?.pendingSources?.some(id=>!source||source==="all"||source==="shared"||source===id);
   return {
     rows: current?.rows || EMPTY,

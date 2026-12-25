@@ -12,6 +12,16 @@ async function sharedHead(db,snap){
  const first=result.docs[0],t=first?.data().at;
  return {grant,head:first?.data().nonce||'empty',at:t?t.seconds*1000000+Math.floor(t.nanoseconds/1000):0};
 }
+// Only an actual guest-visible change should invalidate the shared payload.
+// Private position, notes, acquired price, receipts and timestamp-only saves
+// must not fan out one marker and sync hint per recipient.
+const publicFields=["title","subtitle","author","isbn","publisher","published","pages","narrator","durationMinutes","genre","series","boxedSet","volume","language","edition","format","description","owned","tbr","wishlist","borrowed","lendable","signed","firstEdition","arc","cover","added","coverZoom","coverX","coverY","rating"];
+const publicFinished=b=>(Array.isArray(b?.readings)?b.readings:[]).map(x=>typeof x?.finished==="string"?x.finished.slice(0,10):"").filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)).sort().at(-1)||"";
+function guestVisibleChange(before,after){
+ if(!before||!after)return before!==after;
+ return publicFields.some(k=>JSON.stringify(before[k]??null)!==JSON.stringify(after[k]??null))||
+  (before.status==="Reading")!==(after.status==="Reading")||publicFinished(before)!==publicFinished(after);
+}
 function sharedEvents({db,serverTimestamp}){
  // A hint is an untrusted wake-up only. It contains no library data and
  // never renews a grant. Repeat or out-of-order triggers re-read current state.
@@ -39,6 +49,7 @@ function sharedEvents({db,serverTimestamp}){
  }
  function book(event,readOwnerLinks){
   const before=event.data?.before?.data(),after=event.data?.after?.data();
+  if(!guestVisibleChange(before,after))return;
   function visible(b,k){
    if(!b)return false;
    if(k==='recent')return !!b.added;
@@ -61,4 +72,4 @@ function sharedEvents({db,serverTimestamp}){
  }
  return {book,connection,loan};
 }
-module.exports={sharedHead,sharedEvents,grantFor};
+module.exports={sharedHead,sharedEvents,grantFor,guestVisibleChange};

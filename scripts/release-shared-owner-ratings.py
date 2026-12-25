@@ -22,7 +22,7 @@ TARGETS = {
     },
 }
 R.TARGETS.update({name: (cfg['dir'], False) for name,cfg in TARGETS.items()})
-BEFORE = '8d1c0fb6f664de9d3a31e82c0e3c8f430f82674f'
+BEFORE = '213c5edb8d136e6460d20894559c78fbe14c07ed'
 
 def signed_out(name):
     status,_,body=R.json_request(name,{'data':{'action':'list'}})
@@ -30,10 +30,23 @@ def signed_out(name):
     S.ensure(status in (401,403) and error.get('status') in ('UNAUTHENTICATED','PERMISSION_DENIED'), 'Signed-out shared-library denial not confirmed')
     return status,error.get('status')
 
-def project_test(code,cfg):
+def project_test(code,cfg,archive=None):
     with tempfile.TemporaryDirectory() as tmp:
-        p=Path(tmp)/'connections.cjs'
-        p.write_bytes(code)
+        root=Path(tmp).resolve()
+        if archive is not None:
+            # Preserve actual local imports used by the running source. Only
+            # source/JSON files needed by Node's module loader are materialized.
+            for name,data in archive.items():
+                p=(root/name).resolve()
+                S.ensure(p.is_relative_to(root), 'Unsafe archive entry')
+                if p.suffix not in ('.js','.cjs','.mjs','.json'): continue
+                p.parent.mkdir(parents=True,exist_ok=True)
+                p.write_bytes(data)
+            p=root/'connections.js'
+            p.write_bytes(code)
+        else:
+            p=Path(cfg['dir'],'connections.js').resolve()
+            S.ensure(p.read_bytes()==code,'Reviewed file changed')
         # Test the actual archived projection, not a separate reimplementation.
         js="""const assert=require('node:assert/strict');
 const f=require(process.argv[1])[process.argv[2]];
@@ -72,7 +85,7 @@ def main():
         old=R.unpack(archive)
         S.ensure(b'exports.'+name.encode()+b'=' in old['index.js'],'Wrong active callable export')
         code=patched(old['connections.js'],cfg)
-        project_test(code,cfg)
+        project_test(code,cfg,old)
         expected=Path(cfg['dir'],'connections.js').read_bytes()
         project_test(expected,cfg)
         S.ensure(cfg['inject'] in expected,'Reviewed repository projection not updated')
@@ -118,4 +131,7 @@ if __name__=='__main__':
     try: main()
     except Exception as exc:
         if isinstance(exc,RuntimeError): print(str(exc)[:150],flush=True)
+        else:
+            import traceback
+            print('Gate exception: '+type(exc).__name__+' at '+str(traceback.extract_tb(exc.__traceback__)[-1].lineno),flush=True)
         raise SystemExit('Shared rating source-only rollout stopped; inspect gate result.') from None

@@ -2533,7 +2533,7 @@ jobs:
         run: python3 -B scripts/release-membership-report-details.py
 
   deploy-shared-ratings-124:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/backend-release' && github.event.before == '8d1c0fb6f664de9d3a31e82c0e3c8f430f82674f' && github.event.head_commit.message == 'Deploy isolated shared-library owner rating projections for Build 124' && github.run_attempt == 1 }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/backend-release' && github.event.before == '213c5edb8d136e6460d20894559c78fbe14c07ed' && github.event.head_commit.message == 'Deploy isolated shared-library owner rating projections for Build 124' && github.run_attempt == 1 }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -2554,8 +2554,8 @@ jobs:
           WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 8d1c0fb6f664de9d3a31e82c0e3c8f430f82674f
-          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/firebase-functions.yml functions/connections.js functions-push/connections.js scripts/release-shared-owner-ratings.py scripts/test-shared-owner-ratings.cjs | sort)"
+          test "$(git rev-parse HEAD^)" = 213c5edb8d136e6460d20894559c78fbe14c07ed
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/firebase-functions.yml scripts/release-shared-owner-ratings.py | sort)"
           test "$ENABLED" = true
           test "$WIF_PROVIDER" = projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github
           node scripts/test-shared-owner-ratings.cjs

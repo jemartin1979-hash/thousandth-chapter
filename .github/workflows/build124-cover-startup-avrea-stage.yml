@@ -1,0 +1,547 @@
+name: TTC Build 124 — owner-directed Avrea iOS preflight and signing (NO PUBLISH)
+on:
+  push:
+    branches: [react-build124-cover-startup-avrea-stage]
+    paths: ['.github/workflows/build124-cover-startup-avrea-stage.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ttc-build124-cover-startup-stage
+  cancel-in-progress: false
+defaults:
+  run:
+    working-directory: react-release
+env:
+  CI: '1'
+  NODE_ENV: production
+  EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
+  TTC_ANDROID_APPLICATION_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_ANDROID_VERSION_CODE: '125041'
+  TTC_ANDROID_VERSION_CODE: '125042'
+  TTC_IOS_BUNDLE_ID: com.thethousandthchapter.app
+  TTC_PREVIOUS_IOS_BUILD_NUMBER: '123'
+  TTC_IOS_BUILD_NUMBER: '124'
+  TTC_UPDATE_CLASSIFICATION: optional
+  TTC_EXPECTED_RELEASE_VERSION: '1.25.18'
+  EXPO_PUBLIC_TTC_CATALOG_SUBMISSION_ENABLED: 'false'
+jobs:
+  source-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify exact reviewed cover navigation, cached startup and shared rating source, version-only packaging and last beta
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const {owner,repo}=context.repo,sha='8a7924296641f484a2bae11793af8fd050f1059d',held='24f25cd68a3707afe8952dd13536cae5a5b364a7';
+            const branch='react-build124-cover-startup-avrea-stage',original='ttc-124-cover-startup-source';
+            if(context.ref!=='refs/heads/'+branch)throw Error('Wrong stage branch');
+            if((await github.rest.repos.getBranch({owner,repo,branch})).data.commit.sha!==context.sha||(await github.rest.repos.getBranch({owner,repo,branch:original})).data.commit.sha!==sha)throw Error('Candidate head changed');
+            const tested=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:51719176210})).data;
+            if(tested.head_sha!==held||tested.status!=='completed'||tested.conclusion!=='success')throw Error('Held cover/startup QA is not verified');
+            const reviewed=(await github.rest.repos.compareCommits({owner,repo,base:held,head:sha})).data;
+            const scope=['react-release/native/Books.jsx','react-release/native/Discovery.jsx','react-release/native/libraryIndex.js','react-release/native/check.cjs'];
+            if(reviewed.status!=='ahead'||reviewed.total_commits!==1||reviewed.files.length!==scope.length||!reviewed.files.every(f=>scope.includes(f.filename)))throw Error('Unexpected source diff');
+            const diff=(await github.rest.repos.compareCommits({owner,repo,base:sha,head:context.sha})).data;
+            const expected=new Map([['react-release/app.json','modified'],['.github/workflows/build124-cover-startup-avrea-stage.yml','added'],['.github/workflows/build124-avrea-preflight.yml','added']]);
+            if(diff.status!=='ahead'||diff.total_commits!==1||diff.files.length!==expected.size||!diff.files.every(f=>expected.get(f.filename)===f.status))throw Error('Unexpected packaging source change');
+            const app=async ref=>JSON.parse(Buffer.from((await github.rest.repos.getContent({owner,repo,ref,path:'react-release/app.json'})).data.content,'base64').toString());
+            const base=await app(sha), head=await app(context.sha);
+            if(base.expo.version!=='1.25.17'||base.expo.ios.buildNumber!=='123'||base.expo.android.versionCode!==123)throw Error('Unexpected predecessor source labels');
+            base.expo.version='1.25.18';base.expo.ios.buildNumber='124';base.expo.android.versionCode=124;
+            if(JSON.stringify(base)!==JSON.stringify(head))throw Error('Packaging changed more than release labels');
+            const prior=(await github.rest.actions.getWorkflowRun({owner,repo,run_id:51703072431})).data;
+            if(prior.head_sha!=='ee95b4c651de159d972906d8bdbcf6877d8111db'||prior.conclusion!=='success'||prior.status!=='completed')throw Error('Build 123 publication unverified');
+            core.info('Verified previous live publication '+prior.id);
+
+  preflight:
+    needs: source-gate
+    uses: ./.github/workflows/build124-avrea-preflight.yml
+  regression:
+    needs: [preflight, source-gate]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm all required preflight gates for exact Build 124 source
+        working-directory: .
+        run: echo 'PASS full exact-version regression, dependency audit, web export and Android generation; owner-approved Avrea executed actual unsigned iOS generation.'
+  android:
+    needs: [regression, source-gate]
+    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    env:
+      TTC_RELEASE_PLATFORM: android
+      EXPO_PUBLIC_TTC_NATIVE_APP_CHECK_MODE: monitor
+      EXPO_PUBLIC_TTC_APP_CHECK_NATIVE_APP_ID: '1:409262482559:android:9dda6fa03adfc351594b4a'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci --legacy-peer-deps --include=dev
+      - name: Generate Expo Android project with verified official beta identity
+        env:
+          PLAY_FIREBASE_JSON: ${{ secrets.TTC_ANDROID_GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          test -n "$PLAY_FIREBASE_JSON"
+          umask 077
+          config="$RUNNER_TEMP/ttc-react-google-services.json"
+          printf '%s' "$PLAY_FIREBASE_JSON" > "$config"
+          unset PLAY_FIREBASE_JSON
+          python3 ci/verify-registration.py android "$config"
+          python3 - "$config" <<'PY'
+          import json,sys,os
+          config=json.load(open(sys.argv[1]))
+          ids=[c['client_info']['mobilesdk_app_id'] for c in config['client'] if c['client_info']['android_client_info']['package_name']=='com.thethousandthchapter.app']
+          assert ids==[os.environ['EXPO_PUBLIC_TTC_APP_CHECK_NATIVE_APP_ID']]
+          PY
+          export TTC_ANDROID_GOOGLE_CONFIG="$config"
+          printf 'TTC_ANDROID_GOOGLE_CONFIG=%s\n' "$config" >> "$GITHUB_ENV"
+          node ci/release-version.cjs
+          npx expo prebuild --no-install --platform android
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path("android/app/build.gradle")
+          s=p.read_text()
+          assert "applicationId 'com.thethousandthchapter.app'" in s and "versionCode 125042" in s and re.search(r'''versionName\s+["']1\.25\.18["']''',s)
+          assert s.count("signingConfig signingConfigs.debug")==2
+          p.write_text("".join(s.rsplit("signingConfig signingConfigs.debug",1)))
+          print("Verified Android identifier and forward release version code; disabled debug signing for release.")
+          PY
+      - name: Verify native photo picker autolinking
+        run: |
+          npx expo-modules-autolinking resolve --platform android --json > "$RUNNER_TEMP/ttc-expo-links.json"
+          python3 - <<'PY'
+          import os,json
+          d=json.load(open(os.path.join(os.environ['RUNNER_TEMP'],'ttc-expo-links.json')))
+          m=next(x for x in d['modules'] if x['packageName']=='expo-image-picker')
+          assert any('ImagePickerModule' in c for p in m['projects'] for c in p['modules'])
+          PY
+      - name: Compile Android release bundle
+        run: |
+          set -euo pipefail
+          cd android
+          chmod +x gradlew
+          ./gradlew :app:bundleRelease --no-daemon -I ../native/resize-alignment.gradle -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64
+          python3 ../ci/verify-aab.py app/build/outputs/bundle/release/app-release.aab
+      - name: Sign candidate AAB using the current Play upload key
+        env:
+          KEY_BASE64: ${{ secrets.TTC_ANDROID_UPLOAD_KEY_BASE64 }}
+          KEY_PASSWORD: ${{ secrets.TTC_ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEY_BASE64"
+          test -n "$KEY_PASSWORD"
+          umask 077
+          key="$RUNNER_TEMP/ttc-react-upload.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEY_BASE64" | base64 -d > "$key"
+          unset KEY_BASE64
+          mkdir -p release-output
+          app="release-output/TTC-React-1.25.18-125042-candidate.aab"
+          jarsigner -keystore "$key" -storetype PKCS12 -storepass:env KEY_PASSWORD -signedjar "$app" android/app/build/outputs/bundle/release/app-release.aab ttc-upload
+          jarsigner -verify "$app"
+          keytool -J-Duser.language=en -printcert -jarfile "$app" | tee "$RUNNER_TEMP/ttc-react-upload-cert.txt"
+          grep -F 'F4:0D:34:48:E9:BE:3C:49:0B:C2:81:52:6A:A8:B4:0E:12:AE:CA:71:0D:7B:F5:35:97:95:CB:60:B3:18:C3:37' "$RUNNER_TEMP/ttc-react-upload-cert.txt"
+          python3 ci/verify-aab.py "$app"
+          sha256sum "$app"
+          echo 'Candidate signed with the current Play upload certificate; not yet distributed.'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-react-124-cover-startup-monitor-signed-android-candidate
+          path: react-release/release-output/*.aab
+          retention-days: 30
+      - name: Clean temporary registration
+        if: always()
+        run: rm -f "$RUNNER_TEMP/ttc-react-google-services.json" android/app/google-services.json
+  ios:
+    needs: [regression, source-gate]
+    runs-on: avrea-macos-27-8-vcpu
+    timeout-minutes: 60
+    env:
+      TTC_RELEASE_PLATFORM: ios
+      EXPO_PUBLIC_TTC_NATIVE_APP_CHECK_MODE: monitor
+      EXPO_PUBLIC_TTC_APP_CHECK_NATIVE_APP_ID: '1:409262482559:ios:15fd416793d03024594b4a'
+      TTC_XCODE_PATH: /Applications/Xcode_27.1.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify regenerated existing production signing profile before compiling
+        env:
+          PROFILE: ${{ secrets.TTC_IOS_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.TTC_APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tempdir="$(mktemp -d)"
+          trap 'rm -rf "$tempdir"' EXIT
+          printf '%s' "$PROFILE" | base64 -D > "$tempdir/profile"
+          unset PROFILE
+          security cms -D -i "$tempdir/profile" > "$tempdir/decoded.plist"
+          python3 - "$tempdir/decoded.plist" <<'PY'
+          import sys,plistlib,os,datetime
+          p=plistlib.load(open(sys.argv[1],"rb"))
+          assert p["ExpirationDate"]>datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+          e=p["Entitlements"]
+          assert e["application-identifier"]==os.environ["APPLE_TEAM_ID"]+".com.thethousandthchapter.app"
+          assert e["aps-environment"]=="production" and "Default" in e["com.apple.developer.applesignin"]
+          a=e.get("com.apple.developer.devicecheck.appattest-environment")
+          assert a=="production" or isinstance(a,list) and "production" in a, "Signing profile secret does not yet allow production App Attest"
+          print("PASS current signing profile enables production App Attest, push and Apple Sign-In")
+          PY
+      - run: npm ci --legacy-peer-deps --include=dev
+      - name: Select existing Xcode and configure official beta
+        env:
+          FIREBASE_PLIST: ${{ secrets.TTC_IOS_GOOGLE_SERVICE_INFO_PLIST }}
+        run: |
+          set -euo pipefail
+          if [ -d "$TTC_XCODE_PATH" ]; then sudo xcode-select -s "$TTC_XCODE_PATH"; fi
+          xcodebuild -version
+          test -n "$FIREBASE_PLIST"
+          umask 077
+          config="$RUNNER_TEMP/ttc-react-GoogleService-Info.plist"
+          printf '%s' "$FIREBASE_PLIST" > "$config"
+          unset FIREBASE_PLIST
+          python3 ci/verify-registration.py ios "$config"
+          export EXPO_PUBLIC_TTC_GOOGLE_IOS_ID="$(/usr/libexec/PlistBuddy -c 'Print :CLIENT_ID' "$config")"
+          printf 'EXPO_PUBLIC_TTC_GOOGLE_IOS_ID=%s\n' "$EXPO_PUBLIC_TTC_GOOGLE_IOS_ID" >> "$GITHUB_ENV"
+          python3 - "$config" <<'PY'
+          import plistlib,sys,os
+          config=plistlib.load(open(sys.argv[1],"rb"))
+          assert config["GOOGLE_APP_ID"]==os.environ["EXPO_PUBLIC_TTC_APP_CHECK_NATIVE_APP_ID"], "Wrong Firebase App Check iOS registration"
+          PY
+          export TTC_IOS_GOOGLE_CONFIG="$config"
+          printf 'TTC_IOS_GOOGLE_CONFIG=%s\n' "$config" >> "$GITHUB_ENV"
+          npx expo prebuild --no-install --platform ios
+          python3 ci/adopt-ios-scenes.py
+          grep -F '$RNFirebaseDisableSPM = true' ios/Podfile
+          (cd ios && pod install)
+          grep -E '^  - ExpoImagePicker \(' ios/Podfile.lock
+          /usr/libexec/PlistBuddy -c 'Print :NSPhotoLibraryUsageDescription' ios/TheThousandthChapter/Info.plist
+          if /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' ios/TheThousandthChapter/Info.plist 2>/dev/null; then echo 'Unexpected microphone permission'; exit 1; fi
+          ruby - <<'RB'
+          require 'xcodeproj'
+          project=Xcodeproj::Project.open('ios/Pods/Pods.xcodeproj')
+          minimum=Gem::Version.new('15.1')
+          project.targets.each do |target|
+            target.build_configurations.each do |config|
+              previous=config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
+              if !previous || (previous.match?(/^[0-9.]+$/) && Gem::Version.new(previous)<minimum)
+                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']=minimum.to_s
+              end
+            end
+          end
+          project.save
+          puts 'Aligned older pod deployment targets with React Native iOS 15.1 baseline.'
+          RB
+      - name: Launch the actual Release React app in an iOS 27 simulator before signing
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/ttc-sim-devices.json"
+          udid="$(python3 - "$RUNNER_TEMP/ttc-sim-devices.json" <<'PY'
+          import sys,json
+          d=json.load(open(sys.argv[1]))['devices']
+          devices=[x for k,v in d.items() if 'iOS-27' in k for x in v if x.get('isAvailable')]
+          assert devices, 'No iOS 27 simulator; cannot verify the release app startup'
+          devices.sort(key=lambda x:('iPad' not in x['name'],x['state']!='Booted',x['name']))
+          print(devices[0]['udid'])
+          PY
+          )"
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+          simbuild="$RUNNER_TEMP/ttc-ios124-simulator"
+          xcodebuild -workspace ios/TheThousandthChapter.xcworkspace -scheme TheThousandthChapter -configuration Release -sdk iphonesimulator -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$simbuild" CODE_SIGNING_ALLOWED=NO build
+          app="$simbuild/Build/Products/Release-iphonesimulator/TheThousandthChapter.app"
+          test -d "$app"
+          /usr/libexec/PlistBuddy -c 'Print :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName' "$app/Info.plist" | grep -Fx TTCSceneDelegate
+          codesign --force --deep --sign - "$app"
+          xcrun simctl install "$udid" "$app"
+          launch="$(xcrun simctl launch --terminate-running-process "$udid" com.thethousandthchapter.app)"
+          echo "$launch"
+          pid="$(echo "$launch" | sed -n 's/.*: \([0-9][0-9]*\)$/\1/p')"
+          test -n "$pid"
+          for i in {1..5}; do sleep 5; kill -0 "$pid"; done
+          ps -p "$pid" -o comm= | grep -F TheThousandthChapter
+          mkdir -p release-output
+          xcrun simctl io "$udid" screenshot release-output/ios124-launch.png
+          echo "PASS actual React release app remained running 25 seconds on iOS 27 simulator."
+          xcrun simctl terminate "$udid" com.thethousandthchapter.app || true
+      - name: Build and sign archive — only after iOS 27 startup smoke passes
+        env:
+          CERTIFICATE: ${{ secrets.TTC_IOS_DISTRIBUTION_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.TTC_IOS_DISTRIBUTION_P12_PASSWORD }}
+          PROFILE: ${{ secrets.TTC_IOS_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.TTC_APPLE_TEAM_ID }}
+        run: bash ci/sign-ios-candidate.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-react-124-cover-startup-monitor-signed-ios-candidate
+          path: |
+            react-release/release-output/ios-verification.txt
+            react-release/release-output/ios124-launch.png
+            react-release/release-output/*.ipa
+          retention-days: 30
+      - name: Clean temporary registration
+        if: always()
+        run: rm -f "$RUNNER_TEMP/ttc-react-GoogleService-Info.plist" ios/TheThousandthChapter/GoogleService-Info.plist
+  web-build:
+    needs: [regression, source-gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compile React 1.25.18 Build 124 web beta with approved public site key
+        working-directory: react-release
+        env:
+          NODE_ENV: production
+          EXPO_PUBLIC_TTC_RELEASE_CHANNEL: beta
+          TTC_RELEASE_PLATFORM: web
+          EXPO_PUBLIC_TTC_APP_CHECK_WEB_SITE_KEY: '6LckhEouAAAAAG0uu3IxgOONrKOqsRAkbQ8ltEBE'
+        run: |
+          node - <<'JS'
+          const config=require('./native/firebase.json');
+          if(config.projectId!=='thousandth-chapter-dev'||config.appId!=='1:409262482559:web:d78c05338cdde314594b4a')throw Error('Wrong live web app registration.');
+          if(!/^6L[A-Za-z0-9_-]+$/.test(process.env.EXPO_PUBLIC_TTC_APP_CHECK_WEB_SITE_KEY||''))throw Error('Missing production public site key.');
+          JS
+          npm ci --legacy-peer-deps --include=dev
+          node ci/release-version.cjs
+          npx expo export --platform web --max-workers 2 --output-dir web-dist
+          python3 -m pip install --quiet Pillow
+          python3 - <<'PY'
+          from PIL import Image
+          im=Image.open('native/icon.png').convert('RGBA')
+          for n in (192,512): im.resize((n,n),Image.Resampling.LANCZOS).save(f'web-dist/icon-{n}.png')
+          PY
+          node web-release.cjs
+          grep -RFq -- "$EXPO_PUBLIC_TTC_APP_CHECK_WEB_SITE_KEY" web-dist/_expo/static/js/ || { echo 'Production public site key missing in compiled JS'; exit 1; }
+          echo 'PASS exact consumer web registration and public provider key embedded in compiled bundle; not deployed.'
+      - name: Browser startup and claim smoke test (localhost; not genuine provider attestation)
+        working-directory: react-release
+        run: |
+          cat > /tmp/ttc-smoke-server.py <<'PY'
+          from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
+          class Handler(SimpleHTTPRequestHandler):
+              def __init__(self,*args,**kwargs):super().__init__(*args,directory='web-dist',**kwargs)
+              def do_GET(self):
+                  if self.path.split('?')[0] in ('/claim','/claim/'): self.path='/index.html'
+                  super().do_GET()
+          ThreadingHTTPServer(('127.0.0.1',8374),Handler).serve_forever()
+          PY
+          python3 /tmp/ttc-smoke-server.py >/tmp/ttc-web-smoke-server.log 2>&1 &
+          trap 'kill $!' EXIT
+          for i in {1..20}; do curl -fsS http://localhost:8374/ >/dev/null && break || sleep 1; done
+          python3 -m pip install --quiet playwright==1.52.0
+          python3 - <<'PY'
+          from playwright.sync_api import sync_playwright
+          import shutil
+          with sync_playwright() as p:
+              executable=shutil.which('google-chrome') or shutil.which('chromium')
+              assert executable, 'Missing installed Chrome'
+              browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+              try:
+                  for path, expected, forbidden in [
+                      ('/', ['Welcome to Your Library','Sign In With Google','Create Account'], []),
+                      ('/claim', ['Claim Your Approved Account','Approved Email Address'], ['Welcome to Your Library'])
+                  ]:
+                      context=browser.new_context()
+                      page=context.new_page()
+                      errors=[]
+                      page.on("pageerror", lambda e: errors.append(str(e)[:160]))
+                      page.goto('http://localhost:8374'+path,wait_until='domcontentloaded',timeout=60000)
+                      try:
+                          for label in expected:
+                              page.get_by_text(label,exact=True).first.wait_for(state='visible',timeout=60000)
+                          for label in forbidden:
+                              assert not page.get_by_text(label,exact=True).is_visible(), 'Unexpected root login controls in claim page'
+                      except Exception:
+                          print('Visible page text:',page.locator('body').inner_text()[:1200])
+                          print('Browser errors:',errors[:5])
+                          raise
+                      print('Browser real-time gate PASS:',path)
+                      context.close()
+              finally:
+                  browser.close()
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-react-124-cover-startup-monitor-web-candidate
+          path: react-release/web-dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  android-artifact-gate:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      artifact-id: ${{ steps.verify.outputs.artifact_id }}
+      artifact-digest: ${{ steps.verify.outputs.artifact_digest }}
+    steps:
+      - name: Verify uniquely digested Android AAB produced in this exact signed stage
+        id: verify
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const owner=context.repo.owner,repo=context.repo.repo,run_id=context.runId;
+            const run=(await github.rest.actions.getWorkflowRun({owner,repo,run_id})).data;
+            if(run.head_sha!==context.sha)throw Error('Unexpected stage SHA');
+            const jobs=(await github.rest.actions.listJobsForWorkflowRun({owner,repo,run_id,per_page:100})).data.jobs;
+            if(!jobs.some(j=>j.name==='android'&&j.conclusion==='success'))throw Error('Android signing gate not green');
+            const matches=(await github.rest.actions.listWorkflowRunArtifacts({owner,repo,run_id,per_page:100})).data.artifacts.filter(a=>a.name==='ttc-react-124-cover-startup-monitor-signed-android-candidate'&&!a.expired);
+            if(matches.length!==1||!/^sha256:[a-f0-9]{64}$/.test(matches[0].digest||''))throw Error('Missing unique digested AAB artifact');
+            core.setOutput('artifact_id',matches[0].id);
+            core.setOutput('artifact_digest',matches[0].digest.slice(7));
+  android-offline-launch:
+    needs: android-artifact-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: .
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ARTIFACT_ID: ${{ needs.android-artifact-gate.outputs.artifact-id }}
+      ARTIFACT_DIGEST: ${{ needs.android-artifact-gate.outputs.artifact-digest }}
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download and independently verify exact signed AAB and Bundletool
+        run: |
+          set -euo pipefail
+          mkdir -p smoke
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > smoke/artifact.zip
+          echo "$ARTIFACT_DIGEST  smoke/artifact.zip" | sha256sum -c -
+          unzip -q smoke/artifact.zip -d smoke
+          aab="$(find smoke -name 'TTC-React-1.25.18-125042-candidate.aab' -type f)"
+          test -f "$aab"
+          jarsigner -verify "$aab"
+          keytool -J-Duser.language=en -printcert -jarfile "$aab" | grep -F 'F4:0D:34:48:E9:BE:3C:49:0B:C2:81:52:6A:A8:B4:0E:12:AE:CA:71:0D:7B:F5:35:97:95:CB:60:B3:18:C3:37'
+          curl --fail --location --retry 3 --proto '=https' -o smoke/bundletool.jar https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          echo 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  smoke/bundletool.jar' | sha256sum -c -
+          java -jar smoke/bundletool.jar validate --bundle="$aab"
+          keytool -genkeypair -noprompt -keystore smoke/local-only.jks -storepass localtest -keypass localtest -alias localtest -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=TTC Isolated Android Smoke'
+          java -jar smoke/bundletool.jar build-apks --bundle="$aab" --output=smoke/test.apks --mode=universal --ks=smoke/local-only.jks --ks-pass=pass:localtest --ks-key-alias=localtest --key-pass=pass:localtest
+          unzip -p smoke/test.apks universal.apk > smoke/test.apk
+          rm -f smoke/local-only.jks
+          echo 'APK uses a temporary test-only certificate; not the Play-installed signing identity. No APK will be published.'
+      - name: Start fresh Android API 35 emulator
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sdkbin="$sdk/cmdline-tools/latest/bin"
+          test -x "$sdkbin/sdkmanager"
+          test -x "$sdkbin/avdmanager"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          export PATH="$sdkbin:$sdk/platform-tools:$sdk/emulator:$PATH"
+          printf '%s\n' "$sdkbin" "$sdk/platform-tools" "$sdk/emulator" >> "$GITHUB_PATH"
+          printf 'Using pinned Ubuntu 24.04 Android SDK: %s\n' "$sdk"
+          "$sdkbin/sdkmanager" --sdk_root="$sdk" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          export ANDROID_USER_HOME="$RUNNER_TEMP/ttc124-android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'ANDROID_USER_HOME=%s\nANDROID_AVD_HOME=%s\n' "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          printf 'no\n' | "$sdkbin/avdmanager" create avd --force --name ttc124smoke --package 'system-images;android-35;google_apis;x86_64' --path "$ANDROID_AVD_HOME/ttc124smoke.avd"
+          echo 'Check AVD creation before starting the emulator:'
+          ls -la "$ANDROID_AVD_HOME"
+          "$sdkbin/avdmanager" list avd
+          test -s "$ANDROID_AVD_HOME/ttc124smoke.ini"
+          test -s "$ANDROID_AVD_HOME/ttc124smoke.avd/config.ini"
+          emulator -list-avds | grep -Fx ttc124smoke
+          emulator -accel-check
+          nohup emulator -avd ttc124smoke -wipe-data -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > smoke/emulator.log 2>&1 &
+          emulator_pid=$!
+          for i in {1..60}; do
+            kill -0 "$emulator_pid" || { tail -100 smoke/emulator.log; exit 1; }
+            if adb devices | grep -E 'emulator-[0-9]+[[:space:]]+device$'; then break; fi
+            sleep 5
+          done
+          timeout 30 adb wait-for-device || { tail -100 smoke/emulator.log; exit 1; }
+          timeout 360 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = "1" ]; do sleep 3; done'
+          adb shell input keyevent 82
+      - name: No-account offline release startup (no live data or distribution)
+        run: |
+          set -euo pipefail
+          app=com.thethousandthchapter.app
+          # Actual egress isolation, not just a possibly stale asynchronous UI setting.
+          # The Google APIs (not Play) emulator is debuggable. If root or either
+          # firewall fails, stop before the candidate can be installed.
+          adb root
+          timeout 45 adb wait-for-device
+          adb shell id -u | tr -d '\r' | grep -Fx 0
+          adb reverse --remove-all
+          adb shell iptables -w -I OUTPUT 1 '!' -o lo -j DROP
+          adb shell ip6tables -w -I OUTPUT 1 '!' -o lo -j DROP
+          assert_isolated() {
+            adb shell iptables -w -C OUTPUT '!' -o lo -j DROP
+            adb shell ip6tables -w -C OUTPUT '!' -o lo -j DROP
+            # Ensure the unconditional drop precedes any allow rule.
+            adb shell iptables -w -S OUTPUT | tr -d '\r' | sed -n '2p' | grep -Fx -- '-A OUTPUT ! -o lo -j DROP'
+            adb shell ip6tables -w -S OUTPUT | tr -d '\r' | sed -n '2p' | grep -Fx -- '-A OUTPUT ! -o lo -j DROP'
+            adb shell settings get global airplane_mode_on | tr -d '\r' | grep -Fx 1
+          }
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+          adb shell svc data disable
+          for i in {1..12}; do
+            if [ "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = "1" ]; then break; fi
+            sleep 2
+          done
+          # Record radio state as diagnostics; firewall rules are the required
+          # fail-closed IPv4 and IPv6 isolation, even if Android retains routes.
+          adb shell cmd wifi status || true
+          adb shell settings get global wifi_on
+          adb shell ip -4 route show
+          adb shell ip -6 route show
+          assert_isolated
+          adb install smoke/test.apk
+          adb shell dumpsys package "$app" | grep -F 'versionCode=125042'
+          adb shell dumpsys package "$app" | grep -F 'versionName=1.25.18'
+          adb logcat -c
+          activity="$(adb shell cmd package resolve-activity --brief "$app" | tr -d '\r' | tail -1)"
+          [[ "$activity" == "$app/"* ]]
+          adb shell am start -W -n "$activity" | tee smoke/launch.txt
+          grep -F 'Status: ok' smoke/launch.txt
+          for i in {1..5}; do sleep 5; adb shell pidof "$app" | grep -E '[0-9]'; done
+          assert_isolated
+          adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumedActivity' | grep -F "$app"
+          adb exec-out screencap -p > smoke/android124-offline-launch.png
+          adb logcat -d -b crash > smoke/crash.log
+          if grep -F "Process: $app" smoke/crash.log; then exit 1; fi
+          echo 'PASS exact release AAB-derived binary launched and remained foregrounded for 25 seconds, offline, with no account. Genuine store attestation and physical-device upgrade remain untested.'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ttc124-android-firewalled-launch-evidence
+          path: |
+            smoke/launch.txt
+            smoke/android124-offline-launch.png
+            smoke/crash.log
+            smoke/emulator.log
+          retention-days: 14
+      - name: Terminate fresh emulator
+        if: always()
+        run: adb emu kill || true

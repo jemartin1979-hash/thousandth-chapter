@@ -4,7 +4,7 @@ import {scheduledSharedVersion,SIX_HOURS} from "../port/activityPolicy";
 const sharedAccessError=message=>Object.assign(Error(message),{code:"SHARED_ACCESS"});
 const LEASE=90000, PAYLOAD_TTL=30*60*1000, VERSIONED_PREVIEW_TTL=7*24*60*60*1000;
 const refreshSchedules=new WeakMap(),knownGrants=new WeakMap();
-const scheduled=r=>r.action==="homeRow"&&r.preview===true&&["wishlist","tbr","finished","reading"].includes(r.kind);
+const scheduled=r=>r.action==="homeRow"&&r.preview===true&&["wishlist","tbr","finished"].includes(r.kind);
 function scheduleFor(account){
  let record=refreshSchedules.get(account);
  if(!record||record.uid!==account.uid){record={uid:account.uid,rows:new Map()};refreshSchedules.set(account,record)}

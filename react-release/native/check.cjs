@@ -2459,12 +2459,12 @@ async function test() {
           fixture.settings.homeRows=before;
         }
       }
-      // A Reading grant exposes membership, not page positions. Shared
-      // sliders (and other shelves with no progress) must not leave a blank
-      // progress strip or show data outside that existing grant.
+      // A Reading grant exposes only a server-projected rounded percentage.
+      // Raw page positions must never appear without the explicit projection.
       {
         const old=global.fetch, oldState=stub.AppState.currentState;
         const calls=[],id="f".repeat(64),before=fixture.settings.homeRows;
+        let projected=false;
         fixture.settings.homeRows=[{source:id,kind:"reading"},{source:"own",kind:"recent"}];
         stub.AppState.currentState="active";
         global.fetch=async(url,opts)=>{
@@ -2473,7 +2473,7 @@ async function test() {
           calls.push(payload.action);
           if(payload.action==="list")return okJSON({result:{connections:[{id,direction:"incoming",status:"accepted",collections:["readingStatus"],libraryName:"Reading Friend"}]}});
           assert.equal(payload.kind,"reading");assert.equal(payload.preview,true);
-          return okJSON({result:{books:Array.from({length:5},(_,i)=>({id:"shared-reading-"+i,title:"Shared Read "+i,sharedReading:true,format:"Paperback",...(i===0?{status:"Reading",currentPage:44,pages:100}:{})}))}});
+          return okJSON({result:{books:Array.from({length:5},(_,i)=>({id:"shared-reading-"+i,title:"Shared Read "+i,sharedReading:true,format:"Paperback",...(i===0?{status:"Reading",currentPage:44,pages:100,...(projected?{sharedProgressPercent:43}:{})}:{})}))}});
         };
         try{
           await mountHome();
@@ -2492,7 +2492,14 @@ async function test() {
           verify();await act(async()=>layout().props.onLayout({nativeEvent:{layout:{width:200}}}));verify();
           await act(async()=>layout().props.onLayout({nativeEvent:{layout:{width:768}}}));verify();
           assert.equal(calls.filter(x=>x==="homeRow").length,1);
-          console.log("PASS shared Reading slider with status-only grant: no empty band or private progress at phone/tablet widths, local progress retained, no extra request");
+          console.log("PASS shared Reading slider without an authorized percentage: no empty band or private progress, no extra request");
+          await act(async()=>ui.unmount());
+          load("sharing.js").invalidateConnections(u);
+          projected=true;
+          await mountHome();
+          const bar=shared().findAllByProps({accessibilityRole:"progressbar"});
+          assert(bar.length===1&&bar[0].props.accessibilityValue.now===43,"Only authorized rounded shared progress is visible");
+          console.log("PASS shared Reading slider displays projected percentage, not raw page position");
         }finally{
           await act(async()=>ui.unmount());global.fetch=old;stub.AppState.currentState=oldState;fixture.settings.homeRows=before;
         }

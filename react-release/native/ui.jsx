@@ -316,10 +316,14 @@ export function Choices({ options, value, set, compact=false }) {
     </View>
   );
 }
+// A shared Reading grant exposes only the server's rounded percentage, never raw position.
+export function sharedProgressPercent(b){
+ return b?.sharedReading===true&&Number.isInteger(b.sharedProgressPercent)&&b.sharedProgressPercent>=0&&b.sharedProgressPercent<=100?b.sharedProgressPercent:null;
+}
 export function Cover({ book: b, width = 78, compactProgress = false, sliderHeaderHeight = 0, thumbnail = false, hideProgress = false, onImageLoad, onImageError }) {
   const { t, data, account, deferCoverIO } = useApp(),
-    p = bookCompletionPercent(b),
-    hasProgress = !hideProgress && b.status === "Reading" && p != null;
+    p = b.sharedReading===true||b.sourceId ? sharedProgressPercent(b) : bookCompletionPercent(b),
+    hasProgress = !hideProgress && (b.sharedReading===true || b.status === "Reading") && p != null;
   const cachedCover=useCachedCover(account,data,b,!deferCoverIO,thumbnail);
   const hasCover=hasBookCover(b);
   // Record a failure against the particular URI/attempt, never against a

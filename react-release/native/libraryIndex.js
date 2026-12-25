@@ -32,6 +32,7 @@ export function publicRow(b, grant, cursor) {
     row.sharedRevision=b.sharedRevision;
     row.context.role="contributor";
   }
+  if(row.sharedReading&&Number.isInteger(b.sharedProgressPercent)&&b.sharedProgressPercent>=0&&b.sharedProgressPercent<=100)row.sharedProgressPercent=b.sharedProgressPercent;
   delete row.status;
   delete row.id;
   delete row.rating;

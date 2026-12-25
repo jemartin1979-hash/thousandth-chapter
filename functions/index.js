@@ -210,7 +210,23 @@ const ADMIN_NOTICE={
 async function recordAdminIssue(kind){
   try{const day=new Date().toISOString().slice(0,10);await db.doc('adminEmailIssues/'+kind+'-'+day).set({kind,day},{merge:true});}catch(e){/* Do not interrupt account operations for auxiliary alert errors. */}
 }
-async function adminAlert(kind,eventId){
+function approvalDay(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(now);
+  const date = Object.fromEntries(parts.map(p => [p.type, p.value]));
+  return [date.year, date.month, date.day].join('-');
+}
+function limitNotice(category, day, count, cap) {
+  const labels = {betaApproval:'Beta approvals', invitation:'Invitations', reset:'Password resets',
+    verify:'Email verifications', status:'Account status', feedback:'Feedback', connection:'Library connections'};
+  const label = labels[category];
+  const zone = category === 'betaApproval' ? 'Oklahoma time' : 'UTC';
+  return [label+' daily limit reached ('+count+'/'+cap+')',
+    label+' used '+count+' of '+cap+' slots for '+day+' ('+zone+'). This category resets at midnight '+zone+
+    '. Other email categories have separate limits. This counts reservations, not confirmed deliveries. Check delivery status before retrying.'];
+}
+async function adminAlert(kind,eventId,notice=ADMIN_NOTICE[kind]){
   if(process.env.GCLOUD_PROJECT!=='thousandth-chapter-dev'||!ADMIN_NOTICE[kind])return;
   const day=new Date().toISOString().slice(0,10),id=hash(kind+':'+eventId);
   const record=db.doc('adminEmailDeliveries/'+id),quota=db.doc('adminEmailLimits/'+day);
@@ -224,7 +240,7 @@ async function adminAlert(kind,eventId){
   if(!allowed)return;
   let status='failed',providerId='';
   try{
-    const [subject,message]=ADMIN_NOTICE[kind];
+    const [subject,message]=notice;
     const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-admin-'+id},body:JSON.stringify({from:'The Thousandth Chapter <notifications@thethousandthchapter.com>',to:['admin@thethousandthchapter.com'],subject:'[Development] '+subject,text:message+'\n\nhttps://console.firebase.google.com/project/thousandth-chapter-dev/overview'}),signal:AbortSignal.timeout(12000)});
     if(res.ok){const result=await res.json();if(typeof result.id==='string'){status='sent';providerId=result.id;}}else if(res.status>=500)status='unknown';
   }catch{status='unknown';}
@@ -295,9 +311,9 @@ async function sendBetaApproval(id,incoming){
  const member=user?(await db.doc('approvedUsers/'+user.uid).get()).data():null;
  const preapproved=roster.data()?.status==='approved'&&roster.data()?.approvedBy===current.approvedBy&&roster.data()?.email===email;
  if(config.data()?.mode==='closed'||member?.enabled===false||user?.disabled||!(member?.enabled===true&&user?.emailVerified||preapproved))return finish('skipped');
- const day=new Date().toISOString().slice(0,10),quota=mailBudget('betaApproval',day),reservation=db.doc('betaApprovalEmailReservations/'+id);
+ const day=approvalDay(),quota=mailBudget('betaApproval',day),reservation=db.doc('betaApprovalEmailReservations/'+id);
  const allowed=await db.runTransaction(async tx=>{const [old,q]=await Promise.all([tx.get(reservation),tx.get(quota)]);if(old.exists)return true;if((q.data()?.count||0)>=MAIL_CAPS.betaApproval)return false;tx.set(quota,{count:FieldValue.increment(1),day},{merge:true});tx.set(reservation,{createdAt:FieldValue.serverTimestamp()});return true});
- if(!allowed)return finish('limited');
+ if(!allowed){console.warn('Beta approval blocked by daily cap',{day,cap:MAIL_CAPS.betaApproval});return finish('limited');}
  const response=await fetch('https://api.resend.com/emails',{method:'POST',signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+apiKey.value(),'Content-Type':'application/json','Idempotency-Key':'ttc-'+id},body:JSON.stringify({from:'The Thousandth Chapter <notifications@thethousandthchapter.com>',to:[email],subject:'You’re approved for The Thousandth Chapter beta!',text:'Your access to The Thousandth Chapter beta is approved. Sign in or create an account using this email address, and verify it if needed.\n\nOpen your library: '+APP_URL+'\n\nIf you have not installed the mobile beta, follow the current enrollment steps for your device below. Store testing access and app account approval are separate. Wait for the organizer to arrange store access if needed.\n\n'+instructions(['ios','android'])+'\n\nFinish and save scans and edits before updating. For help, email support@thethousandthchapter.com.'})});
  if(response.ok){if(typeof(await response.json()).id==='string')return finish('accepted');return}
  if(response.status<500&&![408,409,429].includes(response.status))return finish('rejected');
@@ -316,7 +332,10 @@ exports.notifyAdminEmailLimit=onDocumentWritten({...eventOptions,document:'invit
   if(!match)return;
   const cap=match[1]==='connection'?10:MAIL_CAPS[match[1]||'invitation'];
   const before=event.data?.before.data(),after=event.data?.after.data();
-  if((before?.count||0)<cap&&(after?.count||0)>=cap)await adminAlert('limit',event.params.id);
+  if((before?.count||0)<cap&&(after?.count||0)>=cap){
+    const category=match[1]||'invitation';
+    await adminAlert('limit',event.params.id,limitNotice(category,event.params.id.slice(-10),after.count,cap));
+  }
 });
 
 // User-initiated feedback, delivered only to the private developer mailbox.

@@ -59,7 +59,7 @@ function fixture(){
  const first=await lookup();
  assert.equal(first.books.length,2);assert.equal(first.books[0].catalogStatus,"external");assert(!first.books.some(b=>b.cover||b.rating||b.matchingLinks));
  assert.notEqual(first.books[0].isbn,first.books[1].isbn);
- await lookup();assert.equal(calls.fetches,1);
+ const reads=calls.gets;await lookup();assert.equal(calls.fetches,1);assert.equal(calls.gets,reads,"Warm repeat text search: zero additional gate/cache reads");
  await assert.rejects(()=>lookup({data:{...query.data,offset:20}}),{code:"resource-exhausted"});
  time+=1001;await lookup({data:{...query.data,offset:20}});assert.equal(calls.fetches,2);
  await online.setEnabled({db,request:{data:{enabled:false}},fail,now:()=>time});

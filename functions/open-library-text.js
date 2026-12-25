@@ -1,6 +1,11 @@
 "use strict";
 const {createHash}=require("node:crypto");
-const SIZE=20, TTL=86400000, MAX_DAY=150;
+const SIZE=20, TTL=86400000, MAX_DAY=150, CONFIG_TTL=30000;
+// Warm instances reuse public factual results without another Firestore read.
+// The persisted cache still protects the upstream quota across cold instances.
+const local=new WeakMap();
+function cacheFor(db){if(!local.has(db))local.set(db,{gate:null,pages:new Map()});return local.get(db)}
+function remember(pages,id,row){pages.delete(id);pages.set(id,row);while(pages.size>100)pages.delete(pages.keys().next().value);}
 const clean=(x,n=400)=>typeof x==="string"?x.trim().replace(/[\x00-\x1f\x7f]/g," ").replace(/\s+/g," ").slice(0,n):"";
 const key=x=>clean(x).normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
 const configPath="appConfig/openLibraryTextSearchV1";
@@ -38,18 +43,26 @@ function rowsFrom(body,isbn13,author){
 async function setEnabled({db,request,fail,now}){
  if(typeof request.data.enabled!=="boolean")fail("invalid-argument","Select enabled or disabled.");
  await db.doc(configPath).set({enabled:request.data.enabled,updatedAt:now()});
+ cacheFor(db).gate=null;
+ if(!request.data.enabled)cacheFor(db).pages.clear();
  return {enabled:request.data.enabled};
 }
 async function lookup({db,request,fail,fetcher=fetch,now=Date.now,isbn13}){
  const marker={externalText:1};
- const config=(await db.doc(configPath).get()).data();
- if(config?.enabled!==true)return {...marker,enabled:false,books:[],nextOffset:null};
+ const state=cacheFor(db),elapsed=now();
+ if(!state.gate||state.gate.until<=elapsed){
+  const config=(await db.doc(configPath).get()).data();
+  state.gate={enabled:config?.enabled===true,until:elapsed+CONFIG_TTL};
+ }
+ if(!state.gate.enabled)return {...marker,enabled:false,books:[],nextOffset:null};
  const parsed=paramsFor(request.data,fail);
  if(!parsed)return {...marker,enabled:true,books:[],nextOffset:null};
  const {p,offset}=parsed;
  const id=createHash("sha256").update(JSON.stringify([p,offset])).digest("hex"),ref=db.doc("ttcOpenLibraryTextCacheV1/"+id);
- const elapsed=now(),cached=(await ref.get()).data();
- if(cached&&cached.expiresAt>elapsed&&Array.isArray(cached.books))return {...marker,enabled:true,books:cached.books,nextOffset:cached.nextOffset??null};
+ const memory=state.pages.get(id);
+ if(memory&&memory.expiresAt>elapsed)return {...marker,enabled:true,books:memory.books,nextOffset:memory.nextOffset??null};
+ const cached=(await ref.get()).data();
+ if(cached&&cached.expiresAt>elapsed&&Array.isArray(cached.books)){remember(state.pages,id,cached);return {...marker,enabled:true,books:cached.books,nextOffset:cached.nextOffset??null}}
  // Global one request per second and bounded daily beta traffic. Cache hits
  // bypass this budget. Never queue loops, retry rate limits, or bypass blocks.
  const limiter=db.doc("ttcOpenLibraryTextRateV1/current"),day=new Date(elapsed).toISOString().slice(0,10);
@@ -69,7 +82,8 @@ async function lookup({db,request,fail,fetcher=fetch,now=Date.now,isbn13}){
  }catch{fail("unavailable","Open Library metadata temporarily unavailable.");}finally{clearTimeout(timer);}
  const books=rowsFrom(body,isbn13,p.author);
  const total=Number(body.numFound??body.num_found),nextOffset=body.docs.length===SIZE&&offset+SIZE<1000&&(!Number.isFinite(total)||offset+SIZE<total)?offset+SIZE:null;
- await ref.set({books,nextOffset,expiresAt:elapsed+TTL});
+ const result={books,nextOffset,expiresAt:elapsed+TTL};
+ await ref.set(result);remember(state.pages,id,result);
  return {...marker,enabled:true,books,nextOffset};
 }
 module.exports={lookup,setEnabled,rowsFrom,paramsFor};

@@ -33,3 +33,5 @@ jobs:
         run: npm test
       - name: Compile separate private admin web entry without deploying it
         run: node admin/build.cjs
+
+# Re-run full regression with the updated private approval fixture.

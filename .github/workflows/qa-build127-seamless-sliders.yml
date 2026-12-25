@@ -1,4 +1,4 @@
-name: TTC Build 127 seamless Home sliders, page roller and fast local startup regression (no publish)
+name: TTC Build 127 seamless Home sliders, page roller and fast local startup regression and final web preflight (no publish)
 on:
   push:
     branches: [candidate-build127-seamless-sliders]

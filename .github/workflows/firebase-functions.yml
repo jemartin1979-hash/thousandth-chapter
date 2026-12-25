@@ -2574,7 +2574,7 @@ jobs:
         run: python3 -B scripts/release-shared-owner-ratings.py
 
   deploy-limited-online-text-126:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/backend-release' && github.event.before == '25735b97f1a9c5e6784f2482f9c8c92e7ef169a4' && github.event.head_commit.message == 'Deploy isolated owner-approved limited online text lookup' && github.run_attempt == 1 }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/backend-release' && github.event.before == '2f74a82a2478cce3df41a5a5fd2c3267ee59aa65' && github.event.head_commit.message == 'Deploy isolated owner-approved limited online text lookup' && github.run_attempt == 1 }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -2594,8 +2594,8 @@ jobs:
           WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 25735b97f1a9c5e6784f2482f9c8c92e7ef169a4
-          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/firebase-functions.yml functions/catalog-candidates.js functions/open-library-text.js functions/community-catalog.js functions/catalog-text.test.cjs scripts/release-online-text-126.py | sort)"
+          test "$(git rev-parse HEAD^)" = 2f74a82a2478cce3df41a5a5fd2c3267ee59aa65
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/firebase-functions.yml scripts/release-online-text-126.py | sort)"
           test "$ENABLED" = true
           test "$WIF_PROVIDER" = projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github
           node functions/catalog-text.test.cjs

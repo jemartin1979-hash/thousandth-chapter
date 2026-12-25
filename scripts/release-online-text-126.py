@@ -5,7 +5,7 @@ SPEC=importlib.util.spec_from_file_location('release_helper',Path(__file__).with
 R=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(R);S=R.SOURCE
 NAME='ttcCatalogLookup'
 CONFIG='https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents/appConfig/openLibraryTextSearchV1'
-BEFORE='25735b97f1a9c5e6784f2482f9c8c92e7ef169a4'
+BEFORE='2f74a82a2478cce3df41a5a5fd2c3267ee59aa65'
 def config(method='GET',suffix='',data=None):
     token=S.command('gcloud','auth','print-access-token').decode().strip()
     req=urllib.request.Request(CONFIG+suffix,method=method,data=json.dumps(data).encode() if data is not None else None,
@@ -30,11 +30,11 @@ def main():
     projection=R.projection();before=R.live(NAME);archive=R.download(NAME);old=R.unpack(archive)
     S.ensure(b'exports.ttcCatalogLookup=' in old['index.js'] and b'communityCatalog.lookup' in old['index.js'],'Unexpected live callable export')
     source=old['community-catalog.js'];module_anchor=b"const coverSubmissions=require('./community-cover-submissions');"
-    lookup_anchor=b"  if(isbn){const book=publicEdition((await editions.doc(isbn).get()).data());return {books:book?[book]:[]}}"
+    lookup_anchor=b"  const flags=providerPolicy?(await providerPolicy()).flags:null;\n  if(flags&&!flags.catalog)return {books:[]};\n  if(isbn){const book=readerEdition((await editions.doc(isbn).get()).data(),flags,allowSharedCovers);return {books:book?[book]:[]}}"
     S.ensure(source.count(module_anchor)==1 and source.count(lookup_anchor)==1,'Live catalog differs from reviewed anchor; stop without deploy')
     S.ensure(b'externalText' not in source and b'candidatePage' not in source and b'await approved(request)' in source and b'await readAccess(request)' in source,'Unexpected catalog route/authorization')
     updated=dict(old)
-    updated['community-catalog.js']=source.replace(module_anchor,module_anchor+b"\nconst candidateCatalog=require('./catalog-candidates');\nconst openLibraryText=require('./open-library-text');",1).replace(lookup_anchor,b"  if(d.externalText===1&&!isbn)return openLibraryText.lookup({db,request,fail,fetcher,now,isbn13});\n  if(d.candidatePage===1&&!isbn)return candidateCatalog.textPage({db,documentId,request,publicEdition,fail});\n"+lookup_anchor,1)
+    updated['community-catalog.js']=source.replace(module_anchor,module_anchor+b"\nconst candidateCatalog=require('./catalog-candidates');\nconst openLibraryText=require('./open-library-text');",1).replace(lookup_anchor,b"  if(d.externalText===1&&!isbn)return openLibraryText.lookup({db,request,fail,fetcher:fetch,now,isbn13});\n"+lookup_anchor.replace(b"  if(isbn){",b"  if(d.candidatePage===1&&!isbn)return candidateCatalog.textPage({db,documentId,request,publicEdition:raw=>readerEdition(raw,flags,allowSharedCovers),fail});\n  if(isbn){",1),1)
     for name in ('catalog-candidates.js','open-library-text.js'):
         S.ensure(name not in old,'New runtime module is already present; inspect first')
         updated[name]=Path('functions',name).read_bytes()

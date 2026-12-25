@@ -32,7 +32,7 @@ jobs:
         env:
           TZ: Pacific/Honolulu
         run: npm test
-      - name: Compile actual app and admin web without deploying
+      - name: Compile actual app and admin web without deployment
         run: |
           npx expo export --platform web --max-workers 2 --output-dir preflight-dist
           node admin/build.cjs

@@ -593,7 +593,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
   // The compact index is enough for Home and personal Library browsing.
   // Detail/photo/archive screens wait only for raw local hydration, not cloud.
   const compactBlocked=startupCompact&&![ "Home","Library","Manage" ].includes(route.name);
-  const Page = startupPending&&(!cachedStartupRoute(route.name,route)||compactBlocked) ? StartupProtectedRoute :
+  const Page = (startupPending&&!cachedStartupRoute(route.name,route)||startupPending&&compactBlocked) ? StartupProtectedRoute :
     readOnly && route.name === "Library"
       ? Archive
       : (limited && freeScreens[route.name]) || screens[route.name];

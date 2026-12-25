@@ -162,7 +162,8 @@ export async function lookupPage(
   const flags=await policy();
   if(signal?.aborted)throw Error("Search cancelled.");
   const catalogOnly=flags.catalog&&!flags.open&&!flags.google;
-  const enabled=name=>name==="openLibraryText"?!!account?.getIdToken:(name!=="crossref"||!Number.isSafeInteger(flags.routerRevision))&&!!flags[({catalog:"catalog",catalogText:"catalog",editions:"open",open:"open",openAlt:"open",google:"google",googleAlt:"google",feed:"google",crossref:"crossref",finnaText:"finna",crossrefText:"crossref"})[name]];
+  const onlineTextAllowed=!!account?.getIdToken&&!flags.open&&Number.isSafeInteger(flags.routerRevision);
+  const enabled=name=>name==="openLibraryText"?onlineTextAllowed:(name!=="crossref"||!Number.isSafeInteger(flags.routerRevision))&&!!flags[({catalog:"catalog",catalogText:"catalog",editions:"open",open:"open",openAlt:"open",google:"google",googleAlt:"google",feed:"google",crossref:"crossref",finnaText:"finna",crossrefText:"crossref"})[name]];
   let catalogUnavailable=false;
   if (review && !skipCatalog && flags.catalog && !key && account?.getIdToken) {
     if(signal?.aborted)throw Error("Search cancelled.");
@@ -231,7 +232,7 @@ export async function lookupPage(
   // as real in-app results, not an external web-search link. These
   // requests only run after the explicit search flow's TTC Catalog step.
   if (!isbn && !key && expand) {
-    if(account?.getIdToken)providers.openLibraryText=openLibraryText;
+    if(onlineTextAllowed)providers.openLibraryText=openLibraryText;
     for(const [name,fn] of [["finnaText",finnaText],["crossrefText",crossrefText]]){
       providers[name]=(child,start)=>{
         const request=signal=>fn(terms,start,url=>fetchJSON(url,signal));

@@ -26,9 +26,8 @@ export function useInventory(session, data, enabled, cacheOnly = false, source="
     const sub = AppState.addEventListener("change", (s) => {
       const active=activeState(s);
       if(!active&&foreground)hide(true);
-      // A background transition invalidates protected in-memory content.
-      // Renew once only on the foreground transition, never while idle.
-      if(active&&!foreground){nextMore.current=false;nextRenew.current=true;retry(x=>x+1)}
+      // Resuming is not a user request: do not wake Firestore or expose
+      // protected content before an explicit Refresh/open interaction.
       foreground=active;
     });
     if (foreground) {

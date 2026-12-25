@@ -1,4 +1,4 @@
-name: TTC Build 126 shared-library and search preflight (no publish)
+name: TTC Build 126 shared-library and search regression retry (no publish)
 on:
   push:
     branches: [candidate-build126-shared-catalog]
@@ -9,5 +9,30 @@ concurrency:
   group: ttc-126-shared-catalog-qa
   cancel-in-progress: false
 jobs:
-  preflight:
-    uses: ./.github/workflows/build125-avrea-preflight.yml
+  regression-and-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: react-release
+    env:
+      CI: '1'
+      EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+      TTC_RELEASE_PLATFORM: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --legacy-peer-deps --include=dev
+      - run: npm audit --include=dev --audit-level=high
+      - name: Run all registered regression tests
+        env:
+          TZ: Pacific/Honolulu
+        run: npm test
+      - name: Compile actual app and admin web without deploying
+        run: |
+          npx expo export --platform web --max-workers 2 --output-dir preflight-dist
+          node admin/build.cjs

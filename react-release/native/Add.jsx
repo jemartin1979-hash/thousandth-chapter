@@ -356,7 +356,10 @@ function AddPanel({shopping}) {
       }
       let next = fresh ? null : page;
       const target = fresh ? 0 : index + Number(action === "more");
-      for (let n = 0; n < 3; n++) {
+      // Ordinary text searches fetch one page per source per action; do not
+      // silently walk several pages (or spend external quota) to fill a list.
+      const textLookup=!(["isbn","asin"].includes(kind)||kind==="auto"&&validISBN(cleanISBN(q)));
+      for (let n = 0; n < (textLookup?1:3); n++) {
         next = await lookupPage(account, q, kind, by, {
           review:!shopping&&kind!=="author"&&!declinedTTC&&(check||action==="outside")&&n===0,
           skipCatalog:!!declinedTTC,

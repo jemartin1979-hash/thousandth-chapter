@@ -121,7 +121,7 @@ async function seed(user, guard, report, parent, comparing = false, observe, opt
   const settings = fields(prefs.fields);
   const books = [],
     seen = new Set();
-  let page = "";
+  let page = "", bookLimit=250, filled=0;
   report("Loading books…");
   if (optimized?.books) {
     for (const doc of optimized.books) {
@@ -133,10 +133,20 @@ async function seed(user, guard, report, parent, comparing = false, observe, opt
     if (seen.has(page)) throw Error("Repeated library page");
     seen.add(page);
     const data = await get(
-      "books?pageSize=250" +
+      "books?pageSize=" + bookLimit +
         (page ? "&pageToken=" + encodeURIComponent(page) : ""),
     );
     page = pageToken(data);
+    // A continuation with fewer rows than requested can indicate a byte
+    // limit (large covers). Keep the exact token; only pageSize may vary.
+    // Probe larger pages again after a run of small, full responses.
+    const received=data.documents?.length||0;
+    if(page&&received>0&&received<bookLimit){
+      bookLimit=Math.max(8,received);filled=0;
+      if(observe)count("books.bootstrap.shortPages");
+    }else if(page&&received===bookLimit&&bookLimit<250&&++filled>=4){
+      bookLimit=Math.min(250,bookLimit*2);filled=0;
+    }
     for (const doc of data.documents || []) {
       if (
         typeof doc?.name !== "string" ||

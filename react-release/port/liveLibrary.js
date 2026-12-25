@@ -267,13 +267,13 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
  }
  async function load(force=false){
   guard();
-  // Only book-only receipts qualify. Validate the same account, complete
+  // Preferences are fetched on every sync. Validate the same account, complete
   // snapshot and server grant before relying on incremental reconciliation.
   const prefix=rootFor(uid)+"/books/";
   const names=pending?.writes.map(w=>w.delete||w.update.name);
   let verifyIds;
-  if(read===readCloudSnapshot&&cache&&names?.length&&names.every(n=>n.startsWith(prefix)&&safeId(n.slice(prefix.length)))){
-   try{cachedLibrary(uid,cache);verifyIds=names.map(n=>n.slice(prefix.length))}catch{}
+  if(read===readCloudSnapshot&&cache&&names?.length&&names.every(n=>(n.startsWith(prefix)&&safeId(n.slice(prefix.length)))||n===rootFor(uid)+"/preferences/library"||n===rootFor(uid)+"/preferences/notifications")){
+   try{cachedLibrary(uid,cache);verifyIds=names.filter(n=>n.startsWith(prefix)).map(n=>n.slice(prefix.length))}catch{}
   }
   const result=await read(user,guard,report,signal,{grant:getBookGrant(),cache:verifyIds?cache:force||pending?null:cache,verifyIds});guard();state=clone(result.data);docs=new Map(result.documents);cursor=result.cursor||null;loadedAt=Date.now();bookMap(state.books);
   await saveCache();

@@ -125,7 +125,7 @@ function service({db,HttpsError,project,ownerCheck,ownerUid,accountFor,readAcces
   if(isbn&&!access.premiumFeatures.includes('fullLookup')&&
      !(access.mobileLibrary==='free'&&access.savedIsbnScans<access.limits.savedIsbnScans))
    fail('permission-denied','No Free scans remaining.');
-  if(d.externalText===1&&!isbn)return openLibraryText.lookup({db,request,fail,fetcher,now,isbn13});
+  if(d.externalText===1&&!isbn)return openLibraryText.lookup({db,request,fail,fetcher,now,isbn13,enabledByDefault:true});
   if(d.candidatePage===1&&!isbn)return candidateCatalog.textPage({db,documentId,request,publicEdition,fail});
   if(isbn){const book=publicEdition((await editions.doc(isbn).get()).data());return {books:book?[book]:[]}}
   const title=searchKey(d.title),author=searchKey(d.author),q=title||author;if(q.length<3)return {books:[]};

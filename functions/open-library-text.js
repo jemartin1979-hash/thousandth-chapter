@@ -47,12 +47,12 @@ async function setEnabled({db,request,fail,now}){
  if(!request.data.enabled)cacheFor(db).pages.clear();
  return {enabled:request.data.enabled};
 }
-async function lookup({db,request,fail,fetcher=fetch,now=Date.now,isbn13}){
+async function lookup({db,request,fail,fetcher=fetch,now=Date.now,isbn13,enabledByDefault=false}){
  const marker={externalText:1};
  const state=cacheFor(db),elapsed=now();
- if(!state.gate||state.gate.until<=elapsed){
+ if(!state.gate||state.gate.until<=elapsed||state.gate.defaultEnabled!==enabledByDefault){
   const config=(await db.doc(configPath).get()).data();
-  state.gate={enabled:config?.enabled===true,until:elapsed+CONFIG_TTL};
+  state.gate={enabled:config?.enabled===true||config==null&&enabledByDefault===true,defaultEnabled:enabledByDefault,until:elapsed+CONFIG_TTL};
  }
  if(!state.gate.enabled)return {...marker,enabled:false,books:[],nextOffset:null};
  const parsed=paramsFor(request.data,fail);

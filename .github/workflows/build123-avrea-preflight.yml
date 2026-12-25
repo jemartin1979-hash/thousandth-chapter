@@ -1,0 +1,79 @@
+name: TTC Build 123 exact preflight — owner-approved Avrea iOS only
+on:
+  workflow_call:
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: react-release
+env:
+  CI: '1'
+  NODE_ENV: test
+  EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+jobs:
+  regression-and-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Clean exact-lockfile dependency installation
+        run: npm ci --legacy-peer-deps --include=dev
+      - name: Audit runtime and build dependencies
+        run: npm audit --include=dev --audit-level=high
+      - name: Record and execute all registered regression tests
+        env:
+          TZ: Pacific/Honolulu
+        run: npm test
+      - name: Compile web before signed candidate jobs
+        env:
+          TTC_RELEASE_PLATFORM: web
+          NODE_ENV: production
+        run: npx expo export --platform web --max-workers 2 --output-dir preflight-dist
+      - name: Compile separate private admin web entry without deploying it
+        run: node admin/build.cjs
+  native-generation:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            os: ubuntu-latest
+          - platform: ios
+            os: avrea-macos-27-8-vcpu
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      TTC_RELEASE_PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Clean exact-lockfile dependency installation
+        run: npm ci --legacy-peer-deps --include=dev
+      - name: Generate real native project without release credentials
+        run: npx expo prebuild --no-install --platform ${{ matrix.platform }}
+      - name: Assert generated platform build files
+        run: |
+          if [ "${{ matrix.platform }}" = android ]; then
+            test -s android/app/build.gradle
+          else
+            test -s ios/Podfile
+            test -n "$(find ios -name project.pbxproj -print -quit)"
+          fi
+  preflight-complete:
+    needs: [regression-and-web, native-generation]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Confirm reusable early gates passed
+        run: echo 'PASS regression inventory, regression suite, full dependency audit, web export and Android/iOS native project generation. Signed builds, runtime checks, backend and distribution gates remain independently required.'

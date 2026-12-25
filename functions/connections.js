@@ -11,6 +11,7 @@ const publicRevision=b=>digest(JSON.stringify([b?.format??null,...CONTRIBUTOR_FI
 const FIELDS=['title','author','isbn','publisher','published','pages','narrator','durationMinutes','genre','series','boxedSet','volume','language','edition','format','description','owned','tbr','wishlist','signed','firstEdition','arc','cover','added','updatedAt','coverZoom','coverX','coverY'];
 function projectBook(book,collections){
  const result={},held=book.owned===true&&!book.borrowed;
+ if(typeof book.rating==='number'&&Number.isInteger(book.rating*4)&&book.rating>0&&book.rating<=5)result.sharedOwnerRating=book.rating;
  // The owner's Currently Reading permission covers the badge, never
  // page positions, listening times, percentages or reading history.
  if(collections.includes('readingStatus')&&book.status==='Reading')result.sharedReading=true;

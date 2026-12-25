@@ -2,17 +2,17 @@
   "expo": {
     "name": "TTC Migration",
     "slug": "ttc-migration",
-    "version": "1.25.18",
+    "version": "1.25.19",
     "ios": {
       "bundleIdentifier": "com.saltforkdigital.ttc.migration",
       "supportsTablet": true,
-      "buildNumber": "124",
+      "buildNumber": "125",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "The Thousandth Chapter does not need your location to scan ISBNs or photograph book covers. You can decline location access."
       }
     },
     "android": {
-      "versionCode": 124,
+      "versionCode": 125,
       "package": "com.saltforkdigital.ttc.preview57",
       "allowBackup": false,
       "blockedPermissions": [

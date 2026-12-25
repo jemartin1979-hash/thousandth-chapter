@@ -35,6 +35,22 @@ async function open(){return openLiveLibrary({auth,allowed:id=>id===user.uid,fil
   feedStatus=status;await assert.rejects(open(),e=>e.transient===true);
   assert.equal(full,3);assert.equal(records.get("ttc-live-v1-cache-test-snapshot"),saved);
  }
+ // Broken streams can arrive with HTTP 200. Never convert these to scans.
+ const normalFetch=global.fetch;
+ for(const [path,body,denied] of [
+  [":runQuery",()=>JSON.parse("["),false],
+  [":runQuery",()=>[{error:{code:7,status:"PERMISSION_DENIED"}}],true],
+  [":runQuery",()=>[{error:{code:14}}],false],
+  [":batchGet",()=>[],false],
+  [":batchGet",()=>[{readTime:at}],false]
+ ]){
+  feedStatus=200;changes=true;
+  global.fetch=async(url,opts)=>url.endsWith(path)?{ok:true,status:200,json:body}:normalFetch(url,opts);
+  try{await assert.rejects(open(),e=>denied?e.accessDenied===true:e.transient===true)}
+  finally{global.fetch=normalFetch}
+  assert.equal(full,3);assert.equal(records.get("ttc-live-v1-cache-test-snapshot"),saved);
+ }
+ console.log("PASS interrupted and denied streams preserve snapshot without full reads");
  // A denied feed cannot be bypassed with a full scan.
  for(const status of [401,403]){
   feedStatus=status;await assert.rejects(open(),e=>e.accessDenied===true);

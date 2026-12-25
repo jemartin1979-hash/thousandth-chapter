@@ -37,6 +37,8 @@ function markers(root,cursor,rows){
  }
  return {ids:[...ids],cursor:{...next,boundary:[...boundary]}};
 }
+// An interrupted stream says nothing about the validity of the local cache.
+function interrupted(message){return Object.assign(Error(message),{transient:true})}
 async function post(user,guard,path,body,signal){
  guard();const token=await deadline(()=>user.getIdToken(),20000,signal);guard();
  return deadline(async requestSignal=>{
@@ -47,8 +49,16 @@ async function post(user,guard,path,body,signal){
    error.accessDenied=[401,403].includes(r.status);
    throw error;
   }
-  const response=await r.json();guard();
-  if(!Array.isArray(response)||!response.length||response.some(row=>row.error))throw Error("Incomplete incremental cloud response.");
+  let response;
+  try{response=await r.json()}catch(error){
+   guard();if(error?.name==="AbortError")throw error;
+   throw interrupted("Interrupted incremental cloud response.");
+  }
+  guard();
+  if(!Array.isArray(response)||!response.length)throw interrupted("Incomplete incremental cloud response.");
+  if(response.some(row=>[7,16,401,403].includes(row?.error?.code)||["PERMISSION_DENIED","UNAUTHENTICATED"].includes(row?.error?.status)))
+   throw Object.assign(Error("Incremental cloud access denied."),{accessDenied:true});
+  if(response.some(row=>!row||row.error))throw interrupted("Incomplete incremental cloud response.");
   return response;
  },30000,signal);
 }
@@ -77,10 +87,10 @@ async function getBooks(user,guard,root,cache,signal,request=post,verifyIds=[]){
   const rows=await request(user,guard,"projects/thousandth-chapter-dev/databases/(default)/documents:batchGet",{documents:names},signal);
   for(const row of rows){
    const d=row.found,name=d?.name||row.missing;
-   if(!expected.delete(name)||d&&(typeof d.updateTime!=="string"||!d.fields)||(!d&&!row.missing))throw Error("Invalid changed-book response.");
+   if(!expected.delete(name)||d&&(typeof d.updateTime!=="string"||!d.fields)||(!d&&!row.missing))throw interrupted("Invalid changed-book response.");
    if(d)map.set(name,d);else map.delete(name);
   }
-  if(expected.size)throw Error("Incomplete changed-book response.");
+  if(expected.size)throw interrupted("Incomplete changed-book response.");
  }
  guard();return {documents:[...map.values()],cursor:{...changes.cursor,count:map.size},changed:changes.ids.length};
 }

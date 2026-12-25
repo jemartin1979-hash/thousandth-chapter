@@ -4,6 +4,15 @@ const {createReadCache}=require("./readCache");
  let now=1000,calls=0;
  const cache=createReadCache({now:()=>now,maxEntries:3,maxBytes:10000});
  const account={uid:"owner"},other={uid:"other"};
+ // A short lease must not evict a valid older result under pressure.
+ for(const limits of [{maxEntries:2},{maxBytes:6}]){
+  let tick=0;const small=createReadCache({now:()=>tick,...limits});
+  let loads=0;
+  const get=(key,ttl)=>small.read(account,"fixture",key,async()=>{loads++;return [1]},{ttl});
+  await get("valid",90);await get("brief",1);tick++;await get("new",90);
+  await get("valid",90);assert.equal(loads,3);
+  assert.equal(small.has(account,"fixture","brief"),false);
+ }
  const remote=async()=>({rows:[++calls]});
  const read=(user=account,options={})=>cache.read(user,"connections","list",remote,{ttl:90,...options});
  assert.deepEqual(await read(),{rows:[1]});

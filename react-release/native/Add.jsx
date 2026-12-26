@@ -106,7 +106,8 @@ function AddPanel({shopping}) {
     [focused,focus]=useState(false);
   const pageScroll=usePageScroll(scrollPositions,pageScrollKey(route),{ready:!busy||!!page?.rows?.length});
   const seq = useRef(0), pending = useRef(null), coverRequest=useRef(null);
-  const pageRef=useRef(page),coverWindow=useRef(null);
+  const pageRef=useRef(page),coverWindow=useRef(null),indexRef=useRef(index),viewTarget=useRef(index);
+  function changeIndex(value){indexRef.current=value;setIndex(value);}
   const active=useRef(true);
   React.useLayoutEffect(()=>{active.current=true;return ()=>{active.current=false;pending.current?.abort();coverRequest.current?.abort();seq.current++}},[]);
   const cameraWanted=useRef(scan);
@@ -122,7 +123,7 @@ function AddPanel({shopping}) {
     guard.current=null;
     open("Before You Buy",{shopISBN:code});
   }
-  function cancelCovers(){coverRequest.current?.abort();coverRequest.current=null;coverWindow.current=null;}
+  function cancelCovers(){coverRequest.current?.abort();coverRequest.current=null;clearTimeout(coverWindow.current?.timer);coverWindow.current=null;}
   function cancel() {
     cancelCovers();
     seq.current++;
@@ -138,7 +139,7 @@ function AddPanel({shopping}) {
     show("");
     reviewBooks(null);setExisting(null);setLocalISBN("");
     pageRef.current=null;setPage(null);
-    setIndex(0);
+    viewTarget.current=0;changeIndex(0);
     remember({ ...patch, page:null, index:0, scanned:false, scan:false,localISBN:"" });
   }
   // Do not probe a saved library or run a cover fetch on component mount.
@@ -171,39 +172,40 @@ function AddPanel({shopping}) {
   function discoverCovers(base,position){
     if(shopping||!base?.rows?.length)return;
     const start=position*10,visibleRows=base.rows.slice(start,start+10);
-    const windowKey=JSON.stringify([position,...visibleRows.map(b=>
-      [b.isbn,b.asin,b.editionKey,b.workKey,b.title,b.author,b.format,b.published])]);
-    if(coverWindow.current===windowKey)return;
-    cancelCovers();coverWindow.current=windowKey;
-    const controller=coverRequest.current=new AbortController();
-    const updates=new Map();let timer;
-    const valid=()=>active.current&&!controller.signal.aborted&&coverRequest.current===controller;
+    // Provider results may grow one page in several waves. Do not cancel a
+    // cover request for a still-visible edition just because another row
+    // arrived. Only a different page, a new search or navigation cancels it.
+    let window=coverWindow.current;
+    if(!window||window.position!==position||window.controller.signal.aborted){
+      cancelCovers();
+      const controller=coverRequest.current=new AbortController();
+      window={position,controller,requested:[],updates:new Map(),timer:null};
+      coverWindow.current=window;
+    }
+    const controller=window.controller;
+    const valid=()=>active.current&&!controller.signal.aborted&&coverWindow.current===window;
     const publish=()=>{
-      clearTimeout(timer);timer=null;
-      if(!valid()||!updates.size)return;
-      const current=pageRef.current;
-      if(!current)return;
-      const next={...current,rows:current.rows.slice()};
-      let changed=false;
-      for(const [i,book] of updates){
-        const old=next.rows[start+i];
-        if(!sameSearchBook(old,visibleRows[i])||old.cover===book.cover||(old.cover&&old.cover!==visibleRows[i].cover))continue;
-        next.rows[start+i]={...old,cover:book.cover,coverZoom:book.coverZoom,coverX:book.coverX,coverY:book.coverY};
-        changed=true;
+      clearTimeout(window.timer);window.timer=null;
+      if(!valid()||!window.updates.size)return;
+      const current=pageRef.current;if(!current)return;
+      const next={...current,rows:current.rows.slice()};let changed=false;
+      for(const {original,book} of window.updates.values()){
+        const i=next.rows.findIndex((row,j)=>j>=start&&j<start+10&&sameSearchBook(row,original));
+        if(i<0)continue;
+        const old=next.rows[i];
+        if(old.cover===book.cover||(old.cover&&old.cover!==original.cover))continue;
+        next.rows[i]={...old,cover:book.cover,coverZoom:book.coverZoom,coverX:book.coverX,coverY:book.coverY};changed=true;
       }
-      updates.clear();
-      // Merge only the resolved image onto the latest metadata page. Never
-      // restore an older result snapshot after another provider completes.
-      if(changed)writePage(next);
+      window.updates.clear();if(changed)writePage(next);
     };
-    openLibraryCovers.enrich(visibleRows,controller.signal,12000,(i,book)=>{
+    const fresh=visibleRows.filter(book=>!window.requested.some(old=>sameSearchBook(old,book)));
+    if(!fresh.length)return;
+    window.requested.push(...fresh);
+    openLibraryCovers.enrich(fresh,controller.signal,12000,(i,book)=>{
       if(!valid())return;
-      updates.set(i,book);
-      if(!timer)timer=setTimeout(publish,100);
-    }).then(publish).catch(()=>{}).finally(()=>{
-      clearTimeout(timer);
-      if(coverRequest.current===controller)coverRequest.current=null;
-    });
+      const original=fresh[i];window.updates.set(original,{original,book});
+      if(!window.timer)window.timer=setTimeout(publish,100);
+    }).then(publish).catch(()=>{});
   }
   function reviewCatalog(candidates){
     cancelCovers();
@@ -223,9 +225,9 @@ function AddPanel({shopping}) {
   }
   function move(next) {
     pageScroll.reset();
-    setIndex(next);
+    viewTarget.current=next;changeIndex(next);
     remember({index:next});
-    discoverCovers(page,next);
+    discoverCovers(pageRef.current,next);
   }
   const batch = route.batch || emptyBatch();
   const summary =
@@ -375,7 +377,7 @@ function AddPanel({shopping}) {
     if (fresh) {
       setExisting(null);setLocalISBN("");
       pageRef.current=null;setPage(null);
-      setIndex(0);
+      viewTarget.current=0;changeIndex(0);
       remember({...query, page:null, index:0, localISBN:"",batch:counts, unmatched:action === "scan" ? false : route.unmatched});
     }
     wait(true);
@@ -409,16 +411,17 @@ function AddPanel({shopping}) {
         if (matches.length) return reviewBooks(matches);
       }
       let next = fresh ? null : page;
-      const target = fresh ? 0 : index + Number(action === "more");
+      const target = fresh ? 0 : indexRef.current + Number(action === "more");
+      viewTarget.current=target;
       // Ordinary text searches fetch one page per source per action; do not
       // silently walk several pages (or spend external quota) to fill a list.
       const textLookup=!(["isbn","asin"].includes(kind)||kind==="auto"&&(!!exactISBN(q)||!!searchIdentifier(q.trim(),kind)));
-      const positionFor=result=>Math.min(target,Math.max(0,Math.ceil(result.rows.length/10)-1));
+      const positionFor=result=>Math.min(viewTarget.current,Math.max(0,Math.ceil(result.rows.length/10)-1));
       const publishPartial=result=>{
         if(id!==seq.current||controller.signal.aborted||!active.current||!result.rows.length)return;
         const snapshot=preparePage(result),position=positionFor(snapshot);
         writePage(snapshot,{...query,index:position,batch:counts});
-        setIndex(position);
+        changeIndex(position);
         discoverCovers(snapshot,position);
       };
       for (let n = 0; n < (textLookup?1:3); n++) {
@@ -429,7 +432,7 @@ function AddPanel({shopping}) {
           review:!shopping&&!textLookup&&!declinedTTC&&(check||action==="outside")&&n===0,
           skipCatalog:!!declinedTTC&&!textLookup,
           expand:true, previous:next, visible:fresh ? 0 : Math.min(rows.length, (index+1)*10), retry:action === "retry", signal:controller.signal,
-          ...(textLookup&&!rapid&&!shopping?{onProgress:publishPartial,visibleLimit:(target+1)*10}:{}),
+          ...(!rapid&&!shopping?{onProgress:publishPartial,visibleLimit:()=>Math.max(indexRef.current+1,viewTarget.current+1)*10}:{}),
         });
         if (id !== seq.current) return;
         if (next.candidates) return reviewCatalog(next.candidates);
@@ -442,7 +445,7 @@ function AddPanel({shopping}) {
         batch:unmatched && (action === "scan" || !route.unmatched) ? finishLookup(counts, []) : counts,
         unmatched:unmatched || (action !== "scan" && route.unmatched),
       });
-      setIndex(position);
+      changeIndex(position);
       if (rapid && next.rows.length === 1 && next.rows[0].isbn && normISBN(next.rows[0].isbn)===normISBN(q) && (fresh || !rows.length)){
         const enriched=await openLibraryCovers.enrich(next.rows,controller.signal,3200);
         if(id!==seq.current||controller.signal.aborted)return;
@@ -562,9 +565,9 @@ function AddPanel({shopping}) {
       {!busy&&page&&!rows.length&&!page.more&&!page.paused&&<OnlineBookSearch query={text}/>}
       {(!!rows.length || page?.more) && (
         <View style={wrap}>
-          <Button disabled={busy || !index} onPress={() => move(index-1)}>Previous</Button>
-          <Label>Page {index+1}</Label>
-          <Button disabled={busy || (!page.more && rows.length <= (index+1)*10)}
+          <Button disabled={!index} onPress={() => move(index-1)}>Previous</Button>
+          <Label>Page {index+1} · {rows.length} Result{rows.length===1?"":"s"}</Label>
+          <Button disabled={rows.length <= (index+1)*10&&(busy||!page.more)}
             onPress={() => rows.length > (index+1)*10 ? move(index+1) : search(text,mode,"more")}>
             Next
           </Button>

@@ -1,7 +1,7 @@
 "use strict";
 const vm=require("node:vm"),fs=require("node:fs"),assert=require("node:assert/strict");
 const requests=[],calls=[];
-let enabled=true,legacy=false,unavailable=false,holdExternal=null,holdCatalog=null,duplicateExternal=false;
+let enabled=true,legacy=false,unavailable=false,holdExternal=null,holdCatalog=null,holdISBN=null,duplicateExternal=false;
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r});return {promise,resolve}};
 const tick=()=>new Promise(r=>setImmediate(r));
 const active={catalog:true,finna:true,crossref:true,open:false,google:false,routerRevision:2};
@@ -10,6 +10,7 @@ const isbn=n=>{const p="978000"+String(n).padStart(6,"0");return p+((10-[...p].r
 const rows=Array.from({length:23},(_,i)=>({isbn:isbn(i),title:"Fixture "+i,author:"Colleen Hoover",format:i<3?"Paperback":"Hardcover",catalogStatus:i<3?"verified":"unverified"}));
 const context=vm.createContext({console,URL,URLSearchParams,AbortController,setTimeout,clearTimeout,fetch:async url=>{
  calls.push(url);
+ if(url.includes("openlibrary.org/api/books")){if(holdISBN)await holdISBN.promise;return {ok:true,json:async()=>({["ISBN:"+isbn(99)]:{title:"Exact Fixture",authors:[{name:"Example"}],number_of_pages:299}})};}
  if(url.includes("api.finna.fi"))return {ok:true,json:async()=>({records:[{title:"Fixture external Finna",nonPresenterAuthors:[{name:"Hoover, Colleen"}],isbns:[isbn(24)]}],resultCount:1})};
  if(url.includes("api.crossref.org"))return {ok:true,json:async()=>({message:{items:[{type:"book",title:["Fixture external Crossref"],author:[{given:"Colleen",family:"Hoover"}],ISBN:[isbn(25)]}],"total-results":1}})};
  throw Error("Unexpected network");
@@ -27,7 +28,8 @@ const stubs={
    if(holdCatalog)await holdCatalog.promise;
    if(legacy)result={books:d.author?rows.slice(0,3):[]};
    else result={books:d.cursor?rows.slice(20):rows.slice(0,20),nextCursor:d.cursor?null:{phase:1,last:["colleen hoover","fixture"]}};
-  }else result={books:[]};
+  }else if(d.isbn===isbn(99))result={books:[{title:"Exact Fixture",author:"Example",isbn:isbn(99)}]};
+  else result={books:[]};
   return {ok:true,json:async()=>({result})};
  }},
  "../port/readCache":{pageReads:{read:async(a,b,c,fn,{signal})=>fn(signal)}},
@@ -106,5 +108,16 @@ function resolve(name){
  assert(fail.failed.includes("openLibraryText"));
  assert(fail.rows.some(b=>b.referenceSource==="Crossref"));
  assert(calls.every(u=>!/googleapis|openlibrary\.org/.test(u)));
+ // Exact manual identifier searches can publish an exact hit while an
+ // authorized second source is still in flight, with no new providers.
+ active.open=true;holdISBN=deferred();const exactPartials=[];
+ let exactDone=false;
+ const exact=lookupPage(account,isbn(99),"isbn","",{expand:false,onProgress:p=>exactPartials.push(p)}).then(value=>{exactDone=true;return value});
+ await tick();
+ assert(!exactDone&&exactPartials.length>0,"an available ISBN match is displayed before all remaining providers");
+ assert.equal(exactPartials[0].rows[0].isbn,isbn(99));
+ holdISBN.resolve();holdISBN=null;const exactResult=await exact;assert.equal(exactResult.rows.length,1);
+ active.open=false;
  console.log("PASS client Author and Auto return both TTC and external text results; distinct hardcover/paperback ISBNs; legacy Auto fallback; gated Open Library, progressive provider results, stable row order, verified late merge, cancellation, unchanged request counts and unavailable-provider reporting; no legacy provider calls.");
 })().catch(e=>{console.error(e);process.exitCode=1});
+

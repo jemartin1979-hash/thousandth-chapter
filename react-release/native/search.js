@@ -260,13 +260,15 @@ export async function lookupPage(
     catalogImageChoices.set(copy,imageChoices(b));
     return copy;
   });
-  let locked=visible;
-  const progressive=typeof onProgress==="function"&&!isbn&&!key;
+  let locked=visible,publishedCount=visible;
+  const progressive=typeof onProgress==="function";
+  const visibleNow=()=>Math.max(0,Number(typeof visibleLimit==="function"?visibleLimit():visibleLimit)||0);
+  function lockBrowsed(){if(progressive)locked=Math.max(locked,Math.min(publishedCount,visibleNow()));}
   function sortUnseen(){
     if(isbn||key)return;
+    lockBrowsed();
     const rest=rows.splice(locked);
-    sortSearchRows(rest,terms);
-    rows.push(...rest);
+    rows.push(...sortSearchRows(rest,terms));
   }
   function publish(){
     if(!progressive||signal?.aborted||!rows.length)return;
@@ -275,9 +277,10 @@ export async function lookupPage(
     sortUnseen();
     // Do not crowd the first screen with unrelated fallback hits just
     // because that database answered first. Keep them for the final list.
-    const relevantEnd=locked+rows.slice(locked).filter(b=>searchRank(b,terms)<4).length;
+    const relevantEnd=isbn||key?rows.length:locked+rows.slice(locked).filter(b=>searchRank(b,terms)<4).length;
     if(!relevantEnd)return;
-    locked=Math.max(locked,Math.min(relevantEnd,visibleLimit));
+    locked=Math.max(locked,Math.min(relevantEnd,visibleNow()));
+    publishedCount=relevantEnd;
     const snapshot=rows.slice(0,relevantEnd).map(b=>{
       const copy={...b};
       catalogImageChoices.set(copy,imageChoices(b));
@@ -380,6 +383,7 @@ export async function lookupPage(
       const extra=await bounded(child=>catalogRead(account,{isbn,openISBN:true},child,retry),signal,Math.min(timeout,serverAllowance));
       if(signal?.aborted)throw Error("Search cancelled.");
       mergeSearchBooks(rows,extra);
+      if(extra.length)publish();
       if(evidence)for(const b of extra)evidence.push({...b,reviewSource:b.referenceSource});
     }catch{
       if(signal?.aborted)throw Error("Search cancelled.");

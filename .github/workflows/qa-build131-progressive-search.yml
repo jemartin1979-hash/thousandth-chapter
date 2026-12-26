@@ -1,0 +1,39 @@
+name: TTC Build 131 progressive book search regression and web preflight (no publish)
+on:
+  push:
+    branches: [candidate-build131-progressive-search]
+    paths: ['.github/workflows/qa-build131-progressive-search.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ttc-131-progressive-search-qa
+  cancel-in-progress: false
+jobs:
+  regression-and-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: react-release
+    env:
+      CI: '1'
+      EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+      TTC_RELEASE_PLATFORM: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --legacy-peer-deps --include=dev
+      - run: npm audit --include=dev --audit-level=high
+      - name: Run full app suite including progressive results, local paging, exact ISBN, cover search and existing regression tests
+        env:
+          TZ: Pacific/Honolulu
+        run: npm test
+      - name: Compile actual app and admin web without deployment
+        run: |
+          npx expo export --platform web --max-workers 2 --output-dir preflight-dist
+          node admin/build.cjs
+

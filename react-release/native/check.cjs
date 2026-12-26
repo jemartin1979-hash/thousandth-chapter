@@ -4956,6 +4956,29 @@ async function test() {
   assert(button("Progressive Fixture")&&button("Progressive Fixture Extra"));
   assert(!button("Searching additional databases…"));
   console.log("PASS actual Add UI displays results progressively before all databases finish");
+  // The first provider can fill more than one page. Browsing already
+  // available results must not wait for a slow provider or fetch again.
+  let finishMore,ongoingMore,lookupCalls=0;
+  global.fetch=async url=>{
+    if(url.includes("ttcCatalogLookup")){lookupCalls++;return okJSON({result:{books:Array.from({length:12},(_,i)=>({title:i===0?"Page Fixture":"Page Fixture "+i,author:"Example"}))}});}
+    if(url.includes("openlibrary"))return new Promise(resolve=>{finishMore=resolve;});
+    return emptyCatalogs();
+  };
+  await enter("Search","Page Fixture");
+  await act(async()=>{
+    let searchButton=button("Search Book Databases");while(!searchButton.props.onPress)searchButton=searchButton.parent;
+    ongoingMore=searchButton.props.onPress();await new Promise(resolve=>setTimeout(resolve,0));
+  });
+  assert(finishMore);assert(button("Page Fixture")&&button("Page 1 · 12 Results"));
+  await tap("Next");assert(button("Page Fixture 10")&&!button("Page Fixture"));
+  assert(button("Searching additional databases…"));
+  await tap("Previous");assert(button("Page Fixture"));await tap("Next");
+  assert.equal(lookupCalls,1,"loaded page navigation is local");
+  await act(async()=>{finishMore(okJSON({docs:[{title:"Page Fixture Extra",author_name:["Example"]}]}));await ongoingMore;});
+  assert(button("Page Fixture 10")&&button("Page Fixture Extra"));
+  assert(button("Page 2 · 13 Results")&&!button("Page Fixture"));
+  console.log("PASS already-loaded Add result pages are browsable before slower sources finish; late results append without page reset or extra catalog reads");
+
   global.fetch = async url => {
     if (url.includes("ttcCatalogLookup")) return okJSON({result:{books:[]}});
     if (url.includes("openlibrary")) return okJSON({docs:Array.from({length:12},(_,i)=>({title:"Found "+i}))});

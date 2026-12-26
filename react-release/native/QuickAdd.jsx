@@ -8,7 +8,7 @@ import {bookSeed} from "./search";
 import {updateBook,checkedISBN} from "./model";
 export function QuickAdd(){
  const {route,data,save,busy,guard,back,replaceScan}=useApp();
- const [b,set]=React.useState(()=>({...bookSeed(route.seed||{}),format:formats.includes(route.seed?.format)?route.seed.format:"",owned:false,tbr:false,wishlist:false,status:"Not started",readings:[],rating:0,language:route.seed?.language||"English"}));
+ const [b,set]=React.useState(()=>({...bookSeed(route.seed||{},!!route.seed?.matchingLinks?.some(link=>link.source==="catalog"&&exactISBN(link.id)&&exactISBN(link.id)===exactISBN(route.seed.isbn))),format:formats.includes(route.seed?.format)?route.seed.format:"",owned:false,tbr:false,wishlist:false,status:"Not started",readings:[],rating:0,language:route.seed?.language||"English"}));
  const [dirty,mark]=React.useState(false),locked=React.useRef(false),alive=React.useRef(true);
  React.useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  guard.current=dirty?"dirty":null;

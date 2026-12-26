@@ -574,7 +574,7 @@ function AddPanel({shopping}) {
           {more&&<Button compact tone="soft" onPress={()=>setExpanded(v=>({...v,[group.key]:!showAll}))}>{showAll?"Hide Other Editions":"View "+group.books.length+" Editions On This Page"}</Button>}
         </View>
       })}
-      {!shopping&&!limited&&feedbackDelivery&&!busy&&page&&<Button compact tone="soft" onPress={()=>open("Report An Issue",{issueContext:{page:"Add Book Search",search:true}})}>Report Search Issue</Button>}
+      {!shopping&&!limited&&feedbackDelivery&&!busy&&page&&<Button compact tone="soft" onPress={()=>open("Report An Issue",{issueContext:{page:"Add Book Search",search:true,suggestedDetails:[mode,text,mode==="title-author"?author:""].filter(Boolean).join(" · ").slice(0,450)}})}>Report Search Issue</Button>}
     </ScrollView>}
     {!!existing&&<ExistingISBNPopup key={existing.isbn+":"+(existing.preferredId||"")} isbn={existing.isbn} preferredId={existing.preferredId}
       allowNew={!limited||data.books.length<limits.books}

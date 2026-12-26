@@ -20,7 +20,10 @@ const searchSource=fs.readFileSync(path.join(__dirname,"search.js"),"utf8"),cach
 assert.equal(cacheIdentity("  Danielle   STEEL  "),cacheIdentity("danielle steel"));
 assert.notEqual(cacheIdentity("a-b"),cacheIdentity("a b"));
 assert.notEqual(m.searchCacheIdentity("a-b"),m.searchCacheIdentity("a b"));
-assert.equal(m.issueMessage("Missing Book",{page:"Add Book",query:"private query"},"","A book was missing").includes("private query"),false);
+const issue=m.issueMessage("Missing Book",{page:"Add Book",suggestedDetails:"private query"},"","A book was missing","Test Phone · 18");
+assert.equal(issue.includes("private query"),false);assert(issue.includes("Test Phone · 18"));
+assert(m.issueMessage("Missing Book",{page:"Add Book"},"user-approved query","A book was missing").includes("user-approved query"));
+assert(m.issueMessage("Incorrect Details",{page:"p".repeat(100)},"d".repeat(450),"m".repeat(2150),"v".repeat(120)).length<=3000);
 const prior={quickAdd:true};assert.equal(m.preferencePatch(prior,{quickAdd:true}),prior);assert.notEqual(m.preferencePatch(prior,{quickAdd:false}),prior);
 for(const file of ["Enhancements.jsx","QuickAdd.jsx","useEnhancementPrefs.js"]){const text=fs.readFileSync(path.join(__dirname,file),"utf8");assert(!/firebaseFetch|pageReads|onSnapshot|setInterval|fetch\(/.test(text),file+" must not create background network activity");}
 console.log("PASS edition retention and grouping, exact-date reminders, repeat readings, challenge eligibility, report privacy, device-only preferences and normalized cache identity");

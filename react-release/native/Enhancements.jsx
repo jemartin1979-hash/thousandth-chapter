@@ -1,5 +1,5 @@
 import React from "react";
-import {Alert,Share,View,Platform,TextInput} from "react-native";
+import {Alert,Share,View,Platform} from "react-native";
 import {Body,Button,Card,Choices,Field,Label,Toggle,BookRow,wrap,row,fill,useApp} from "./ui";
 import {annual,today} from "./model";
 import {genreLabels} from "./rules";
@@ -7,6 +7,7 @@ import {media} from "../port/core";
 import {challengeKinds,challengeProgress,nearReleases,upcomingReleases,recap,issueMessage} from "./enhancementModel";
 import {liveFiles} from "./liveStorage";
 
+const issueTypes=["App Problem","Missing Book","Incorrect Details","Incorrect Cover"];
 const id=()=>Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);
 const updatePrefs=async (patch,changes)=>{if(!await patch(changes))Alert.alert("Device Preference Not Saved","Please try again. Your library has not changed.")};
 
@@ -99,10 +100,11 @@ export function IssueReport(){
  const context=route.issueContext||{},key=account?.uid?"ttc-issue-draft-v1-"+account.uid:null;
  const [type,setType]=React.useState(context.search?"Missing Book":"App Problem"),[description,setDescription]=React.useState(""),[details,setDetails]=React.useState(""),[status,setStatus]=React.useState(""),[loaded,ready]=React.useState(false),[sending,sendBusy]=React.useState(false);
  const locked=React.useRef(false),alive=React.useRef(true),retry=React.useRef(null);
- React.useEffect(()=>{alive.current=true;let active=true;Promise.resolve().then(()=>key?liveFiles.read(key):null).then(raw=>{if(!active)return;try{const saved=typeof raw==="string"?JSON.parse(raw):raw;if(saved?.contextPage===context.page){setType(saved.type);setDescription(saved.description);setDetails(saved.details);retry.current=saved}}catch{}ready(true)}).catch(()=>{if(active)ready(true)});return()=>{active=false;alive.current=false}},[key]);
+ React.useEffect(()=>{alive.current=true;let active=true;Promise.resolve().then(()=>key?liveFiles.read(key):null).then(raw=>{if(!active)return;try{const saved=typeof raw==="string"?JSON.parse(raw):raw;if(saved?.contextPage===context.page&&issueTypes.includes(saved.type)&&typeof saved.description==="string"&&typeof saved.details==="string"&&typeof saved.requestId==="string"){setType(saved.type);setDescription(saved.description.slice(0,2150));setDetails(saved.details.slice(0,450));retry.current=saved}}catch{}ready(true)}).catch(()=>{if(active)ready(true)});return()=>{active=false;alive.current=false}},[key]);
  guard.current=description.trim()&&!status.startsWith("Thank you")?"dirty":null;
- const valid=loaded&&description.trim().length>=10&&description.length<=2250&&details.length<=450;
- const message=issueMessage(type,context,details,description);
+ const valid=loaded&&description.trim().length>=10&&description.length<=2150&&details.length<=450;
+ const device=[Platform.OS!=="web"&&Platform.constants?.Model,Platform.OS!=="web"&&Platform.Version].filter(Boolean).join(" · ");
+ const message=issueMessage(type,context,details,description,device);
  async function send(){
    if(!valid||!key||!feedbackDelivery||locked.current)return;
    locked.current=true;sendBusy(true);setStatus("Sending…");
@@ -120,10 +122,11 @@ export function IssueReport(){
  return <Body actions={<Button tone="save" compact disabled={!valid||sending||!feedbackDelivery} onPress={send}>{sending?"Sending…":"Send Issue Report"}</Button>}>
   <Card gap={6}>
    <Label bold>Page: {context.page||"Unknown"}</Label>
-   <Choices compact options={["App Problem","Missing Book","Incorrect Details","Incorrect Cover"]} value={type} set={v=>{if(!sending){setType(v);setStatus("")}}}/>
+   <Choices compact options={issueTypes} value={type} set={v=>{if(!sending){setType(v);setStatus("")}}}/>
+   {!!context.suggestedDetails&&<Button compact tone="soft" disabled={sending||!loaded} onPress={()=>{setDetails(context.suggestedDetails);setStatus("")}}>Include Current Search</Button>}
    <Field title="Book Title, ISBN Or Search (Optional)" value={details} set={v=>{setDetails(v);setStatus("")}} editable={loaded&&!sending} maxLength={450} placeholder="Only include information you want to share"/>
-   <Field title="What Happened?" value={description} set={v=>{setDescription(v);setStatus("")}} editable={loaded&&!sending} multiline maxLength={2250} placeholder="Describe the problem and what you expected."/>
-   <Label style={{fontSize:12}}>Your verified account email, app version, platform and page are included in the report. No library contents or search text are sent automatically. Do not include passwords or private notes.</Label>
+   <Field title="What Happened?" value={description} set={v=>{setDescription(v);setStatus("")}} editable={loaded&&!sending} multiline maxLength={2150} placeholder="Describe the problem and what you expected."/>
+   <Label style={{fontSize:12}}>Your verified account email, app version, platform, device model/OS version when available, and page are included in the report. Search text is included only when you choose to include it; no library contents are attached automatically. Do not include passwords or private notes.</Label>
    {!feedbackDelivery&&<Label>Sending is unavailable in this account or connection.</Label>}
    {!!status&&<Label>{status}</Label>}
   </Card>

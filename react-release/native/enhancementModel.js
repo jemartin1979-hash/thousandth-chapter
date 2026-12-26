@@ -56,10 +56,11 @@ export function challengeProgress(rows,books,settings,genreLabels,decade){
     Series:series.length
   };
 }
-export function issueMessage(type,context,details,description){
+export function issueMessage(type,context,details,description,device=""){
   return ["Issue: "+type,"Page: "+String(context.page||"Unknown").slice(0,100),
+    device&&"Device / OS: "+String(device).slice(0,120),
     details&&"Book / search details (provided by user): "+String(details).trim().slice(0,450),
-    String(description).trim().slice(0,2250)].filter(Boolean).join("\n");
+    String(description).trim().slice(0,2150)].filter(Boolean).join("\n");
 }
 export function preferencePatch(prior,patch){
   const next={...prior,...patch};

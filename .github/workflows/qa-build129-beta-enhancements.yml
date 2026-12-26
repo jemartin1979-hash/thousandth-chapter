@@ -28,7 +28,7 @@ jobs:
           node-version: '22'
       - run: npm ci --legacy-peer-deps --include=dev
       - run: npm audit --include=dev --audit-level=high
-      - name: Run full app suite including contextual issue reporting, navigation and search caching
+      - name: Run full app suite including synchronized preferences, single-write saves, legacy appearance migration and search caching
         env:
           TZ: Pacific/Honolulu
         run: npm test

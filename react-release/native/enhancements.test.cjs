@@ -24,6 +24,20 @@ const issue=m.issueMessage("Missing Book",{page:"Add Book",suggestedDetails:"pri
 assert.equal(issue.includes("private query"),false);assert(issue.includes("Test Phone · 18"));
 assert(m.issueMessage("Missing Book",{page:"Add Book"},"user-approved query","A book was missing").includes("user-approved query"));
 assert(m.issueMessage("Incorrect Details",{page:"p".repeat(100)},"d".repeat(450),"m".repeat(2150),"v".repeat(120)).length<=3000);
-const prior={quickAdd:true};assert.equal(m.preferencePatch(prior,{quickAdd:true}),prior);assert.notEqual(m.preferencePatch(prior,{quickAdd:false}),prior);
+const prefsSource=fs.readFileSync(path.join(__dirname,"useEnhancementPrefs.js"),"utf8");
+const pref=vm.runInThisContext("(function(){"+prefsSource.replace(/export /g,"")+";return {enhancementPrefs,enhancementPreferenceChanges,applyEnhancementPreferences}})()");
+const settings={theme:"Lavender",goals:{2026:50}};
+assert.equal(pref.enhancementPrefs(settings).quickAdd,false);
+assert.deepEqual(pref.enhancementPreferenceChanges(settings,{quickAdd:false,guideDismissed:false,releaseReminders:false,challenges:{},challengeDecade:1990,releaseDismissed:""}),{});
+assert.equal(pref.applyEnhancementPreferences(settings,{quickAdd:true,guideDismissed:true,releaseReminders:true,challenges:{2026:{Genres:5,Authors:10}},challengeDecade:1980}),true);
+assert.equal(settings.quickAddEnabled,true);
+assert.deepEqual(settings.readingChallengeTargets,{2026:{Genres:5,Authors:10}});
+assert.equal(settings.theme,"Lavender");
+assert.equal(pref.applyEnhancementPreferences(settings,{challenges:{2026:{Authors:10,Genres:5}},quickAdd:true}),false,"unchanged settings are not written even if key order differs");
+assert.equal(pref.enhancementPrefs(structuredClone(settings)).guideDismissed,true,"a second device projects the synced account settings");
+assert.deepEqual(pref.enhancementPreferenceChanges(settings,{releaseReminders:false}),{wishlistReleaseReminders:false});
+assert.equal(pref.applyEnhancementPreferences(settings,{releaseDismissed:"2026-12-25"}),true);
+assert.equal(pref.applyEnhancementPreferences(settings,{releaseDismissed:"2026-12-25"}),false);
+assert.deepEqual(pref.enhancementPreferenceChanges(settings,{notASetting:true}),{});
 for(const file of ["Enhancements.jsx","QuickAdd.jsx","useEnhancementPrefs.js"]){const text=fs.readFileSync(path.join(__dirname,file),"utf8");assert(!/firebaseFetch|pageReads|onSnapshot|setInterval|fetch\(/.test(text),file+" must not create background network activity");}
-console.log("PASS edition retention and grouping, exact-date reminders, repeat readings, challenge eligibility, report privacy, device-only preferences and normalized cache identity");
+console.log("PASS edition retention and grouping, exact-date reminders, repeat readings, challenge eligibility, report privacy, cache-first cloud preferences, no-op preference updates and normalized cache identity");

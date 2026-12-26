@@ -1,4 +1,4 @@
-import {useEnhancementPrefs} from "./useEnhancementPrefs";
+import {enhancementPrefs,enhancementPreferenceChanges,applyEnhancementPreferences} from "./useEnhancementPrefs";
 import {GettingStarted,UpcomingReleases,ReadingRecap,ReadingChallenges,IssueReport} from "./Enhancements";
 import {QuickAdd} from "./QuickAdd";
 import {attachAppearance,readDeviceTheme,prefetchAppearance} from "../port/deviceAppearance";
@@ -296,7 +296,6 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
   const limited = !!repo.mode,
     readOnly = repo.mode === "annual-read-only";
   const root = readOnly ? "Library" : "Home";
-  const enhancements=useEnhancementPrefs(account?.uid,!limited&&!startupPending);
   const [data, refresh] = useState(() => startupSnapshot||repo.snapshot()),
     [homeEditor,setHomeEditor] = useState(null),
     [stack, nav] = useState([{ name: root, tabRoot:true, navKey:0 }]),
@@ -599,6 +598,17 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     }
   }
   async function saveSettings(change) { const ok=await save(change); if(ok) back(true); return ok; }
+  // Read the existing confirmed/cached account settings. Skip unchanged
+  // actions before entering the save journal or doing an access check.
+  const enhancements={
+    prefs:!limited&&account?.uid?enhancementPrefs(data.settings):null,
+    writable:!limited&&!startupPending&&!busy&&!pendingCloudSave&&!!account?.uid,
+    patch:async changes=>{
+      if(limited||!account?.uid||startupPending||saving.current||pendingCloudSave)return false;
+      if(!Object.keys(enhancementPreferenceChanges(data.settings,changes)).length)return true;
+      return save(d=>{applyEnhancementPreferences(d.settings,changes)});
+    }
+  };
   const activeTab=[...stack].reverse().find(x=>titles.includes(x.name))?.name;
   // The compact index is enough for Home and personal Library browsing.
   // Detail/photo/archive screens wait only for raw local hydration, not cloud.

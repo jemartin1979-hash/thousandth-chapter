@@ -1,5 +1,5 @@
 import React,{useState,useEffect,useLayoutEffect,useRef} from "react";
-import {View,Pressable} from "react-native";
+import {View,Pressable,Alert} from "react-native";
 import {useApp,Body,Card,Label,Button,row,fill,Cover} from "./ui";
 import {Rocker} from "./Preferences";
 import {Popup,PopupChoice} from "./Popup";
@@ -112,7 +112,7 @@ function Selector({kind,stage,update,apply,close}){
  </Popup>
 }
 export function AppearanceLayout(){
- const {data,t,guard,busy,saveSettings,previewProfile}=useApp(),s=data.settings;
+ const {data,t,guard,busy,saveSettings,previewProfile,repo}=useApp(),s=data.settings;
  const [draft,set]=useState(s),[dialog,show]=useState(""),[stage,stageSet]=useState([]);
  useEffect(()=>set(s),[s]);
  const patch=x=>set(old=>({...old,...x}));
@@ -129,7 +129,14 @@ export function AppearanceLayout(){
  <Body actions={<Button tone="save" disabled={busy||!dirty||!!dialog} onPress={save}>Save</Button>}>
  <Card gap={5}>
   <Label bold>Appearance & Themes</Label>
-  <Label style={{fontSize:12}}>Appearance and layout are saved on this device only.</Label>
+  <Label style={{fontSize:12}}>Appearance and Home layout sync with your account when you save.</Label>
+  {!!repo?.hasLegacyAppearance&&s.appearanceSyncVersion!==1&&<>
+   <Label style={{fontSize:12}}>Your existing device layout is preserved. Save a change to sync it across devices, or choose which layout to keep.</Label>
+   <View style={row}>
+    <Button compact tone="soft" disabled={busy||dirty||!!dialog} onPress={()=>Alert.alert("Sync This Device's Appearance?","This will use this device’s current theme and Home layout on your other devices.",[{text:"Cancel",style:"cancel"},{text:"Sync",onPress:()=>saveSettings(d=>repo.chooseSharedAppearance(d,false))}])}>Sync This Device</Button>
+    <Button compact tone="soft" disabled={busy||dirty||!!dialog} onPress={()=>Alert.alert("Use Account Appearance?","Use your previously saved account theme and layout instead of this device’s layout.",[{text:"Cancel",style:"cancel"},{text:"Use Account",onPress:()=>saveSettings(d=>repo.chooseSharedAppearance(d,true))}])}>Use Account Layout</Button>
+   </View>
+  </>}
   <Picker title="Theme" value={title==="Classic"?"Classic Library":title} press={()=>show("theme")}/>
   {title==="Custom"&&<CustomTheme colors={draft.customTheme} change={customTheme=>patch({customTheme})}/>}
   <Label bold style={{fontSize:14}}>Ranked Bar Charts</Label>
@@ -164,3 +171,4 @@ export function AppearanceLayout(){
  {(dialog==="tiles"||dialog==="sliders")&&<Selector kind={dialog} stage={stage} update={stageSet} apply={apply} close={close}/>}
  </>
 }
+

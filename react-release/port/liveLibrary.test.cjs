@@ -50,6 +50,24 @@ async function open(){return openLiveLibrary({auth,allowed:uid=>uid===user.uid,f
  const invalid=clone(before);invalid.books[0].id="../escape";assert.throws(()=>planWrites(user.uid,before,invalid,docs),/Invalid/);
  const tooMany=clone(before);tooMany.books.push(...Array.from({length:401},(_,i)=>({id:"extra-"+i,title:"Book"})));assert.throws(()=>planWrites(user.uid,before,tooMany,docs),/Too many/);
  console.log("PASS release atomic scoped masks, legacy timestamp preservation, unsafe IDs and batch limits");
+ // Actual writer: all new preferences are fields of the same existing
+ // account settings document. No book or notification write is planned.
+ const vm=require("node:vm"),prefSource=require("node:fs").readFileSync(require("node:path").join(__dirname,"../native/useEnhancementPrefs.js"),"utf8");
+ const projection=vm.runInThisContext("(function(){"+prefSource.replace(/export /g,"")+";return {enhancementPrefs,enhancementPreferenceChanges,applyEnhancementPreferences}})()");
+ const unchanged=clone(before);assert.equal(projection.applyEnhancementPreferences(unchanged.settings,{quickAdd:false,guideDismissed:false,challengeDecade:1990}),false);
+ assert.deepEqual(planWrites(user.uid,before,unchanged,docs),[]);
+ const preferenceDraft=clone(before);
+ projection.applyEnhancementPreferences(preferenceDraft.settings,{quickAdd:true,guideDismissed:true,releaseReminders:true,challenges:{2026:{Genres:5,Authors:10}},challengeDecade:1980});
+ const preferenceWrites=planWrites(user.uid,before,preferenceDraft,docs);
+ assert.equal(preferenceWrites.length,1);assert.equal(preferenceWrites[0].update.name,prefs);
+ assert.deepEqual(new Set(preferenceWrites[0].updateMask.fieldPaths),new Set(["quickAddEnabled","gettingStartedDismissed","wishlistReleaseReminders","readingChallengeTargets","readingChallengeDecade"]));
+ assert(!Object.hasOwn(preferenceWrites[0].update.fields,"theme"));
+ const afterPreferenceDocs=clone(docs);applyReceipt(afterPreferenceDocs,preferenceWrites,[{updateTime:time()}]);
+ assert.equal(projection.enhancementPrefs(fields(afterPreferenceDocs.get(prefs).fields)).quickAdd,true);
+ assert.equal(projection.enhancementPrefs(fields(afterPreferenceDocs.get(prefs).fields)).challenges[2026].Authors,10);
+ assert.deepEqual(planWrites(user.uid,preferenceDraft,clone(preferenceDraft),afterPreferenceDocs),[]);
+ console.log("PASS all preference changes share one existing settings document write; repeated unchanged choices plan zero writes; other fields preserved");
+
  let repo=await open(),rev=repo.snapshot().revision;
  await repo.edit(rev,d=>{d.books[0].title="Saved";d.alerts.email_requiredUpdate=false});
  assert.equal(reads,1);assert.equal(commits,1);assert.equal(accessChecks,1);assert.equal(data().books[0].title,"Saved");assert.equal(docs.get(bookPath).fields.legacyStamp.timestampValue,"2026-01-01T00:00:00Z");
@@ -270,5 +288,6 @@ async function open(){return openLiveLibrary({auth,allowed:uid=>uid===user.uid,f
  assert.equal(userError(null),"Something went wrong. Please try again. Reference: TTC-ERR-001.");
  console.log("PASS user-facing errors allow only reviewed messages; unknown provider/native errors, URLs, private paths, identifiers and tokens replaced with safe references");
 }
+
 
 

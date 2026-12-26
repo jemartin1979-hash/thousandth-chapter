@@ -9,7 +9,7 @@ import {liveFiles} from "./liveStorage";
 
 const issueTypes=["App Problem","Missing Book","Incorrect Details","Incorrect Cover"];
 const id=()=>Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);
-const updatePrefs=async (patch,changes)=>{if(!await patch(changes))Alert.alert("Device Preference Not Saved","Please try again. Your library has not changed.")};
+const updatePrefs=async (patch,changes)=>patch(changes);
 
 export function HomeEnhancements(){
  const {data,enhancements,open,account,startupPending}=useApp();
@@ -18,10 +18,10 @@ export function HomeEnhancements(){
  if(!prefs||!account?.uid||startupPending)return null;
  const guide=!prefs.guideDismissed&&data.books.length<3;
  return <>
-  {guide&&<Card gap={5}><View style={row}><Label bold style={fill}>Getting Started</Label><Button compact tone="soft" onPress={()=>updatePrefs(patch,{guideDismissed:true})}>Dismiss</Button></View>
+  {guide&&<Card gap={5}><View style={row}><Label bold style={fill}>Getting Started</Label><Button compact tone="soft" disabled={!enhancements.writable} onPress={()=>updatePrefs(patch,{guideDismissed:true})}>Dismiss</Button></View>
     <Button compact onPress={()=>open("Getting Started")}>Explore Your Library</Button></Card>}
   {!!reminders.length&&prefs.releaseDismissed!==day&&<Card gap={5}>
-    <View style={row}><Label bold style={fill}>{reminders.length} Wishlist Release{reminders.length===1?"":"s"} In The Next Week</Label><Button compact tone="soft" onPress={()=>updatePrefs(patch,{releaseDismissed:day})}>Dismiss</Button></View>
+    <View style={row}><Label bold style={fill}>{reminders.length} Wishlist Release{reminders.length===1?"":"s"} In The Next Week</Label><Button compact tone="soft" disabled={!enhancements.writable} onPress={()=>updatePrefs(patch,{releaseDismissed:day})}>Dismiss</Button></View>
     <Button compact onPress={()=>open("Upcoming Releases")}>View Releases</Button></Card>}
  </>;
 }
@@ -37,7 +37,7 @@ export function GettingStarted(){
  return <Body><Card title="Your First Chapters">
   {steps.map(([name,done,go])=><View key={name} style={row}><Label color={done?"#32945d":undefined} bold style={fill}>{done?"✓ ":"○ "}{name}</Label><Button compact tone="soft" onPress={go}>{done?"View":"Start"}</Button></View>)}
   <Label>{steps.filter(s=>s[1]).length} of {steps.length} completed</Label>
-  {enhancements?.prefs&&<Button compact tone="soft" onPress={()=>updatePrefs(enhancements.patch,{guideDismissed:!enhancements.prefs.guideDismissed})}>{enhancements.prefs.guideDismissed?"Show Guide On Home":"Hide Guide From Home"}</Button>}
+  {enhancements?.prefs&&<Button compact tone="soft" disabled={!enhancements.writable} onPress={()=>updatePrefs(enhancements.patch,{guideDismissed:!enhancements.prefs.guideDismissed})}>{enhancements.prefs.guideDismissed?"Show Guide On Home":"Hide Guide From Home"}</Button>}
  </Card></Body>;
 }
 export function UpcomingReleases(){
@@ -46,8 +46,8 @@ export function UpcomingReleases(){
  const prefs=enhancements?.prefs;
  const [limit,setLimit]=React.useState(20);
  return <Body><Card title="Wishlist Release Reminders">
-  <Toggle title="Show upcoming releases on Home" on={prefs?.releaseReminders===true} set={value=>prefs&&updatePrefs(enhancements.patch,{releaseReminders:value,releaseDismissed:""})}/>
-  <Label style={{fontSize:12}}>Optional on-device reminders when you open the app within seven days of a saved release date. No background checks or push notifications.</Label>
+  <Toggle title="Show upcoming releases on Home" on={prefs?.releaseReminders===true} disabled={!enhancements?.writable} set={value=>prefs&&value!==prefs.releaseReminders&&updatePrefs(enhancements.patch,{releaseReminders:value,releaseDismissed:""})}/>
+  <Label style={{fontSize:12}}>Your reminder preference syncs across devices. Reminders appear when you open the app within seven days of a saved release date, without background checks or push notifications.</Label>
  </Card><Card title="Upcoming Releases">
  {releases.slice(0,limit).map(book=><View key={book.id}><Label bold>{book.published}</Label><BookRow small compact book={book} action={()=>open("Book Details",{id:book.id})}/></View>)}
  {!releases.length&&<Label>No future full publication dates in your wishlist.</Label>}
@@ -77,19 +77,31 @@ export function ReadingRecap(){
 }
 const labels={Genres:"Different Genres",Authors:"Different Authors",Decade:"Books From A Decade","Owned Books":"Owned Books",Series:"Complete Confirmed Series"};
 export function ReadingChallenges(){
- const {data,enhancements}=useApp(),year=Number(today().slice(0,4));
- const prefs=enhancements?.prefs,chosen=prefs?.challenges?.[year]||{};
- const decade=Number(prefs?.challengeDecade)||1990;
+ const {data,enhancements,guard}=useApp(),year=Number(today().slice(0,4));
+ const prefs=enhancements?.prefs,base=prefs?.challenges?.[year]||{},baseDecade=prefs?.challengeDecade||1990;
+ const [edits,setEdits]=React.useState({}),[decadeDraft,setDecade]=React.useState(null);
+ const chosen={...base,...edits},decade=decadeDraft??baseDecade;
+ const dirty=Object.entries(edits).some(([k,v])=>(base[k]||0)!==v)||decade!==baseDecade;
+ guard.current=dirty?"dirty":null;
  const progress=React.useMemo(()=>challengeProgress(annual(data,year).rows,data.books,data.settings,genreLabels,decade),[data,year,decade]);
- function pick(kind,value){if(!prefs)return;const next={...chosen};if(value)next[kind]=value;else delete next[kind];updatePrefs(enhancements.patch,{challenges:{...prefs.challenges,[year]:next}})}
- return <Body><Card title={year+" Reading Challenges"}>
- <Label>Choose optional challenges. Progress is calculated from your library; targets stay on this device.</Label>
+ function pick(kind,value){if(prefs)setEdits(old=>({...old,[kind]:value}))}
+ async function apply(){
+   if(!dirty||!enhancements?.writable)return;
+   const next={...base};
+   for(const [kind,value] of Object.entries(edits)){if(value)next[kind]=value;else delete next[kind]}
+   const changes={};
+   if(Object.entries(edits).some(([k,v])=>(base[k]||0)!==v))changes.challenges={...prefs.challenges,[year]:next};
+   if(decade!==baseDecade)changes.challengeDecade=decade;
+   if(await enhancements.patch(changes)){setEdits({});setDecade(null)}
+ }
+ return <Body actions={<><Button compact tone="soft" disabled={!dirty||!enhancements?.writable} onPress={()=>{setEdits({});setDecade(null)}}>Cancel Changes</Button><Button compact tone="save" disabled={!dirty||!enhancements?.writable} onPress={apply}>Save Challenges</Button></>}><Card title={year+" Reading Challenges"}>
+ <Label>Choose optional challenges. Save all your targets together; they sync across devices. Progress uses your existing library.</Label>
  {challengeKinds.map(kind=><Card key={kind} gap={4}>
-  <Toggle title={labels[kind]} on={!!chosen[kind]} set={v=>pick(kind,v?(kind==="Series"?1:5):0)}/>
+  <Toggle title={labels[kind]} on={!!chosen[kind]} disabled={!enhancements?.writable} set={v=>pick(kind,v?(kind==="Series"?1:5):0)}/>
   {!!chosen[kind]&&<>
     <Label bold>{progress[kind]} / {chosen[kind]}{progress[kind]>=chosen[kind]?" · Complete!":""}</Label>
-    <Choices compact options={kind==="Series"?["1","2","3","5"]:["3","5","10","20"]} value={String(chosen[kind])} set={v=>pick(kind,Number(v))}/>
-    {kind==="Decade"&&<Choices compact options={["1950","1960","1970","1980","1990","2000","2010","2020"]} value={String(decade)} set={v=>updatePrefs(enhancements.patch,{challengeDecade:Number(v)})}/>}
+    <Choices compact disabled={!enhancements?.writable} options={kind==="Series"?["1","2","3","5"]:["3","5","10","20"]} value={String(chosen[kind])} set={v=>pick(kind,Number(v))}/>
+    {kind==="Decade"&&<Choices compact disabled={!enhancements?.writable} options={["1950","1960","1970","1980","1990","2000","2010","2020"]} value={String(decade)} set={v=>setDecade(Number(v))}/>}
   </>}
  </Card>)}
  <Label style={{fontSize:12}}>Owned books use current ownership. Series count only confirmed checklists whose members were completed this year. Books with unknown metadata are not counted toward the corresponding challenge.</Label>

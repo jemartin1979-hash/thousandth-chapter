@@ -292,21 +292,21 @@ export function ScanSearchField({onScan,scanLabel, ...props}) {
     {scanning&&<SafeModal visible onRequestClose={close} areaStyle={{backgroundColor:"#19171c"}} animationType="none"><ISBNScanner accent={t.green} onClose={close} onScan={isbn=>{close();(onScan||props.set)(isbn)}}/></SafeModal>}
   </>;
 }
-export function Toggle({ title, on, set }) {
+export function Toggle({ title, on, set, disabled=false }) {
   return (
     <View style={row}>
-      <Switch accessibilityLabel={title} value={!!on} onValueChange={set} />
+      <Switch accessibilityLabel={title} value={!!on} onValueChange={set} disabled={disabled} />
       <Label style={fill}>{title}</Label>
     </View>
   );
 }
-export function Choices({ options, value, set, compact=false }) {
+export function Choices({ options, value, set, compact=false, disabled=false }) {
   return (
     <View style={wrap}>
       {options.map((x) => (
         <Button
           key={x}
-          small compact={compact}
+          small compact={compact} disabled={disabled}
           selected={x===value}
           tone={x === value ? (compact?"selected":undefined) : (compact?"plain":"soft")}
           onPress={() => set(x)}

@@ -231,7 +231,7 @@ async function test() {
             await act(async()=>tree.update(render(book,{...value,data:{...value.data,books:[]}})));
             assert.equal(images().length,0,"unsaved legacy references are not restored");
           }else assert.equal(images().length,0,"direct cover pause hides restored references");
-          assert(tree.root.findAllByType("Text").some(n=>n.children.join("")===book.title),"unavailable artwork cannot appear as a blank tile");
+          assert(tree.root.findAllByType("Text").some(n=>n.children.join("")==="No Cover Found"),"unavailable artwork must show the explicit No Cover Found placeholder");
           await act(async()=>tree.unmount());tree=null;
           assert.equal(JSON.stringify(book),original,"rendering never writes the retained cover or crop");
         }

@@ -1,4 +1,4 @@
-name: TTC Build 128 search and cover regression and web preflight (no publish)
+name: TTC Build 128 search, catalog identity, cover and placeholder regression and web preflight (no publish)
 on:
   push:
     branches: [candidate-build128-search-covers]
@@ -28,7 +28,7 @@ jobs:
           node-version: '22'
       - run: npm ci --legacy-peer-deps --include=dev
       - run: npm audit --include=dev --audit-level=high
-      - name: Run all registered regression tests including search, exact edition covers, and startup
+      - name: Run all registered regression tests including search, cover placeholders, edition identity, and startup
         env:
           TZ: Pacific/Honolulu
         run: npm test

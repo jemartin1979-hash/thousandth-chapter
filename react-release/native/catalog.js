@@ -3,7 +3,7 @@ import {validISBN,normISBN,cleanISBN,quarterRating} from '../port/core'
 import {known} from './rules'
 import {today} from './model'
 const SEARCH_FETCH_SIZE=20
-const ttcCatalogFields=['title','author','isbn','genre','format','publisher','published','pages','narrator','durationMinutes','series','boxedSet','volume','language','edition','cover'];
+const ttcCatalogFields=['title','author','isbn','asin','genre','format','publisher','published','pages','narrator','durationMinutes','series','boxedSet','volume','language','edition','cover'];
 function catalogFieldPresent(value){return value!==undefined&&value!==null&&String(value).trim()!==''&&value!==0}
 function catalogCoverFromProvider(value){
  try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&((u.hostname==='covers.openlibrary.org'&&/^\/b\/(?:id|isbn|olid)\//.test(u.pathname))||(['books.google.com','books.googleusercontent.com'].includes(u.hostname)&&u.pathname==='/books/content'))?u.href:''}catch{return ''}
@@ -77,11 +77,12 @@ function mergeSearchBooks(results,rows){
     if(x.catalogCoverApproved===true||b.catalogCoverApproved===true)return cleanSearchText(x.title)===cleanSearchText(b.title)&&cleanSearchText(x.author)===cleanSearchText(b.author);
     return true;
    }
+   if(x.asin&&b.asin)return String(x.asin).toUpperCase()===String(b.asin).toUpperCase();
    if(x.googleVolumeId&&b.googleVolumeId)return x.googleVolumeId===b.googleVolumeId;
    if(x.editionKey&&b.editionKey)return x.editionKey===b.editionKey;
    // A shared work is not proof that distinct editions are the same.
    if(x.workKey&&b.workKey&&!x.isbn&&!b.isbn&&!x.editionKey&&!b.editionKey)return x.workKey===b.workKey;
-   if(x.isbn||b.isbn||x.editionKey||b.editionKey||x.googleVolumeId||b.googleVolumeId||x.workKey||b.workKey)return false;
+   if(x.isbn||b.isbn||x.asin||b.asin||x.editionKey||b.editionKey||x.googleVolumeId||b.googleVolumeId||x.workKey||b.workKey)return false;
    return cleanSearchText(x.title)===cleanSearchText(b.title)&&cleanSearchText(x.author)===cleanSearchText(b.author)
     &&String(x.format||'')===String(b.format||'')&&String(x.published||'')===String(b.published||'');
   });

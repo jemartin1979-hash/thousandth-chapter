@@ -4858,9 +4858,10 @@ async function test() {
   assert.equal(reviewCalls.length,1);
   pinned("No, Expand Search", "Cancel");
   await tap("No, Expand Search");
-  assert(button("No matching books found."));
-  assert.equal(reviewCalls.filter(url=>url.includes("ttcCatalogLookup")).length,1);
-  console.log("PASS personal-first edition review, private field exclusion, catalog confirmation and decline");
+  assert(button("Review Fixture"),"expanded text search retains valid TTC results");
+  assert(!button("Is This Your Book?"),"expansion does not repeat the TTC review modal");
+  assert.equal(reviewCalls.filter(url=>url.includes("ttcCatalogLookup")).length,2);
+  console.log("PASS personal-first edition review, private field exclusion, and expanded text results retaining the TTC catalog");
   global.fetch = async url => {
     if (url.includes("ttcCatalogLookup")) return okJSON({result:{books:[]}});
     if (url.includes("openlibrary")) return okJSON({docs:Array.from({length:12},(_,i)=>({title:"Found "+i}))});

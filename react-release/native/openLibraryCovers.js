@@ -146,10 +146,23 @@ export function createCoverService({readPolicy,probe,fetchEdition,clock=Date.now
       .finally(()=>{active--;pending.delete(url);});
     pending.set(url,task);return task;
   }
+  // A recently cancelled page may still have native image probes in flight.
+  // Wait for an existing slot within the caller's deadline instead of
+  // incorrectly treating every new result as a missing cover.
+  async function requestWithin(url,signal,ms){
+    const deadline=clock()+ms;
+    while(active>=MAX_ACTIVE&&!pending.has(url)&&!current(cache,url)){
+      if(signal?.aborted||clock()>=deadline||clock()<blockedUntil)return null;
+      const settled=await waitFor(Promise.race([...pending.values()].map(job=>job.then(()=>true))),signal,deadline-clock());
+      if(!settled)return null;
+    }
+    if(signal?.aborted||clock()>=deadline)return null;
+    return waitFor(request(url),signal,deadline-clock());
+  }
   async function findDefault(book,signal,ms=3200){
     const url=isbnCover(book),deadline=clock()+ms;
     if(!url||!await enabled(signal,deadline))return null;
-    const result=await waitFor(request(url),signal,deadline-clock()-Math.min(150,ms/10));
+    const result=await requestWithin(url,signal,deadline-clock()-Math.min(150,ms/10));
     return result&&await enabled(signal,deadline)?result:null;
   }
   // Search thumbnails are resolved separately from saved-book edits. Prefer
@@ -159,7 +172,7 @@ export function createCoverService({readPolicy,probe,fetchEdition,clock=Date.now
     const url=editionSearchCover(book),deadline=clock()+ms;
     if(!url)return findDefault(book,signal,ms);
     if(!await enabled(signal,deadline))return null;
-    const result=await waitFor(request(url),signal,deadline-clock()-Math.min(150,ms/10));
+    const result=await requestWithin(url,signal,deadline-clock()-Math.min(150,ms/10));
     if(result&&await enabled(signal,deadline))return result;
     if(!signal?.aborted&&coverISBN(book)&&deadline-clock()>150)
       return findDefault(book,signal,deadline-clock());
@@ -195,13 +208,13 @@ export function createCoverService({readPolicy,probe,fetchEdition,clock=Date.now
     async function worker(){
       while(cursor<urls.length&&!signal?.aborted&&clock()<workDeadline){
         const url=urls[cursor++];
-        const result=await waitFor(request(url),signal,workDeadline-clock());
+        const result=await requestWithin(url,signal,workDeadline-clock());
         if(result)selected.push(result);
       }
     }
     await Promise.all(Array.from({length:Math.min(MAX_ACTIVE,urls.length)},worker));
     if(!selected.length&&ids.length&&clock()<workDeadline){
-      const backup=await waitFor(request(isbnCover(book)),signal,workDeadline-clock());
+      const backup=await requestWithin(isbnCover(book),signal,workDeadline-clock());
       if(backup)selected.push(backup);
     }
     if(!await enabled(signal,deadline))return [];

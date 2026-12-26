@@ -111,6 +111,21 @@ const tick=()=>new Promise(r=>setImmediate(r));
  assert.equal(searchProbes.length,10);assert.deepEqual(results.map(b=>b.title),editions.map(b=>b.title));
  await searchService.enrich(results);assert.equal(searchProbes.length,10,"verified covers must not be looked up again");
  await searchService.enrich(editions);assert.equal(searchProbes.length,10,"repeat lookups reuse bounded cache");
+ // Rapid page change cancels old UI callbacks but doesn't cancel native
+ // getSize transports. New page must wait for a slot, not report false misses.
+ const outstanding=[],started=[];
+ const queueService=createCoverService({readPolicy:async()=>({openLibraryCoverDisplay:true}),
+   probe:uri=>{started.push(uri);return new Promise(resolve=>outstanding.push(()=>resolve({width:500,height:800})))},
+   fetchEdition:async()=>null});
+ const oldPage=new AbortController();
+ const pendingPage=queueService.enrich(editions.slice(0,3),oldPage.signal);
+ await tick();assert.equal(started.length,3);oldPage.abort();
+ const newPage=queueService.enrich(editions.slice(3,4));
+ await tick();assert.equal(started.length,3,"no unbounded parallel image requests");
+ outstanding.shift()();await tick();assert.equal(started.length,4,"new page waits for an available verification slot");
+ while(outstanding.length)outstanding.shift()();
+ assert.equal((await newPage)[0].cover,editionSearchCover(editions[3]));
+ assert.strictEqual((await pendingPage)[0],editions[0]);
  const fallbackCalls=[];
  const fallbackService=createCoverService({readPolicy:async()=>({openLibraryCoverDisplay:true}),
    probe:async uri=>{fallbackCalls.push(uri);return uri===editionURL?{width:1,height:1}:{width:500,height:800};},

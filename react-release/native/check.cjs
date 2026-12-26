@@ -4986,7 +4986,7 @@ async function test() {
   };
   await enter("Search","Found");
   await tap("Search Book Databases");
-  assert(button("Found 0") && !button("Found 10") && button("Retry Failed Sources"));
+  assert(button("Found 0") && !button("Found 10") && !button("Retry Failed Sources") && !button("Some Databases Were Unavailable"));
   await tap("Next");
   assert(button("Found 10") && !button("Found 0"));
   await tap("Previous");
@@ -5015,9 +5015,9 @@ async function test() {
     return emptyCatalogs();
   };
   await tap("Search Book Databases");
-  assert(button("Retry Failed Sources") && !button("No matching books found."));
+  assert(button("Search could not be completed. Try again or use Manual Entry.") && !button("Some Databases Were Unavailable") && !button("Retry Failed Sources") && !button("No matching books found."));
   global.fetch = async () => emptyCatalogs();
-  await tap("Retry Failed Sources");
+  await tap("Search Book Databases");
   assert(button("No matching books found."));
   assert(ui.root.findAllByType("Text").some(n=>n.children.join("").includes("1 Unmatched")));
   await tap("Search Book Databases");
@@ -5025,7 +5025,7 @@ async function test() {
   stub.AppState.currentState = "background";
   await tap("Goals");
   await tap("Add");
-  console.log("PASS cancelled scan ignores late results, preserves ISBN and counts unmatched once after retry");
+  console.log("PASS cancelled scan ignores late results, preserves ISBN and counts unmatched once after ordinary search retry");
   global.fetch = priorSearch;
   lookupOnline = false;
   console.log("PASS Add Book ten-result navigation and removal of stale matches");

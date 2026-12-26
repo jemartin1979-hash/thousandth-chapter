@@ -554,14 +554,8 @@ function AddPanel({shopping}) {
       {limited&&<Label>{data.used} of {limits.savedIsbnScans} free scans used</Label>}
       {!!message && <Label>{message}</Label>}
       {!!localISBN&&<Card title="In Your Library" compact>{existingISBNBooks(data.books,localISBN).map(b=><View key={b.id} style={{gap:3}}><BookRow book={b} action={()=>showExisting(localISBN,!!route.scanned,b.id)}/><Label style={{fontSize:12}}>{membershipSummary(data,b).labels.join(" · ")||"Not Owned"}</Label></View>)}</Card>}
-      {!busy && !!page?.failed.length && (
-        <Card title="Some Databases Were Unavailable">
-          <Label>{page.failed.map(k => ({openISBN:"Open ISBN sources",finnaText:"Finna",crossrefText:"Crossref",openLibraryText:"Open Library",feed:"Google Books Feed",crossref:"Crossref",openAlt:"Open Library Editions",googleAlt:"Google Books Alternate",catalog:"TTC Catalog",catalogText:"TTC Catalog",open:"Open Library",editions:"Open Library",google:"Google Books"})[k]).join(", ")}</Label>
-          <Button onPress={() => search(text, mode, "retry")}>Retry Failed Sources</Button>
-        </Card>
-      )}
-      {!busy && page && !rows.length && !page.failed.length && !page.more &&
-        <Label>{page.paused?"Online lookups are paused. Use Manual Entry to add this book.":"No matching books found."}</Label>}
+      {!busy && page && !rows.length && !page.more &&
+        <Label>{page.paused?"Online lookups are paused. Use Manual Entry to add this book.":page.failed.length?"Search could not be completed. Try again or use Manual Entry.":"No matching books found."}</Label>}
       {!busy&&page&&!rows.length&&!page.more&&!page.paused&&<OnlineBookSearch query={text}/>}
       {(!!rows.length || page?.more) && (
         <View style={wrap}>

@@ -1,4 +1,4 @@
-name: TTC Build 131 progressive book search regression and web preflight (no publish)
+name: TTC Build 131 progressive book search and simplified search feedback regression and web preflight (no publish)
 on:
   push:
     branches: [candidate-build131-progressive-search]

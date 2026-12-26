@@ -1,0 +1,20 @@
+name: TTC read-only real text-search diagnosis (no deployment)
+on:
+  push:
+    branches: [qa/search-quality-128]
+    paths: ['.github/workflows/qa-search-quality-128.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read-only provider policy and bounded public bibliographic queries
+        run: node scripts/probe-search-quality-128.cjs

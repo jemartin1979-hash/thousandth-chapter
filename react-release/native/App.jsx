@@ -1,4 +1,5 @@
 import {enhancementPrefs,enhancementPreferenceChanges,applyEnhancementPreferences} from "./useEnhancementPrefs";
+import {deviceQuickAdd} from "../port/deviceQuickAdd";
 import {GettingStarted,UpcomingReleases,ReadingRecap,ReadingChallenges,IssueReport} from "./Enhancements";
 import {QuickAdd} from "./QuickAdd";
 import {attachAppearance,readDeviceTheme,prefetchAppearance} from "../port/deviceAppearance";
@@ -292,7 +293,7 @@ const freeScreens = {
   Manage: FreeManage,
   "My Goals": FreeGoals,
 };
-export function Reader({ repo, account, plan, font, logout, recheck, feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery, startupPending=false, startupCompact=false, startupSnapshot, onActivity, startupNoticePending=false,coverIOReady=false }) {
+export function Reader({ repo, account, plan, font, logout, recheck, feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery, startupPending=false, startupCompact=false, startupSnapshot, onActivity, startupNoticePending=false,coverIOReady=false,quickAddStorage=liveFiles }) {
   const limited = !!repo.mode,
     readOnly = repo.mode === "annual-read-only";
   const root = readOnly ? "Library" : "Home";
@@ -305,6 +306,17 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     live = useRef(true),
     saving = useRef(false), scrollPositions=useRef({}), navSerial=useRef(0);
   useEffect(()=>{if(startupSnapshot)refresh(startupSnapshot)},[startupSnapshot]);
+  const quickAddStore=React.useMemo(()=>!limited&&account?.uid?deviceQuickAdd(quickAddStorage,account.uid):null,[limited,account?.uid,quickAddStorage]);
+  const [quickAddView,setQuickAddView]=useState(null);
+  useEffect(()=>{
+    if(!quickAddStore)return;
+    const view=state=>setQuickAddView({store:quickAddStore,...state});
+    const unsubscribe=quickAddStore.subscribe(view);
+    view(quickAddStore.snapshot());
+    void quickAddStore.load(data.settings?.quickAddEnabled);
+    return unsubscribe;
+  },[quickAddStore]);
+  const quickAdd=quickAddView?.store===quickAddStore?quickAddView:null;
   const [profileColors, previewProfile] = useState(null);
   const [theme, preview] = useState(null),
     stage = limited
@@ -602,6 +614,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
   // actions before entering the save journal or doing an access check.
   const enhancements={
     prefs:!limited&&account?.uid?enhancementPrefs(data.settings):null,
+    quickAdd:quickAddStore?{ready:quickAdd?.ready===true,enabled:quickAdd?.enabled===true,error:quickAdd?.error===true,set:value=>quickAddStore.set(value)}:null,
     writable:!limited&&!startupPending&&!busy&&!pendingCloudSave&&!!account?.uid,
     patch:async changes=>{
       if(limited||!account?.uid||startupPending||saving.current||pendingCloudSave)return false;
@@ -651,7 +664,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
       <SafeAreaView style={{ ...fill, backgroundColor: t.green }} onStartShouldSetResponderCapture={()=>{reportInteraction.current?.();onActivity?.();retryProviderPolicyOnInteraction();publishInteraction(account);return false}}>
         <StatusBar barStyle="light-content" />
         <Banner reportIssue={!stage&&!limited&&!startupPending&&feedbackDelivery&&route.name!=="Report An Issue"?()=>open("Report An Issue",{issueContext:{page:route.name==="Manage"?"Manage · "+(route.section||"menu"):route.name}}):undefined} />
-        {!!pendingCloudSave&&<View style={{...row,padding:6,backgroundColor:t.card}}>
+        {!!pendingCloudSave&&!busy&&!saving.current&&<View style={{...row,padding:6,backgroundColor:t.card}}>
           <Label color={t.negative} style={fill}>{localScanPending?"A saved scan needs confirmation.":"An earlier save needs review before editing."}</Label>
           {pendingCloudSave.status==="retryable"&&<Button small disabled={busy} onPress={()=>resolveCloud("retry")}>{localScanPending?"Retry Scan":"Retry Save"}</Button>}
           <Button small tone="mutedDanger" disabled={busy} onPress={()=>Alert.alert(localScanPending?"Keep the current device library?":"Keep the current cloud library?",localScanPending?"The original scan draft is preserved on this device for recovery.":"The pending changes will be retained on this device, not uploaded.",[{text:"Cancel",style:"cancel"},{text:localScanPending?"Keep Local Library":"Keep Cloud Library",onPress:()=>resolveCloud("discard")}])}>{localScanPending?"Keep Local":"Keep Cloud"}</Button>

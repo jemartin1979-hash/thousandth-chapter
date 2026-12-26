@@ -30,6 +30,7 @@ import {
   Field,
   Choices,
   Toggle,
+  row,
   wrap,
   useApp,
   useBackOverlay,
@@ -325,7 +326,7 @@ function AddPanel({shopping}) {
     guard.current=null;
     if(rapid&&!limited&&seed.cover&&seed.title)
       return open("Review Scanned Book",{seed,rapid:true,onlineEdition,scannedISBN:seed.isbn,duplicateApprovedISBN});
-    if(!rapid&&!limited&&enhancements?.prefs?.quickAdd)return open("Quick Add",{seed,onlineEdition,duplicateApprovedISBN});
+    if(!rapid&&!limited&&enhancements?.quickAdd?.enabled)return open("Quick Add",{seed,onlineEdition,duplicateApprovedISBN});
     return open("New Book",{seed,onlineEdition,rapid:rapid&&!limited,scannedISBN:rapid?seed.isbn:"",duplicateApprovedISBN});
   }
   function edit(seed={},rapid=false,onlineEdition=false){
@@ -519,7 +520,10 @@ function AddPanel({shopping}) {
     {canScan&&<Pressable accessibilityRole="button" accessibilityLabel="Open Scanner" disabled={busy||(limited&&data.used>=limits.savedIsbnScans)} style={{width:36,minHeight:40,alignItems:"center",justifyContent:"center",opacity:busy||(limited&&data.used>=limits.savedIsbnScans)?.5:1}} onPress={()=>{cameraWanted.current=true;Keyboard?.dismiss?.();focus(false);remember({scan:true});scanner(true)}}><Glyph name="scan" color={t.accentInk}/></Pressable>}
    </View>
    {!shopping&&!limited&&!!text.trim()&&!busy&&<View style={{alignItems:"center"}}><Button compact tone="plain" onPress={searchConnected}>Search Connected Libraries</Button></View>}
-   {!shopping&&!limited&&enhancements?.prefs&&<Toggle title="Quick Add" on={enhancements.prefs.quickAdd===true} disabled={!enhancements.writable} set={value=>{if(enhancements.writable)void enhancements.patch({quickAdd:value})}}/>}
+   {!shopping&&!limited&&enhancements?.quickAdd&&<>
+     <Toggle title="Quick Add" on={enhancements.quickAdd.enabled} disabled={!enhancements.quickAdd.ready} set={value=>{void enhancements.quickAdd.set(value)}}/>
+     {enhancements.quickAdd.error&&<View style={row}><Label style={{flex:1}}>Quick Add could not be saved on this device.</Label><Button compact tone="soft" onPress={()=>void enhancements.quickAdd.set(enhancements.quickAdd.enabled)}>Retry</Button></View>}
+   </>}
    {mode==="title-author"&&<Field title="Author" value={author} set={v=>{name(v);revise({author:v})}} onSubmitEditing={()=>search()}/>}
    {busy&&<View style={{flexDirection:"row",alignItems:"center",gap:7}}><ActivityIndicator size="small" color={t.accentInk}/><Label style={{flex:1,fontSize:12}}>{rows.length?"Searching additional databases…":"Searching for book…"}</Label><Pressable accessibilityRole="button" onPress={cancel} style={{padding:7}}><Label bold style={{fontSize:12}}>Cancel Search</Label></Pressable></View>}
    <View style={{flexDirection:"row",gap:6,flexWrap:shopping?"wrap":"nowrap",justifyContent:"center"}}>

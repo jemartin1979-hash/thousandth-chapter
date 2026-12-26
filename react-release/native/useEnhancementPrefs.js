@@ -2,7 +2,6 @@
 // document (including its cached startup copy). No separate storage read,
 // listener, timer, or network request is needed to display them.
 const fields=Object.freeze({
-  quickAdd:"quickAddEnabled",
   guideDismissed:"gettingStartedDismissed",
   releaseReminders:"wishlistReleaseReminders",
   releaseDismissed:"wishlistReleaseReminderDismissed",
@@ -24,7 +23,7 @@ function cleanChallenges(input){
   return result;
 }
 function normalize(key,value){
-  if(key==="quickAdd"||key==="guideDismissed"||key==="releaseReminders")return value===true;
+  if(key==="guideDismissed"||key==="releaseReminders")return value===true;
   if(key==="releaseDismissed")return validDate(value)?value:"";
   if(key==="challengeDecade")return Number.isInteger(value)&&value>=1950&&value<=2020&&value%10===0?value:1990;
   if(key==="challenges")return cleanChallenges(value);

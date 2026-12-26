@@ -60,10 +60,11 @@ async function open(){return openLiveLibrary({auth,allowed:uid=>uid===user.uid,f
  projection.applyEnhancementPreferences(preferenceDraft.settings,{quickAdd:true,guideDismissed:true,releaseReminders:true,challenges:{2026:{Genres:5,Authors:10}},challengeDecade:1980});
  const preferenceWrites=planWrites(user.uid,before,preferenceDraft,docs);
  assert.equal(preferenceWrites.length,1);assert.equal(preferenceWrites[0].update.name,prefs);
- assert.deepEqual(new Set(preferenceWrites[0].updateMask.fieldPaths),new Set(["quickAddEnabled","gettingStartedDismissed","wishlistReleaseReminders","readingChallengeTargets","readingChallengeDecade"]));
+ assert.deepEqual(new Set(preferenceWrites[0].updateMask.fieldPaths),new Set(["gettingStartedDismissed","wishlistReleaseReminders","readingChallengeTargets","readingChallengeDecade"]));
  assert(!Object.hasOwn(preferenceWrites[0].update.fields,"theme"));
  const afterPreferenceDocs=clone(docs);applyReceipt(afterPreferenceDocs,preferenceWrites,[{updateTime:time()}]);
- assert.equal(projection.enhancementPrefs(fields(afterPreferenceDocs.get(prefs).fields)).quickAdd,true);
+ assert.equal(projection.enhancementPrefs(fields(afterPreferenceDocs.get(prefs).fields)).quickAdd,undefined);
+ assert.deepEqual(planWrites(user.uid,before,{...before,settings:{...before.settings,...projection.enhancementPreferenceChanges(before.settings,{quickAdd:true})}},docs),[]);
  assert.equal(projection.enhancementPrefs(fields(afterPreferenceDocs.get(prefs).fields)).challenges[2026].Authors,10);
  assert.deepEqual(planWrites(user.uid,preferenceDraft,clone(preferenceDraft),afterPreferenceDocs),[]);
  console.log("PASS all preference changes share one existing settings document write; repeated unchanged choices plan zero writes; other fields preserved");

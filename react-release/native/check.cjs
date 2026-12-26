@@ -1349,6 +1349,55 @@ async function test() {
     for(const label of paths[name]||[name])await tap(label);
   }
   assert(!button("Create Your Profile"));
+  {
+    // Actual Reader -> Add tab: the toggle never calls repo.edit, and
+    // remains independent of an unresolved library save.
+    const previous=ui,fixture=repo.snapshot(),local=new Map();
+    fixture.settings.quickAddEnabled=true;
+    let edits=0,pending=null;
+    const quickAddStorage={read:async k=>local.get(k)??null,write:async(k,v)=>local.set(k,v)};
+    const sample={snapshot:()=>structuredClone(fixture),pendingSave:()=>pending,edit:async()=>{edits++;throw Error("Quick Add must not enter the cloud journal")}};
+    const props={repo:sample,account:{...u,uid:"quick-add-device-fixture"},plan:{plan:"lifetime"},quickAddStorage};
+    await act(async()=>{ui=renderer.create(React.createElement(Reader,props))});
+    await tap("Add");
+    const toggle=()=>ui.root.findAllByType("Switch").find(n=>n.props.accessibilityLabel==="Quick Add");
+    assert(toggle()&&!toggle().props.disabled);assert.equal(toggle().props.value,true);
+    for(let i=0;i<20;i++){
+      const wanted=i%2===0;
+      await act(async()=>toggle().props.onValueChange(wanted));
+      assert.equal(toggle().props.value,wanted);
+      assert(!button("An earlier save needs review before editing."));
+    }
+    assert.equal(edits,0);assert.equal(local.get("ttc-device-quick-add-v1-quick-add-device-fixture"),"false");
+    await tap("Library");await tap("Add");assert.equal(toggle().props.value,false);
+    await act(async()=>ui.unmount());await act(async()=>{ui=renderer.create(React.createElement(Reader,props))});
+    await tap("Add");assert.equal(toggle().props.value,false);
+    pending={status:"retryable"};await tap("Library");await tap("Add");
+    assert(button("An earlier save needs review before editing."));
+    assert(!toggle().props.disabled,"real pending cloud save does not block local-only preference");
+    await act(async()=>toggle().props.onValueChange(true));
+    assert(button("An earlier save needs review before editing."));assert.equal(edits,0);
+    await act(async()=>ui.unmount());
+    // An ordinary cloud save may have a journal entry while in progress.
+    // The global recovery warning must be reserved for unresolved saves.
+    pending=null;fixture.books=[];fixture.settings.gettingStartedDismissed=false;
+    let finishSave,operation;
+    const savingRepo={...sample,edit:async(_,change)=>{
+      pending={status:"retryable"};
+      await new Promise(resolve=>{finishSave=resolve});
+      const next=structuredClone(fixture);change(next);pending=null;return next;
+    }};
+    await act(async()=>{ui=renderer.create(React.createElement(Reader,{...props,repo:savingRepo}))});
+    await tap("Explore Your Library");
+    let action=button("Hide Guide From Home");while(action&&!action.props.onPress)action=action.parent;
+    assert(action);
+    await act(async()=>{operation=action.props.onPress()});
+    assert(finishSave);assert(!button("An earlier save needs review before editing."),"normal pending save must not flash a recovery warning");
+    await act(async()=>{finishSave();await operation});
+    assert(!button("An earlier save needs review before editing."));
+    await act(async()=>ui.unmount());ui=previous;
+    console.log("PASS actual Add tab Quick Add toggles avoid cloud edit/journal; local state survives navigation and remount; genuine pending cloud warning retained; ordinary cloud save stays quiet");
+  }
   // Regression: the actual Catalog Health -> Found Covers -> Choose Cover
   // route (not a mock review row) returns to the same page on phone/tablet.
   {

@@ -1,4 +1,4 @@
-name: TTC read-only real text-search diagnosis (no deployment)
+name: TTC read-only exact-edition cover availability probe (no deployment)
 on:
   push:
     branches: [qa/search-quality-128]
@@ -16,5 +16,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Read-only provider policy and bounded public bibliographic queries
-        run: node scripts/probe-search-quality-128.cjs
+      - name: Check bounded exact edition cover availability using public HEAD requests
+        run: node scripts/probe-cover-quality-128.cjs

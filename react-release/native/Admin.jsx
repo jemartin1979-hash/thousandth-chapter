@@ -19,7 +19,7 @@ import {AdminMemberDetails,memberEmailTemplates} from "./AdminMemberDetails";
 import {CatalogReviewCover,useReviewCovers} from "./CatalogReviewCover";
 const sections = {
   "App Access": "members",
-  ...(betaCandidate?{"Memberships":"membershipReport"}:{}),
+  ...(betaCandidate?{"Memberships":"membershipReport","Library Downloads":"libraryDownloads"}:{}),
   "Tester Approvals": "list",
   "Invitation History": "list",
   "Registration Settings": "list",
@@ -223,6 +223,7 @@ export function AdminSection({section}) {
               {(result.roster||[]).map((x,i)=><CompactRow key={x.email||i} first={!i}><View style={row}><Label bold style={{...fill,fontSize:13}}>{x.email}</Label>{!!x.status&&<Label style={{fontSize:11}}>{x.status==="claimed"?"Joined":labelize(x.status)}</Label>}</View></CompactRow>)}
             </CompactGroup>}
             {section==="Memberships"&&<MembershipReport report={result}/>}
+    {section==="Library Downloads"&&<DownloadHistory events={result.events}/>}
     {section==="Registration Settings"&&<CompactGroup title="Registration Mode">
               <View style={row}><Label style={{...fill,fontSize:12}}>Current: {labelize(result.mode)||"Unknown"}</Label><DraftMark value={getDraft(draft,"mode")}/></View>
               <Segments options={registrationOptions} subject="Registration Mode" value={getDraft(draft,"mode")??result.mode} disabled={busy} set={v=>stage("mode",v)}/>
@@ -377,6 +378,7 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
   <ScrollView {...scroll.props} key={section+":"+after} keyboardShouldPersistTaps="handled" style={fill} contentContainerStyle={{paddingHorizontal:9,paddingTop:2,paddingBottom:14,gap:7}}>
    {!result?<CompactGroup>{error?<><Label color={t.negative}>{error}</Label><Button small onPress={refresh}>Retry</Button></>:<View style={row}><ActivityIndicator color={t.ink}/><Label>Loading Admin Data…</Label></View>}</CompactGroup>:<>
     {section==="Memberships"&&<MembershipReport report={result}/>}
+    {section==="Library Downloads"&&<DownloadHistory events={result.events}/>}
     {section==="Registration Settings"&&<CompactGroup title="Registration Mode">
      <Label bold>Current: {labelize(result.mode)||"Unknown"}</Label>
      {validRegistration(result.mode)?<Label>{liveModeDescription[result.mode]}</Label>:<Label color={t.negative}>The saved mode is not supported by the current server. Refresh before choosing a supported mode.</Label>}
@@ -467,4 +469,29 @@ export function LiveAdminSection({section,send=writeAdmin,read=readAdmin}){
    <Label>{decision.detail}</Label>
   </Popup>}
  </View>;
+}
+
+const downloadReasons={
+ noCache:"No local snapshot",cacheUnreadable:"Local snapshot unreadable",noGrant:"Server supplied no change checkpoint",
+ noCheckpoint:"Missing sync checkpoint",epochChanged:"Server reset the change history",
+ incompatibleCache:"Checkpoint incompatible",invalidFeed:"Change validation failed",
+ pendingSave:"Pending save recovery",forced:"Full refresh requested"
+};
+function DownloadHistory({events}){
+ const [page,setPage]=useState(0);
+ const clock=new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit",timeZoneName:"short"});
+ if(!Array.isArray(events))return <Label>Download reporting unavailable.</Label>;
+ const start=Math.min(page*20,Math.max(0,Math.floor((events.length-1)/20)*20));
+ return <CompactGroup title="Recent full library downloads" count={events.length}>
+  <Label>Latest 20 reports per account for the 25 most recently reporting accounts. Times show server receipt in Central time. Book counts exclude incremental sync and are separate from billed reads.</Label>
+  {!events.length&&<Label>No downloads reported by participating builds yet.</Label>}
+  {events.slice(start,start+20).map((e,i)=><View key={start+i} style={{paddingVertical:9,gap:3}}>
+   <Label bold>{clock.format(e.received)} · {e.complete?"Completed":"Interrupted"}</Label>
+   <Label>{e.account} · {e.platform} · {e.version} (build {e.build})</Label>
+   {e.priorBuild!=="unknown"&&<Label>Previous snapshot build {e.priorBuild}</Label>}
+   <Label>{downloadReasons[e.reason]||"Unknown cause"}</Label>
+   <Label>{e.books.toLocaleString()} books · {e.pages} pages · {e.requests} requests · {(e.durationMs/1000).toFixed(1)} s</Label>
+  </View>)}
+  {events.length>20&&<View style={row}><Button small disabled={!start} onPress={()=>setPage(start/20-1)}>Previous</Button><Label>{start+1}–{Math.min(start+20,events.length)} of {events.length}</Label><Button small disabled={start+20>=events.length} onPress={()=>setPage(start/20+1)}>Next</Button></View>}
+ </CompactGroup>;
 }

@@ -1,4 +1,3 @@
-import {searchCacheIdentity} from "./enhancementModel";
 import {policy} from "./providerPolicy";
 
 import {firebaseFetch} from "../port/firebaseTransport";
@@ -18,6 +17,8 @@ import {
 import {searchEditionRows} from "./ranking";
 import {finnaText,crossrefText} from "./openTextSearch";
 
+// Cache identity only; leave the original provider query and punctuation intact.
+export const searchCacheIdentity=value=>typeof value==="string"?value.trim().replace(/\s+/g," ").normalize("NFC").toLowerCase():value;
 export function bookSeed(book, catalog = false) {
   const seed = {};
   for (const field of ttcCatalogFields)

@@ -1,0 +1,21 @@
+name: TTC Build 129 catalog cache identity regression (no deploy)
+on:
+  push:
+    branches: [candidate-backend129-beta-enhancements]
+    paths: ['.github/workflows/qa-backend129-cache.yml']
+permissions:
+  contents: read
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test candidate records and rate-limited text lookup
+        run: node functions/catalog-text.test.cjs
+

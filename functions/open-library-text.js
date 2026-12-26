@@ -75,7 +75,8 @@ async function lookup({db,request,fail,fetcher=fetch,now=Date.now,isbn13,enabled
  const parsed=paramsFor(request.data,fail);
  if(!parsed)return {...marker,enabled:true,books:[],nextOffset:null};
  const {p,offset}=parsed;
- const id=createHash("sha256").update(JSON.stringify([p,offset])).digest("hex"),ref=db.doc("ttcOpenLibraryTextCacheV1/"+id);
+ const cacheParams=Object.fromEntries(Object.entries(p).map(([k,v])=>[k,v.normalize("NFC").toLowerCase()]));
+ const id=createHash("sha256").update(JSON.stringify([cacheParams,offset])).digest("hex"),ref=db.doc("ttcOpenLibraryTextCacheV1/"+id);
  const memory=state.pages.get(id);
  if(memory&&memory.expiresAt>elapsed)return {...marker,enabled:true,books:memory.books,nextOffset:memory.nextOffset??null};
  const cached=(await ref.get()).data();
@@ -105,3 +106,4 @@ async function lookup({db,request,fail,fetcher=fetch,now=Date.now,isbn13,enabled
  return {...marker,enabled:true,books,nextOffset};
 }
 module.exports={lookup,setEnabled,rowsFrom,paramsFor};
+

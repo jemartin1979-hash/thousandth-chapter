@@ -74,6 +74,8 @@ function fixture(){
  assert.notEqual(first.books[0].isbn,first.books[1].isbn);
  assert.equal(calls.creates,priorCreates+2,"Fresh external search creates two anonymous ISBN candidates");
  const writes=calls.creates,reads=calls.gets;await lookup();assert.equal(calls.creates,writes);assert.equal(calls.fetches,1);assert.equal(calls.gets,reads,"Warm repeat text search: zero additional gate/cache reads");
+ await lookup({data:{...query.data,query:"  DANIELLE   STEEL ",author:"danielle steel"}});
+ assert.equal(calls.fetches,1,"Equivalent query uses warm cache");assert.equal(calls.gets,reads,"Equivalent query requires no extra reads");assert.equal(calls.creates,writes,"Equivalent query requires no new candidates");
  await assert.rejects(()=>lookup({data:{...query.data,offset:20}}),{code:"resource-exhausted"});
  time+=1001;await lookup({data:{...query.data,offset:20}});assert.equal(calls.fetches,2);assert.equal(calls.creates,writes,"Same ISBN results on another page do not write again");
  await online.setEnabled({db,request:{data:{enabled:false}},fail,now:()=>time});
@@ -90,3 +92,4 @@ function fixture(){
  assert.equal(title.p.title,"It Ends with Us");
  console.log("PASS: TTC 23 distinct editions in Auto and Author (3 verified paperbacks, 20 provisional hardcovers); anonymous candidates; independent Open Library text route default off, separate editions, cache, limit, source attribution; Auto/title/author parameters.");
 })().catch(e=>{console.error(e);process.exitCode=1});
+

@@ -1,0 +1,20 @@
+name: TTC read-only current Play internal track audit
+on:
+  push:
+    branches: [audit-play-129]
+    paths: ['.github/workflows/audit-play-129.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: pip install 'google-auth[requests]>=2.40,<3'
+      - name: Inspect existing internal release state without committing an edit
+        env:
+          PLAY_SERVICE_ACCOUNT: ${{ secrets.TTC_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python3 audit-play-129.py

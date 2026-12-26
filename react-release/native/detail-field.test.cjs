@@ -11,7 +11,7 @@ function load(file,mocks){
 }
 const {DetailField,DetailValue,balanceWords}=load("DetailField.jsx",{"react":React,"react-native":native,"./ui":ui});
 const {ISBNLine,ASINLine}=load("ISBNLine.jsx",{"react":React,"react-native":native,"../port/camera/Controls":{Glyph:"Glyph"},"../port/core":{cleanISBN:v=>v},
- "../port/asin":{asinStatus:()=>({valid:true,text:"Valid Format",accessibilityLabel:"Valid Format"})},"./model":{checkedISBN:()=>true},"./ui":ui});
+ "../port/asin":{asinStatus:()=>({valid:true,text:"Valid Format",accessibilityLabel:"Valid Format"})},"./model":{checkedISBN:v=>v==="9780553535945"||v==="0306406152"},"./ui":ui});
 (async()=>{
  const publisher="Random House Books for Young Readers";
  assert.equal(balanceWords(publisher,2),"Random House Books\nfor Young Readers");
@@ -30,15 +30,33 @@ const {ISBNLine,ASINLine}=load("ISBNLine.jsx",{"react":React,"react-native":nati
  await act(async()=>tree.root.findByProps({testID:"detail-value"}).props.onTextLayout({nativeEvent:{lines:[{},{},{}]}}));
  assert.equal(tree.root.findByProps({testID:"detail-value"}).props.children,publisher,"never create extra visual lines");
  await act(async()=>tree.unmount());native.Platform.OS="android";
- for(const [kind,Component,identifier] of [["asin",ASINLine,"B08V8877BY"],["isbn",ISBNLine,"9780553535945"]]){
+ for(const os of ["android","ios","web"])for(const [kind,Component,identifier] of [["asin",ASINLine,"B08V8877BY"],["isbn",ISBNLine,"9780553535945"]]){
+  native.Platform.OS=os;
   await act(async()=>{tree=renderer.create(React.createElement(DetailField,{title:kind.toUpperCase(),identifier:true},React.createElement(Component,{compact:true,detail:true,value:identifier})))});
   const field=tree.root.findByProps({testID:"detail-field"}),line=tree.root.findByProps({testID:kind+"-line"});
   assert.equal(field.props.style.flexDirection,"row");assert.equal(field.findByType("Label").props.style.width,"16%");
   assert.equal(line.props.style.flexDirection,"row");assert.equal(line.props.style.justifyContent,"flex-end");
   const digits=line.findAllByType("Text").find(n=>n.props.children===identifier);
   assert.equal(digits.props.style.textAlign,"right");assert.equal(digits.props.numberOfLines,1);
-  assert(line.findByProps({testID:kind+"-status"}));assert(line.findByProps({testID:kind+"-mark"}));
+  const status=line.findByProps({testID:kind+"-status"}),mark=line.findByProps({testID:kind+"-mark"});
+  if(kind==="isbn"){
+   assert.equal(digits.props.style.flex,0,"number must not expand away from check");
+   const texts=line.findAllByType("Text");
+   assert.deepEqual(texts.map(n=>n.props.children),["✓",identifier],os+" valid ISBN check left, digits right, no status text");
+   assert.equal(mark.props.style.color,theme.positive);
+   assert.equal(status.props.accessibilityLabel,"Valid ISBN-13","screen reader still announces validation");
+  }else{
+   assert(line.findAllByType("Text").some(n=>n.props.children==="Valid Format"),"ASIN status remains unchanged");
+  }
   await act(async()=>tree.unmount());
  }
- console.log("PASS balanced right-aligned publisher metadata and single-row ASIN/ISBN value plus validation mark");
+ native.Platform.OS="android";
+ await act(async()=>{tree=renderer.create(React.createElement(ISBNLine,{detail:true,value:"bad"}))});
+ assert(tree.root.findAllByType("Text").some(n=>n.props.children==="Invalid ISBN"),"invalid ISBN retains clear warning");
+ assert.equal(tree.root.findByProps({testID:"isbn-mark"}).props.style.color,theme.negative);
+ await act(async()=>tree.unmount());
+ await act(async()=>{tree=renderer.create(React.createElement(ISBNLine,{value:"0306406152",set:()=>{}}))});
+ assert(tree.root.findAllByType("Text").some(n=>n.props.children==="Valid ISBN-10"),"editor keeps explanatory validation");
+ await act(async()=>tree.unmount());
+ console.log("PASS right-aligned ISBN digits, leading green icon only, preserved accessible status, invalid warnings, unchanged editor/ASIN across Android/iOS/web");
 })().catch(e=>{console.error(e);process.exitCode=1});

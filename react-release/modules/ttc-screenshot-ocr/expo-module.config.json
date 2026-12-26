@@ -1,0 +1,1 @@
+{"platforms":["android","apple"],"android":{"modules":["ttc.ocr.TTCScreenshotOCRModule"]},"apple":{"modules":["TTCScreenshotOCRModule"]}}

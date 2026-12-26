@@ -101,9 +101,9 @@ export function PhotoButtons({ signature = false, book, patch, show, compact=fal
       </Button>
       <Button compact={compact}
         tone="soft"
-        onPress={() => selectImage((source) => show({ source, signature }))}
+        onPress={() => selectImage((source) => show({ source, signature, manualCrop: !signature }))}
       >
-        Choose Photo
+        {signature ? "Choose Photo" : "Choose Photo / Screenshot"}
       </Button>
       {!!book[key] && (
         <>
@@ -139,7 +139,7 @@ import {recoverArt,applyArt,findOnlineArt,hasCoverSearchIdentity} from "./catalo
 import {cleanISBN,validISBN} from "../port/core";
 import {imageChoices,catalogImageChoices,catalogCoverFromProvider} from "./catalog";
 
-export function CoverLookup({book,set,seed,automatic,attempted,correction,compact=false,loadedFoundCover,foundApproval}) {
+export function CoverLookup({book,set,seed,automatic,attempted,correction,compact=false,loadedFoundCover,foundApproval,choosePersonal}) {
   const [status,report]=React.useState("");
   const [proposal,offer]=React.useState(null);
   const [choices,setChoices]=React.useState(null);
@@ -266,6 +266,7 @@ export function CoverLookup({book,set,seed,automatic,attempted,correction,compac
             <Label style={{fontSize:11}}>{hit.current?(foundApproval?.available?"Apply Found Cover":"Current cover"):hit.url===book.cover?"Current cover":"Use cover "+(i+1)}</Label>
           </Pressable>)}
         </View>
+        {choosePersonal&&<Button compact tone="soft" disabled={choosing} onPress={()=>{stop();choosePersonal()}}>Choose Photo / Screenshot</Button>}
         <CoverSourceLink book={{...book,cover:choices.hits[0].url}}/>
       </Popup>}
       {proposal ? <>

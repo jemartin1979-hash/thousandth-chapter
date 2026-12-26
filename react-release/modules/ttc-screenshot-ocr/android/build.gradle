@@ -1,0 +1,14 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'ttc.ocr'
+version = '1.0.0'
+android {
+  namespace 'ttc.ocr'
+  defaultConfig { versionName "1.0.0" }
+}
+dependencies {
+  // Bundled model: no network service or per-image charge.
+  implementation 'com.google.mlkit:text-recognition:16.0.1'
+}

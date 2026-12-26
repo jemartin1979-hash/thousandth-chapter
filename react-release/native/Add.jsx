@@ -334,6 +334,14 @@ function AddPanel({shopping}) {
     if(showExisting(exactISBN(seed.isbn),rapid))return;
     openNew(seed,rapid,onlineEdition);
   }
+  function importScreenshot(){
+    if(shopping||busy)return;
+    const value=text.trim(),isbn=validISBN(cleanISBN(value))&&/^[0-9Xx -]+$/.test(value)?normISBN(value):"";
+    if(isbn&&showExisting(isbn,false))return;
+    const seed=isbn?{isbn}:mode==="asin"?{asin:value}:mode==="author"?{author:value}:mode==="title"||mode==="title-author"?{title:value,...(mode==="title-author"&&author.trim()?{author:author.trim()}:{})}:{};
+    // Always open the full review editor, rather than quick-add or auto-save.
+    open("New Book",{seed,screenshotImport:true,scannedISBN:route.scanned===true?isbn:""});
+  }
   // An explicit connected-library search remains available without making
   // every ordinary Add Book lookup enumerate other people's inventories.
   async function searchConnected(){
@@ -560,6 +568,7 @@ function AddPanel({shopping}) {
       {!busy && page && !rows.length && !page.failed.length && !page.more &&
         <Label>{page.paused?"Online lookups are paused. Use Manual Entry to add this book.":"No matching books found."}</Label>}
       {!busy&&page&&!rows.length&&!page.more&&!page.paused&&<OnlineBookSearch query={text}/>}
+      {!shopping&&!busy&&page&&!rows.length&&!page.more&&<Button compact tone="soft" onPress={importScreenshot}>Import from Screenshot</Button>}
       {(!!rows.length || page?.more) && (
         <View style={wrap}>
           <Button disabled={busy || !index} onPress={() => move(index-1)}>Previous</Button>

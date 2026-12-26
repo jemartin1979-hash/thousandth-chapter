@@ -74,6 +74,6 @@ export function OnlineBookSearch({query}){
  }
  return <>
   <Button onPress={open}>Find Book Info Online</Button>
-  <Label>Opens DuckDuckGo with “{q}”. TTC won’t import results.</Label>
+  <Label>{`Opens DuckDuckGo with “${q}”.\nTTC won’t import results.`}</Label>
  </>;
 }

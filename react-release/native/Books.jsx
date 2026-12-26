@@ -30,7 +30,9 @@ import { publicationDateLabel } from "./publication";
 import { ASINLine, ISBNLine } from "./ISBNLine";
 import { AudioPosition, AudioDetails } from "./AudioPosition";
 import { listeningText } from "./readingText";
-import { Preview, PhotoButtons, CoverLookup, CoverSourceLink } from "./Photos";
+import { Preview, PhotoButtons, CoverLookup, CoverSourceLink, selectImage } from "./Photos";
+import {ScreenshotDetails} from "./ScreenshotDetails";
+import {existingISBNBooks} from "./existingISBN";
 import {ApplyFoundCoverButton,useFoundCoverApproval,useLoadedFoundCover} from "./FoundCoverApproval";
 import {mergeAppliedCoverDraft} from "./missingCoverRecovery";
 import { SupportingRecords } from "./Collection";
@@ -770,6 +772,7 @@ export function Editor({checklistEntry}={}) {
   const [session, setSession] = useState(null);
   const { trip, limited, plan, data, account, route:activeRoute, save, back, busy, guard, t, nextScan } = useApp();
   const route=checklistEntry?{seed:checklistEntry.seed,onlineEdition:checklistEntry.onlineEdition}:activeRoute;
+  const [screenshotImport,setScreenshotImport]=useState(!!route.screenshotImport);
   const previous = data.books.find((b) => b.id === route.id);
   const purchase=route.shopPurchase&&trip?.cart.get(route.shopPurchase);
   const amount=purchase?cents(purchase.price):null;
@@ -863,6 +866,16 @@ export function Editor({checklistEntry}={}) {
     if(k==="isbn"){isbnLookup.current?.abort();isbnLookup.current=null;lookingISBN(false);}
     patch({[k]:v});
   };
+  function applyScreenshot(changes){
+    const finish=()=>{isbnLookup.current?.abort();isbnLookup.current=null;lookingISBN(false);patch(changes);setScreenshotImport(false);};
+    if(changes.isbn&&!previous&&route.duplicateApprovedISBN!==changes.isbn&&existingISBNBooks(data.books,changes.isbn).length){
+      Alert.alert("ISBN Already In Your Library","Review your existing copies before adding another.",[
+        {text:"Cancel",style:"cancel"},{text:"Add Another Copy",onPress:finish}
+      ]);
+      return;
+    }
+    finish();
+  }
   async function findManualISBN(){
     const isbn=cleanISBN(b.isbn||"");
     if(limited||isbnLooking||!validISBN(isbn))return;
@@ -1173,6 +1186,10 @@ export function Editor({checklistEntry}={}) {
         )}
         <Card compact gap={5}>
           {!limited&&<LookupNotice screen="editor"/>}
+          {screenshotImport?<ScreenshotDetails book={b} lockedField={checklistEntry?.field}
+            close={()=>setScreenshotImport(false)}
+            apply={applyScreenshot}/>
+            :<Button compact tone="soft" onPress={()=>setScreenshotImport(true)}>Import Book Details from Screenshot</Button>}
           <View style={row}>
             <Cover book={b} width={74} onImageLoad={foundProof.onImageLoad} onImageError={foundProof.onImageError} />
             <View style={{ ...fill, gap: 4 }}>
@@ -1191,6 +1208,7 @@ export function Editor({checklistEntry}={}) {
               correction={correction}
               loadedFoundCover={foundProof.loaded}
               foundApproval={foundApproval}
+              choosePersonal={()=>selectImage(source=>show({source,manualCrop:true}))}
             />
           )}
           <Pressable accessibilityRole="button" accessibilityLabel="Collections"

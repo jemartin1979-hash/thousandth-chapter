@@ -5,7 +5,7 @@ import {coverKey,coverAllowed,directOpenLibrary,parseOpenLibraryImage} from "./p
 
 export const COVER_ORIGIN="https://covers.openlibrary.org";
 const EDITION_ORIGIN="https://openlibrary.org";
-const POSITIVE_TTL=10*60*1000, NEGATIVE_TTL=60*1000;
+const POSITIVE_TTL=60*60*1000, NEGATIVE_TTL=60*1000;
 const MAX_REQUESTS=40, WINDOW=5*60*1000, MAX_ACTIVE=3, MAX_CHOICES=5;
 export function coverISBN(book){
   const input=String(book?.isbn||"").trim();
@@ -16,6 +16,14 @@ export function coverISBN(book){
 export function isbnCover(book){
   const isbn=coverISBN(book);
   return isbn?COVER_ORIGIN+"/b/isbn/"+isbn+"-L.jpg?default=false":"";
+}
+// The text provider already returns the exact edition key; no new metadata
+// lookup, work-level image, arbitrary URL, or guessed ISBN is needed.
+export function editionSearchCover(book){
+  const key=book?.editionKey;
+  if(typeof key!=="string"||!/^\/books\/OL[1-9]\d*M$/.test(key)||
+    book.referenceURL!==EDITION_ORIGIN+key)return "";
+  return COVER_ORIGIN+"/b/olid/"+key.slice(7)+"-L.jpg?default=false";
 }
 function idCover(id){return COVER_ORIGIN+"/b/id/"+id+"-L.jpg?default=false";}
 export function openLibraryCover(url){return !!parseOpenLibraryImage(url);}
@@ -51,7 +59,8 @@ export function displayCoverReference(book,data){
 export function coverAttribution(book){
   if(!openLibraryCover(book?.cover))return "";
   const isbn=coverISBN(book);
-  return isbn?EDITION_ORIGIN+"/isbn/"+isbn:EDITION_ORIGIN;
+  const ref=parseOpenLibraryImage(book.cover);
+  return ref?.kind==="olid"?EDITION_ORIGIN+"/books/"+ref.id:isbn?EDITION_ORIGIN+"/isbn/"+isbn:EDITION_ORIGIN;
 }
 // Only edition-level records with the exact normalized ISBN are trusted.
 // A work-level cover, missing ISBN or a different edition is never substituted.
@@ -143,6 +152,19 @@ export function createCoverService({readPolicy,probe,fetchEdition,clock=Date.now
     const result=await waitFor(request(url),signal,deadline-clock()-Math.min(150,ms/10));
     return result&&await enabled(signal,deadline)?result:null;
   }
+  // Search thumbnails are resolved separately from saved-book edits. Prefer
+  // the exact provider edition (also works for editions without ISBNs).
+  // Fall back to its own ISBN, never to another edition or a work cover.
+  async function findSearchDefault(book,signal,ms=3200){
+    const url=editionSearchCover(book),deadline=clock()+ms;
+    if(!url)return findDefault(book,signal,ms);
+    if(!await enabled(signal,deadline))return null;
+    const result=await waitFor(request(url),signal,deadline-clock()-Math.min(150,ms/10));
+    if(result&&await enabled(signal,deadline))return result;
+    if(!signal?.aborted&&coverISBN(book)&&deadline-clock()>150)
+      return findDefault(book,signal,deadline-clock());
+    return null;
+  }
   async function exactIDs(isbn,signal,ms){
     if(clock()<blockedUntil)return [];
     const hit=current(editionCache,isbn);
@@ -185,7 +207,7 @@ export function createCoverService({readPolicy,probe,fetchEdition,clock=Date.now
     if(!await enabled(signal,deadline))return [];
     return selected.sort((a,b)=>b.width*b.height-a.width*a.height||a.url.localeCompare(b.url));
   }
-  async function enrich(rows,signal,ms=3500,onHit=()=>{}){
+  async function enrich(rows,signal,ms=12000,onHit=()=>{}){
     const deadline=clock()+ms;
     const flags=await waitFor(Promise.resolve().then(readPolicy),signal,deadline-clock());
     if(!flags?.openLibraryCoverDisplay||signal?.aborted)return rows;
@@ -193,11 +215,17 @@ export function createCoverService({readPolicy,probe,fetchEdition,clock=Date.now
     async function worker(){
       while(cursor<rows.length&&!signal?.aborted&&clock()<deadline){
         const i=cursor++,b=rows[i];
-        if(!canSuggestCover(b,flags))continue;
-        const result=await findDefault(b,signal,deadline-clock());
+        // Keep already resolved references and personal/approved art. A
+        // search edition with a validated OLID can be resolved without ISBN.
+        if(directOpenLibrary(b.cover)||b.catalogCoverApproved)continue;
+        const editionURL=editionSearchCover(b);
+        if(!canSuggestCover(b,flags)&&!(editionURL&&(!b.cover||openLibraryCover(b.cover))))continue;
+        const result=await findSearchDefault(b,signal,Math.min(3200,deadline-clock()));
         if(result&&!signal?.aborted){
-          next[i]=applyOpenLibraryCover(b,b,result.url);
-          onHit(i,next[i]);
+          const updated=result.url===editionURL
+            ?{...b,cover:result.url,coverZoom:1,coverX:50,coverY:50}
+            :applyOpenLibraryCover(b,b,result.url);
+          if(updated!==b){next[i]=updated;onHit(i,updated);}
         }
       }
     }

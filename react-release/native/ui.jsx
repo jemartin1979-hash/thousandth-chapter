@@ -416,10 +416,11 @@ export function Cover({ book: b, width = 78, compactProgress = false, sliderHead
           </View>
         ) : (
           <Text
-            numberOfLines={5}
-            style={{ color: hasCover&&!broken?t.ink:t.headerInk, textAlign: "center", padding: 4 }}
+            numberOfLines={3}
+            accessibilityLabel="No Cover Found"
+            style={{ color: hasCover&&!broken?t.ink:t.headerInk, textAlign: "center", padding: 4, fontSize:width<55?10:12 }}
           >
-            {b.title}
+            No Cover Found
           </Text>
         )}
       </View>

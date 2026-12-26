@@ -39,6 +39,7 @@ import ISBNScanner from "../port/camera/ISBNScanner";
 import { lookupPage, completeEdition, bookSeed } from "./search";
 import {openLibraryCovers} from "./openLibraryCoverService";
 import {openLibraryCover} from "./openLibraryCovers";
+import {directOpenLibrary} from "./providerPolicy";
 import { searchIdentifier } from "./catalog";
 import { normISBN, validISBN, cleanISBN, isbnSearchMatch } from "../port/core";
 import { seriesState,setKind,SHOPPING_ENABLED } from "./rules";
@@ -142,30 +143,40 @@ function AddPanel({shopping}) {
     if(shopping||!base?.rows?.length)return;
     const controller=coverRequest.current=new AbortController();
     const start=position*10, visibleRows=base.rows.slice(start,start+10);
-    openLibraryCovers.enrich(visibleRows,controller.signal).then(books=>{
-      if(!active.current||controller.signal.aborted||coverRequest.current!==controller)return;
-      if(!books.some((b,i)=>b!==visibleRows[i]))return;
-      const next={...base,rows:base.rows.slice()};
-      next.rows.splice(start,books.length,...books);
-      // Route remembers only the already-resolved references. Back/navigation
-      // never repeats a discovery request.
-      setPage(next);remember({page:next});
-    }).catch(()=>{}).finally(()=>{if(coverRequest.current===controller)coverRequest.current=null;});
+    let next={...base,rows:base.rows.slice()},dirty=false,timer;
+    const valid=()=>active.current&&!controller.signal.aborted&&coverRequest.current===controller;
+    const publish=()=>{
+      clearTimeout(timer);timer=null;
+      if(!valid()||!dirty)return;
+      dirty=false;
+      // Preserve page, row positions, and resolved references. Publish a
+      // coalesced partial update instead of waiting for every image request.
+      const snapshot={...next,rows:next.rows.slice()};
+      setPage(snapshot);remember({page:snapshot});
+    };
+    openLibraryCovers.enrich(visibleRows,controller.signal,12000,(i,book)=>{
+      if(!valid())return;
+      next.rows[start+i]=book;dirty=true;
+      if(!timer)timer=setTimeout(publish,100);
+    }).then(publish).catch(()=>{}).finally(()=>{
+      clearTimeout(timer);
+      if(coverRequest.current===controller)coverRequest.current=null;
+    });
   }
   function reviewCatalog(candidates){
     cancelCovers();
     const books=candidates.map(book=>({source:"TTC Catalog",book:externalResult(book)}));
     reviewBooks(books);
     const controller=coverRequest.current=new AbortController();
-    openLibraryCovers.enrich(books.map(hit=>hit.book),controller.signal).then(enriched=>{
+    openLibraryCovers.enrich(books.map(hit=>hit.book),controller.signal,12000,(i,book)=>{
       if(!active.current||controller.signal.aborted||coverRequest.current!==controller)return;
-      reviewBooks(books.map((hit,i)=>({...hit,book:enriched[i]})));
+      reviewBooks(current=>current?.map((hit,j)=>j===i?{...hit,book}:hit)??current);
     }).catch(()=>{}).finally(()=>{if(coverRequest.current===controller)coverRequest.current=null;});
   }
   function externalResult(book){
     // Open Library metadata may contain an S/M image or a work-level ID.
     // Never render these unverified images in new search results.
-    if(!openLibraryCover(book.cover))return book;
+    if(!openLibraryCover(book.cover)||directOpenLibrary(book.cover))return book;
     const {cover,catalogCoverFrame,...rest}=book;return rest;
   }
   function move(next) {
@@ -362,7 +373,7 @@ function AddPanel({shopping}) {
       for (let n = 0; n < (textLookup?1:3); n++) {
         next = await lookupPage(account, q, kind, by, {
           review:!shopping&&kind!=="author"&&!declinedTTC&&(check||action==="outside")&&n===0,
-          skipCatalog:!!declinedTTC,
+          skipCatalog:!!declinedTTC&&!textLookup,
           expand:true, previous:next, visible:fresh ? 0 : Math.min(rows.length, (index+1)*10), retry:action === "retry", signal:controller.signal,
         });
         if (id !== seq.current) return;

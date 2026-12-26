@@ -43,6 +43,17 @@ function resolve(name){
 (async()=>{
  const m=resolve("./search");await m.link(name=>resolve(name));await m.evaluate();
  const {lookupPage}=m.namespace;
+ const {mergeSearchBooks,sortSearchRows,searchTerms}=modules.get("./catalog").namespace;
+ const repeated=Array.from({length:4},(_,i)=>({title:"Same Title",author:"Colleen Hoover",isbn:isbn(100+i),referenceSource:"TTC Catalog"}));
+ const other={title:"Different Title",author:"Colleen Hoover",isbn:isbn(104),referenceSource:"Open Library"};
+ const ranked=sortSearchRows([...repeated,other],{...searchTerms("Colleen Hoover","author",""),q:"Colleen Hoover",mode:"author"});
+ assert.equal(ranked[1].title,"Different Title");assert.equal(ranked.length,5);
+ const sameWork=[{title:"Fixture",author:"Colleen Hoover",workKey:"/works/OL1W",editionKey:"/books/OL12M",isbn:isbn(110)}];
+ mergeSearchBooks(sameWork,[{title:"Fixture",author:"Colleen Hoover",workKey:"/works/OL1W",editionKey:"/books/OL13M"}]);
+ assert.equal(sameWork.length,2,"the same work is not necessarily the same edition");
+ const expanded=await lookupPage(account,"Colleen Hoover","auto","",{expand:true,skipCatalog:true});
+ assert(expanded.rows.some(b=>b.referenceSource?.startsWith("TTC Catalog")),"continuing a text search must not exclude TTC");
+ assert(expanded.rows.some(b=>b.referenceSource==="Open Library"));
  for(const mode of ["author","auto"]){
   const first=await lookupPage(account,"Colleen Hoover",mode,"",{expand:true});
   assert(first.rows.some(b=>b.catalogStatus==="unverified"&&!b.matchingLinks));

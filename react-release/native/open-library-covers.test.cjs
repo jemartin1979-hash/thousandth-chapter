@@ -13,7 +13,7 @@ const tick=()=>new Promise(r=>setImmediate(r));
 (async()=>{
  const m=await moduleAt(path.join(__dirname,'openLibraryCovers.js'));await m.evaluate();
  const policy=modules.get(path.join(__dirname,"providerPolicy.js")).namespace;
- const {coverISBN,isbnCover,coverAttribution,editionCoverIDs,qualityCover,openLibraryCover,canSuggestCover,applyOpenLibraryCover,createCoverService,retainedOpenLibraryDisplay,displayCoverReference}=m.namespace;
+ const {coverISBN,isbnCover,editionSearchCover,coverAttribution,editionCoverIDs,qualityCover,openLibraryCover,canSuggestCover,applyOpenLibraryCover,createCoverService,retainedOpenLibraryDisplay,displayCoverReference}=m.namespace;
  // A transient initial policy failure recovers on a later real interaction,
  // never by recurring polling and never by overriding a confirmed pause.
  let clock=0,reads=0,transient=true,notices=0;
@@ -91,6 +91,32 @@ const tick=()=>new Promise(r=>setImmediate(r));
   const changed={...photo,...patch};assert.equal(applyOpenLibraryCover(changed,photo,b),changed);
  }
  let calls=0;
+ // Exact edition key works without a usable ISBN. All visible rows
+ // resolve independently and reuse verified references/cached requests.
+ const edition={title:"Fixture edition",editionKey:"/books/OL12345M",referenceURL:"https://openlibrary.org/books/OL12345M"};
+ const editionURL="https://covers.openlibrary.org/b/olid/OL12345M-L.jpg?default=false";
+ assert.equal(editionSearchCover(edition),editionURL);
+ assert.equal(editionSearchCover({...edition,editionKey:"/works/OL12345W"}),"");
+ assert.equal(editionSearchCover({...edition,referenceURL:"https://example.com/books/OL12345M"}),"");
+ const updates=[],searchProbes=[];
+ let searchClock=0;
+ const searchService=createCoverService({readPolicy:async()=>({openLibraryCoverDisplay:true}),
+   clock:()=>searchClock,probe:async uri=>{searchClock+=500;searchProbes.push(uri);return {width:500,height:800}},
+   fetchEdition:async()=>{throw Error("Search must not fetch metadata for known editions")}});
+ const editions=Array.from({length:10},(_,i)=>({...edition,title:"Fixture "+i,editionKey:"/books/OL"+(12345+i)+"M",referenceURL:"https://openlibrary.org/books/OL"+(12345+i)+"M"}));
+ const results=await searchService.enrich(editions,undefined,undefined,(i,b)=>updates.push([i,b.cover]));
+ assert.equal(results.length,10);assert.equal(updates.length,10);
+ assert.equal(results[0].cover,editionURL);
+ assert.equal(coverAttribution(results[0]),edition.referenceURL);
+ assert.equal(searchProbes.length,10);assert.deepEqual(results.map(b=>b.title),editions.map(b=>b.title));
+ await searchService.enrich(results);assert.equal(searchProbes.length,10,"verified covers must not be looked up again");
+ await searchService.enrich(editions);assert.equal(searchProbes.length,10,"repeat lookups reuse bounded cache");
+ const fallbackCalls=[];
+ const fallbackService=createCoverService({readPolicy:async()=>({openLibraryCoverDisplay:true}),
+   probe:async uri=>{fallbackCalls.push(uri);return uri===editionURL?{width:1,height:1}:{width:500,height:800};},
+   fetchEdition:async()=>{throw Error("no metadata lookup")}});
+ assert.equal((await fallbackService.enrich([{...edition,isbn}]))[0].cover,url);
+ assert.deepEqual(fallbackCalls,[editionURL,url]);
  const missing=createCoverService({readPolicy:async()=>({openLibraryCoverDisplay:true}),probe:async()=>{calls++;return {width:1,height:1};},fetchEdition:async()=>null,clock:()=>now});
  assert.equal(await missing.findDefault(book),null);assert.equal(await missing.findDefault(book),null);assert.equal(calls,1);
  now+=61_000;await missing.findDefault(book);assert.equal(calls,2);

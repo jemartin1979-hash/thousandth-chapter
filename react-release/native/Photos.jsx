@@ -16,7 +16,7 @@ import {Popup} from "./Popup";
 import {openLibraryCovers} from "./openLibraryCoverService";
 import {applyOpenLibraryCover,coverAttribution,openLibraryCover,canSuggestCover,displayCoverReference,personalBook} from "./openLibraryCovers";
 import {decodedRetainedCover,mergeCurrentCoverChoices,markExplicitOpenLibraryChoice} from "./missingCoverRecovery";
-import {policy,allowedCover,visibleCover,coverKey} from "./providerPolicy";
+import {policy,allowedCover,visibleCover,coverKey,directOpenLibrary} from "./providerPolicy";
 
 export function CoverSourceLink({book}){
   const url=coverAttribution(book),{t}=useApp();
@@ -227,7 +227,7 @@ export function CoverLookup({book,set,seed,automatic,attempted,correction,compac
   React.useEffect(()=>{
     stop();
     if(automatic && attempted && !attempted.current && seed?.isbn===book.isbn &&
-        seed?.cover===book.cover && (!book.cover||known) && (valid||known)){
+        seed?.cover===book.cover && (!book.cover||known) && (valid||known) && !directOpenLibrary(book.cover)){
       attempted.current=true;
       find(true);
     }

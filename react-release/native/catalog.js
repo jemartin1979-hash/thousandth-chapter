@@ -6,7 +6,7 @@ const SEARCH_FETCH_SIZE=20
 const ttcCatalogFields=['title','author','isbn','genre','format','publisher','published','pages','narrator','durationMinutes','series','boxedSet','volume','language','edition','cover'];
 function catalogFieldPresent(value){return value!==undefined&&value!==null&&String(value).trim()!==''&&value!==0}
 function catalogCoverFromProvider(value){
- try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&((u.hostname==='covers.openlibrary.org'&&/^\/b\/(?:id|isbn)\//.test(u.pathname))||(['books.google.com','books.googleusercontent.com'].includes(u.hostname)&&u.pathname==='/books/content'))?u.href:''}catch{return ''}
+ try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&((u.hostname==='covers.openlibrary.org'&&/^\/b\/(?:id|isbn|olid)\//.test(u.pathname))||(['books.google.com','books.googleusercontent.com'].includes(u.hostname)&&u.pathname==='/books/content'))?u.href:''}catch{return ''}
 }
 export {ttcCatalogFields,catalogFieldPresent,catalogCoverFromProvider,cleanSearchText}
 function googleFeedBook(entry) {
@@ -79,7 +79,8 @@ function mergeSearchBooks(results,rows){
    }
    if(x.googleVolumeId&&b.googleVolumeId)return x.googleVolumeId===b.googleVolumeId;
    if(x.editionKey&&b.editionKey)return x.editionKey===b.editionKey;
-   if(x.workKey&&b.workKey)return x.workKey===b.workKey;
+   // A shared work is not proof that distinct editions are the same.
+   if(x.workKey&&b.workKey&&!x.isbn&&!b.isbn&&!x.editionKey&&!b.editionKey)return x.workKey===b.workKey;
    if(x.isbn||b.isbn||x.editionKey||b.editionKey||x.googleVolumeId||b.googleVolumeId||x.workKey||b.workKey)return false;
    return cleanSearchText(x.title)===cleanSearchText(b.title)&&cleanSearchText(x.author)===cleanSearchText(b.author)
     &&String(x.format||'')===String(b.format||'')&&String(x.published||'')===String(b.published||'');
@@ -176,16 +177,36 @@ function searchRank(book,s){
  const wantTitle=cleanSearchText(s.title||s.q),title=cleanSearchText(book.title);
  const core=cleanSearchText(String(book.title||'').split(/[:(]/,1)[0]);
  const titleMatch=title===wantTitle||core===wantTitle;
- const authorMatch=!!wantAuthor&&(' '+author+' ').includes(' '+wantAuthor+' ');
+ const authorMatch=!!wantAuthor&&((' '+author+' ').includes(' '+wantAuthor+' ')||
+   wantAuthor.split(' ').every(word=>author.split(' ').includes(word)));
  if(s.mode==='author')return authorMatch?0:4;
- if(s.mode==='auto'&&(title===query||core===query))return 0;
+ if(s.mode==='auto'&&(title===query||core===query||author===query))return 0;
  if(s.title&&wantAuthor)return titleMatch&&authorMatch?0:titleMatch?2:authorMatch?3:4;
  if(titleMatch||query===author||[title,core].some(t=>t&&author&&(query===t+' '+author||query===author+' '+t)))return 0;
  if(title.startsWith(wantTitle+' ')||title.includes(' '+wantTitle+' '))return 2;
  const terms=query.split(' '),metadata=new Set((title+' '+author).split(' '));
  return terms.every(term=>metadata.has(term))?3:4;
 }
-export {mergeSearchBooks,searchRank}
+// For author lookups, show different titles before additional editions
+// of the same title at the same relevance rank. No edition is removed.
+function sortSearchRows(rows,s){
+ const rank=b=>searchRank(b,s);
+ const ordered=rows.sort((a,b)=>rank(a)-rank(b)||Number(!a.referenceSource?.startsWith("TTC Catalog"))-Number(!b.referenceSource?.startsWith("TTC Catalog")));
+ const authorSearch=s.mode==="author"||(s.mode==="auto"&&!s.title&&!s.author&&
+   ordered.some(b=>cleanSearchText(b.author)===cleanSearchText(s.q)));
+ if(!authorSearch)return ordered;
+ const result=[];
+ for(const level of [...new Set(ordered.map(rank))]){
+   const seen=new Set(),duplicates=[];
+   for(const b of ordered.filter(row=>rank(row)===level)){
+     const title=cleanSearchText(b.title)+"|"+cleanSearchText(b.author);
+     if(seen.has(title))duplicates.push(b);else{seen.add(title);result.push(b);}
+   }
+   result.push(...duplicates);
+ }
+ return result;
+}
+export {mergeSearchBooks,searchRank,sortSearchRows}
 function catalogCoverURL(value) {
  try {
   const url=new URL(value);

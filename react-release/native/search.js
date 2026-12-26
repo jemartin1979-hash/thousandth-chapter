@@ -5,7 +5,7 @@ import {pageReads} from "../port/readCache";
 import {verifiedEditions} from "./editionCache";
 import { validISBN, normISBN, cleanISBN } from "../port/core";
 import {
-  imageChoices, catalogImageChoices, mergeSearchBooks, searchRank, crossrefEdition, supplementalBookSearch,
+  imageChoices, catalogImageChoices, mergeSearchBooks, searchRank, sortSearchRows, crossrefEdition, supplementalBookSearch,
   ttcCatalogFields, catalogFieldPresent, catalogCoverFromProvider, cleanSearchText,
   googleBook,
   openLibraryBook,
@@ -129,6 +129,9 @@ export async function lookupPage(
     throw Error("Check the ASIN or book link.");
 
   const isbn = numericISBN ? normISBN(q) : "";
+  // Declining an exact edition does not mean excluding TTC's other title
+  // or author matches. The expanded text result set must retain its catalog.
+  skipCatalog=skipCatalog&&!!(isbn||key);
   if (mode === "isbn" && !isbn) throw Error("Check the ISBN before searching.");
   const parts = searchTerms(q, mode, author.trim());
   async function catalog(signal) {
@@ -310,7 +313,7 @@ export async function lookupPage(
   if (!isbn && !key) {
 
     const rest = rows.splice(visible);
-    rest.sort((a,b) => searchRank(a,terms) - searchRank(b,terms) || Number(!a.referenceSource?.startsWith("TTC Catalog"))-Number(!b.referenceSource?.startsWith("TTC Catalog")));
+    sortSearchRows(rest,terms);
     rows.push(...rest);
   }
   // v1.24.3 alternate-title exception, original/app.js lines 2774–2786.

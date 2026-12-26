@@ -16,6 +16,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Test candidate records and rate-limited text lookup
+      - name: Test candidate records, rate-limited lookup and concurrent cache reuse
         run: node functions/catalog-text.test.cjs
 

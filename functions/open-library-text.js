@@ -5,7 +5,7 @@ const SIZE=20, TTL=86400000, MAX_DAY=150, CONFIG_TTL=30000;
 // Warm instances reuse public factual results without another Firestore read.
 // The persisted cache still protects the upstream quota across cold instances.
 const local=new WeakMap();
-function cacheFor(db){if(!local.has(db))local.set(db,{gate:null,pages:new Map(),indexed:new Map()});return local.get(db)}
+function cacheFor(db){if(!local.has(db))local.set(db,{gate:null,gatePending:null,epoch:0,pages:new Map(),indexed:new Map(),pending:new Map()});return local.get(db)}
 function remember(pages,id,row){pages.delete(id);pages.set(id,row);while(pages.size>100)pages.delete(pages.keys().next().value);}
 const clean=(x,n=400)=>typeof x==="string"?x.trim().replace(/[\x00-\x1f\x7f]/g," ").replace(/\s+/g," ").slice(0,n):"";
 const key=x=>clean(x).normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
@@ -60,16 +60,27 @@ async function indexFresh(db,state,books,stamp){
 async function setEnabled({db,request,fail,now}){
  if(typeof request.data.enabled!=="boolean")fail("invalid-argument","Select enabled or disabled.");
  await db.doc(configPath).set({enabled:request.data.enabled,updatedAt:now()});
- cacheFor(db).gate=null;
- if(!request.data.enabled)cacheFor(db).pages.clear();
+ const state=cacheFor(db);state.epoch++;state.gate=null;state.gatePending=null;state.pending.clear();
+ if(!request.data.enabled)state.pages.clear();
  return {enabled:request.data.enabled};
 }
 async function lookup({db,request,fail,fetcher=fetch,now=Date.now,isbn13,enabledByDefault=false}){
  const marker={externalText:1};
  const state=cacheFor(db),elapsed=now();
  if(!state.gate||state.gate.until<=elapsed||state.gate.defaultEnabled!==enabledByDefault){
-  const config=(await db.doc(configPath).get()).data();
-  state.gate={enabled:config?.enabled===true||config==null&&enabledByDefault===true,defaultEnabled:enabledByDefault,until:elapsed+CONFIG_TTL};
+  const epoch=state.epoch;
+  if(!state.gatePending||state.gatePending.defaultEnabled!==enabledByDefault){
+   const job={defaultEnabled:enabledByDefault,task:null};
+   job.task=Promise.resolve().then(()=>db.doc(configPath).get()).then(doc=>{
+    const config=doc.data();
+    if(state.epoch!==epoch)return null;
+    return {enabled:config?.enabled===true||config==null&&enabledByDefault===true,defaultEnabled:enabledByDefault,until:elapsed+CONFIG_TTL};
+   }).finally(()=>{if(state.gatePending===job)state.gatePending=null});
+   state.gatePending=job;
+  }
+  const gate=await state.gatePending.task;
+  if(!gate||state.epoch!==epoch)return {...marker,enabled:false,books:[],nextOffset:null};
+  state.gate=gate;
  }
  if(!state.gate.enabled)return {...marker,enabled:false,books:[],nextOffset:null};
  const parsed=paramsFor(request.data,fail);
@@ -79,7 +90,14 @@ async function lookup({db,request,fail,fetcher=fetch,now=Date.now,isbn13,enabled
  const id=createHash("sha256").update(JSON.stringify([cacheParams,offset])).digest("hex"),ref=db.doc("ttcOpenLibraryTextCacheV1/"+id);
  const memory=state.pages.get(id);
  if(memory&&memory.expiresAt>elapsed)return {...marker,enabled:true,books:memory.books,nextOffset:memory.nextOffset??null};
+ const epoch=state.epoch;
+ const existing=state.pending.get(id);
+ if(existing)return existing;
+ if(state.pending.size>=32)fail("resource-exhausted","Online metadata temporarily busy. Retry later.");
+ const disabled=()=>({...marker,enabled:false,books:[],nextOffset:null});
+ const task=(async()=>{
  const cached=(await ref.get()).data();
+ if(state.epoch!==epoch)return disabled();
  if(cached&&cached.expiresAt>elapsed&&Array.isArray(cached.books)){remember(state.pages,id,cached);return {...marker,enabled:true,books:cached.books,nextOffset:cached.nextOffset??null}}
  // Global one request per second and bounded daily beta traffic. Cache hits
  // bypass this budget. Never queue loops, retry rate limits, or bypass blocks.
@@ -101,9 +119,15 @@ async function lookup({db,request,fail,fetcher=fetch,now=Date.now,isbn13,enabled
  const books=rowsFrom(body,isbn13,p.author);
  const total=Number(body.numFound??body.num_found),nextOffset=body.docs.length===SIZE&&offset+SIZE<1000&&(!Number.isFinite(total)||offset+SIZE<total)?offset+SIZE:null;
  const result={books,nextOffset,expiresAt:elapsed+TTL};
- await ref.set(result);remember(state.pages,id,result);
+ if(state.epoch!==epoch)return disabled();
+ await ref.set(result);
+ if(state.epoch!==epoch)return disabled();
+ remember(state.pages,id,result);
  await indexFresh(db,state,books,elapsed);
- return {...marker,enabled:true,books,nextOffset};
+ return state.epoch===epoch?{...marker,enabled:true,books,nextOffset}:disabled();
+ })();
+ state.pending.set(id,task);
+ try{return await task}finally{if(state.pending.get(id)===task)state.pending.delete(id)}
 }
 module.exports={lookup,setEnabled,rowsFrom,paramsFor};
 

@@ -506,11 +506,11 @@ function AddPanel({shopping}) {
    </View>
    <View style={{flexDirection:"row",alignItems:"center",gap:5,borderWidth:1,borderColor:focused?t.accentFill:t.border,borderRadius:10,paddingHorizontal:7,minHeight:44}}>
     <Pressable accessibilityRole="button" accessibilityLabel="Search Book Databases" onPress={()=>search()} disabled={busy||!text.trim()} hitSlop={5} style={({pressed})=>pillStyle(t,{pressed,disabled:busy||!text.trim(),icon:true})}><Glyph name="search" color={t.actionInk} size={13}/><Text style={pillText(t)}>Search</Text></Pressable>
+    <SearchISBNStatus status={isbnStatus} theme={t}/>
     <TextInput accessibilityLabel="Search" returnKeyType="search" onSubmitEditing={()=>search()} onFocus={()=>focus(true)} onBlur={()=>focus(false)}
       value={text} placeholder={placeholders[mode]||placeholders.auto} placeholderTextColor={t.ink+"88"} autoCorrect={false}
       autoCapitalize={["isbn","asin"].includes(mode)?"characters":"sentences"} onChangeText={v=>{type(v);revise({text:v})}}
-      style={{flex:1,minWidth:0,fontSize:15,color:t.ink,padding:0,minHeight:42}}/>
-    <SearchISBNStatus status={isbnStatus} theme={t}/>
+      style={{flex:1,minWidth:0,fontSize:15,color:t.ink,padding:0,minHeight:42,...(isbnStatus||mode==="isbn"?{textAlign:"right"}:null)}}/>
     {mode==="asin"&&validASIN(text)&&<Text accessibilityLabel="Valid ASIN format" style={{color:t.positive,fontSize:16,fontWeight:"700"}}>✓</Text>}
     {canScan&&<Pressable accessibilityRole="button" accessibilityLabel="Open Scanner" disabled={busy||(limited&&data.used>=limits.savedIsbnScans)} style={{width:36,minHeight:40,alignItems:"center",justifyContent:"center",opacity:busy||(limited&&data.used>=limits.savedIsbnScans)?.5:1}} onPress={()=>{cameraWanted.current=true;Keyboard?.dismiss?.();focus(false);remember({scan:true});scanner(true)}}><Glyph name="scan" color={t.accentInk}/></Pressable>}
    </View>

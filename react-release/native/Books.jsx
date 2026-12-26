@@ -424,10 +424,10 @@ export function Library() {
       <View style={{...row,gap:6,paddingTop:3}}>
         <View style={{...row,...fill,gap:5,borderWidth:1,borderColor:t.border,backgroundColor:t.card,borderRadius:11,minHeight:40,paddingHorizontal:8}}>
           {icon("search")}
-          <TextInput accessibilityLabel="Search books" returnKeyType="search" value={f.search||""} placeholder={limited?"Search title or author":"Search books"} placeholderTextColor={t.ink+"88"} style={{...fill,color:t.ink,fontSize:15,minHeight:40,paddingVertical:3}}
+          {!limited&&<SearchISBNStatus status={isbnSearchStatus(f.search)} theme={t}/>}
+          <TextInput accessibilityLabel="Search books" returnKeyType="search" value={f.search||""} placeholder={limited?"Search title or author":"Search books"} placeholderTextColor={t.ink+"88"} style={{...fill,color:t.ink,fontSize:15,minHeight:40,paddingVertical:3,...(!limited&&isbnSearchStatus(f.search)?{textAlign:"right"}:null)}}
             onFocus={()=>{clearTimeout(blurTimer.current);suggest(true)}} onBlur={()=>{clearTimeout(blurTimer.current);blurTimer.current=setTimeout(closeSuggestions,180)}} onSubmitEditing={()=>{closeSuggestions();resetPosition()}} onChangeText={search=>{suggest(true);update({search})}}/>
           {!!f.search&&<Pressable accessibilityLabel="Clear search" onPress={()=>update({search:""})} hitSlop={5}>{icon("close")}</Pressable>}
-          {!limited&&<SearchISBNStatus status={isbnSearchStatus(f.search)} theme={t}/>}
           {!limited&&<Pressable accessibilityRole="button" accessibilityLabel="Scan" onPress={()=>{closeSuggestions();scanner(true)}} hitSlop={5}>{icon("scan")}</Pressable>}
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={limited?"Browse":"Filters"} onPress={()=>{closeSuggestions();setDraftFilters({...f});expand(true)}} style={{width:42,height:40,borderRadius:10,backgroundColor:active.length?t.line:t.card,borderWidth:1,borderColor:t.border,alignItems:"center",justifyContent:"center"}}>{icon("filter")}</Pressable>

@@ -21,7 +21,7 @@ export function SearchISBNStatus({status,theme,style}){
   return <View testID="search-isbn-status" accessible accessibilityLabel={status.text}
     accessibilityLiveRegion="polite" pointerEvents="none"
     style={[{flexDirection:"row",alignItems:"center",justifyContent:"flex-end",gap:3,maxWidth:104,flexShrink:1},style]}>
-    <Text numberOfLines={1} adjustsFontSizeToFit style={{fontSize:12,fontWeight:"700",color,flexShrink:1,textAlign:"right"}}>{status.text}</Text>
+    {!status.valid&&<Text numberOfLines={1} adjustsFontSizeToFit style={{fontSize:12,fontWeight:"700",color,flexShrink:1,textAlign:"right"}}>{status.text}</Text>}
     <Text style={{fontSize:16,fontWeight:"800",color}}>{status.valid?"✓":"✕"}</Text>
   </View>;
 }

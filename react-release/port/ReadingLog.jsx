@@ -257,15 +257,15 @@ export default function ReadingLog({
     body = (
       <>
         <View style={{...row,flexWrap:"nowrap",...field,paddingHorizontal:0,paddingVertical:0}}>
+          <SearchISBNStatus status={isbnSearchStatus(f.query)} theme={theme}/>
           <TextInput
             accessibilityLabel="Search my books"
             placeholder="Title, author or ISBN"
             placeholderTextColor={theme.ink+"99"}
-            style={{ ...field, borderWidth:0, flex: 1, minWidth:0 }}
+            style={{ ...field, borderWidth:0, flex: 1, minWidth:0,...(isbnSearchStatus(f.query)?{textAlign:"right"}:null) }}
             value={f.query}
             onChangeText={f.setQuery}
           />
-          <SearchISBNStatus status={isbnSearchStatus(f.query)} theme={theme}/>
           <Pressable accessibilityRole="button" accessibilityLabel="Scan ISBN" onPress={()=>session.scan?session.scan(f.setQuery):scan(true)} style={{width:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Glyph name="scan" color={theme.accentInk||theme.ink}/></Pressable>
         </View>
         {f.matches.map((x) => (

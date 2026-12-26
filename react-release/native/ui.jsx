@@ -272,9 +272,9 @@ export function Field({ title, value, set, numeric, inputRef, compact=false, sca
         }}
         placeholderTextColor={t.ink + "99"}
         {...props}
-        {...((scanAction||isbnStatus)?{style:[{color:t.ink,borderWidth:1,borderColor:t.border,borderRadius:8,backgroundColor:t.paper,minHeight:44,paddingHorizontal:9,paddingVertical:9,fontSize:16},props.style,{paddingRight:(scanAction?48:9)+(isbnStatus?106:0),minHeight:44}]}:{})}
+        {...((scanAction||isbnStatus)?{style:[{color:t.ink,borderWidth:1,borderColor:t.border,borderRadius:8,backgroundColor:t.paper,minHeight:44,paddingHorizontal:9,paddingVertical:9,fontSize:16},props.style,{paddingRight:scanAction?48:9,paddingLeft:isbnStatus?(isbnStatus.valid?28:114):9,minHeight:44,...(isbnStatus?{textAlign:"right"}:null)}]}:{})}
       />
-      <SearchISBNStatus status={isbnStatus} theme={t} style={{position:"absolute",right:scanAction?44:8,top:0,bottom:0,width:104}}/>
+      <SearchISBNStatus status={isbnStatus} theme={t} style={{position:"absolute",left:8,top:0,bottom:0,width:isbnStatus?.valid?18:104,justifyContent:"flex-start"}}/>
       {scanAction&&<Pressable accessibilityRole="button" accessibilityLabel="Scan ISBN" onPress={()=>{Keyboard?.dismiss?.();scanAction()}} style={{position:"absolute",right:0,top:0,bottom:0,width:44,alignItems:"center",justifyContent:"center"}}><Glyph name="scan" color={t.accentInk||t.ink}/></Pressable>}
       </View>
     </View>

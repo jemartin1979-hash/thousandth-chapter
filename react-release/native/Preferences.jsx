@@ -170,7 +170,7 @@ const types = {
   general: "General Feedback",
 };
 export function Feedback() {
-  const { data, save, saveSettings, busy, guard, t, feedbackDelivery } = useApp();
+  const { data, save, saveSettings, busy, guard, t, feedbackDelivery,open } = useApp();
   const [text, set] = useState(data.feedbackDraft || ""),
     [category, choose] = useState(types[data.feedbackType]?data.feedbackType:"general");
   const [menu, showMenu]=useState(false), [status, showStatus]=useState(""), [sending, sendBusy]=useState(false), [receipt,acknowledge]=useState(null);
@@ -210,6 +210,7 @@ export function Feedback() {
     <Button small tone="save" disabled={busy||sending||!valid||(!feedbackDelivery&&!dirty)} onPress={()=>feedbackDelivery?send():(saveSettings||save)(d=>{persist(d);delete d.feedbackRequestId;})}>{feedbackDelivery?(sending?"Sending…":"Send Feedback"):"Save Draft"}</Button>
   </>}>
     <Card gap={7}>
+      {!!feedbackDelivery&&<Button compact tone="soft" onPress={()=>open("Report An Issue",{issueContext:{page:"Feedback & Support"}})}>Report An Issue</Button>}
       <Label style={{fontSize:13,lineHeight:18}}>Help us improve The Thousandth Chapter. Send bug reports, feature requests, comments or general feedback directly to our developer.</Label>
       <View style={{gap:3}}>
         <Label bold style={{fontSize:13}}>Feedback Type</Label>
@@ -231,4 +232,5 @@ export function Feedback() {
     </Card>
   </Body>;
 }
+
 

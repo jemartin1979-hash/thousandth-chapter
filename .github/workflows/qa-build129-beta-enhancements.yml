@@ -1,0 +1,39 @@
+name: TTC Build 129 optional enhancements and cache regression and web preflight (no publish)
+on:
+  push:
+    branches: [candidate-build129-beta-enhancements]
+    paths: ['.github/workflows/qa-build129-beta-enhancements.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ttc-129-beta-enhancements-qa
+  cancel-in-progress: false
+jobs:
+  regression-and-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: react-release
+    env:
+      CI: '1'
+      EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+      TTC_RELEASE_PLATFORM: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --legacy-peer-deps --include=dev
+      - run: npm audit --include=dev --audit-level=high
+      - name: Run all registered regression tests including consistent ISBN success indicators, progressive metadata search, cover queue cancellation, placeholders, and startup
+        env:
+          TZ: Pacific/Honolulu
+        run: npm test
+      - name: Compile actual app and admin web without deployment
+        run: |
+          npx expo export --platform web --max-workers 2 --output-dir preflight-dist
+          node admin/build.cjs
+

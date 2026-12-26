@@ -1,3 +1,4 @@
+import {searchCacheIdentity} from "./enhancementModel";
 import {policy} from "./providerPolicy";
 
 import {firebaseFetch} from "../port/firebaseTransport";
@@ -79,7 +80,7 @@ async function catalogRead(account,data,signal,fresh=false){
   const modern=Number.isSafeInteger(active.routerRevision);
   const scope=data.openISBN?["finna","wikidata","poland","dnb",...(modern?["isbnio","datacite","crossref"]:[])].filter(k=>active[k]):[];
   if(data.externalText===1?false:data.openISBN?!scope.length:!active.catalog)return [];
-  return pageReads.read(account,"catalog",[data.isbn,data.title,data.author,data.candidatePage||0,data.externalText||0,data.offset||0,data.queryMode||"",data.query||"",data.cursor||null,active.google,active.open,active.googleArt,active.openArt,active.routerRevision,...scope],async child=>{
+  return pageReads.read(account,"catalog",[data.isbn,searchCacheIdentity(data.title),searchCacheIdentity(data.author),data.candidatePage||0,data.externalText||0,data.offset||0,data.queryMode||"",searchCacheIdentity(data.query||""),data.cursor||null,active.google,active.open,active.googleArt,active.openArt,active.routerRevision,...scope],async child=>{
     const token=await account.getIdToken();
     if(child.aborted)throw Error("Cancelled");
     const response=await firebaseFetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcCatalogLookup",{
@@ -239,7 +240,7 @@ export async function lookupPage(
     for(const [name,fn] of [["finnaText",finnaText],["crossrefText",crossrefText]]){
       providers[name]=(child,start)=>{
         const request=signal=>fn(terms,start,url=>fetchJSON(url,signal));
-        return account?.uid?pageReads.read(account,"publicTextMetadata",[name,mode,q,author,start],request,{signal:child,ttl:300000,fresh:retry}):request(child);
+        return account?.uid?pageReads.read(account,"publicTextMetadata",[name,mode,searchCacheIdentity(q),searchCacheIdentity(author),start],request,{signal:child,ttl:300000,fresh:retry}):request(child);
       };
     }
   }
@@ -440,4 +441,5 @@ export async function shoppingEdition(account,code,signal) {
   if(!hit&&(page.paused||page.failed?.length))throw Error("Edition lookup unavailable.");
   return hit||null;
 }
+
 

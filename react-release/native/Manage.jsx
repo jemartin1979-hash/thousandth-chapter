@@ -308,7 +308,7 @@ const menuGroups=[
  ["Personalization", [["appearance","Appearance & Layout","Themes, home layout and ranked charts"],["account","Notifications","Manage notification preferences"]]],
  ["Library Management", [["catalog","Catalog Health","Review missing fields and book covers"],["duplicates","Duplicates","Review potential duplicate book records"],["insights","Collection Insights","Collection statistics and breakdowns"],["organization","Library Organization","Series, bookshelves and collections"],["insurance","Insurance Center","Valuation and supporting records"],["sharing","Sharing & Invitations","Connected libraries and access"]]],
  ["Data & Maintenance", [["backup","Backup & Data","Export, backup and restore"],["drafts","Offline Drafts","Review saved changes"]]],
- ["Help & Information", [["feedback","Feedback & Support","Get help or send feedback"],["about","About","Our Story, version, help and legal links"]]]
+ ["Help & Information", [["feedback","Feedback & Support","Get help or send feedback"],["getting-started","Getting Started","Explore the essential features"],["about","About","Our Story, version, help and legal links"]]]
 ];
 function MenuRow({label,description,press,first=false,accessory}){
  const {t}=useApp();
@@ -328,7 +328,7 @@ export function Manage(){
   <Card gap={0} paddingVertical={5}><MenuRow first label={data.settings.userProfile?.firstName||account?.displayName||"My Profile"} description={planName(plan)} press={()=>go("profile")} accessory={<MembershipBadge tier={tier} name={planName(plan).split(" · ")[0]}/>}/></Card>
   {menuGroups.map(([label,items])=><View key={label} style={{gap:3}}>
    <Label bold color={t.accentInk} style={{fontSize:12,marginHorizontal:4,textTransform:"uppercase"}}>{label}</Label>
-   <Card gap={0} paddingVertical={5}>{items.map(([key,name,description],i)=><MenuRow key={key} first={!i} label={name} description={description} press={()=>go(key)}/>)}
+   <Card gap={0} paddingVertical={5}>{items.map(([key,name,description],i)=><MenuRow key={key} first={!i} label={name} description={description} press={()=>key==="getting-started"?open("Getting Started"):go(key)}/>)}
     {!startupPending&&label==="Data & Maintenance"&&<ApplicationUpdates direct/>}
    </Card>
   </View>)}
@@ -341,7 +341,7 @@ export function Manage(){
  </View>
  {section==="catalog"?<HealthSections section={healthSections[0]} Audit={Health} Insurance={Insurance}/>:
   section==="duplicates"?<HealthSections section="Duplicates" Audit={Health} Insurance={Insurance}/>:
-  section==="organization"?list([["Series & Boxed Sets",()=>health("Series")],["Bookshelves",()=>health("Bookshelves")],["Custom Collections",()=>open("Organization",{kind:"collections"})]]):
+  section==="organization"?list([["Series & Boxed Sets",()=>health("Series")],["Bookshelves",()=>health("Bookshelves")],["Custom Collections",()=>open("Organization",{kind:"collections"})],["Upcoming Releases",()=>open("Upcoming Releases")]]):
   section==="insights"?<HealthSections section="Insights" Audit={Health} Insurance={Insurance}/>:
   section==="drafts"?<HealthSections section="Offline Drafts" Audit={Health} Insurance={Insurance}/>:
   section==="health"?<HealthSections section={active} Audit={Health} Insurance={Insurance}/>:
@@ -401,4 +401,5 @@ function AccountPanel({account,plan,logout}){
  })}
  </>
 }
+
 

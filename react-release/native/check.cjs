@@ -1595,7 +1595,10 @@ async function test() {
       await pressLabel(state.books[1].title);
       assert.equal(selector().props.accessibilityValue.text,state.books[1].title);
       assert.equal(ui.root.findAllByProps({testID:"reading-book-option"}).length,0);
-      pinned("Yes","No");
+      const answers=ui.root.findByProps({testID:"reading-answer-buttons"});
+      assert(answers.findAllByType("Text").some(n=>n.children.join("")==="Yes"));
+      assert(answers.findAllByType("Text").some(n=>n.children.join("")==="No"));
+      assert(button("Did you read today?"));
       await tap("Yes");
       assert(ui.root.findAllByType("TextInput").some(x=>x.props.accessibilityLabel==="Percentage (%)"));
       assert(ui.root.findAllByType("TextInput").some(x=>x.props.accessibilityLabel==="Hours"));
@@ -4709,7 +4712,7 @@ async function test() {
   assert.equal(data.books[0].unknown.test, true);
   await tap("Goals");
   await tap("Log Reading");
-  assert(button("Did you read this book?"));
+  assert(button("Did you read today?"));
   await tap("Yes");
   await act(async () =>
     ui.root
@@ -6537,5 +6540,6 @@ async function verifyLocalRecovery() {
     mocks["expo-file-system"] = old;
   }
 }
+
 
 

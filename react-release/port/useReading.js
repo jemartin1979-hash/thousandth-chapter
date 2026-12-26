@@ -72,6 +72,8 @@ export function useReading(a) {
         : day !== now
           ? a.save(day, "no")
           : set("skip"),
+    noReading: () => day !== now ? a.save(day, "no") : set("skip"),
+    otherBook: () => set("search"),
     respond: (answer) => a.save(day, answer),
     submit(state, date, value, minutes) {
       const p = { state, date, value, minutes };
@@ -87,3 +89,4 @@ export function useReading(a) {
       apply(position, note ?? "", note !== null && changed ? rating : ""),
   };
 }
+

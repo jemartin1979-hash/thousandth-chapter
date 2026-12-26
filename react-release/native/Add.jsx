@@ -1,3 +1,4 @@
+import {editionGroups} from "./enhancementModel";
 import {LookupNotice,OnlineBookSearch} from "./LookupNotice";
 import {ExistingISBNPopup} from "./ExistingISBNPopup";
 import {exactISBN,existingISBNBooks,membershipSummary} from "./existingISBN";
@@ -87,7 +88,8 @@ export function Add(){
   </View>;
 }
 function AddPanel({shopping}) {
-  const {trip,startupPending,plan,limited,route,open,data,account,t,remember,guard,scrollPositions}=useApp();
+  const {trip,startupPending,plan,limited,route,open,data,account,t,remember,guard,scrollPositions,enhancements,feedbackDelivery}=useApp();
+  const [expanded,setExpanded]=useState({});
   const limits=limited&&plan?.limits||freeMobileLimits;
   const [mode, choose] = useState(route.mode || "auto"),
     [text, type] = useState(route.text || ""),
@@ -128,6 +130,7 @@ function AddPanel({shopping}) {
     wait(false);
   }
   function revise(patch) {
+    setExpanded({});
     pageScroll.reset();
     scanner(false);
     cancel();
@@ -322,6 +325,7 @@ function AddPanel({shopping}) {
     guard.current=null;
     if(rapid&&!limited&&seed.cover&&seed.title)
       return open("Review Scanned Book",{seed,rapid:true,onlineEdition,scannedISBN:seed.isbn,duplicateApprovedISBN});
+    if(!rapid&&!limited&&enhancements?.prefs?.quickAdd)return open("Quick Add",{seed,onlineEdition,duplicateApprovedISBN});
     return open("New Book",{seed,onlineEdition,rapid:rapid&&!limited,scannedISBN:rapid?seed.isbn:"",duplicateApprovedISBN});
   }
   function edit(seed={},rapid=false,onlineEdition=false){
@@ -515,6 +519,7 @@ function AddPanel({shopping}) {
     {canScan&&<Pressable accessibilityRole="button" accessibilityLabel="Open Scanner" disabled={busy||(limited&&data.used>=limits.savedIsbnScans)} style={{width:36,minHeight:40,alignItems:"center",justifyContent:"center",opacity:busy||(limited&&data.used>=limits.savedIsbnScans)?.5:1}} onPress={()=>{cameraWanted.current=true;Keyboard?.dismiss?.();focus(false);remember({scan:true});scanner(true)}}><Glyph name="scan" color={t.accentInk}/></Pressable>}
    </View>
    {!shopping&&!limited&&!!text.trim()&&!busy&&<View style={{alignItems:"center"}}><Button compact tone="plain" onPress={searchConnected}>Search Connected Libraries</Button></View>}
+   {!shopping&&!limited&&enhancements?.prefs&&<Toggle title="Quick Add" on={enhancements.prefs.quickAdd===true} set={async value=>{if(!await enhancements.patch({quickAdd:value}))Alert.alert("Preference could not be saved.")}}/>}
    {mode==="title-author"&&<Field title="Author" value={author} set={v=>{name(v);revise({author:v})}} onSubmitEditing={()=>search()}/>}
    {busy&&<View style={{flexDirection:"row",alignItems:"center",gap:7}}><ActivityIndicator size="small" color={t.accentInk}/><Label style={{flex:1,fontSize:12}}>{rows.length?"Searching additional databases…":"Searching for book…"}</Label><Pressable accessibilityRole="button" onPress={cancel} style={{padding:7}}><Label bold style={{fontSize:12}}>Cancel Search</Label></Pressable></View>}
    <View style={{flexDirection:"row",gap:6,flexWrap:shopping?"wrap":"nowrap",justifyContent:"center"}}>
@@ -561,9 +566,15 @@ function AddPanel({shopping}) {
           </Button>
         </View>
       )}
-      {rows.slice(index*10,index*10+10).map((b,i) => (
-        <View key={index*10+i} style={{gap:2}}><BookRow book={b} action={() => { cancel(); edit(b, !!route.scanned, true); }} />{!!b.referenceSource&&<Label style={{fontSize:11}}>{b.referenceSource}</Label>}</View>
-      ))}
+      {editionGroups(rows.slice(index*10,index*10+10)).map(group=>{
+        const b=group.books[0],more=group.books.length>1,showAll=!!expanded[group.key];
+        return <View key={index+":"+group.key} style={{gap:3}}>
+          {(showAll?group.books:[b]).map((edition,i)=><View key={i} style={{gap:2}}><BookRow book={edition} action={()=>{cancel();edit(edition,!!route.scanned,true)}}/>
+          {!!(more||edition.referenceSource)&&<Label style={{fontSize:11}}>{[edition.format,edition.published,edition.isbn,edition.referenceSource].filter(Boolean).join(" · ")}</Label>}</View>)}
+          {more&&<Button compact tone="soft" onPress={()=>setExpanded(v=>({...v,[group.key]:!showAll}))}>{showAll?"Hide Other Editions":"View "+group.books.length+" Editions On This Page"}</Button>}
+        </View>
+      })}
+      {!shopping&&!limited&&feedbackDelivery&&!busy&&page&&<Button compact tone="soft" onPress={()=>open("Report An Issue",{issueContext:{page:"Add Book Search",search:true}})}>Report Search Issue</Button>}
     </ScrollView>}
     {!!existing&&<ExistingISBNPopup key={existing.isbn+":"+(existing.preferredId||"")} isbn={existing.isbn} preferredId={existing.preferredId}
       allowNew={!limited||data.books.length<limits.books}
@@ -855,5 +866,6 @@ export function SetEditor() {
       </Body>
   );
 }
+
 
 

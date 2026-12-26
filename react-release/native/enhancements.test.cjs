@@ -1,0 +1,24 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
+const source=fs.readFileSync(path.join(__dirname,"enhancementModel.js"),"utf8");
+const names=["editionGroups","fullDate","upcomingReleases","nearReleases","recap","challengeProgress","searchCacheIdentity","issueMessage","preferencePatch"];
+const m=vm.runInThisContext("(function(){"+source.replace(/export /g,"")+";return {"+names.join(",")+"}})()");
+const b1={id:"a",title:"First",author:"A",isbn:"111",format:"Paperback",owned:true,pages:300,genres:["Fantasy"],published:"1999-02-01"};
+const b2={id:"b",title:"First",author:"a",isbn:"222",format:"Hardcover",wishlist:true,pages:300,genres:["Fantasy"],published:"2026-12-31"};
+const b3={id:"c",title:"Second",author:"B",format:"Audiobook",durationMinutes:120,genres:["Mystery"],wishlist:true,published:"2027-01-02"};
+const b4={id:"d",title:"First",author:"B",format:"Paperback",wishlist:true,published:"2026-12"};
+const b5={id:"e",title:"First",author:"",sourceId:"other",wishlist:true,published:"2026-12-30"};
+assert.deepEqual(m.editionGroups([b1,b3,b2,b4,b5]).map(g=>g.books.map(b=>b.id)),[["a","b"],["c"],["d"],["e"]]);
+assert.equal(m.fullDate("2026-02-29"),"");assert.equal(m.fullDate("2024-02-29"),"2024-02-29");assert.equal(m.fullDate("2026-12"),"");
+assert.deepEqual(m.upcomingReleases([b1,b2,b3,b4,b5],"2026-12-25").map(b=>b.id),["b","c"]);
+assert.deepEqual(m.nearReleases([b1,b2,b3,b4,b5],"2026-12-25").map(b=>b.id),["b"]);
+const rows=[{book:b1},{book:b1},{book:b3}];
+const genres=b=>b.genres||[],media=b=>b.format==="Audiobook"?"audio":"physical";
+assert.deepEqual(m.recap(rows,genres,media),{completed:3,pages:600,minutes:120,author:"A",genre:"Fantasy"});
+assert.deepEqual(m.challengeProgress(rows,[b1,b2,b3],{seriesSets:[{kind:"series",contentsConfirmed:true,members:[{bookId:"a"},{bookId:"c"}]},{kind:"series",contentsConfirmed:false,members:[{bookId:"a"}]}]},genres,1990),{Genres:2,Authors:2,Decade:1,"Owned Books":1,Series:1});
+assert.equal(m.searchCacheIdentity("  Danielle   STEEL  "),m.searchCacheIdentity("danielle steel"));
+assert.notEqual(m.searchCacheIdentity("a-b"),m.searchCacheIdentity("a b"));
+assert.equal(m.issueMessage("Missing Book",{page:"Add Book",query:"private query"},"","A book was missing").includes("private query"),false);
+const prior={quickAdd:true};assert.equal(m.preferencePatch(prior,{quickAdd:true}),prior);assert.notEqual(m.preferencePatch(prior,{quickAdd:false}),prior);
+for(const file of ["Enhancements.jsx","QuickAdd.jsx","useEnhancementPrefs.js"]){const text=fs.readFileSync(path.join(__dirname,file),"utf8");assert(!/firebaseFetch|pageReads|onSnapshot|setInterval|fetch\(/.test(text),file+" must not create background network activity");}
+console.log("PASS edition retention and grouping, exact-date reminders, repeat readings, challenge eligibility, report privacy, device-only preferences and normalized cache identity");

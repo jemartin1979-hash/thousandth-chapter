@@ -92,7 +92,7 @@ export function Label({ children, big, bold, color, style, numberOfLines, litera
     </Text>
   );
 }
-export function Banner() {
+export function Banner({reportIssue}={}) {
   const { t, data, font } = useApp(),
     w = useWindowDimensions().width;
   const [measuredWidth,setMeasuredWidth]=React.useState(0);
@@ -117,6 +117,7 @@ export function Banner() {
         paddingHorizontal:gutter,
       }}
     >
+      {reportIssue&&<Pressable accessibilityRole="button" accessibilityLabel="Report An Issue" onPress={reportIssue} style={{position:"absolute",right:4,top:0,width:44,height:32,zIndex:2,alignItems:"center",justifyContent:"center"}}><Text style={{color:t.headerInk,fontWeight:"700",fontSize:19}}>?</Text></Pressable>}
       {[0, 1].map((i) => (
         <View
           key={i}
@@ -521,6 +522,7 @@ export function Band({children,soft=false}){
  return <View style={{backgroundColor:soft?t.secondary:t.action,borderRadius:6,paddingVertical:soft?4:6}}>
  <Label bold color={soft?t.secondaryInk:t.actionInk} style={{fontSize:soft?15:17,textAlign:"center"}}>{children}</Label></View>
 }
+
 
 
 

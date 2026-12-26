@@ -1,3 +1,6 @@
+import {useEnhancementPrefs} from "./useEnhancementPrefs";
+import {GettingStarted,UpcomingReleases,ReadingRecap,ReadingChallenges,IssueReport} from "./Enhancements";
+import {QuickAdd} from "./QuickAdd";
 import {attachAppearance,readDeviceTheme,prefetchAppearance} from "../port/deviceAppearance";
 import {STARTUP_FALLBACK_MS,canRevealStartup,afterVisibleFrame,scheduleStartupRecovery} from "../port/startupPresentation";
 import {cachedStartupRoute,scheduleStartupBackground} from "../port/startupResponsiveness";
@@ -139,6 +142,12 @@ const screens = {
   "Boxed Set Details": BoxedSetDetails,
   "Edit Boxed Set": SetEditor,
   "New Book": Editor,
+  "Quick Add":QuickAdd,
+  "Getting Started":GettingStarted,
+  "Upcoming Releases":UpcomingReleases,
+  "Reading Recap":ReadingRecap,
+  "Reading Challenges":ReadingChallenges,
+  "Report An Issue":IssueReport,
   "Review Scanned Book":QuickScan,
   "My Goals": Goals,
   Manage: Manage,
@@ -287,6 +296,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
   const limited = !!repo.mode,
     readOnly = repo.mode === "annual-read-only";
   const root = readOnly ? "Library" : "Home";
+  const enhancements=useEnhancementPrefs(account?.uid,!limited&&!startupPending);
   const [data, refresh] = useState(() => startupSnapshot||repo.snapshot()),
     [homeEditor,setHomeEditor] = useState(null),
     [stack, nav] = useState([{ name: root, tabRoot:true, navKey:0 }]),
@@ -434,7 +444,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     ]);
   }
   function replaceScan(name,params){
-    if(limited||saving.current||route.name!=="Review Scanned Book")return;
+    if(limited||saving.current||!["Review Scanned Book","Quick Add"].includes(route.name))return;
     transition(s=>[...s.slice(0,-1),{...params,name,navKey:++navSerial.current}],true);
   }
   function nextScan(scan = true,added=true) {
@@ -600,7 +610,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
   return (
     <Context.Provider
       value={{
-        repo,startupPending,startupCompact,deferCoverIO:startupPending&&!coverIOReady,trip,
+        repo,enhancements,startupPending,startupCompact,deferCoverIO:startupPending&&!coverIOReady,trip,
         feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery,
         limited,
         readOnly,
@@ -630,7 +640,7 @@ export function Reader({ repo, account, plan, font, logout, recheck, feedbackDel
     >
       <SafeAreaView style={{ ...fill, backgroundColor: t.green }} onStartShouldSetResponderCapture={()=>{reportInteraction.current?.();onActivity?.();retryProviderPolicyOnInteraction();publishInteraction(account);return false}}>
         <StatusBar barStyle="light-content" />
-        <Banner />
+        <Banner reportIssue={!stage&&!limited&&!startupPending&&feedbackDelivery&&route.name!=="Report An Issue"?()=>open("Report An Issue",{issueContext:{page:route.name==="Manage"?"Manage · "+(route.section||"menu"):route.name}}):undefined} />
         {!!pendingCloudSave&&<View style={{...row,padding:6,backgroundColor:t.card}}>
           <Label color={t.negative} style={fill}>{localScanPending?"A saved scan needs confirmation.":"An earlier save needs review before editing."}</Label>
           {pendingCloudSave.status==="retryable"&&<Button small disabled={busy} onPress={()=>resolveCloud("retry")}>{localScanPending?"Retry Scan":"Retry Save"}</Button>}
@@ -1282,5 +1292,6 @@ function ClaimPage(){
 export default function App(){
  return betaCandidate&&Platform.OS==="web"&&claimRoute(globalThis.location?.pathname)?<ClaimPage/>:<MainApp/>;
 }
+
 
 

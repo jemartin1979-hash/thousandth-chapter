@@ -1,3 +1,4 @@
+import {HomeEnhancements} from "./Enhancements";
 import {MemoryBanner} from "./MemoryBanner";
 import {libraryMemory} from "./copyMemories";
 import {usePageScroll,pageScrollKey} from "./pageScroll";
@@ -245,7 +246,7 @@ export function Home() {
   const shared = useSharedRows(data, startupPending?null:account);
   return (
     <Layout blocked={blocked} onTouchHome={()=>clock.releaseAll()} before={<>{memory&&account?.uid&&<MemoryBanner key={account.uid+":"+memoryDay} uid={account.uid} day={memoryDay} memory={memory} open={()=>open("Book Details",{id:memory.book.id,memoryEventId:memory.event.id})}/>}
-      {!startupPending&&<><YearPrompt /><FreeOffer /></>}</>}>
+      {!startupPending&&<><HomeEnhancements/><YearPrompt /><FreeOffer /></>}</>}>
         {(s.showReadingStreak ?? s.homeTiles?.includes("streak")) &&
           s.trackReadingLog !== false && (
             <HomeCard key="summary:streak">
@@ -562,6 +563,7 @@ export function Goals() {
               setEditor={setEditor}
             />
             <YearControls year={y} archive={a} />
+            <View style={wrap}><Button compact tone="soft" onPress={()=>open("Reading Recap",{year:y})}>Reading Recap</Button><Button compact tone="soft" onPress={()=>open("Reading Challenges")}>Reading Challenges</Button></View>
             {s.trackReadingLog !== false && <StreakHistory days={days} />}
             <Reports
               yearGestures={yearGestures} stepYear={delta=>{if(y+delta>=years.at(-1)&&y+delta<=years[0])yearChange(y+delta)}}
@@ -610,5 +612,6 @@ export function Genres() {
     </Body>
   );
 }
+
 
 

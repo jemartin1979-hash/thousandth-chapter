@@ -224,7 +224,8 @@ export default function ReadingLog({
     const c=f.choice,multiple=f.active.length>1;
     const others=f.active.map((book,i)=>({book,i})).filter(({i})=>i!==f.index);
     const previews=others.slice(0,2);
-    body=c?<>{text("Did you read this book?",true,16,"left")}
+    const answer=<View testID="reading-answer-buttons" style={{...row,gap:5}}>{button("Yes",f.yes,"save",true)}{button("No",f.noReading,"soft",true)}</View>;
+    body=<>{text("Did you read "+f.when+"?",true,16,"left")}{answer}{c&&<>
       {multiple?<View style={{gap:4}} testID="reading-active-books">
         <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center",gap:4}}>
           {text(f.active.length+" Books Currently Reading",true,13,"left")}
@@ -250,8 +251,9 @@ export default function ReadingLog({
           {text("+"+(others.length-previews.length)+" more · Show all",true,12)}
         </Pressable>}
       </View>:bookIdentity(c,{coverWidth:55})}
-    </>:text("Did you read "+f.when+"?",true,16,"left");
-    actions=<>{button("Yes",f.yes,"save",true)}{button("No",f.no,"soft",true)}</>;
+      {button("Log A Different Book",f.otherBook,"soft")}
+    </>}</>;
+    actions=null;
   } else if (f.step === "skip") actions = skip;
   else if (f.step === "search") {
     body = (
@@ -384,4 +386,5 @@ export default function ReadingLog({
     </View>
   );
 }
+
 

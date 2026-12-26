@@ -1,0 +1,56 @@
+name: TTC download diagnostics source-only deployment
+on:
+  push:
+    branches: [backend-release]
+    paths: ['.github/workflows/library-diagnostics-deploy.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ttc-dev-functions-deploy
+  cancel-in-progress: false
+jobs:
+  deploy-diagnostics:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/backend-release' && github.event.before == '545e437fd9ce0d0c1835825147a311474fe8c14e' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact authorization, isolation, and successful QA runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENABLED: ${{ vars.TTC_FUNCTIONS_DEPLOY_ENABLED }}
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: |
+          set -euo pipefail
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/library-diagnostics-deploy.yml scripts/release-library-diagnostics.py | sort)"
+          test "$ENABLED" = true
+          test "$WIF_PROVIDER" = projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51875715970" | jq -e '.head_sha=="ac3fb45009caf97df4db6a21617919eeed2fc055" and .head_branch=="qa/ttc-library-download-events" and .path==".github/workflows/qa-library-downloads.yml" and .conclusion=="success" and .event=="push"'
+      - uses: actions/checkout@v4
+        with:
+          ref: ac3fb45009caf97df4db6a21617919eeed2fc055
+          path: reviewed
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1543aefdeacfef3b99014fdc561ae8d5e8c2dcf9
+          path: prior
+          persist-credentials: false
+      - run: node reviewed/scripts/test-library-downloads.cjs
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Install only reviewed download diagnostics with live verification and rollback
+        env:
+          TTC_DIAGNOSTICS_QA: "51875715970"
+        run: python3 -B scripts/release-library-diagnostics.py

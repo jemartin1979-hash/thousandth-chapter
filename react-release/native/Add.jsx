@@ -1,3 +1,4 @@
+import {LibraryPagination} from "./LibraryPagination";
 import {editionGroups} from "./enhancementModel";
 import {LookupNotice,OnlineBookSearch} from "./LookupNotice";
 import {ExistingISBNPopup} from "./ExistingISBNPopup";
@@ -555,6 +556,7 @@ function AddPanel({shopping}) {
     {limited&&<Label style={{fontSize:11}}>{data.used} of {limits.savedIsbnScans} free scans used</Label>}
     <ISBNScanner accent={t.green} onClose={stop} onScan={q=>{if(!active.current||AppState.currentState==="background")return;guard.current=null;scanner(false);name("");choose("isbn");type(q);return search(q,"isbn","scan")}}/>
   </View>:null}</LookupNotice>}
+  {!visibleCamera&&(!!rows.length||page?.more)&&<LibraryPagination id="add-results-pagination" page={index+1} pages={Math.max(1,Math.ceil(rows.length/10))} start={rows.length?index*10+1:0} end={Math.min(rows.length,(index+1)*10)} total={rows.length} hasMore={!!page?.more} disabled={busy} onChange={n=>{if(n===index+1)return;if(n<=Math.ceil(rows.length/10))move(n-1);else if(page?.more&&n===index+2)search(text,mode,"more");}}/>}
   {!visibleCamera&&<ScrollView {...pageScroll.props} style={{flex:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:7,paddingBottom:20}}>
       {limited&&<Label>{data.used} of {limits.savedIsbnScans} free scans used</Label>}
       {!!message && <Label>{message}</Label>}
@@ -569,16 +571,6 @@ function AddPanel({shopping}) {
         <Label>{page.paused?"Online lookups are paused. Use Manual Entry to add this book.":"No matching books found."}</Label>}
       {!busy&&page&&!rows.length&&!page.more&&!page.paused&&<OnlineBookSearch query={text}/>}
       {!shopping&&!busy&&page&&!rows.length&&!page.more&&<Button compact tone="soft" onPress={importScreenshot}>Import from Screenshot</Button>}
-      {(!!rows.length || page?.more) && (
-        <View style={wrap}>
-          <Button disabled={busy || !index} onPress={() => move(index-1)}>Previous</Button>
-          <Label>Page {index+1}</Label>
-          <Button disabled={busy || (!page.more && rows.length <= (index+1)*10)}
-            onPress={() => rows.length > (index+1)*10 ? move(index+1) : search(text,mode,"more")}>
-            Next
-          </Button>
-        </View>
-      )}
       {editionGroups(rows.slice(index*10,index*10+10)).map(group=>{
         const b=group.books[0],more=group.books.length>1,showAll=!!expanded[group.key];
         return <View key={index+":"+group.key} style={{gap:3}}>

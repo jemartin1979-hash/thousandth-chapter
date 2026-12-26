@@ -4964,9 +4964,10 @@ async function test() {
   await enter("Search","Found");
   await tap("Search Book Databases");
   assert(button("Found 0") && !button("Found 10") && button("Retry Failed Sources"));
-  await tap("Next");
+  assert(ui.root.findByProps({testID:"add-results-pagination"}));
+  await pressLabel("Next Page");
   assert(button("Found 10") && !button("Found 0"));
-  await tap("Previous");
+  await pressLabel("Previous Page");
   assert(button("Found 0"));
   await enter("Search","");
   assert(!button("Found 0") && !button("Retry Failed Sources"));

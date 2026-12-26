@@ -3,7 +3,6 @@ import { discardCache } from "./cacheFiles";
 import React, { useState, useRef, useEffect } from "react";
 import { Image, View, Alert } from "react-native";
 import Svg,{Circle,Path} from "react-native-svg";
-import { CameraView, Camera } from "expo-camera";
 import { choosePhoto } from "./choosePhoto";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import { Button, Label, row, fill } from "./ui";
@@ -48,6 +47,7 @@ export function Avatar({ profile, change, lock }) {
     [ready, setReady] = useState(false),
     [busy, setBusy] = useState(false),
     camera = useRef(),
+    cameraModule = useRef(null),
     live = useRef(false),
     running = useRef(0),
     sequence = useRef(0);
@@ -78,7 +78,10 @@ export function Avatar({ profile, change, lock }) {
     lock?.(true);
     try {
       if (kind === "start") {
-        if (!(await Camera.requestCameraPermissionsAsync()).granted)
+        // Expo Camera starts its web QR worker on import even though a selfie
+        // does not scan QR codes. Keep it off the startup/normal navigation path.
+        cameraModule.current = require("expo-camera");
+        if (!(await cameraModule.current.Camera.requestCameraPermissionsAsync()).granted)
           throw Error("Camera permission is required for selfies.");
         if (active()) toggle(true);
         return;
@@ -105,7 +108,8 @@ export function Avatar({ profile, change, lock }) {
       }
     }
   }
-  return show ? (
+  const CameraView=show?cameraModule.current?.CameraView:null;
+  return show&&CameraView ? (
     <View style={{ gap: 6 }}>
       <Label style={{textAlign:"center",fontSize:13}}>Center your face inside the outline.</Label>
       <View testID="selfie-preview-frame" style={{width:"100%",maxWidth:340,aspectRatio:1,alignSelf:"center",overflow:"hidden",borderRadius:12,backgroundColor:"#000"}}>

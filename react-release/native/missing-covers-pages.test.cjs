@@ -22,9 +22,12 @@ assert.equal(new Set(Array.from({length:21},(_,p)=>healthPage(field,p).rows).fla
 let tree,currentBooks=all,route={name:"Missing Covers",navKey:55},remembered=[],resets=0,policyCalls=0,unsubscribed=0;
 const flags={openLibraryCoverDisplay:true};
 const app={data:{books:currentBooks},route,remember:patch=>{remembered.push(patch);Object.assign(route,patch)},t:{line:"#aaa",card:"#fff"},scrollPositions:{current:{55:250}}};
+const rules=load("rules.js",{"../port/core":require("../port/core"),"../port/asin":{}});
+const {LibraryPagination}=load("LibraryPagination.jsx",{"react":React,"react-native":{View:"View",Pressable:"Pressable"},"./ui":{Label:"Label",row:{},useApp:()=>app},"./rules":rules});
 const {MissingCovers}=load("MissingCovers.jsx",{
  "react":React,"react-native":{View:"View"},
  "./ui":{Label:"Label",Button:"Button",Body:"Body",row:{},fill:{},useApp:()=>app},
+ "./LibraryPagination":{LibraryPagination},
  "./health":{health:d=>({fields:[{k:"cover",missing:d.books}]}),healthPage,COVER_HEALTH_PAGE_SIZE},
  "./missingCoverRecovery":{coverPolicyKnown:f=>typeof f?.openLibraryCoverDisplay==="boolean"},
  "./providerPolicy":{policy:async()=>{policyCalls++;return flags},currentProviderPolicy:()=>flags,subscribeProviderPolicy:()=>()=>{unsubscribed++}},
@@ -32,7 +35,7 @@ const {MissingCovers}=load("MissingCovers.jsx",{
  "./MissingCoverReview":{MissingCoverReview:p=>React.createElement("Review",{rows:p.rows,page:p.page},p.pager({disabled:false,onChange:()=>{}}))}
 });
 const render=async()=>act(async()=>{app.data={books:currentBooks};app.route={...route};if(tree)tree.update(React.createElement(MissingCovers));else tree=renderer.create(React.createElement(MissingCovers));});
-const press=async label=>act(async()=>{const b=tree.root.findAllByType("Button").find(x=>x.props.accessibilityLabel===label);assert(b&&!b.props.disabled);b.props.onPress()});
+const press=async label=>act(async()=>{const b=tree.root.findAllByType("Pressable").find(x=>x.props.accessibilityLabel===label);assert(b&&!b.props.disabled);b.props.onPress()});
 (async()=>{
  await render();assert.equal(tree.root.findByType("Review").props.rows.length,20);
  await press("Next Page");await render();assert.equal(tree.root.findByType("Review").props.page,1);assert.equal(resets,1);
@@ -41,11 +44,25 @@ const press=async label=>act(async()=>{const b=tree.root.findAllByType("Button")
  await act(async()=>tree.unmount());tree=null;await render();
  assert.equal(tree.root.findByType("Review").props.page,1);assert.equal(tree.root.findByType("Review").props.rows[0].id,"b20");
  await press("Previous Page");await render();assert.equal(tree.root.findByType("Review").props.page,0);
+ // Shared numbered controls now jump directly to a page without a provider query.
+ await press("21");await render();assert.equal(tree.root.findByType("Review").props.page,20);
+ assert.equal(tree.root.findByType("Review").props.rows[0].id,"b400");
+ assert.equal(policyCalls,2,"direct page jump must not trigger a new policy request");
  route.healthPage=20;await render();assert.equal(tree.root.findByType("Review").props.rows.length,2);
  currentBooks=all.slice(0,400);await render();assert.equal(tree.root.findByType("Review").props.page,19);assert.equal(route.healthPage,19);
- assert(tree.root.findAllByType("Button").find(x=>x.props.accessibilityLabel==="Next Page").props.disabled);
+ assert(tree.root.findAllByType("Pressable").find(x=>x.props.accessibilityLabel==="Next Page").props.disabled);
  await act(async()=>tree.unmount());assert.equal(unsubscribed,2);
+ // Add/page-until-exhausted shares the same UI but must not invent an exact total.
+ await act(async()=>{tree=renderer.create(React.createElement(LibraryPagination,{page:2,pages:2,total:20,start:11,end:20,hasMore:true,onChange:n=>remembered.push(n)}))});
+ await press("Next Page");assert.equal(remembered.at(-1),3);
+ assert(!tree.root.findAllByType("Pressable").some(x=>x.props.accessibilityLabel==="3"),"unloaded future pages cannot be jumped to");
+ await act(async()=>tree.unmount());
  const appSource=fs.readFileSync(path.join(__dirname,"App.jsx"),"utf8"),manage=fs.readFileSync(path.join(__dirname,"Manage.jsx"),"utf8"),review=fs.readFileSync(path.join(__dirname,"MissingCoverReview.jsx"),"utf8");
+ const library=fs.readFileSync(path.join(__dirname,"Books.jsx"),"utf8"),add=fs.readFileSync(path.join(__dirname,"Add.jsx"),"utf8"),popup=fs.readFileSync(path.join(__dirname,"Popup.jsx"),"utf8");
+ assert(library.includes('<LibraryPagination id="library-pagination"')&&library.includes('stickyHeaderIndices={[1]}'));
+ assert(add.indexOf('id="add-results-pagination"')<add.indexOf('<ScrollView {...pageScroll.props}'),"search pager outside scrolling list");
+ assert(manage.includes('fixedContent={pager}')&&popup.indexOf('{fixedContent}')<popup.indexOf('testID="popup-scroll"'));
+ assert(manage.indexOf('id="insurance-pagination"')>manage.indexOf('</Body>',manage.indexOf('function Insurance()')));
  assert(appSource.includes('"Missing Covers": MissingCovers'));
  assert(manage.includes('open("Missing Covers")'));
  assert(review.includes('pause();open("Edit Book",{id:b.id});'));

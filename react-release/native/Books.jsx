@@ -1,3 +1,4 @@
+import {LibraryPagination} from "./LibraryPagination";
 import {PageRoller} from "./PageRoller";
 import {StoryOfThisCopy} from "./LibraryMemories";
 import {personalCopy} from "./copyMemories";
@@ -407,15 +408,7 @@ export function Library() {
   const glyph={search:"M21 21l-5-5m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0",scan:"M3 8V3h5m8 0h5v5m0 8v5h-5M8 21H3v-5M7 7v10m3-10v10m4-10v10m3-10v10",filter:"M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4",close:"M6 6l12 12M18 6 6 18"};
   const icon=(name)=><Svg width={20} height={20} viewBox="0 0 24 24"><Path d={glyph[name]} fill="none" stroke={t.ink} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"/></Svg>;
   const quick=(label,name)=> <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={()=>{closeSuggestions();choose(name)}} hitSlop={5} style={({pressed})=>({...pillStyle(t,{pressed}),flex:1,minWidth:0})}><Text style={pillText(t)}>{name==="source"?sourceName:name==="mode"?selected(modeOptions,f.mode):selected(sortOptions,f.sort)} ▾</Text></Pressable>;
-  const pagerButton=(label,value,isCurrent,disabled)=> <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{selected:!!isCurrent,disabled:!!disabled}} disabled={disabled} onPress={()=>go(value)} style={{width:32,height:32,borderRadius:16,alignItems:"center",justifyContent:"center",backgroundColor:isCurrent?t.action:"transparent",opacity:disabled?.3:1}}><Label color={isCurrent?t.actionInk:t.ink} bold={isCurrent}>{label==="Previous Page"?"‹":label==="Next Page"?"›":label}</Label></Pressable>;
-  const pager=<View testID="library-pagination" style={{backgroundColor:t.paper,paddingVertical:3,borderBottomWidth:1,borderColor:t.line}}>
-    <View style={{...row,gap:2,justifyContent:"center"}}>
-      {pagerButton("Previous Page",p.page-1,false,p.page<=1)}
-      {R.libraryPageLinks(p.page,p.pages).map((n,i)=>n?pagerButton(String(n),n,n===p.page,false):<Label key={"gap"+i}>…</Label>)}
-      {pagerButton("Next Page",p.page+1,false,p.page>=p.pages)}
-    </View>
-    <Label style={{textAlign:"center",fontSize:12}}>Showing {p.start}–{p.end} Of {p.total}{connected&&inventory.hasMore?" Loaded":""} Books</Label>
-  </View>;
+  const pager=<LibraryPagination id="library-pagination" page={p.page} pages={p.pages} start={p.start} end={p.end} total={p.total} loaded={connected&&inventory.hasMore} onChange={go}/>;
   function go(n) {
     jump(n);
     resetPosition();

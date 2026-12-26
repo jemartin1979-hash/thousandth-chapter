@@ -7,7 +7,7 @@ import {KeyboardAwareScroll} from "./KeyboardAwareScroll";
 
 const PopupContext=createContext(false);
 
-export function Popup({ visible=true, close, title, children, top=false, dismissAnywhere=false, actions, actionAlignment="center", keyboard=false, onShow, calendar=false, header:customHeader }) {
+export function Popup({ visible=true, close, title, children, top=false, dismissAnywhere=false, actions, actionAlignment="center", keyboard=false, onShow, calendar=false, fixedContent, scrollKey, header:customHeader }) {
   const {t}=useApp();
   const header=useHeaderClearance();
   const [height,setHeight]=useState(null);
@@ -30,7 +30,8 @@ export function Popup({ visible=true, close, title, children, top=false, dismiss
             <Label bold style={{fontSize:24}}>×</Label>
           </Pressable>
         </View>}
-        <KeyboardAwareScroll testID="popup-scroll" style={{flexGrow:0,flexShrink:1,minHeight:0}} keyboardShouldPersistTaps="handled" nestedScrollEnabled contentContainerStyle={{padding:12,gap:7}}>
+        {fixedContent}
+        <KeyboardAwareScroll key={scrollKey} testID="popup-scroll" style={{flexGrow:0,flexShrink:1,minHeight:0}} keyboardShouldPersistTaps="handled" nestedScrollEnabled contentContainerStyle={{padding:12,gap:7}}>
           <PopupContext.Provider value={true}>{dismissAnywhere?<Pressable onPress={close} accessibilityLabel="Dismiss subscription details" style={{gap:5}}>{children}</Pressable>:children}</PopupContext.Provider>
         </KeyboardAwareScroll>
         {!!actions&&<ActionBar justifyContent={actionAlignment}>{actions}</ActionBar>}

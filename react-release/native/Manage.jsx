@@ -1,3 +1,4 @@
+import {LibraryPagination} from "./LibraryPagination";
 import {MyCatalogCovers} from "./CatalogCoverContribution";
 import {ScanSearchField} from "./ui";
 import {AppearanceLayout} from "./AppearanceLayout";
@@ -159,7 +160,7 @@ function Health() {
  const close=()=>remember({healthField:"",healthPage:0});
  const issue=(key)=>{if(key==="cover"){open("Missing Covers");return;}remember({healthField:key,healthPage:0});};
 
- const pager=pages>1&&<View style={{...row,justifyContent:"space-between"}}><Button small tone="soft" disabled={!current} onPress={()=>remember({healthPage:current-1})}>‹</Button><Label>Page {current+1} of {pages}</Label><Button small tone="soft" disabled={current+1===pages} onPress={()=>remember({healthPage:current+1})}>›</Button></View>;
+ const pager=pages>1&&<LibraryPagination id="health-pagination" page={current+1} pages={pages} start={rows.length?current*50+1:0} end={current*50+rows.length} total={selected.missing.length} onChange={n=>remember({healthPage:n-1})}/>;
  return <>
   <CoverAudit field={coverField} flags={coverFlags} found={foundCovers.length} status={coverStatus} review={()=>issue("cover")}/>
   <Card gap={5}>
@@ -176,8 +177,8 @@ function Health() {
    <Button small tone="soft" onPress={()=>open("View Book Metadata")}>View Book Metadata</Button>
   </Card>
   {healthScore&&<Popup title="Fields Included In Your Score" close={()=>remember({healthScore:false})}><Label style={{fontSize:13}}>The score measures applicable core fields. Format determines which identifiers and details apply.</Label>{core.map(f=><View style={row} key={f.k}><Label style={fill}>{f.l}</Label><Label bold>{f.total?(f.total-f.missing.length)+" / "+f.total:"N/A"}</Label></View>)}<Label style={{fontSize:12}}>For audiobooks and Kindle eBooks, use an applicable ISBN or 10-character ASIN. Select a format to determine which details are required.</Label></Popup>}
-  {selected&&healthField!=="cover"&&<Popup title={selected.l+" · "+selected.missing.length+" Books"} close={close} actions={<Button small tone="soft" onPress={close}>Close List</Button>}>
-   {pager}{!rows.length&&<Label>No matching records need attention.</Label>}{rows.map(b=><BookRow small compact key={b.id} book={b} action={()=>open("Edit Book",{id:b.id})}/>)}{rows.length>10&&pager}
+  {selected&&healthField!=="cover"&&<Popup title={selected.l+" · "+selected.missing.length+" Books"} close={close} fixedContent={pager} scrollKey={current} actions={<Button small tone="soft" onPress={close}>Close List</Button>}>
+   {!rows.length&&<Label>No matching records need attention.</Label>}{rows.map(b=><BookRow small compact key={b.id} book={b} action={()=>open("Edit Book",{id:b.id})}/>)}
   </Popup>}
   <Card gap={3}>
    <View style={row}><Label bold style={{...fill,fontSize:18}}>Field Review</Label><Button small tone="soft" onPress={()=>issue("review")}>Review Books ({consolidated.length})</Button></View>
@@ -214,7 +215,8 @@ function Insurance() {
   show("");if(data.books.some(b=>b.demo&&R.canValueCopy(b)))return Alert.alert("Remove sample books before generating an insurance inventory.");
   wait(kind);try{if(kind==="PDF")await exportPDF(copies,data.settings.libraryName,()=>live.current);else await exportInsurance(kind==="Missing CSV"?copies.filter(b=>!R.known(b.replacementValue)):copies)}finally{if(live.current)wait(false)}
  }
- return <>
+ return <View style={fill}>
+ <Body>
   <Card gap={5}>
    <View style={row}><Label bold style={fill}>Library Valuation</Label><Button small tone="soft" disabled={!!working||!copies.length} onPress={()=>show("export")}>{working?"Preparing…":"Export ⌄"}</Button></View>
    <View style={{...row,alignItems:"flex-end"}}><Label bold style={{...fill,fontSize:27}}>{money(value.total)}</Label><Label color={t.ink} style={{fontSize:12}}>Replacement Estimate</Label></View>
@@ -231,7 +233,6 @@ function Insurance() {
    <View style={row}><Label bold style={fill}>Review Inventory</Label>{!!missingQuotes.length&&<Button small tone="soft" onPress={()=>show("quotes")}>Review Estimates</Button>}</View>
    <ScanSearchField title="Search by Title, Author or ISBN" value={query} set={v=>remember({insuranceQuery:v,insurancePage:1})} placeholder="Title, author or ISBN" style={{color:t.ink,borderWidth:1,borderColor:t.border,borderRadius:8,minHeight:36,paddingHorizontal:9,fontSize:14}}/>
    <Pressable accessibilityRole="button" accessibilityLabel="Inventory filter" onPress={()=>show("filter")} style={{...row,paddingHorizontal:8,minHeight:36,borderRadius:7,backgroundColor:t.line}}><Label bold style={{...fill,fontSize:13}}>{options.find(x=>x.id===scope)?.name}</Label><Label bold>⌄</Label></Pressable>
-   <View style={{...row,justifyContent:"space-between"}}><Label style={{...fill,fontSize:12}}>{matches.length} Books · Page {page} Of {pages}</Label><Button small tone="soft" accessibilityLabel="Previous" disabled={page<=1} onPress={()=>remember({insurancePage:page-1})}>‹</Button><Button small tone="soft" accessibilityLabel="Next" disabled={page>=pages} onPress={()=>remember({insurancePage:page+1})}>›</Button></View>
    {!matches.length&&<Label>No books match this view.</Label>}
    {matches.slice((page-1)*25,page*25).map(b=>{const count=insuranceDocuments(b).length,edit=()=>open("Edit Book",{id:b.id,insurance:true}),known=R.known(b.replacementValue);return <View key={b.id} style={{...row,gap:7,paddingVertical:5,borderTopWidth:1,borderColor:t.line}}>
     <Pressable accessibilityRole="button" onPress={edit} style={{...row,...fill,gap:7}}><Cover book={b} width={39}/><View style={fill}><Label bold numberOfLines={2} style={{fontSize:14}}>{b.title}</Label><Label numberOfLines={1} style={{fontSize:12}}>{b.author||"Unknown author"}</Label></View></Pressable>
@@ -244,7 +245,9 @@ function Insurance() {
    {missingQuotes.map(b=>{const quote=priorEstimate(b,data.books);return <View key={b.id} style={{gap:4,paddingVertical:4,borderBottomWidth:1,borderColor:t.line}}><View style={row}><Label bold style={fill}>{b.title}</Label>{quote&&<Label bold>{money(quote.totalCents/100)}</Label>}</View>{quote?<Offer quote={quote}/>:<Label style={{fontSize:12}}>No saved matching estimate.</Label>}<Button small tone="soft" onPress={()=>{show("");open("Edit Book",{id:b.id,insurance:true})}}>Review / Enter Estimate</Button></View>})}
    <Label style={{fontSize:12}}>Live pricing unavailable. Saved estimates may have changed.</Label>
   </Popup>}
- </>
+ </Body>
+   <LibraryPagination id="insurance-pagination" page={page} pages={pages} start={matches.length?(page-1)*25+1:0} end={Math.min(matches.length,page*25)} total={matches.length} onChange={n=>remember({insurancePage:n})}/>
+ </View>
 }
 export function Organization() {
   const { data, open, route } = useApp(),
@@ -347,7 +350,7 @@ export function Manage(){
   section==="health"?<HealthSections section={active} Audit={Health} Insurance={Insurance}/>:
   section==="profile"?<Profile><Card gap={4}><AccountPanel account={account} plan={plan} logout={logout}/>{Number.isSafeInteger(plan.paidThroughMs)&&<Label>Paid through {new Date(plan.paidThroughMs).toLocaleDateString()}</Label>}{!!plan.graceStore&&<Label>Review payment details in {plan.graceStore==="app-store"?"the App Store":"Google Play"}.</Label>}</Card></Profile>:
   section==="appearance"?<AppearanceLayout/>:section==="sharing"?<Connections/>:section==="feedback"?<Feedback/>:section==="account"?<Alerts/>:
-  section==="about"||section==="story"?<About showStory={section==="story"}/>:section==="backup"?<Transfer/>:<Body>{section==="insurance"?<Insurance/>:section==="guide"?<Guide/>:<Label>Section unavailable.</Label>}</Body>}
+  section==="about"||section==="story"?<About showStory={section==="story"}/>:section==="backup"?<Transfer/>:section==="insurance"?<Insurance/>:<Body>{section==="guide"?<Guide/>:<Label>Section unavailable.</Label>}</Body>}
  </View>
 }
 

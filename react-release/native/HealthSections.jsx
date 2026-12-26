@@ -142,9 +142,9 @@ function Drafts(){
 export function HealthSections({Audit,Insurance,section}){
   const active=healthSections.includes(section)?section:healthSections[0];
   return <View style={fill}>
-    {active==="Bookshelves"?<ShelfBody><ShelfSummary/></ShelfBody>:<Body key={active}>
+    {active==="Bookshelves"?<ShelfBody><ShelfSummary/></ShelfBody>:active==="Valuation"?<Insurance/>:<Body key={active}>
       {active===healthSections[0]?<Audit/>:active==="Insights"?<Insights/>:
-        active==="Valuation"?<Insurance/>:active==="Offline Drafts"?<Drafts/>:<Intelligence embeddedMode={active}/>}
+        active==="Offline Drafts"?<Drafts/>:<Intelligence embeddedMode={active}/>}
     </Body>}
   </View>;
 }

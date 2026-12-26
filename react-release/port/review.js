@@ -58,6 +58,7 @@ async function seed(user, guard, report, parent, comparing = false, observe, opt
       try {
         const response = await deadline(
           async (signal) => {
+            if(path.startsWith("books?")&&optimized?.meter)optimized.meter.requests++;
             const r = await firebaseFetch(
               "https://firestore.googleapis.com/v1/" + root + "/" + path,
               {
@@ -99,6 +100,9 @@ async function seed(user, guard, report, parent, comparing = false, observe, opt
           const kind=path.startsWith("books?")?"books.bootstrap":path.startsWith("readingYears")?"years.read":"preferences.read";
           count(kind+".requests");count(kind+".documents",Array.isArray(data.documents)?data.documents.length:data.name?1:0);
         }
+        if(path.startsWith("books?")&&optimized?.meter&&Array.isArray(data.documents)){
+          optimized.meter.pages++;optimized.meter.books+=data.documents.length;
+        }
         if (observe) {
           if (data.name) observe(data);
           for (const doc of data.documents || []) observe(doc);
@@ -121,7 +125,7 @@ async function seed(user, guard, report, parent, comparing = false, observe, opt
   const settings = fields(prefs.fields);
   const books = [],
     seen = new Set();
-  let page = "";
+  let page = "", bookLimit=250, filled=0;
   report("Loading books…");
   if (optimized?.books) {
     for (const doc of optimized.books) {
@@ -129,14 +133,28 @@ async function seed(user, guard, report, parent, comparing = false, observe, opt
       const b=fields(doc.fields);delete b.priority;delete b.condition;
       books.push({...b,id:doc.name.split("/").pop()});
     }
-  } else do {
+  } else {
+   const meter=optimized?.meter;
+   const started=Date.now();
+   try{
+    do {
     if (seen.has(page)) throw Error("Repeated library page");
     seen.add(page);
     const data = await get(
-      "books?pageSize=250" +
+      "books?pageSize=" + bookLimit +
         (page ? "&pageToken=" + encodeURIComponent(page) : ""),
     );
     page = pageToken(data);
+    // A continuation with fewer rows than requested can indicate a byte
+    // limit (large covers). Keep the exact token; only pageSize may vary.
+    // Probe larger pages again after a run of small, full responses.
+    const received=data.documents?.length||0;
+    if(page&&received>0&&received<bookLimit){
+      bookLimit=Math.max(8,received);filled=0;
+      if(observe)count("books.bootstrap.shortPages");
+    }else if(page&&received===bookLimit&&bookLimit<250&&++filled>=4){
+      bookLimit=Math.min(250,bookLimit*2);filled=0;
+    }
     for (const doc of data.documents || []) {
       if (
         typeof doc?.name !== "string" ||
@@ -151,8 +169,17 @@ async function seed(user, guard, report, parent, comparing = false, observe, opt
       books.push({ ...b, id: doc.name.split("/").pop() });
     }
     report(books.length + " books loaded");
-  } while (page);
-  checkBooks(books);
+    } while (page);
+    checkBooks(books);
+    if(meter)meter.complete=true;
+   }finally{
+    if(meter?.requests){
+     // One best-effort summary per traversal. Never block or retry a library read for telemetry.
+     try{Promise.resolve(optimized.onDownload({...meter,durationMs:Math.max(0,Date.now()-started)})).catch(()=>{})}catch{}
+    }
+   }
+  }
+  if(optimized?.books)checkBooks(books);
   if (!prefs.name && !prefs.fields && !books.length)
     settings.onboardingComplete = false;
   books.sort((a, b) =>
@@ -497,7 +524,8 @@ async function readCloudSnapshot(user, guard, report = () => {}, signal, options
     throw Object.assign(Error("Library change service temporarily unavailable. Reconnect and retry."),{transient:true});
   }
   let cursor=grantCursor(user.uid,options.grant),incremental=null;
-  if(usableCache(user.uid,options.grant,options.cache)){
+  const compatible=usableCache(user.uid,options.grant,options.cache);
+  if(compatible){
     try{incremental=await getBooks(user,guard,root,options.cache,signal,undefined,options.verifyIds);cursor=incremental.cursor;report(incremental.changed+" changed books found");}
     catch(e){
       guard();
@@ -517,13 +545,18 @@ async function readCloudSnapshot(user, guard, report = () => {}, signal, options
   }else{
     count(!options.cache?"books.bootstrap.noCache":!cursor?"books.bootstrap.noGrant":"books.bootstrap.incompatibleCache");
   }
+  const previous=options.cache?.cursor;
+  const reason=options.bootstrapCause||(!options.cache?"noCache":!cursor?"noGrant":
+    !previous?"noCheckpoint":previous.epoch!==cursor.epoch?"epochChanged":
+    compatible?"invalidFeed":"incompatibleCache");
+  const meter=!incremental&&options.onDownload?{reason,priorBuild:options.priorBuild||"unknown",requests:0,pages:0,books:0,complete:false}:null;
   const cachedPages=new Map((options.cache?.uid===user.uid&&Array.isArray(options.cache.documents)?options.cache.documents:[]).filter(d=>d?.name?.startsWith(root+"/readingYears/")&&d.name.includes("/pages/")).map(d=>[d.name,d]));
   const documents = new Map();
   const data = await seed(user, guard, message => report(message === "Saving the private copy…" ? "Preparing your library…" : message), signal, false, doc => {
     if (typeof doc?.name !== "string" || typeof doc.updateTime !== "string" || documents.has(doc.name))
       throw Error("Incomplete or conflicting cloud record. Reconnect and retry.");
     documents.set(doc.name, {...doc,fields:doc.fields||{}});
-  }, {books:incremental?.documents,cachedPages});
+  }, {books:incremental?.documents,cachedPages,meter,onDownload:options.onDownload});
   delete data.privateImport;
   return { data, documents, cursor:cursor?{...cursor,count:data.books.length}:null };
 }

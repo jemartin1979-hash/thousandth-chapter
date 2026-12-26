@@ -252,7 +252,7 @@ function mergeAffected(data,uid,affected,docs,defaults){
 }
 const localFields=data=>Object.fromEntries(Object.entries(data||{}).filter(([k])=>!["books","settings","years","alerts","revision","privateImport"].includes(k)));
 const locks=new Set();
-async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},prepare=()=>{},signal,read=readCloudSnapshot,commit=commitFirestore,checkAccess=async()=>{},checkBookChanges=async()=>{},readAffected=readAffectedDocuments,getBookGrant=()=>null,makeRevision,cacheOnly=false}){
+async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},prepare=()=>{},signal,read=readCloudSnapshot,commit=commitFirestore,checkAccess=async()=>{},checkBookChanges=async()=>{},readAffected=readAffectedDocuments,getBookGrant=()=>null,makeRevision,cacheOnly=false,onDownload}){
  const user=auth.currentUser,uid=user?.uid;
  rootFor(uid);
  if(user.isAnonymous||user.emailVerified!==true||!allowed(uid))throw Error("Verified Premium sign-in required.");
@@ -263,23 +263,26 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
  function snapshot(){guard();const next=clone({...state,...local,settings:{...defaults,...state.settings},revision});prepare(next);return next}
  function persist(localData,receipt){return files.write(key,JSON.stringify({uid,local:localData,pending:receipt}))}
  async function saveCache(){
-  const record={schema:1,uid,count:state.books.length,cursor:cursor?{...cursor,count:state.books.length}:null,documents:[...docs.values()]};
+  const record={schema:1,uid,snapshotBuild:onDownload?.build,count:state.books.length,cursor:cursor?{...cursor,count:state.books.length}:null,documents:[...docs.values()]};
   cacheManifest=await writeSnapshot(files,key+"-snapshot",record,cache,cacheManifest,guard);cache=record;
   // Optional local accelerator. Its failure never changes the committed
   // raw cache or turns a successful book save into a cloud failure.
   try{indexToken=await writeLaunchIndex(files,key+"-snapshot",cacheManifest,state,indexToken,guard)}catch{}
  }
+ let damaged=false;
  async function load(force=false){
   guard();
-  // Only book-only receipts qualify. Validate the same account, complete
+  // Preferences are fetched on every sync. Validate the same account, complete
   // snapshot and server grant before relying on incremental reconciliation.
   const prefix=rootFor(uid)+"/books/";
   const names=pending?.writes.map(w=>w.delete||w.update.name);
   let verifyIds;
-  if(read===readCloudSnapshot&&cache&&names?.length&&names.every(n=>n.startsWith(prefix)&&safeId(n.slice(prefix.length)))){
-   try{cachedLibrary(uid,cache);verifyIds=names.map(n=>n.slice(prefix.length))}catch{}
+  if(read===readCloudSnapshot&&cache&&names?.length&&names.every(n=>(n.startsWith(prefix)&&safeId(n.slice(prefix.length)))||n===rootFor(uid)+"/preferences/library"||n===rootFor(uid)+"/preferences/notifications")){
+   try{cachedLibrary(uid,cache);verifyIds=names.filter(n=>n.startsWith(prefix)).map(n=>n.slice(prefix.length))}catch{}
   }
-  const result=await read(user,guard,report,signal,{grant:getBookGrant(),cache:verifyIds?cache:force||pending?null:cache,verifyIds});guard();state=clone(result.data);docs=new Map(result.documents);cursor=result.cursor||null;loadedAt=Date.now();bookMap(state.books);
+  const result=await read(user,guard,report,signal,{grant:getBookGrant(),onDownload,priorBuild:cacheManifest?.snapshotBuild||"unknown",
+   bootstrapCause:pending&&!verifyIds?"pendingSave":force&&!verifyIds?"forced":damaged&&!cache?"cacheUnreadable":null,
+   cache:verifyIds?cache:force||pending?null:cache,verifyIds});guard();state=clone(result.data);docs=new Map(result.documents);cursor=result.cursor||null;loadedAt=Date.now();bookMap(state.books);
   await saveCache();
  }
  function validatePending(){
@@ -302,7 +305,7 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
   // Both records are local, account-scoped, and validated together before
   // displaying anything. Read concurrently rather than serially on startup.
   guard();const manifestRead=cacheOnly?files.read(key+"-snapshot").catch(()=>null):Promise.resolve(undefined);
-  const [raw,launch,eager,manifestRaw]=await Promise.all([files.read(key),cacheOnly?manifestRead.then(value=>readLaunchIndex(files,key+"-snapshot",uid,value)):Promise.resolve(null),cacheOnly?Promise.resolve(null):readSnapshot(files,key+"-snapshot",uid).catch(()=>({record:null,manifest:null})),manifestRead]);guard();
+  const [raw,launch,eager,manifestRaw]=await Promise.all([files.read(key),cacheOnly?manifestRead.then(value=>readLaunchIndex(files,key+"-snapshot",uid,value)):Promise.resolve(null),cacheOnly?Promise.resolve(null):readSnapshot(files,key+"-snapshot",uid).catch(()=>{damaged=true;return {record:null,manifest:null}}),manifestRead]);guard();
   if(raw!==null){const record=JSON.parse(raw);if(record.uid!==uid||!record.local||typeof record.local!=="object")throw Error("Invalid account-specific sync record.");local=localFields(record.local);pending=record.pending||null}
   validatePending();
   if(cacheOnly&&launch){
@@ -310,7 +313,7 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
    // fence. No raw parts, Cloud API or uncertain receipt can be applied here.
    state=launch.data;compact=true;indexToken=launch.token;bookMap(state.books);
   }else{
-   const saved=eager||await readSnapshot(files,key+"-snapshot",uid,manifestRaw).catch(()=>({record:null,manifest:null}));guard();
+   const saved=eager||await readSnapshot(files,key+"-snapshot",uid,manifestRaw).catch(()=>{damaged=true;return {record:null,manifest:null}});guard();
    cache=saved.record;cacheManifest=saved.manifest;
    if(cacheOnly){
     if(!cache)throw Object.assign(Error("No safe startup snapshot."),{cacheMiss:true});

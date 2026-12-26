@@ -58,7 +58,7 @@ async function writeSnapshot(files,key,record,previous,priorManifest,guard=()=>{
   // Only a fixed number of documents is serialized into any one buffer.
   await files.write(partKey(key,index,part.slot),JSON.stringify({uid,index,marker:part.marker,documents:group}));parts.push(part);
  }
- guard();const manifest={schema:2,uid,count,cursor,preferencePart,parts};
+ guard();const manifest={schema:2,uid,count,cursor,preferencePart,parts,...(record.snapshotBuild?{snapshotBuild:record.snapshotBuild}:{})};
  // Atomic replacement is implemented by the supplied account-local file store.
  if(JSON.stringify(manifest)!==JSON.stringify(priorManifest))await files.write(key,JSON.stringify(manifest));
  return manifest;

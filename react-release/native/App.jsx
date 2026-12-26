@@ -46,6 +46,7 @@ import {MaintenanceScreen} from "./Maintenance";
 import {betaCandidate} from "./releaseChannel";
 import {liveServices} from "./liveServices";
 import {liveFiles} from "./liveStorage";
+import {downloadReporter} from "./downloadReporter";
 import {openLiveLibrary} from "../port/liveLibrary";
 import {readSnapshotPreference} from "../port/snapshotStorage";
 import {verifiedPersonalWrite,activityRecheck,publishInteraction} from "../port/activityPolicy";
@@ -908,7 +909,7 @@ function MainApp() {
             };
             try{
               repo=cachedMode!=="premium"?await openLimitedBeta(auth,lease.plan,()=>allowed(account.uid),liveFiles,null,true):await openLiveLibrary({auth,allowed,files:liveFiles,defaults:{ownershipGoal:1000,goals:{}},prepare:prepareYear,
-                cacheOnly:true,signal:controller.signal,checkAccess,getBookGrant:()=>bookGrant,
+                cacheOnly:true,signal:controller.signal,checkAccess,getBookGrant:()=>bookGrant,onDownload:downloadReporter(auth,account),
                 checkBookChanges:(...args)=>{if(!services)throw Error("Reconnect to confirm library access.");return services.loanDelivery.checkRemoved(...args)}});
               guard();const firstSnapshot=repo.snapshot();
               repo=await attachAppearance(repo,{files:liveFiles,uid:account.uid,prior:firstSnapshot.settings,preloaded:verifiedPlan?null:appearance,initialSnapshot:firstSnapshot,onInitial:v=>{cachedSnapshot=v},changed:v=>{if(current())setDeviceTheme(v)}});
@@ -1055,7 +1056,7 @@ function MainApp() {
           ? await openLimitedBeta(auth,plan,()=>epoch===generation,liveFiles,legacy)
           : betaCandidate
           ? await openLiveLibrary({auth,allowed:id=>epoch===generation&&id===account.uid&&entitled(activePlan),files:liveFiles,
-            defaults:{ownershipGoal:1000,goals:{}},prepare:prepareYear,report,signal:controller.signal,checkAccess,getBookGrant:()=>bookGrant,checkBookChanges:services.loanDelivery.checkRemoved})
+            defaults:{ownershipGoal:1000,goals:{}},prepare:prepareYear,report,signal:controller.signal,checkAccess,getBookGrant:()=>bookGrant,onDownload:downloadReporter(auth,account),checkBookChanges:services.loanDelivery.checkRemoved})
           : mode !== "premium"
             ? await openLimitedOwner(
                 auth,

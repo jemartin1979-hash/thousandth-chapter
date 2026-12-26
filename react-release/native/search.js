@@ -117,7 +117,7 @@ export async function lookupPage(
   text,
   mode = "auto",
   author = "",
-  {offset=0, previous, evidence, recoverEdition=false, review=false, skipCatalog=false, expand=false, visible=0, retry=false, signal, timeout=12000} = {},
+  {offset=0, previous, evidence, recoverEdition=false, review=false, skipCatalog=false, expand=false, visible=0, retry=false, signal, timeout=12000, onProgress, visibleLimit=10} = {},
 ) {
   const q = text.trim(),
     numericISBN = ["isbn","auto","asin"].includes(mode) &&
@@ -258,15 +258,35 @@ export async function lookupPage(
     catalogImageChoices.set(copy,imageChoices(b));
     return copy;
   });
-  async function batch(names) {
-    for(const name of names)if(!enabled(name))delete cursors[name];
-    names=names.filter(enabled);
-    const responses = await Promise.allSettled(names.map(name =>
-      bounded(child => providers[name](child, cursors[name]), signal, timeout)
-    ));
-    if (signal?.aborted) throw Error("Search cancelled.");
-    responses.forEach((response, index) => {
-      const name = names[index];
+  let locked=visible;
+  const progressive=typeof onProgress==="function"&&!isbn&&!key;
+  function sortUnseen(){
+    if(isbn||key)return;
+    const rest=rows.splice(locked);
+    sortSearchRows(rest,terms);
+    rows.push(...rest);
+  }
+  function publish(){
+    if(!progressive||signal?.aborted||!rows.length)return;
+    // Only the visible portion of each page is locked. Newly discovered
+    // results are sorted among unseen rows, without moving a visible book.
+    sortUnseen();
+    // Do not crowd the first screen with unrelated fallback hits just
+    // because that database answered first. Keep them for the final list.
+    const relevantEnd=locked+rows.slice(locked).filter(b=>searchRank(b,terms)<4).length;
+    if(!relevantEnd)return;
+    locked=Math.max(locked,Math.min(relevantEnd,visibleLimit));
+    const snapshot=rows.slice(0,relevantEnd).map(b=>{
+      const copy={...b};
+      catalogImageChoices.set(copy,imageChoices(b));
+      return copy;
+    });
+    onProgress({rows:snapshot,cursors:{...cursors},failed:[...failed],
+      more:Object.keys(cursors).some(name=>!failed.includes(name))});
+  }
+  function accept(name,response){
+      if(signal?.aborted)return;
+
       if (response.status === "rejected") {
         failed.push(name);
         return;
@@ -292,7 +312,28 @@ export async function lookupPage(
       if (isbn || name === "catalog" || !count ||
           (Number.isFinite(value.total) ? cursors[name] >= value.total : count < 20))
         delete cursors[name];
-    });
+  }
+  async function batch(names) {
+    for(const name of names)if(!enabled(name))delete cursors[name];
+    names=names.filter(enabled);
+    // Keep TTC at the front of the request order. Opt-in consumers can
+    // receive each settled result independently; other consumers retain
+    // the deterministic provider priority and final-only contract.
+    const requests=names.map(name=>bounded(child=>providers[name](child,cursors[name]),signal,timeout));
+    if(progressive){
+      await Promise.all(requests.map((request,i)=>request.then(
+        value=>({status:"fulfilled",value}),
+        reason=>({status:"rejected",reason})
+      ).then(response=>{
+        if(signal?.aborted)return;
+        accept(names[i],response);
+        if(response.status==="fulfilled"&&(response.value.rows??response.value).length)publish();
+      })));
+    }else{
+      const responses=await Promise.allSettled(requests);
+      if(!signal?.aborted)responses.forEach((response,i)=>accept(names[i],response));
+    }
+    if(signal?.aborted)throw Error("Search cancelled.");
   }
   await batch(Object.keys(cursors).filter(name =>
     retry ? previous?.failed.includes(name) : !previous?.failed.includes(name)
@@ -310,12 +351,7 @@ export async function lookupPage(
     for (const name of extra) cursors[name] = 0;
     await batch(extra);
   }
-  if (!isbn && !key) {
-
-    const rest = rows.splice(visible);
-    sortSearchRows(rest,terms);
-    rows.push(...rest);
-  }
+  sortUnseen();
   // v1.24.3 alternate-title exception, original/app.js lines 2774–2786.
   const paperback = "9798329347371";
   if ((flags.open||flags.google) && expand && !previous && !key && !offset &&
@@ -327,8 +363,9 @@ export async function lookupPage(
       title:"Dead Med",author:"Freida McFadden",isbn:paperback,format:"Physical",
       referenceSource:"Jackson Public Library catalog",referenceURL:"https://jacksonlibrary.org/Record/151629"
     });
-    mergeSearchBooks(matches,rows);
-    rows.splice(0,rows.length,...matches);
+    // Preserve partial results already visible if a fallback contributes.
+    if(progressive&&locked)mergeSearchBooks(rows,matches);
+    else{mergeSearchBooks(matches,rows);rows.splice(0,rows.length,...matches);}
   }
   if(catalogUnavailable&&!expand)failed.push("catalog");
   const supplemental=isbn&&account?.getIdToken&&(flags.isbnio||flags.datacite||(Number.isSafeInteger(flags.routerRevision)&&flags.crossref)||flags.finna||flags.poland||flags.dnb||flags.wikidata);

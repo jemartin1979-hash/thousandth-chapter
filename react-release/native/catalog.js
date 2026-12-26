@@ -91,6 +91,14 @@ function mergeSearchBooks(results,rows){
    if(b.catalogCoverApproved===true&&approvedCoverData(b.cover)){
     match.cover=b.cover;match.catalogCoverApproved=true;
    }
+   // A verified TTC record may arrive after an external provider during
+   // progressive search. Upgrade its facts in place, keeping the visible
+   // row, external edition identity and a previously verified cover.
+   if(b.catalogStatus==="verified"&&match.catalogStatus!=="verified"){
+    for(const k of [...ttcCatalogFields,"matchingLinks","catalogStatus","referenceSource"])
+     if(k!=="cover"&&catalogFieldPresent(b[k]))match[k]=b[k];
+    if(b.cover&&!match.cover)match.cover=b.cover;
+   }
    for(const k in b)if(k!=="catalogCoverApproved"&&!match[k])match[k]=b[k];
   }else results.push(b);
  }

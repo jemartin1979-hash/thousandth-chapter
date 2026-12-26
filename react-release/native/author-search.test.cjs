@@ -1,7 +1,9 @@
 "use strict";
 const vm=require("node:vm"),fs=require("node:fs"),assert=require("node:assert/strict");
 const requests=[],calls=[];
-let enabled=true,legacy=false,unavailable=false;
+let enabled=true,legacy=false,unavailable=false,holdExternal=null,holdCatalog=null,duplicateExternal=false;
+const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r});return {promise,resolve}};
+const tick=()=>new Promise(r=>setImmediate(r));
 const active={catalog:true,finna:true,crossref:true,open:false,google:false,routerRevision:2};
 const account={uid:"fixture",getIdToken:async()=>"fixture"};
 const isbn=n=>{const p="978000"+String(n).padStart(6,"0");return p+((10-[...p].reduce((s,c,i)=>s+Number(c)*(i%2?3:1),0)%10)%10)};
@@ -18,9 +20,11 @@ const stubs={
   const d=JSON.parse(options.body).data;requests.push(d);
   let result;
   if(d.externalText===1){
+   if(holdExternal)await holdExternal.promise;
    if(unavailable)throw Error("Unavailable");
-   result={externalText:1,enabled,books:enabled?[{title:"Fixture external OL",author:"Colleen Hoover",isbn:isbn(26),catalogStatus:"external",workKey:"/works/OL1W",referenceURL:"https://openlibrary.org/works/OL1W"}]:[],nextOffset:null};
+   result={externalText:1,enabled,books:enabled?[{title:"Fixture external OL",author:"Colleen Hoover",isbn:isbn(duplicateExternal?0:26),catalogStatus:"external",workKey:"/works/OL1W",referenceURL:"https://openlibrary.org/works/OL1W"}]:[],nextOffset:null};
   }else if(d.candidatePage===1){
+   if(holdCatalog)await holdCatalog.promise;
    if(legacy)result={books:d.author?rows.slice(0,3):[]};
    else result={books:d.cursor?rows.slice(20):rows.slice(0,20),nextCursor:d.cursor?null:{phase:1,last:["colleen hoover","fixture"]}};
   }else result={books:[]};
@@ -64,6 +68,35 @@ function resolve(name){
   assert.equal(next.rows.filter(b=>b.referenceSource?.startsWith("TTC Catalog")).length,23);
   assert(requests.some(d=>d.queryMode===mode&&d.externalText===1));
  }
+ // A slow provider cannot keep the fast sources off screen.
+ let done=false;const partials=[],beforeCalls=requests.length,beforePublic=calls.length;
+ holdExternal=deferred();
+ const ongoing=lookupPage(account,"Colleen Hoover","author","",{expand:true,onProgress:p=>partials.push(p),visibleLimit:10}).then(p=>{done=true;return p});
+ await tick();assert(partials.length>0,"TTC or public results appear before Open Library completes");assert(!done);
+ const prefix=Array.from(partials.at(-1).rows.slice(0,10),b=>b.isbn);
+ const firstSnapshot=JSON.stringify(partials[0]);holdExternal.resolve();holdExternal=null;
+ const streamed=await ongoing;
+ assert(streamed.rows.some(b=>b.referenceSource==="Open Library"));
+ assert.deepEqual(Array.from(streamed.rows.slice(0,prefix.length),b=>b.isbn),prefix,"visible rows retain their positions");
+ assert.equal(JSON.stringify(partials[0]),firstSnapshot,"later merges cannot mutate earlier snapshots");
+ assert.equal(requests.length-beforeCalls,2,"one TTC query and one external callable, not repeat reads");
+ assert.equal(calls.length-beforePublic,2,"one call per permitted public source");
+ // If an external edition appears first, a verified TTC record upgrades
+ // its metadata in place and does not duplicate it.
+ holdCatalog=deferred();duplicateExternal=true;
+ const late=[],pending=lookupPage(account,"Colleen Hoover","author","",{expand:true,onProgress:p=>late.push(p),visibleLimit:10});
+ await tick();const firstExternal=late.at(-1).rows.findIndex(b=>b.isbn===isbn(0));assert(firstExternal>=0);
+ holdCatalog.resolve();holdCatalog=null;
+ const upgraded=await pending;duplicateExternal=false;
+ assert.equal(upgraded.rows[firstExternal].title,"Fixture 0");
+ assert.equal(upgraded.rows[firstExternal].catalogStatus,"verified");
+ assert.equal(upgraded.rows.filter(b=>b.isbn===isbn(0)).length,1);
+ // Cancel or begin a new search: a late old provider may not publish results.
+ holdExternal=deferred();const ac=new AbortController(),cancelled=[];
+ const canceled=lookupPage(account,"Colleen Hoover","author","",{expand:true,signal:ac.signal,onProgress:p=>cancelled.push(p)});
+ await tick();assert(cancelled.length>0);const settledCount=cancelled.length;
+ ac.abort();await assert.rejects(canceled,/Search cancelled/);holdExternal.resolve();holdExternal=null;
+ await tick();assert.equal(cancelled.length,settledCount);
  enabled=false;legacy=true;
  const old=await lookupPage(account,"Colleen Hoover","auto","",{expand:true});
  assert(old.rows.some(b=>b.referenceSource==="TTC Catalog"));
@@ -73,5 +106,5 @@ function resolve(name){
  assert(fail.failed.includes("openLibraryText"));
  assert(fail.rows.some(b=>b.referenceSource==="Crossref"));
  assert(calls.every(u=>!/googleapis|openlibrary\.org/.test(u)));
- console.log("PASS client Author and Auto return both TTC and external text results; distinct hardcover/paperback ISBNs; legacy Auto fallback; gated Open Library and unavailable-provider reporting; no legacy provider calls.");
+ console.log("PASS client Author and Auto return both TTC and external text results; distinct hardcover/paperback ISBNs; legacy Auto fallback; gated Open Library, progressive provider results, stable row order, verified late merge, cancellation, unchanged request counts and unavailable-provider reporting; no legacy provider calls.");
 })().catch(e=>{console.error(e);process.exitCode=1});

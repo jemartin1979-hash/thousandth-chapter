@@ -101,8 +101,9 @@ function AddPanel({shopping}) {
     [message, show] = useState(""),
     [scan, scanner] = useState(route.scan===true || (route.scan!==false&&!route.page&&!route.startLookup&&!route.scanned&&!route.text&&(!limited||data.used<limits.savedIsbnScans))),
     [focused,focus]=useState(false);
-  const pageScroll=usePageScroll(scrollPositions,pageScrollKey(route),{ready:!busy});
+  const pageScroll=usePageScroll(scrollPositions,pageScrollKey(route),{ready:!busy||!!page?.rows?.length});
   const seq = useRef(0), pending = useRef(null), coverRequest=useRef(null);
+  const pageRef=useRef(page),coverWindow=useRef(null);
   const active=useRef(true);
   React.useLayoutEffect(()=>{active.current=true;return ()=>{active.current=false;pending.current?.abort();coverRequest.current?.abort();seq.current++}},[]);
   const cameraWanted=useRef(scan);
@@ -118,7 +119,7 @@ function AddPanel({shopping}) {
     guard.current=null;
     open("Before You Buy",{shopISBN:code});
   }
-  function cancelCovers(){coverRequest.current?.abort();coverRequest.current=null;}
+  function cancelCovers(){coverRequest.current?.abort();coverRequest.current=null;coverWindow.current=null;}
   function cancel() {
     cancelCovers();
     seq.current++;
@@ -132,31 +133,68 @@ function AddPanel({shopping}) {
     cancel();
     show("");
     reviewBooks(null);setExisting(null);setLocalISBN("");
-    setPage(null);
+    pageRef.current=null;setPage(null);
     setIndex(0);
     remember({ ...patch, page:null, index:0, scanned:false, scan:false,localISBN:"" });
   }
   // Do not probe a saved library or run a cover fetch on component mount.
   // Only explicit external search / result pagination starts discovery.
+  function sameSearchBook(a,b){
+    if(!a||!b)return false;
+    if(a.isbn&&b.isbn)return normISBN(a.isbn)===normISBN(b.isbn);
+    if(a.editionKey&&b.editionKey)return a.editionKey===b.editionKey;
+    if(a.asin&&b.asin)return String(a.asin).toUpperCase()===String(b.asin).toUpperCase();
+    if(a.isbn||b.isbn||a.editionKey||b.editionKey||a.asin||b.asin||a.workKey||b.workKey)
+      return !!a.workKey&&a.workKey===b.workKey&&!a.editionKey&&!b.editionKey&&!a.isbn&&!b.isbn&&!a.asin&&!b.asin;
+    return ["title","author","format","published"].every(k=>String(a[k]||"")===String(b[k]||""));
+  }
+  function writePage(next,patch={}){
+    pageRef.current=next;setPage(next);remember({...patch,page:next});
+  }
+  function preparePage(next){
+    if(shopping)return next;
+    const current=pageRef.current;
+    return {...next,rows:next.rows.map((book,i)=>{
+      const old=current?.rows?.[i];
+      const clean=externalResult(book);
+      // A late metadata provider must not erase a verified cover already
+      // attached to this same edition or reset the user's visible rows.
+      if(sameSearchBook(old,clean)&&directOpenLibrary(old.cover)&&!directOpenLibrary(clean.cover))
+        return {...clean,cover:old.cover,coverZoom:old.coverZoom,coverX:old.coverX,coverY:old.coverY};
+      return clean;
+    })};
+  }
   function discoverCovers(base,position){
-    cancelCovers();
     if(shopping||!base?.rows?.length)return;
+    const start=position*10,visibleRows=base.rows.slice(start,start+10);
+    const windowKey=JSON.stringify([position,...visibleRows.map(b=>
+      [b.isbn,b.asin,b.editionKey,b.workKey,b.title,b.author,b.format,b.published])]);
+    if(coverWindow.current===windowKey)return;
+    cancelCovers();coverWindow.current=windowKey;
     const controller=coverRequest.current=new AbortController();
-    const start=position*10, visibleRows=base.rows.slice(start,start+10);
-    let next={...base,rows:base.rows.slice()},dirty=false,timer;
+    const updates=new Map();let timer;
     const valid=()=>active.current&&!controller.signal.aborted&&coverRequest.current===controller;
     const publish=()=>{
       clearTimeout(timer);timer=null;
-      if(!valid()||!dirty)return;
-      dirty=false;
-      // Preserve page, row positions, and resolved references. Publish a
-      // coalesced partial update instead of waiting for every image request.
-      const snapshot={...next,rows:next.rows.slice()};
-      setPage(snapshot);remember({page:snapshot});
+      if(!valid()||!updates.size)return;
+      const current=pageRef.current;
+      if(!current)return;
+      const next={...current,rows:current.rows.slice()};
+      let changed=false;
+      for(const [i,book] of updates){
+        const old=next.rows[start+i];
+        if(!sameSearchBook(old,visibleRows[i])||old.cover===book.cover||(old.cover&&old.cover!==visibleRows[i].cover))continue;
+        next.rows[start+i]={...old,cover:book.cover,coverZoom:book.coverZoom,coverX:book.coverX,coverY:book.coverY};
+        changed=true;
+      }
+      updates.clear();
+      // Merge only the resolved image onto the latest metadata page. Never
+      // restore an older result snapshot after another provider completes.
+      if(changed)writePage(next);
     };
     openLibraryCovers.enrich(visibleRows,controller.signal,12000,(i,book)=>{
       if(!valid())return;
-      next.rows[start+i]=book;dirty=true;
+      updates.set(i,book);
       if(!timer)timer=setTimeout(publish,100);
     }).then(publish).catch(()=>{}).finally(()=>{
       clearTimeout(timer);
@@ -331,7 +369,7 @@ function AddPanel({shopping}) {
     const query = {text:q, author:by, mode:kind, scan:false, scanned:rapid};
     if (fresh) {
       setExisting(null);setLocalISBN("");
-      setPage(null);
+      pageRef.current=null;setPage(null);
       setIndex(0);
       remember({...query, page:null, index:0, localISBN:"",batch:counts, unmatched:action === "scan" ? false : route.unmatched});
     }
@@ -369,34 +407,42 @@ function AddPanel({shopping}) {
       const target = fresh ? 0 : index + Number(action === "more");
       // Ordinary text searches fetch one page per source per action; do not
       // silently walk several pages (or spend external quota) to fill a list.
-      const textLookup=!(["isbn","asin"].includes(kind)||kind==="auto"&&validISBN(cleanISBN(q)));
+      const textLookup=!(["isbn","asin"].includes(kind)||kind==="auto"&&(!!exactISBN(q)||!!searchIdentifier(q.trim(),kind)));
+      const positionFor=result=>Math.min(target,Math.max(0,Math.ceil(result.rows.length/10)-1));
+      const publishPartial=result=>{
+        if(id!==seq.current||controller.signal.aborted||!active.current||!result.rows.length)return;
+        const snapshot=preparePage(result),position=positionFor(snapshot);
+        writePage(snapshot,{...query,index:position,batch:counts});
+        setIndex(position);
+        discoverCovers(snapshot,position);
+      };
       for (let n = 0; n < (textLookup?1:3); n++) {
         next = await lookupPage(account, q, kind, by, {
-          review:!shopping&&kind!=="author"&&!declinedTTC&&(check||action==="outside")&&n===0,
+          // Text queries use the paginated TTC index once, in parallel
+          // with permitted sources. Exact edition/personal duplicate checks
+          // still use the existing confirmation path.
+          review:!shopping&&!textLookup&&!declinedTTC&&(check||action==="outside")&&n===0,
           skipCatalog:!!declinedTTC&&!textLookup,
           expand:true, previous:next, visible:fresh ? 0 : Math.min(rows.length, (index+1)*10), retry:action === "retry", signal:controller.signal,
+          ...(textLookup&&!rapid&&!shopping?{onProgress:publishPartial,visibleLimit:(target+1)*10}:{}),
         });
         if (id !== seq.current) return;
         if (next.candidates) return reviewCatalog(next.candidates);
         if (action === "retry" || !next.more || next.rows.length > (target+1)*10) break;
       }
-      if(!shopping)next={...next,rows:next.rows.map(book=>{
-        // Already resolved page rows retain their direct reference.
-        return page?.rows?.some(old=>old.cover===book.cover&&old.isbn===book.isbn)?book:externalResult(book);
-      })};
-      const position = Math.min(target, Math.max(0, Math.ceil(next.rows.length/10)-1));
+      next=preparePage(next);
+      const position=positionFor(next);
       const unmatched = rapid && !next.rows.length && !next.failed.length && !next.more;
-      remember({...query, page:next, index:position,
+      writePage(next,{...query,index:position,
         batch:unmatched && (action === "scan" || !route.unmatched) ? finishLookup(counts, []) : counts,
         unmatched:unmatched || (action !== "scan" && route.unmatched),
       });
-      setPage(next);
       setIndex(position);
       if (rapid && next.rows.length === 1 && next.rows[0].isbn && normISBN(next.rows[0].isbn)===normISBN(q) && (fresh || !rows.length)){
         const enriched=await openLibraryCovers.enrich(next.rows,controller.signal,3200);
         if(id!==seq.current||controller.signal.aborted)return;
         if(enriched[0]!==next.rows[0]){
-          next={...next,rows:enriched};setPage(next);remember({page:next});
+          next={...next,rows:enriched};writePage(next);
         }
         edit(next.rows[0], true, true);
       }else discoverCovers(next,position);
@@ -470,7 +516,7 @@ function AddPanel({shopping}) {
    </View>
    {!shopping&&!limited&&!!text.trim()&&!busy&&<View style={{alignItems:"center"}}><Button compact tone="plain" onPress={searchConnected}>Search Connected Libraries</Button></View>}
    {mode==="title-author"&&<Field title="Author" value={author} set={v=>{name(v);revise({author:v})}} onSubmitEditing={()=>search()}/>}
-   {busy&&<View style={{flexDirection:"row",alignItems:"center",gap:7}}><ActivityIndicator size="small" color={t.accentInk}/><Label style={{flex:1,fontSize:12}}>Searching for book…</Label><Pressable accessibilityRole="button" onPress={cancel} style={{padding:7}}><Label bold style={{fontSize:12}}>Cancel Search</Label></Pressable></View>}
+   {busy&&<View style={{flexDirection:"row",alignItems:"center",gap:7}}><ActivityIndicator size="small" color={t.accentInk}/><Label style={{flex:1,fontSize:12}}>{rows.length?"Searching additional databases…":"Searching for book…"}</Label><Pressable accessibilityRole="button" onPress={cancel} style={{padding:7}}><Label bold style={{fontSize:12}}>Cancel Search</Label></Pressable></View>}
    <View style={{flexDirection:"row",gap:6,flexWrap:shopping?"wrap":"nowrap",justifyContent:"center"}}>
     {shopping?<>
       <Button disabled={busy} onPress={()=>open("Library",{filters:{mode:"wishlist"}})}>Wishlist</Button>

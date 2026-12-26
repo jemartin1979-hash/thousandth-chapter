@@ -4854,14 +4854,30 @@ async function test() {
   await tap("Cancel");
   await enter("Search","Review Fixture");
   await tap("Search Book Databases");
-  assert(button("Is This Your Book?") && button("TTC Catalog"));
-  assert.equal(reviewCalls.length,1);
-  pinned("No, Expand Search", "Cancel");
-  await tap("No, Expand Search");
-  assert(button("Review Fixture"),"expanded text search retains valid TTC results");
-  assert(!button("Is This Your Book?"),"expansion does not repeat the TTC review modal");
-  assert.equal(reviewCalls.filter(url=>url.includes("ttcCatalogLookup")).length,2);
-  console.log("PASS personal-first edition review, private field exclusion, and expanded text results retaining the TTC catalog");
+  assert(button("Review Fixture"),"text search shows valid TTC results directly");
+  assert(!button("Is This Your Book?"),"ordinary text results do not require a separate server confirmation");
+  assert.equal(reviewCalls.filter(url=>url.includes("ttcCatalogLookup")).length,1,"one TTC text request without redundant verified-only lookup");
+  console.log("PASS personal-first edition review, private field exclusion, and direct TTC text results");
+  // Render the actual Add screen while another provider is still pending.
+  let finishProgressive,progressiveSearch;
+  global.fetch=async url=>{
+    if(url.includes("ttcCatalogLookup"))return okJSON({result:{books:[{title:"Progressive Fixture",isbn:"9780593405741",author:"Example"}]}});
+    if(url.includes("openlibrary"))return new Promise(resolve=>{finishProgressive=resolve;});
+    return emptyCatalogs();
+  };
+  await enter("Search","Progressive Fixture");
+  await act(async()=>{
+    let searchButton=button("Search Book Databases");while(!searchButton.props.onPress)searchButton=searchButton.parent;
+    progressiveSearch=searchButton.props.onPress();
+    await new Promise(resolve=>setTimeout(resolve,0));
+  });
+  assert(finishProgressive,"a second provider is still searching");
+  assert(button("Progressive Fixture"),"fast TTC row is visible before slow provider resolves");
+  assert(button("Searching additional databases…")&&button("Cancel Search"));
+  await act(async()=>{finishProgressive(okJSON({docs:[{title:"Progressive Fixture Extra",author_name:["Example"]}]}));await progressiveSearch;});
+  assert(button("Progressive Fixture")&&button("Progressive Fixture Extra"));
+  assert(!button("Searching additional databases…"));
+  console.log("PASS actual Add UI displays results progressively before all databases finish");
   global.fetch = async url => {
     if (url.includes("ttcCatalogLookup")) return okJSON({result:{books:[]}});
     if (url.includes("openlibrary")) return okJSON({docs:Array.from({length:12},(_,i)=>({title:"Found "+i}))});

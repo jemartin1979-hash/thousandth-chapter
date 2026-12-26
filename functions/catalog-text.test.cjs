@@ -45,6 +45,19 @@ function fixture(){
   assert.equal(found.slice(0,3).filter(b=>b.catalogStatus==="verified").length,3);
   assert.equal(found.filter(b=>b.format==="Hardcover").length,20);
  }
+ // ISBN-less editions are real searchable records, not silently discarded.
+ const nonISBN=[
+  {title:"No ISBN One",author:"New Fixture Author",format:"eBook",noISBN:true,asin:"B012345678",notes:"private",cover:"private"},
+  {title:"No ISBN Two",author:"New Fixture Author",format:"Audiobook",noISBN:true},
+  {title:"No ISBN Two",author:"New Fixture Author",format:"Hardcover",noISBN:true},
+ ];
+ for(const row of nonISBN)await event({data:{after:{data:()=>row}}});
+ const provisional=await textPage({db,documentId:()=>"$id",request:{data:{queryMode:"author",author:"New Fixture Author",query:"New Fixture Author"}},publicEdition:r=>r,fail});
+ assert.equal(provisional.books.length,3);
+ assert(provisional.books.every(b=>!b.isbn&&b.catalogStatus==="unverified"&&!b.notes&&!b.cover));
+ assert(provisional.books.some(b=>b.asin==="B012345678"));
+ await event({data:{before:{data:()=>nonISBN[0]},after:{data:()=>({...nonISBN[0],notes:"changed",rating:2})}}});
+ const priorCreates=calls.creates;
  const query={data:{queryMode:"author",query:"Danielle Steel",author:"Danielle Steel",offset:0}};
  let time=Date.UTC(2026,11,24),response={docs:[{key:"/works/OL123W",title:"Fixture",author_name:["Danielle Steel"],editions:{docs:[{key:"/books/OL123M",isbn:[isbn(100)]},{key:"/books/OL124M",isbn:[isbn(101)]}]}},{key:"/works/OL99W",title:"Unrelated",author_name:["Other Author"]}],numFound:2};
  const fetcher=async (url,options)=>{
@@ -59,7 +72,7 @@ function fixture(){
  const first=await lookup();
  assert.equal(first.books.length,2);assert.equal(first.books[0].catalogStatus,"external");assert(!first.books.some(b=>b.cover||b.rating||b.matchingLinks));
  assert.notEqual(first.books[0].isbn,first.books[1].isbn);
- assert.equal(calls.creates,22,"Fresh external search creates two anonymous ISBN candidates");
+ assert.equal(calls.creates,priorCreates+2,"Fresh external search creates two anonymous ISBN candidates");
  const writes=calls.creates,reads=calls.gets;await lookup();assert.equal(calls.creates,writes);assert.equal(calls.fetches,1);assert.equal(calls.gets,reads,"Warm repeat text search: zero additional gate/cache reads");
  await assert.rejects(()=>lookup({data:{...query.data,offset:20}}),{code:"resource-exhausted"});
  time+=1001;await lookup({data:{...query.data,offset:20}});assert.equal(calls.fetches,2);assert.equal(calls.creates,writes,"Same ISBN results on another page do not write again");

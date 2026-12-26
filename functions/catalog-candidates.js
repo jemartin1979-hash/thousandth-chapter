@@ -1,6 +1,6 @@
 "use strict";
 const {createHash}=require("node:crypto");
-const FIELDS=["isbn","title","author","format","publisher","published","pages","language","edition","genre","series","volume","narrator","durationMinutes"];
+const FIELDS=["isbn","asin","title","author","format","publisher","published","pages","language","edition","genre","series","volume","narrator","durationMinutes"];
 const tidy=(v,n=400)=>typeof v==="string"?v.trim().replace(/[\x00-\x1f\x7f]/g," ").replace(/\s+/g," ").slice(0,n):"";
 const key=v=>tidy(v).normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
 const hash=v=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
@@ -16,10 +16,12 @@ function isbn13(raw){
 // Separate factual discovery record: no ownership, reader account, copy ID,
 // notes, ratings, prices, photos, descriptions, links or reading history.
 function candidate(raw){
- if(!raw||raw.demo===true||raw.noISBN===true||raw.sourceId)return null;
- const isbn=isbn13(raw.isbn);if(!isbn)return null;
- const record={isbn};
- for(const k of FIELDS.slice(1)){
+ if(!raw||raw.demo===true||raw.sourceId)return null;
+ const isbn=raw.noISBN===true?"":isbn13(raw.isbn);
+ const rawASIN=tidy(raw.asin,32).toUpperCase();
+ const asin=/^[A-Z0-9]{10}$/.test(rawASIN)?rawASIN:"";
+ const record={...(isbn?{isbn}:{}),...(asin?{asin}:{})};
+ for(const k of FIELDS.slice(2)){
   if(k==="pages"||k==="durationMinutes"){
    const n=Number(raw[k]);if(Number.isSafeInteger(n)&&n>0&&n<=100000)record[k]=n;continue;
   }
@@ -28,7 +30,12 @@ function candidate(raw){
  }
  if(!key(record.title)||!key(record.author))return null;
  const titleKey=key(record.title),authorKey=key(record.author);
- return {id:hash([isbn,titleKey,authorKey]),record,titleKey,authorKey};
+ // Keep existing ISBN keys stable. Unverified non-ISBN editions use an
+ // ASIN when present, otherwise a conservative bibliographic fingerprint.
+ // Never pretend an absent identifier is a verified ISBN.
+ const identity=isbn?[isbn,titleKey,authorKey]:asin?["asin",asin,titleKey,authorKey]:
+   ["text",titleKey,authorKey,...["format","publisher","published","edition","language","narrator"].map(k=>key(record[k]))];
+ return {id:hash(identity),record,titleKey,authorKey};
 }
 async function addCandidate(db,raw,stamp){
  const data=candidate(raw);if(!data)return false;
@@ -74,8 +81,10 @@ async function textPage({db,documentId,request,publicEdition,fail}){
    }else if(doc.data()?.status==="unverified"){
     const record=candidate(doc.data().record)?.record;if(record)row={...record,catalogStatus:"unverified"};
    }
-   if(!row||!row.title||!row.author||mode==="title-author"&&!key(row.author).includes(author)||seen.has(row.isbn))continue;
-   seen.add(row.isbn);out.push(row);
+   if(!row||!row.title||!row.author||mode==="title-author"&&!key(row.author).includes(author))continue;
+   const identity=row.isbn?"isbn:"+row.isbn:row.asin?"asin:"+row.asin:candidate(row)?.id;
+   if(!identity||seen.has(identity))continue;
+   seen.add(identity);out.push(row);
   }
   if(docs.length>remaining){
    const end=page.at(-1);return {books:out,nextCursor:{phase,last:[end.data()[field],end.id]}};

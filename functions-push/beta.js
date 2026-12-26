@@ -34,6 +34,14 @@ function betaService({auth, db, fail, timestamp, documentId, deleteField}) {
     if(action==='getMaintenance'){if(Object.keys(data).length)fail('invalid-argument','No parameters accepted.');return readMaintenance(db);}
     if(action==='setMaintenance')return writeMaintenance(db,data,fail,timestamp);
     if (action === 'removeRevoked') return removeRevoked({auth,db,fail},request,validatedEmail(data.email,fail));
+    if(action==='libraryDownloads'){
+      if(Object.keys(data).length)fail('invalid-argument','No account parameters accepted.');
+      const {docs}=await db.collection('libraryDownloadReportsV1').orderBy('received','desc').limit(25).get();
+      const identities=docs.length?await auth.getUsers(docs.map(d=>({uid:d.id}))):{users:[]};
+      const names=new Map(identities.users.map(u=>[u.uid,u.email||u.displayName]));
+      const events=docs.flatMap(d=>(d.data().events||[]).slice(0,20).map(e=>({...e,account:names.get(d.id)||'Account …'+d.id.slice(-6)})));
+      return {events:events.sort((a,b)=>b.received-a.received)};
+    }
     if(action==='membershipReport'){
       if(Object.keys(data).length)fail('invalid-argument','Membership report accepts no parameters.');
       return countPlans({db,documentId,auth},true);

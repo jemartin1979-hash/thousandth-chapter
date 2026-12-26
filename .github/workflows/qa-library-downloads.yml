@@ -1,0 +1,22 @@
+name: TTC library download diagnostics QA
+on:
+  push:
+    branches: [qa/ttc-library-download-events]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node scripts/test-library-downloads.cjs
+          node scripts/test-beta-admin-details.cjs
+          node scripts/test-beta.cjs
+          node scripts/test-membership-report-details.cjs

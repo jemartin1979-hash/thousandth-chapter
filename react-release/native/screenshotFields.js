@@ -5,6 +5,21 @@ const aliases={
  isbn:"isbn(?:[- ]?1[03])?",title:"(?:book )?title",author:"authors?",publisher:"(?:imprint(?: publisher)?|publisher)",published:"(?:publication date|publish date|release date|on sale|published)",series:"series",pages:"(?:page count|number of pages|pages)",format:"(?:book format|binding|format)",language:"language",edition:"edition"
 };
 const prefix=Object.entries(aliases).map(([key,re])=>({key,re:new RegExp("^"+re+"(?:\\s*[:–—]\\s*|\\s+|$)","i")}));
+// UI icons can be misrecognized as punctuation, a short token such as "TI,",
+ // or a bracketed digit. Strip only a short, unmistakably noisy prefix before
+ // an exact known label; never search an arbitrary prose sentence for fields.
+function labelled(line){
+ const direct=source=>{
+  for(const {key,re} of prefix){
+   const m=source.match(re);
+   if(m)return {key,rest:source.slice(m[0].length).trim()};
+  }
+  return null;
+ };
+ const hit=direct(line);if(hit)return hit;
+ const split=line.match(/^((?:[^A-Za-z0-9\s]|\d){1,8}|[A-Z]{1,3}[,.)\]])\s+/);
+ return split?direct(line.slice(split[0].length)):null;
+}
 const excluded=/^(?:product details|product dimensions|age range|editorial reviews|customer reviews|overview|read more|description|about the (?:book|author)|price|dimensions|isbn[- ]?1[03]|publication date|page count|publisher|format|series|language|edition|title|authors?)\s*[:–—]?\s*$/i;
 const text=v=>String(v??"").trim().replace(/\s+/g," ").slice(0,180);
 function canonISBN(v){
@@ -51,14 +66,17 @@ function visualRows(input){
 function extractScreenshot(input){
  const rows=visualRows(input),found={};
  const add=(key,value)=>{const v=normalize(key,value);if(!v)return;(found[key]??=[]);if(!found[key].includes(v))found[key].push(v);};
+ // A checksum-valid standalone ISBN fragment remains safe even when OCR places
+ // an unrelated decoration in the same visual row. Multiple ISBNs still conflict.
+ if(Array.isArray(input))for(const fragment of input.slice(0,400)){
+  if(typeof fragment?.text==="string"&&canonISBN(fragment.text))add("isbn",fragment.text);
+ }
  for(let i=0;i<rows.length;i++){
   const line=rows[i];
-  for(const {key,re} of prefix){
-   const m=line.match(re);if(!m)continue;
-   const rest=line.slice(m[0].length).trim();
-   if(rest)add(key,rest);
-   else if(rows[i+1]&&!prefix.some(p=>p.re.test(rows[i+1])))add(key,rows[i+1]);
-   break;
+  const field=labelled(line);
+  if(field){
+   if(field.rest)add(field.key,field.rest);
+   else if(rows[i+1]&&!labelled(rows[i+1]))add(field.key,rows[i+1]);
   }
   // A standalone ISBN is safe to use only if its checksum passes.
   if(canonISBN(line))add("isbn",line);
@@ -66,7 +84,7 @@ function extractScreenshot(input){
   if(/^by\s+[^\d]{2,90}$/i.test(line)){
    add("author",line.slice(3));
    const prior=rows[i-1]||"";
-   if(prior&&prior.length<=100&&!prefix.some(p=>p.re.test(prior))&&
+   if(prior&&prior.length<=100&&!labelled(prior)&&
       !/https?:|[<>$%]|\b(?:search|shipping|sign in|wishlist|reviews|read more|shop now|find a store)\b/i.test(prior))add("title",prior);
   }
  }

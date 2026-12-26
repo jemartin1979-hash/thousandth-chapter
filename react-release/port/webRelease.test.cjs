@@ -32,7 +32,14 @@ try {
  const current=fs.readFileSync(html,"utf8"),marker=version+"-"+build;
  assert(current.includes('name="ttc-release" content="'+marker+'"'));
  assert(current.includes('data-ttc-brand-font href="/assets/node_modules/%40expo-google-fonts/great-vibes/400Regular/GreatVibes_400Regular.abcdef1234.ttf"'));
- assert(fs.readFileSync(path.join(web,"sw.js"),"utf8").includes("ttc-react-web-shell-"+build));
+ const sw=fs.readFileSync(path.join(web,"sw.js"),"utf8");
+ assert(sw.includes("ttc-react-web-shell-"+build));
+ const precached=JSON.parse(sw.match(/const ASSETS=new Set\((\[[^;]*\])\);/)[1]);
+ assert(!precached.some(p=>p.startsWith("/ocr/")),"OCR assets must not be fetched during startup/service worker install");
+ assert(sw.includes('ttc-local-ocr-7.0.0'),"selected image OCR assets are cached separately on demand");
+ for(const asset of ["tesseract.min.js","worker.min.js","tesseract-core-lstm.wasm.js","eng.traineddata.gz"]){
+  const p=path.join(web,"ocr/tesseract-7.0.0",asset);assert(fs.statSync(p).size>1000,"Missing packaged local OCR asset "+asset);
+ }
  fs.writeFileSync(html,current.replace(marker,"0.0.1-001"));
  assert.equal(run(Number(build),125005,"optional").status,0);
  assert.equal(JSON.parse(fs.readFileSync(path.join(web,"update-policy.json"),"utf8")).updateClassification,"optional");

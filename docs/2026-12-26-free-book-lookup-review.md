@@ -62,3 +62,23 @@ Sources:
 - Return TTC results immediately; authorized providers stream as responses arrive. Guard quotas globally server-side, dedupe requests, exact ISBN validation, cache according to source terms, distinguish empty valid response from provider failure, circuit-break on 429/403. Don't invoke providers on navigation.
 - Preserve provenance and separate personal user-library records, permitted reusable factual metadata, and restricted temporary provider cache. No provider cover caching or shared catalog artwork without explicit permission.
 - Avoid Firebase full scans; use a bounded compact index and on-demand exact lookup. Review storage and egress against existing budget before bulk ingestion. No assumptions that free data implies free delivery infrastructure.
+
+## Follow-up: direct exact-ISBN coverage and screenshot QA
+
+Both reported ISBNs are different editions of **A Steeping of Blood**, by Hafsah Faizal. The 2026 Square Fish 464-page paperback is 9781250825001; 9780374393472 is the 2025 Barnes & Noble exclusive hardcover, with different cover/design and publication date (https://www.tatteredcover.com/products/9780374393472). Do not copy a standard hardcover or paperback cover/page count automatically to the exclusive ISBN.
+
+Single, low-volume exact lookups from the development environment (2026-12-26, no Firebase access):
+
+| Source | 9781250825001 | 9780374393472 | Control 9780140328721 |
+|---|---|---|---|
+| Open Library Search API (`search.json?isbn=…`) | HTTP 200, zero | HTTP 200, zero | HTTP 200, one |
+| Open Library Books API (`api/books`, both reported ISBNs in one call) | No mapping | No mapping | Not tested in this call |
+| German National Library SRU (`isbn=…`) | HTTP 200, zero records | HTTP 200, zero records | HTTP 200, zero records |
+| French BnF SRU (`bib.isbn all …`) | HTTP 200, zero records | HTTP 200, zero records | HTTP 200, zero records |
+| Finna API (exact digit query, AllFields) | HTTP 403 | HTTP 403 | HTTP 403 |
+
+The zero results are observations for these exact requests, not a guarantee about every catalog search variant. DNB/BnF did not return the positive control either; lower priority pending further coverage validation. Finna was inaccessible, not a confirmed absence. Open Library searches took about 3–5 seconds in this environment, so stream TTC and other permitted source hits rather than waiting for every route. The existing Open Library control was successful, so the two misses are not explained by a total API outage. A publisher/retailer permission and exact-ISBN feed is a higher priority than simply adding more international library databases. No production provider enablement or new paid subscription was performed.
+
+Web OCR now uses a pinned Tesseract.js 7.0.0 engine and English language data, served by TTC itself, as a local browser fallback when browser-native text detection is absent or fails. Its approximately 6.8 MiB asset bundle is excluded from service-worker startup precaching and cached on first use. It creates no Firestore reads, API calls per image, or third-party screenshot transmission. Initial downloads still count toward existing hosting bandwidth; native on-device OCR remains preferred. The screen's personal metadata is not persisted until the user reviews and saves the book. The two submitted screenshots are not checked into source control.
+
+Browser QA: loaded the user's selected product-details screenshot into a headless Chromium file picker, forced the normal fallback path, and checked all five expected facts (checksum-valid ISBN, publisher, date, series, page count). A fresh browser loaded only TTC-origin static OCR assets, with no external HTTP requests. The previous raw text test also caught retailer icon OCR noise, and the parser now retains an independent checksum-valid ISBN fragment if decorative text joins the same visual row. The stylized cover image still requires the personal cover crop and user confirmation; it must not be used to invent edition details. The native Android and iOS compiled paths still need physical-device release validation.

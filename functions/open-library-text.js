@@ -51,11 +51,13 @@ async function indexFresh(db,state,books,stamp){
   pending.push([row.id,book]);
   if(pending.length===20)break;
  }
- for(let i=0;i<pending.length;i+=5){
-  await Promise.all(pending.slice(i,i+5).map(async ([id,book])=>{
-   try{await addCandidate(db,book,stamp)}catch{state.indexed.delete(id);}
-  }));
- }
+ // The already existing per-response cap is 20. Start this one bounded
+ // batch together instead of holding user search behind four serial waves.
+ // Await completion: no unreliable work after the HTTP response, no reads
+ // before create, no extra quota or new indexing attempts.
+ await Promise.all(pending.map(async ([id,book])=>{
+  try{await addCandidate(db,book,stamp)}catch{state.indexed.delete(id);}
+ }));
 }
 async function setEnabled({db,request,fail,now}){
  if(typeof request.data.enabled!=="boolean")fail("invalid-argument","Select enabled or disabled.");

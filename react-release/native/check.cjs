@@ -1608,7 +1608,7 @@ async function test() {
       await tap("Still Reading");assert.equal(saved.id,"log-second");assert.equal(saved.updated.listeningPercent,50);
       await act(async()=>ui.unmount());ui=originalUI;
     }
-    console.log("PASS 060 Daily Reading Log visible multiple-book count, inline alternate-book selection, theme-aware popup, long title, selected audiobook progress and pinned actions in light/dark themes");
+    console.log("PASS 060 Daily Reading Log visible multiple-book count, inline alternate-book selection, theme-aware popup, long title, selected audiobook progress, answer buttons above selected book, and pinned completion actions in light/dark themes");
   }
 
   {
@@ -1655,9 +1655,13 @@ async function test() {
     await tap("Manage");
     assert(button("PROFILE & MEMBERSHIP")||button("Profile & Membership"));
     const menuTitles=()=>ui.root.findAllByProps({testID:"manage-menu-row"}).map(n=>n.props.accessibilityLabel);
-    const expectedManageOrder=["Profile & Membership","Appearance & Layout","Notifications","Catalog Health","Duplicates","Collection Insights","Library Organization","Insurance Center","Sharing & Invitations","Backup & Data","Offline Drafts","Feedback & Support","About"];
+    const expectedManageOrder=["Profile & Membership","Appearance & Layout","Notifications","Catalog Health","Duplicates","Collection Insights","Library Organization","Insurance Center","Sharing & Invitations","Backup & Data","Offline Drafts","Feedback & Support","Getting Started","About"];
     assert.deepEqual(menuTitles().slice(1),expectedManageOrder);assert(!button("Admin Panel"),"Owner uses private web console, not reader app");
     assert(ui.root.findAllByType("View").filter(v=>v.props.style?.paddingVertical===5&&v.props.style?.padding===12).length>=6,"Manage cards use reduced vertical padding without reducing horizontal margins");
+    await tap("Getting Started");assert(button("Your First Chapters")&&(button("○ Add Your First Book")||button("✓ Add Your First Book")));await tap("‹ Back");
+    await tap("Library Organization");await tap("Upcoming Releases");assert(button("Wishlist Release Reminders"));await tap("‹ Back");await tap("‹ Back");
+    await tap("Goals");await tap("Reading Recap");assert(button("Share Recap"));await tap("‹ Back");
+    await tap("Reading Challenges");assert(button("Different Genres")&&button("Different Authors"));await tap("‹ Back");await tap("Manage");
     await tap("Catalog Health");assert(button("Catalog Health")&&button("Collection Score")&&button("Book Covers"));assert(!button("Field Review & Book Covers")&&!button("Duplicates"));
     await tap("‹ Back");assert(button("Catalog Health")&&button("Duplicates"));
     await tap("Duplicates");assert(button("Duplicates")&&ui.root.findAllByType("Text").some(n=>n.children.join("").includes("Needs Review")));assert(!button("Collection Score"));

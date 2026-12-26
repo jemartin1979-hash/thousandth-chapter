@@ -1,4 +1,4 @@
-name: TTC Build 131 progressive book search and simplified search feedback regression and web preflight (no publish)
+name: TTC Build 131 progressive search, clean feedback, title articles, exact cover identity and numeric current page regression and web preflight (no publish)
 on:
   push:
     branches: [candidate-build131-progressive-search]

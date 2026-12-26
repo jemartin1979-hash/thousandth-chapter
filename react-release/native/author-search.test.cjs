@@ -1,7 +1,7 @@
 "use strict";
 const vm=require("node:vm"),fs=require("node:fs"),assert=require("node:assert/strict");
 const requests=[],calls=[];
-let enabled=true,legacy=false,unavailable=false,holdExternal=null,holdCatalog=null,holdISBN=null,duplicateExternal=false;
+let enabled=true,legacy=false,unavailable=false,holdExternal=null,holdCatalog=null,holdISBN=null,duplicateExternal=false,articleTest=false,articleExact=false;
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r});return {promise,resolve}};
 const tick=()=>new Promise(r=>setImmediate(r));
 const active={catalog:true,finna:true,crossref:true,open:false,google:false,routerRevision:2};
@@ -20,7 +20,13 @@ const stubs={
  "../port/firebaseTransport":{firebaseFetch:async(_,options)=>{
   const d=JSON.parse(options.body).data;requests.push(d);
   let result;
-  if(d.externalText===1){
+  if(articleTest&&d.externalText===1){
+   assert.equal(d.query.toLowerCase(),"gifted");assert.equal(d.title.toLowerCase(),"gifted");
+   result={externalText:1,enabled:true,books:[{title:"Gifted",author:"Example",isbn:isbn(150),catalogStatus:"external",editionKey:"/books/OL150M",referenceURL:"https://openlibrary.org/books/OL150M"}],nextOffset:null};
+  }else if(articleTest&&d.candidatePage===1){
+   if(d.title.toLowerCase()==="the gifted")result={books:articleExact?[{title:"The Gifted",author:"Example",isbn:isbn(151)}]:[],nextCursor:null};
+   else {assert.equal(d.title.toLowerCase(),"gifted");result={books:[{title:d.cursor?"Gifted Companion":"Gifted",author:"Example",isbn:isbn(d.cursor?152:150)}],nextCursor:d.cursor?null:{phase:2,last:["gifted","fixture"]}};}
+  }else if(d.externalText===1){
    if(holdExternal)await holdExternal.promise;
    if(unavailable)throw Error("Unavailable");
    result={externalText:1,enabled,books:enabled?[{title:"Fixture external OL",author:"Colleen Hoover",isbn:isbn(duplicateExternal?0:26),catalogStatus:"external",workKey:"/works/OL1W",referenceURL:"https://openlibrary.org/works/OL1W"}]:[],nextOffset:null};
@@ -118,6 +124,24 @@ function resolve(name){
  assert.equal(exactPartials[0].rows[0].isbn,isbn(99));
  holdISBN.resolve();holdISBN=null;const exactResult=await exact;assert.equal(exactResult.rows.length,1);
  active.open=false;
+ // Leading title articles: exact original first; one relaxed TTC
+ // request only if empty, one canonical external query, stable pagination.
+ articleTest=true;active.finna=false;active.crossref=false;const articleStart=requests.length,articlePartials=[];
+ const gift=await lookupPage(account,"The Gifted","title","",{expand:true,onProgress:p=>articlePartials.push(p)});
+ assert(gift.rows.some(b=>b.title==="Gifted"));assert(articlePartials.some(p=>p.rows.some(b=>b.title==="Gifted")));
+ assert.equal(requests.slice(articleStart).filter(r=>r.candidatePage===1).length,2);
+ assert.equal(requests.slice(articleStart).filter(r=>r.externalText===1).length,1);
+ assert.equal(gift.cursors.catalogText.articleFallback,1);
+ const pageStart=requests.length;
+ const moreGift=await lookupPage(account,"The Gifted","title","",{expand:true,previous:gift,visible:1});
+ assert(moreGift.rows.some(b=>b.title==="Gifted Companion"));
+ assert.equal(requests.slice(pageStart).filter(r=>r.candidatePage===1).length,1);
+ assert.equal(requests.slice(pageStart).find(r=>r.candidatePage===1).title,"Gifted");
+ articleExact=true;const exactStart=requests.length;
+ const theGift=await lookupPage(account,"The Gifted","title","",{expand:true});
+ assert(theGift.rows.some(b=>b.title==="The Gifted"));
+ assert.equal(requests.slice(exactStart).filter(r=>r.candidatePage===1).length,1);
+ console.log("PASS leading article normalization preserves exact matches, bounds fallback and keeps canonical paging; one online request");
  console.log("PASS client Author and Auto return both TTC and external text results; distinct hardcover/paperback ISBNs; legacy Auto fallback; gated Open Library, progressive provider results, stable row order, verified late merge, cancellation, unchanged request counts and unavailable-provider reporting; no legacy provider calls.");
 })().catch(e=>{console.error(e);process.exitCode=1});
 

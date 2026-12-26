@@ -40,7 +40,7 @@ import {Glyph} from "../port/camera/Controls";
 import ISBNScanner from "../port/camera/ISBNScanner";
 import { lookupPage, completeEdition, bookSeed } from "./search";
 import {openLibraryCovers} from "./openLibraryCoverService";
-import {openLibraryCover} from "./openLibraryCovers";
+import {openLibraryCover,pendingSearchCoverRows} from "./openLibraryCovers";
 import {directOpenLibrary} from "./providerPolicy";
 import { searchIdentifier } from "./catalog";
 import { normISBN, validISBN, cleanISBN, isbnSearchMatch } from "../port/core";
@@ -179,7 +179,7 @@ function AddPanel({shopping}) {
     if(!window||window.position!==position||window.controller.signal.aborted){
       cancelCovers();
       const controller=coverRequest.current=new AbortController();
-      window={position,controller,requested:[],updates:new Map(),timer:null};
+      window={position,controller,requested:new Set(),updates:new Map(),timer:null};
       coverWindow.current=window;
     }
     const controller=window.controller;
@@ -198,9 +198,11 @@ function AddPanel({shopping}) {
       }
       window.updates.clear();if(changed)writePage(next);
     };
-    const fresh=visibleRows.filter(book=>!window.requested.some(old=>sameSearchBook(old,book)));
+    // An initial ISBN probe may miss while a later provider supplies a
+    // trustworthy OL edition identifier. Attempt that new identifier once,
+    // but skip unresolved work-only rows and never re-probe the same URL.
+    const fresh=pendingSearchCoverRows(visibleRows,window.requested);
     if(!fresh.length)return;
-    window.requested.push(...fresh);
     openLibraryCovers.enrich(fresh,controller.signal,12000,(i,book)=>{
       if(!valid())return;
       const original=fresh[i];window.updates.set(original,{original,book});

@@ -25,6 +25,18 @@ export function editionSearchCover(book){
     book.referenceURL!==EDITION_ORIGIN+key)return "";
   return COVER_ORIGIN+"/b/olid/"+key.slice(7)+"-L.jpg?default=false";
 }
+// Track per visible page by the actual permitted lookup identity, not just
+// title. Late edition provenance may add a new valid URL to a row whose
+// ISBN lookup missed; unchanged URLs and already resolved covers stay idle.
+export function pendingSearchCoverRows(rows,requested){
+ const next=[];
+ for(const book of rows){
+  const url=editionSearchCover(book)||isbnCover(book);
+  if(!url||directOpenLibrary(book.cover)||book.catalogCoverApproved||requested.has(url))continue;
+  requested.add(url);next.push(book);
+ }
+ return next;
+}
 function idCover(id){return COVER_ORIGIN+"/b/id/"+id+"-L.jpg?default=false";}
 export function openLibraryCover(url){return !!parseOpenLibraryImage(url);}
 // Restoring an already retained personal reference is not a new edition

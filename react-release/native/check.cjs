@@ -5030,6 +5030,12 @@ async function test() {
   lookupOnline = false;
   console.log("PASS Add Book ten-result navigation and removal of stale matches");
   await tap("Enter Book Manually");
+  const pageNumberInput=()=>ui.root.findAllByType("TextInput").find(x=>x.props.accessibilityLabel==="Current Page");
+  assert.equal(pageNumberInput().props.keyboardType,"number-pad");
+  await act(async()=>pageNumberInput().props.onChangeText("47"));
+  assert.equal(pageNumberInput().props.value,"47");
+  await act(async()=>pageNumberInput().props.onChangeText(""));
+  console.log("PASS Add Book Current Page uses a plain numeric entry, not a roller");
   await act(async () =>
     ui.root
       .findAllByType("TextInput")

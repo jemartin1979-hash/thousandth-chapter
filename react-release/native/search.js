@@ -9,7 +9,7 @@ import {
   ttcCatalogFields, catalogFieldPresent, catalogCoverFromProvider, cleanSearchText,
   googleBook,
   openLibraryBook,
-  searchTerms,
+  searchTerms, withoutTitleArticle,
   searchIdentifier,
   fetchIdentifierEditions,
   fetchJSON,
@@ -110,7 +110,7 @@ async function catalogRead(account,data,signal,fresh=false){
 export async function findBooks(account,text,mode,author,offset=0) {
   const page = await lookupPage(account,text,mode,author,{offset});
   if (!page.rows.length && page.failed.length)
-    throw Error("One or more book databases could not be reached. Retry or enter the book manually.");
+    throw Error("Search could not be completed. Try again or use Manual Entry.");
   return page.rows;
 }
 
@@ -136,6 +136,11 @@ export async function lookupPage(
   skipCatalog=skipCatalog&&!!(isbn||key);
   if (mode === "isbn" && !isbn) throw Error("Check the ISBN before searching.");
   const parts = searchTerms(q, mode, author.trim());
+  const relaxedTitle=parts.title?withoutTitleArticle(parts.title):"";
+  const relaxedQuery=mode==="auto"&&!parts.author?withoutTitleArticle(q):mode==="title"?withoutTitleArticle(q):q;
+  const hasArticle=!isbn&&!key&&mode!=="author"&&(relaxedTitle!==parts.title||relaxedQuery!==q);
+  const providerParts=hasArticle?{...parts,title:relaxedTitle}:parts;
+  const providerQuery=hasArticle?relaxedQuery:q;
   async function catalog(signal) {
     const data={isbn,title:isbn?"":parts.title||(!parts.author?q:""),author:isbn?"":parts.author||""};
     let found=await catalogRead(account,data,signal,retry);
@@ -147,20 +152,30 @@ export async function lookupPage(
   }
   async function catalogText(child,start){
     const queryMode=mode==="auto"&&parts.author&&parts.title?"title-author":mode==="author"?"author":mode==="title-author"?"title-author":mode==="title"?"title":"auto";
-    const data={isbn:"",title:parts.title||(!parts.author?q:""),author:parts.author||"",candidatePage:1,queryMode,query:q,
-      ...(start&&typeof start==="object"?{cursor:start}:{})};
-    let found=await catalogRead(account,data,child,retry);
+    const articlePage=hasArticle&&start?.articleFallback===1;
+    const requestData=(relaxed,cursor)=>{
+      const p=relaxed?providerParts:parts,query=relaxed?providerQuery:q;
+      return {isbn:"",title:p.title||(!p.author?query:""),author:p.author||"",candidatePage:1,queryMode,query,
+        ...(cursor&&typeof cursor==="object"?{cursor:{phase:cursor.phase,last:cursor.last}}:{})};
+    };
+    let data=requestData(articlePage,start),found=await catalogRead(account,data,child,retry),fallback=articlePage;
     if(!found.modern&&!found.rows?.length&&queryMode==="auto")
       found=await catalogRead(account,{...data,title:"",author:q},child,retry);
+    // Preserve exact original-title matches and only perform one relaxed
+    // lookup when the original initial catalog page is genuinely empty.
+    // Cache identity matches a direct search for the stripped title.
+    if(hasArticle&&!articlePage&&!start&&!found.rows?.length&&!found.nextCursor){
+      fallback=true;found=await catalogRead(account,requestData(true,null),child,retry);
+    }
     const rows=(found.rows||[]).filter(b=>b?.title).map(b=>{
       if(b.catalogStatus==="unverified")return {...bookSeed({...b,cover:""}),catalogStatus:"unverified",referenceSource:"TTC Catalog · Unverified"};
       return {...bookSeed(b,true),catalogStatus:"verified",referenceSource:"TTC Catalog"};
     });
-    return {rows,count:rows.length,nextCursor:found.nextCursor};
+    return {rows,count:rows.length,nextCursor:found.nextCursor&&fallback?{...found.nextCursor,articleFallback:1}:found.nextCursor};
   }
   async function openLibraryText(child,start){
     const queryMode=mode==="auto"&&parts.author&&parts.title?"title-author":mode==="author"?"author":mode==="title-author"?"title-author":mode==="title"?"title":"auto";
-    const found=await catalogRead(account,{isbn:"",externalText:1,queryMode,query:q,title:parts.title,author:parts.author,offset:start||0},child,retry);
+    const found=await catalogRead(account,{isbn:"",externalText:1,queryMode,query:providerQuery,title:providerParts.title,author:parts.author,offset:start||0},child,retry);
     const rows=(found.rows||[]).filter(b=>b?.catalogStatus==="external"&&b.title).map(b=>({...bookSeed({...b,cover:""}),catalogStatus:"external",referenceSource:"Open Library",referenceURL:b.referenceURL,workKey:b.workKey,editionKey:b.editionKey}));
     return {rows,count:rows.length,nextOffset:found.nextOffset};
   }
@@ -191,8 +206,9 @@ export async function lookupPage(
       return {candidates:matches};
     }
   }
-  const words = mode === "title-author" ? parts.title + " " + parts.author : q;
+  const words = mode === "title-author" ? providerParts.title + " " + parts.author : providerQuery;
   const terms = {q, mode, isbn, ...parts};
+  const providerTerms = {q:providerQuery,mode,isbn,...providerParts};
   async function open(child, start, alternate = false) {
     if (isbn && !alternate) {
       const code = "ISBN:" + isbn;
@@ -207,7 +223,7 @@ export async function lookupPage(
     }
     const query = isbn ? {isbn} : alternate
       ? {[parts.title || parts.author ? "q" : "title"]:words}
-      : parts.title || parts.author ? parts : {q};
+      : providerParts.title || providerParts.author ? providerParts : {q:providerQuery};
     const fields = "key,title,author_name,first_publish_year,cover_i,number_of_pages_median,subject,language,publisher,editions,editions.key,editions.title,editions.isbn,editions.cover_i,editions.publish_date,editions.publisher,editions.language";
     const params = Object.entries(query).filter(([,v]) => v)
       .map(([k,v]) => k + "=" + encodeURIComponent(v)).join("&");
@@ -219,7 +235,7 @@ export async function lookupPage(
   }
   async function google(child, start, alternate = false) {
     const phrase = text => '"' + text.replace(/["\\]/g, " ").trim() + '"';
-    const fields = [parts.title && "intitle:" + phrase(parts.title),
+    const fields = [providerParts.title && "intitle:" + phrase(providerParts.title),
       parts.author && "inauthor:" + phrase(parts.author)].filter(Boolean);
     const term = alternate ? isbn || (fields.length ? words : "intitle:" + phrase(q))
       : isbn ? "isbn:" + isbn : fields.join(" ") || words;
@@ -240,8 +256,8 @@ export async function lookupPage(
     if(onlineTextAllowed)providers.openLibraryText=openLibraryText;
     for(const [name,fn] of [["finnaText",finnaText],["crossrefText",crossrefText]]){
       providers[name]=(child,start)=>{
-        const request=signal=>fn(terms,start,url=>fetchJSON(url,signal));
-        return account?.uid?pageReads.read(account,"publicTextMetadata",[name,mode,searchCacheIdentity(q),searchCacheIdentity(author),start],request,{signal:child,ttl:300000,fresh:retry}):request(child);
+        const request=signal=>fn(providerTerms,start,url=>fetchJSON(url,signal));
+        return account?.uid?pageReads.read(account,"publicTextMetadata",[name,mode,searchCacheIdentity(providerQuery),searchCacheIdentity(author),start],request,{signal:child,ttl:300000,fresh:retry}):request(child);
       };
     }
   }

@@ -13,7 +13,7 @@ const tick=()=>new Promise(r=>setImmediate(r));
 (async()=>{
  const m=await moduleAt(path.join(__dirname,'openLibraryCovers.js'));await m.evaluate();
  const policy=modules.get(path.join(__dirname,"providerPolicy.js")).namespace;
- const {coverISBN,isbnCover,editionSearchCover,coverAttribution,editionCoverIDs,qualityCover,openLibraryCover,canSuggestCover,applyOpenLibraryCover,createCoverService,retainedOpenLibraryDisplay,displayCoverReference}=m.namespace;
+ const {coverISBN,isbnCover,editionSearchCover,pendingSearchCoverRows,coverAttribution,editionCoverIDs,qualityCover,openLibraryCover,canSuggestCover,applyOpenLibraryCover,createCoverService,retainedOpenLibraryDisplay,displayCoverReference}=m.namespace;
  // A transient initial policy failure recovers on a later real interaction,
  // never by recurring polling and never by overriding a confirmed pause.
  let clock=0,reads=0,transient=true,notices=0;
@@ -98,6 +98,14 @@ const tick=()=>new Promise(r=>setImmediate(r));
  assert.equal(editionSearchCover(edition),editionURL);
  assert.equal(editionSearchCover({...edition,editionKey:"/works/OL12345W"}),"");
  assert.equal(editionSearchCover({...edition,referenceURL:"https://example.com/books/OL12345M"}),"");
+ const requested=new Set(),early={title:"Late edition",isbn:"9780306406157"};
+ const late={...early,...edition,title:early.title};
+ assert.deepEqual(pendingSearchCoverRows([early,early,{title:"Work only"}],requested),[early]);
+ assert.deepEqual(pendingSearchCoverRows([early],requested),[]);
+ assert.deepEqual(pendingSearchCoverRows([late],requested),[late],"new exact edition identifier allows a new valid cover route");
+ assert.deepEqual(pendingSearchCoverRows([late],requested),[]);
+ assert.deepEqual(pendingSearchCoverRows([{...late,cover:editionURL}],new Set()),[]);
+ console.log("PASS progressive cover lookups skip unchanged and duplicate URLs, allow new edition identifiers, and do not guess work covers");
  const updates=[],searchProbes=[];
  let searchClock=0;
  const searchService=createCoverService({readPolicy:async()=>({openLibraryCoverDisplay:true}),

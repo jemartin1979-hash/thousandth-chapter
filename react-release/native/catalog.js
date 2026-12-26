@@ -181,11 +181,18 @@ function googleCoverPlaceholder(data,w,h) {
  return error/192<2;
 }
 export {largerCatalogCover,catalogCoverFrame,publisherCoverPlaceholder,googleCoverPlaceholder}
+// Relax only leading title articles. Do not rewrite stored bibliographic
+// titles, authors or ISBNs, and do not use article-stripping for deduplication.
+export function withoutTitleArticle(value){
+ const raw=String(value||"").trim(),stripped=raw.replace(/^(?:the|an|a)\s+/i,"").trim();
+ return cleanSearchText(stripped).length>=3?stripped:raw;
+}
 function searchRank(book,s){
  const query=cleanSearchText(s.q),author=cleanSearchText(book.author),wantAuthor=cleanSearchText(s.author);
  const wantTitle=cleanSearchText(s.title||s.q),title=cleanSearchText(book.title);
  const core=cleanSearchText(String(book.title||'').split(/[:(]/,1)[0]);
- const titleMatch=title===wantTitle||core===wantTitle;
+ const sameTitle=(a,b)=>a===b||!!a&&!!b&&cleanSearchText(withoutTitleArticle(a))===cleanSearchText(withoutTitleArticle(b));
+ const titleMatch=sameTitle(title,wantTitle)||sameTitle(core,wantTitle);
  const authorMatch=!!wantAuthor&&((' '+author+' ').includes(' '+wantAuthor+' ')||
    wantAuthor.split(' ').every(word=>author.split(' ').includes(word)));
  if(s.mode==='author')return authorMatch?0:4;

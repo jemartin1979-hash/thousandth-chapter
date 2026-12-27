@@ -1,0 +1,22 @@
+name: Apple upload API schema review
+on:
+  push:
+    branches: [qa-build132-apple-api]
+permissions: {}
+jobs:
+  spec:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -fsSL --max-time 35 https://developer.apple.com/sample-code/app-store-connect/app-store-connect-openapi-specification.zip -o api.zip
+          python3 - <<'PY'
+          import json,zipfile
+          z=zipfile.ZipFile('api.zip')
+          spec=json.loads(z.read(next(n for n in z.namelist() if n.endswith('.json') and not n.startswith('__'))))
+          for name,x in spec['components']['schemas'].items():
+            if name.startswith('BuildUpload') and ('Request' in name or name in ('BuildUpload','BuildUploadFile')):
+              data=x['properties'].get('data',x)
+              print(name,json.dumps(data['properties'].get('attributes')),list(data['properties'].get('relationships',{}).get('properties',{})))
+          for k,v in spec['paths'].items():
+            if k.startswith('/v1/buildUpload'):print(k,list(v))
+          PY

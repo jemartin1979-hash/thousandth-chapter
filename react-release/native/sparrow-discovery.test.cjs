@@ -96,6 +96,7 @@ function resolve(name){
  assert(group);
  const found=await discoverEditions(account,group,null,signal,editionGroups);
  console.log("Combined unique editions",found.books.length,"simulated reads",counts.reads,"incomplete",found.partial);
+ console.log("Formats",found.books.map(b=>b.format||"unknown").join(","));
  console.log("ISBNs",found.books.map(b=>b.isbn).join(","));
  assert.equal(new Set(found.books.filter(b=>b.isbn).map(b=>b.isbn)).size,found.books.filter(b=>b.isbn).length);
  assert(entries.every(e=>found.books.some(b=>b.isbn===e.isbn_13[0])));

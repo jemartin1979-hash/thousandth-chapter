@@ -19,6 +19,15 @@ function paramsFor(data,fail){
  if(Object.values(p).some(v=>key(v).length<3))return null;
  return {p,offset,mode};
 }
+function digitalFields(e){
+ const raw=Array.isArray(e.physical_format)?(e.physical_format.length===1?e.physical_format[0]:""):e.physical_format;
+ const value=clean(raw,60),label=value.toLowerCase().replace(/[ _-]+/g,"");
+ const format=/^(audio(book|cd|cassette|recording|download)?|audible(audio(book)?)?|mp3(cd)?|downloadableaudio|digitalaudio(book)?|soundrecording)$/.test(label)?"Audiobook":
+   /^kindle(edition|ebook)?$/.test(label)?"Kindle eBook":
+   /^(ebook|epub|electronicbook|electronicresource|digitalbook)$/.test(label)?"eBook":value;
+ const ids=[...new Set([e.identifiers?.amazon,e.identifiers?.audible].filter(Array.isArray).flat().map(v=>clean(v,24).toUpperCase()).filter(v=>/^B[0-9A-Z]{9}$/.test(v)))];
+ return {...(format?{format}:{}),...(ids.length===1?{asin:ids[0]}:{})};
+}
 function rowsFrom(body,isbn13,author){
  if(!Array.isArray(body?.docs))throw Error("Invalid Open Library response.");
  const rows=[];
@@ -31,7 +40,7 @@ function rowsFrom(body,isbn13,author){
    const editionKey=/^\/books\/OL\d+M$/.test(e.key)?e.key:"";
    if(!editionKey)continue;
    const ids=[...new Set((Array.isArray(e.isbn)?e.isbn:[]).map(isbn13).filter(Boolean))];
-   editions.push({title:clean(e.title)||title,author:names.join(", "),editionKey,
+   editions.push({title:clean(e.title)||title,author:names.join(", "),editionKey,...digitalFields(e),
     ...(ids.length===1?{isbn:ids[0]}:{}),publisher:Array.isArray(e.publisher)&&e.publisher.length===1?clean(e.publisher[0]):"",
     published:Array.isArray(e.publish_date)&&e.publish_date.length===1?clean(e.publish_date[0]):clean(e.publish_date),
     ...(Array.isArray(e.language)&&e.language.includes("eng")?{language:"English"}:{})});
@@ -78,7 +87,7 @@ function editionRows(body,work,isbn13){
   const row={title,author:work.author,workKey:work.workKey,editionKey:e.key,referenceSource:"Open Library",
     catalogStatus:"external",referenceURL:"https://openlibrary.org"+e.key,
     ...(ids.length?{isbn:ids[0]}:{}),publisher:clean(e.publishers?.[0]),published:clean(e.publish_date),
-    format:clean(e.physical_format,60),edition:clean(e.edition_name,100),
+    ...digitalFields(e),edition:clean(e.edition_name,100),
     ...(Number.isInteger(e.number_of_pages)&&e.number_of_pages>0?{pages:e.number_of_pages}:{}),
     language:language==="eng"?"English":clean(language,12)};
   if(!rows.some(x=>x.editionKey===row.editionKey||row.isbn&&x.isbn===row.isbn))rows.push(row);
@@ -142,7 +151,7 @@ async function lookup({db,request,fail,fetcher=fetch,now=Date.now,isbn13,enabled
   if(count>=MAX_DAY||elapsed-(prev.lastAt||0)<1000)fail("resource-exhausted","Online metadata temporarily busy. Retry later.");
   tx.set(limiter,{day,count:count+1,lastAt:elapsed});
  });
- const params=new URLSearchParams({...p,limit:String(SIZE),offset:String(offset),fields:"key,title,author_name,first_publish_year,editions,editions.key,editions.title,editions.isbn,editions.publish_date,editions.publisher,editions.language"});
+ const params=new URLSearchParams({...p,limit:String(SIZE),offset:String(offset),fields:"key,title,author_name,first_publish_year,editions,editions.key,editions.title,editions.isbn,editions.publish_date,editions.publisher,editions.physical_format,editions.language"});
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
  let body;
  try{

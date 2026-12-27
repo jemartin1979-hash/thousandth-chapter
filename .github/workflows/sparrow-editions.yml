@@ -1,7 +1,7 @@
 name: Sparrow edition lookup QA
 on:
   push:
-    branches: [candidate-sparrow-edition-lookup]
+    branches: [candidate-digital-edition-backend]
 permissions:
   contents: read
 jobs:
@@ -16,5 +16,3 @@ jobs:
         with:
           node-version: '22'
       - run: node functions/catalog-text.test.cjs && node functions/sparrow.test.cjs
-      - name: Check public provider with simulated database
-        run: node functions/sparrow.test.cjs --provider

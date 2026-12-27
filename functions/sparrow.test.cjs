@@ -1,6 +1,14 @@
 const assert=require("node:assert/strict");
 const online=require("./open-library-text"),{candidate}=require("./catalog-candidates");
 const title="Sparrow",author="L.J. Shen",workKey="/works/OL20254232W";
+const media=online.rowsFrom({docs:[{key:workKey,title,author_name:[author],editions:{docs:[
+ {key:"/books/OL1M",physical_format:"Kindle Edition",identifiers:{amazon:["B000000001"]}},
+ {key:"/books/OL2M",physical_format:["Audio CD"]},
+ {key:"/books/OL3M",physical_format:"e-book"},
+ {key:"/books/OL4M",identifiers:{amazon:["B000000002","B000000003"]}}
+]}}]},v=>v,author);
+assert.deepEqual(media.map(b=>b.format),["Kindle eBook","Audiobook","eBook",undefined]);
+assert.equal(media[0].asin,"B000000001");assert.equal(media[3].asin,undefined);
 const live=process.argv.includes("--provider");
 const docs=new Map(),counts={reads:0,creates:0,sets:0,external:0};
 const snapshot=()=>({...counts});

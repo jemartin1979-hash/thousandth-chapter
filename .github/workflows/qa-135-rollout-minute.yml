@@ -1,0 +1,76 @@
+name: TTC read-only Firestore usage audit — aggregate metrics only
+on:
+  push:
+    branches: [qa-135-rollout-minute]
+    paths: ['.github/workflows/qa-135-rollout-minute.yml']
+permissions:
+  contents: read
+jobs:
+  usage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          create_credentials_file: true
+          export_environment_variables: true
+      - name: Read aggregate Cloud Monitoring metrics only
+        run: |
+          python3 -m pip install --quiet google-auth requests
+          python3 - <<'PY'
+          import datetime as dt, collections, json, re
+          from zoneinfo import ZoneInfo
+          import google.auth
+          from google.auth.transport.requests import AuthorizedSession
+          
+          PROJECT = "thousandth-chapter-dev"
+          BASE = f"https://monitoring.googleapis.com/v3/projects/{PROJECT}/timeSeries"
+          pacific = ZoneInfo("America/Los_Angeles")
+          now = dt.datetime.now(dt.timezone.utc)
+          # Compare complete five-minute usage windows after both deployed hotfixes; exclude recent metric latency.
+          lagged=now-dt.timedelta(minutes=2)
+          end=lagged.replace(minute=lagged.minute,second=0,microsecond=0)
+          roll=dt.datetime(2026,12,27,15,5,tzinfo=dt.timezone.utc)
+          start=roll-(end-roll)
+          cred,_=google.auth.default(scopes=["https://www.googleapis.com/auth/monitoring.read"])
+          session=AuthorizedSession(cred)
+          def stamp(d):return d.isoformat().replace("+00:00","Z")
+          def fetch(metric,gauge=False,resource=None):
+              query={"filter":f'metric.type="{metric}"'+(f' AND resource.type="{resource}"' if resource else ""),
+                 "interval.startTime":stamp(start),"interval.endTime":stamp(end),
+                 "aggregation.alignmentPeriod":"60s","aggregation.perSeriesAligner":"ALIGN_MAX" if gauge else "ALIGN_SUM",
+                 "view":"FULL","pageSize":10000}
+              series=[]
+              for i in range(30):
+                  res=session.get(BASE,params=query,timeout=35)
+                  if not res.ok:
+                      print(f"UNAVAILABLE {metric}: HTTP {res.status_code}")
+                      return None
+                  reply=res.json();series.extend(reply.get("timeSeries",[]))
+                  token=reply.get("nextPageToken")
+                  if not token:break
+                  query["pageToken"]=token
+              else:raise RuntimeError("Incomplete metric pagination")
+              return series
+          print("WINDOW",start,roll,end,now)
+          for metric,resource in [('document/read_ops_count','firestore.googleapis.com/Database'),('document/read_count','firestore_instance')]:
+              rows=fetch('firestore.googleapis.com/'+metric,resource=resource)
+              if not rows:continue
+              data=collections.Counter()
+              for row in rows:
+                  for p in row['points']:
+                      d=dt.datetime.fromisoformat(p['interval']['endTime'].replace('Z','+00:00'))-dt.timedelta(seconds=1)
+                      data[d]+=int(p['value'].get('int64Value',0))
+              for post in [False,True]:
+                  a=[(v,d.strftime('%H:%M')) for d,v in data.items() if (d>=roll)==post]
+                  print('BOUNDS',min(data,default=None),max(data,default=None))
+                  print('COUNT',metric,post,sum(v for v,d in a),len(a),sorted(a,reverse=True)[:6])
+              break
+          PY
+      - name: Confirm production client telemetry source paths
+        run: |
+          git grep -inE 'reportBetaAppActivity|downloadReporter|download:|full.?sync|snapshot.?report|library.?report|onDownload' -- react-release/native react-release/port | cut -c1-150 | head -30 || true

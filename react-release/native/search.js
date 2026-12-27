@@ -9,7 +9,7 @@ import {
   ttcCatalogFields, catalogFieldPresent, catalogCoverFromProvider, cleanSearchText,
   googleBook,
   openLibraryBook,
-  searchTerms, withoutTitleArticle,
+  searchTerms, withoutTitleArticle, autoRanker,
   searchIdentifier,
   fetchIdentifierEditions,
   fetchJSON, finnaPaused,
@@ -36,9 +36,17 @@ export function bookSeed(book, catalog = false) {
 export function rankedMatches(books, text, mode, by, isbn) {
   const query = cleanSearchText(text), author = cleanSearchText(by);
   if (!query) return [];
+  const id=!isbn&&searchIdentifier(text.trim(),mode);
+  const parts=searchTerms(text,mode,by);
+  const rank=!isbn&&!id&&mode==="auto"?autoRanker(parts.title?parts.title+" "+parts.author:text):null;
   const matches = [];
   for (const book of books) {
     if (!book.title) continue;
+    if(id?.field==="amazon"||rank){
+      const score=rank?rank(book):String(book.asin||"").trim().toUpperCase()===id.value?0:4;
+      if(score<4)matches.push({book,score});
+      continue;
+    }
     const title = cleanSearchText(book.title), writer = cleanSearchText(book.author);
     const partial = mode === "author" ? writer.includes(query)
       : mode === "title-author" ? title.includes(query) && writer.includes(author)
@@ -121,7 +129,8 @@ export async function lookupPage(
   author = "",
   {offset=0, previous, evidence, recoverEdition=false, review=false, skipCatalog=false, expand=false, visible=0, retry=false, signal, timeout=12000, onProgress, visibleLimit=10} = {},
 ) {
-  const q = text.trim(),
+  let q = text.trim();
+  const
     numericISBN = ["isbn","auto","asin"].includes(mode) &&
       /^[0-9Xx -]+$/.test(q) && validISBN(cleanISBN(q)),
     key = numericISBN ? null : searchIdentifier(q, mode);
@@ -136,6 +145,17 @@ export async function lookupPage(
   skipCatalog=skipCatalog&&!!(isbn||key);
   if (mode === "isbn" && !isbn) throw Error("Check the ISBN before searching.");
   const parts = searchTerms(q, mode, author.trim());
+  let autoRank;
+  if(mode==="auto"&&!isbn&&!key){
+    if(parts.title&&parts.author){
+      q=parts.title;author=parts.author;mode="title-author";
+      autoRank=autoRanker(q+" "+author);
+    }else{
+      q=q.replace(/[^\p{L}\p{N}’']+/gu," ").trim();
+      if(!q)throw Error("Enter a title or author.");
+      autoRank=autoRanker(q);
+    }
+  }
   const relaxedTitle=parts.title?withoutTitleArticle(parts.title):"";
   const relaxedQuery=mode==="auto"&&!parts.author?withoutTitleArticle(q):mode==="title"?withoutTitleArticle(q):q;
   const hasArticle=!isbn&&!key&&mode!=="author"&&(relaxedTitle!==parts.title||relaxedQuery!==q);
@@ -207,7 +227,7 @@ export async function lookupPage(
     }
   }
   const words = mode === "title-author" ? providerParts.title + " " + parts.author : providerQuery;
-  const terms = {q, mode, isbn, ...parts};
+  const terms = {q, mode, isbn, ...parts,autoRank};
   const providerTerms = {q:providerQuery,mode,isbn,...providerParts};
   async function open(child, start, alternate = false) {
     if (isbn && !alternate) {
@@ -279,7 +299,7 @@ export async function lookupPage(
   let locked=visible,publishedCount=visible;
   const progressive=typeof onProgress==="function";
   const visibleNow=()=>Math.max(0,Number(typeof visibleLimit==="function"?visibleLimit():visibleLimit)||0);
-  function lockBrowsed(){if(progressive)locked=Math.max(locked,Math.min(publishedCount,visibleNow()));}
+  function lockBrowsed(){if(progressive&&!autoRank)locked=Math.max(locked,Math.min(publishedCount,visibleNow()));}
   function sortUnseen(){
     if(isbn||key)return;
     lockBrowsed();
@@ -288,14 +308,13 @@ export async function lookupPage(
   }
   function publish(){
     if(!progressive||signal?.aborted||!rows.length)return;
-    // Only the visible portion of each page is locked. Newly discovered
-    // results are sorted among unseen rows, without moving a visible book.
+    // Auto ranks the current page as results arrive. Prior pages stay fixed.
     sortUnseen();
     // Do not crowd the first screen with unrelated fallback hits just
     // because that database answered first. Keep them for the final list.
     const relevantEnd=isbn||key?rows.length:locked+rows.slice(locked).filter(b=>searchRank(b,terms)<4).length;
     if(!relevantEnd)return;
-    locked=Math.max(locked,Math.min(relevantEnd,visibleNow()));
+    if(!autoRank)locked=Math.max(locked,Math.min(relevantEnd,visibleNow()));
     publishedCount=relevantEnd;
     const snapshot=rows.slice(0,relevantEnd).map(b=>{
       const copy={...b};

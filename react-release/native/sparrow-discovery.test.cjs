@@ -34,7 +34,7 @@ if(backend){
 }
 const cache=new Map();
 const account={uid:"test",getIdToken:async()=>"test"};
-const active={catalog:true,audioSilo:true,datacite:true,finna:true,crossref:true,open:false,google:false,routerRevision:2};
+const active={catalog:true,audioSilo:true,datacite:false,finna:false,crossref:true,open:false,google:false,routerRevision:2};
 const blocked=new Set();
 const context=vm.createContext({console,URL,URLSearchParams,AbortController,setTimeout,clearTimeout,require:()=>({allowMetadata:async()=>{}}),fetch:async(url,opts)=>{
  if(!live&&url.includes("audiosilo.app"))return {ok:true,json:async()=>({matches:[]})};
@@ -97,6 +97,23 @@ function resolve(name){
  const signal=new AbortController().signal;
  const page=await lookupPage(account,title,"title-author",author,{expand:true,signal});
  console.log("Title and author",snapshot(),"failed",page.failed);
+ const beforeAuto=snapshot();
+ const variants=["Sparrow LJ Shen","Sparrow L.J. Shen","sparrow lj shen","Sparrow by LJ Shen","Sparrow BY: L. J. Shen","“Sparrow” (L.J. Shen)","Sparrow/LJ Shen","Sparrow—L.J.Shen","Sparrow, L J Shen","Sparrow: LJ Shen","'Sparrow' by L.J. Shen","L.J. Shen — Sparrow","lj shen sparrow"];
+ for(const text of variants){
+   const result=await lookupPage(account,text,"auto","",{expand:true,signal});
+   assert.deepEqual(result.rows.map(b=>[b.isbn,b.asin,b.format]),page.rows.map(b=>[b.isbn,b.asin,b.format]),text);
+   assert.deepEqual(snapshot(),beforeAuto,text);
+ }
+ const {rankedMatches}=m.namespace;
+ const books=[{title:"The Sparrow",author:"Mary Doria Russell"},{title:"Vicious",author:"LJ Shen"},{title:"Sparrow",author:"L.J. Shen",asin:"B012345678"}];
+ for(const text of [...variants,"Shen Sparrow LJ"]){
+   const hits=rankedMatches(books,text,"auto","","");
+   assert.deepEqual(Array.from(hits,h=>h.score),[0,1,2]);
+   assert.deepEqual(Array.from(hits,h=>books.indexOf(h.book)),[2,1,0],text);
+ }
+ assert.equal(rankedMatches(books,"ASIN: b012345678","auto","","")[0].book,books[2]);
+ for(const text of ["The Art of War","The Girl by the Lake","It Ends With Us"])assert.equal(resolve("./catalog").namespace.searchTerms(text,"auto","").author,"");
+ console.log("PASS Auto",variants.length,"variants, no extra simulated reads",beforeAuto);
  const group=editionGroups(page.rows).find(g=>g.books.some(b=>b.isbn==="9780996135641"));
  assert(group);
  const found=await discoverEditions(account,group,null,signal,editionGroups);

@@ -1,0 +1,17 @@
+name: TTC input and startup inventory
+on:
+  push:
+    branches: [audit-ttc-inputs]
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - working-directory: react-release
+        run: |
+          git grep -inE 'wheel|(^|[^t])roller|reel|snapToInterval|snapToOffsets|<Picker|DateTimePicker|keyboardType|inputMode|<TextInput|<Field|[Nn]umeric|[Nn]ext [Cc]hapter [Aa]waits|startup-neutral-shell' -- native port ci web-release.cjs | grep -vE 'test.cjs|check.cjs|\.json:' | cut -c1-320 || true
+          git grep -inE 'next chapter awaits|startup-neutral-shell|[Ww]heel|[Rr]eel' -- '*.test.cjs' | cut -c1-180 || true

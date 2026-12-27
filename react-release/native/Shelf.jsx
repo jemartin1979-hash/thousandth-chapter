@@ -3,7 +3,7 @@ import { ScrollView, AccessibilityInfo, AppState, View, Platform } from "react-n
 import { SHELF_PITCH, SHELF_RESUME_MS, mod, rejoinStep, shelfWrapCount } from "./shelfClock";
 
 import ShelfIOS from "./ShelfIOS";
-import {useShelfOrder} from "./useShelfOrder";
+import {useShelfOrder,useSavedOffset} from "./useShelfOrder";
 
 const holding = s => s.touching || s.dragging || s.momentum;
 
@@ -11,7 +11,7 @@ export default function Shelf(props) {
   return Platform.OS === "ios" ? <ShelfIOS {...props}/> : <ShelfNative {...props}/>;
 }
 
-function ShelfNative({ children, paused, clock }) {
+function ShelfNative({ children, paused, clock,positionKey,getPosition}) {
   const count = React.Children.count(children);
   const width = count * SHELF_PITCH;
   const [viewport, measure] = useState(0);
@@ -24,6 +24,7 @@ function ShelfNative({ children, paused, clock }) {
   const dimensions=useRef({width});
   useLayoutEffect(()=>{dimensions.current={width}},[width]);
   const applyPosition=x=>{offset.current=x;scroll.current?.scrollTo({x,animated:false})};
+  useSavedOffset(positionKey,getPosition,offset,viewport,width,applyPosition,AppState);
   const ordered=useShelfOrder(children,offset,viewport,glide,applyPosition);
   useEffect(() => {
     let current = true;

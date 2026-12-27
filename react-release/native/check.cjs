@@ -247,20 +247,14 @@ async function test() {
     let shell;
     await act(async()=>{shell=renderer.create(React.createElement(StartupShell))});
     const startupText=()=>shell.root.findAllByType("Text").map(n=>n.children.join(""));
-    assert(startupText().includes("Your Next Chapter Awaits"));
-    assert(!startupText().some(t=>/Opening|Checking|Verifying/i.test(t)));
-    assert.equal(shell.root.findAllByType("Pressable").length,0);
-    assert.equal(shell.root.findAllByType("ActivityIndicator").length,0,"unmeasured startup never displays an indefinite spinner");
-    assert.equal(shell.root.findAllByType("Svg").length,0,"no empty progress ring");
-    assert(shell.root.findByProps({testID:"startup-neutral-shell"}));
-    await act(async()=>shell.update(React.createElement(StartupShell,{completed:2,total:4})));
-    assert(startupText().includes("50%"));
-    assert.equal(shell.root.findAllByType("ActivityIndicator").length,0);
-    await act(async()=>shell.update(React.createElement(StartupShell,{quiet:true})));
-    assert(shell.root.findByProps({testID:"startup-local-frame"}));
-    assert(startupText().includes("Your Next Chapter Awaits"),"local startup must never be an empty frame");
-    assert(!startupText().some(t=>/Opening|Checking|Verifying/i.test(t)));
-    assert.equal(shell.root.findAllByType("ActivityIndicator").length,0);
+    let query="";
+    for(const props of [{},{completed:2,total:4},{quiet:true}]){
+      await act(async()=>shell.update(React.createElement(StartupShell,{...props,onSearch:v=>query=v})));
+      assert(!startupText().some(t=>/your next chapter awaits|opening|checking|verifying|%/i.test(t)));
+      assert.equal(shell.root.findAllByType("ActivityIndicator").length,0);
+      await act(async()=>shell.root.findByType("TextInput").props.onChangeText("Sparrow"));
+      assert.equal(query,"Sparrow");
+    }
     await act(async()=>{shell.unmount()});
     // Real shell: a stalled startup offers recovery, does not offer destructive
     // actions, and accepts at most one explicit retry for this opening attempt.

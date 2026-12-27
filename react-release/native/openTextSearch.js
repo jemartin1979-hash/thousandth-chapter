@@ -91,3 +91,33 @@ export async function crossrefText(terms,start,request){
   return result(rows,data.message.items.length,data.message["total-results"]);
 }
 
+
+// DataCite is opt-in via provider policy. Require explicit digital format
+// evidence and a single edition ISBN, never borrow a related print ISBN.
+export async function dataciteText({title,author,q},start,request){
+  const words=v=>cleanSearchText(text(v)).split(/\s+/).filter(Boolean).map(w=>'"'+w.replace(/[^\p{L}\p{N}]/gu,"")+'"').join(" AND ");
+  const clauses=['(types.resourceTypeGeneral:Book OR types.resourceType:"audiobook" OR types.resourceType:"ebook" OR types.resourceType:"audio book")'];
+  if(title||!author)clauses.push("titles.title:("+words(title||q)+")");
+  if(author)clauses.push("creators.name:("+words(author)+")");
+  const params=[["query",clauses.join(" AND ")],["page[size]",SIZE],["page[number]",1+Math.floor(start/SIZE)]];
+  const data=await request("https://api.datacite.org/dois?"+pairs(params));
+  if(!Array.isArray(data?.data))throw Error("DataCite unavailable.");
+  const rows=[];
+  for(const record of data.data){
+    const a=record?.attributes;
+    if(!a||!/^en(g|[-_][a-z]+)?$/i.test(text(a.language)))continue;
+    const title=text(a.titles?.[0]?.title);
+    const authors=(Array.isArray(a.creators)?a.creators:[]).map(c=>name(c?.name)).filter(Boolean);
+    if(!title||!authors.length||author&&!authors.some(x=>matchesAuthor(x,author)))continue;
+    const tags=[a.types?.resourceType,...(Array.isArray(a.formats)?a.formats:[])].map(x=>text(x).toLowerCase().replace(/[ _-]/g,""));
+    const audio=tags.some(t=>/^(audiobook|talkingbook|spokenwordbook)$/.test(t));
+    const ebook=tags.some(t=>/^(ebook|electronicbook|epub|application\/epub\+zip)$/.test(t));
+    if(audio===ebook)continue;
+    const ids=[a.identifiers,a.alternateIdentifiers].filter(Array.isArray).flat()
+      .filter(i=>/^isbn(?:-?1[03])?$/i.test(i?.identifierType||i?.alternateIdentifierType))
+      .map(i=>i.identifier||i.alternateIdentifier);
+    const isbn=exactEdition(ids);
+    if(isbn)rows.push({title,author:authors.join(", "),isbn,language:"English",format:audio?"Audiobook":"eBook",referenceSource:"DataCite"});
+  }
+  return result(rows,data.data.length,data.meta?.total);
+}

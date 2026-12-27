@@ -302,7 +302,7 @@ async function openLiveLibrary({auth,allowed,files,defaults={},report=()=>{},pre
   // Both records are local, account-scoped, and validated together before
   // displaying anything. Read concurrently rather than serially on startup.
   guard();const manifestRead=cacheOnly?files.read(key+"-snapshot").catch(()=>null):Promise.resolve(undefined);
-  const [raw,launch,eager,manifestRaw]=await Promise.all([files.read(key),cacheOnly?manifestRead.then(value=>readLaunchIndex(files,key+"-snapshot",uid,value)):Promise.resolve(null),cacheOnly?Promise.resolve(null):readSnapshot(files,key+"-snapshot",uid).catch(()=>({record:null,manifest:null})),manifestRead]);guard();
+  const [raw,launch,eager,manifestRaw]=await Promise.all([files.read(key),cacheOnly?readLaunchIndex(files,key+"-snapshot",uid,manifestRead):Promise.resolve(null),cacheOnly?Promise.resolve(null):readSnapshot(files,key+"-snapshot",uid).catch(()=>({record:null,manifest:null})),manifestRead]);guard();
   if(raw!==null){const record=JSON.parse(raw);if(record.uid!==uid||!record.local||typeof record.local!=="object")throw Error("Invalid account-specific sync record.");local=localFields(record.local);pending=record.pending||null}
   validatePending();
   if(cacheOnly&&launch){

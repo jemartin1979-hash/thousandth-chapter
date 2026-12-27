@@ -258,7 +258,8 @@ export function Field({ title, value, set, numeric, inputRef, compact=false, sca
         accessibilityLabel={title}
         value={String(value ?? "")}
         onChangeText={set}
-        keyboardType={numeric ? "decimal-pad" : "default"}
+        keyboardType={numeric ? "number-pad" : "default"}
+        inputMode={props.keyboardType==="decimal-pad"?"decimal":numeric||props.keyboardType==="number-pad"?"numeric":undefined}
         style={{
           color: t.ink,
           borderWidth: 1,

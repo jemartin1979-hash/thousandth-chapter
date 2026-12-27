@@ -15,7 +15,7 @@ import {
   fetchJSON,
 } from "./catalog";
 import {searchEditionRows} from "./ranking";
-import {finnaText,crossrefText} from "./openTextSearch";
+import {finnaText,crossrefText,dataciteText} from "./openTextSearch";
 
 // Cache identity only; leave the original provider query and punctuation intact.
 export const searchCacheIdentity=value=>typeof value==="string"?value.trim().replace(/\s+/g," ").normalize("NFC").toLowerCase():value;
@@ -183,7 +183,7 @@ export async function lookupPage(
   if(signal?.aborted)throw Error("Search cancelled.");
   const catalogOnly=flags.catalog&&!flags.open&&!flags.google;
   const onlineTextAllowed=!!account?.getIdToken&&!flags.open&&Number.isSafeInteger(flags.routerRevision);
-  const enabled=name=>name==="openLibraryText"?onlineTextAllowed:(name!=="crossref"||!Number.isSafeInteger(flags.routerRevision))&&!!flags[({catalog:"catalog",catalogText:"catalog",editions:"open",open:"open",openAlt:"open",google:"google",googleAlt:"google",feed:"google",crossref:"crossref",finnaText:"finna",crossrefText:"crossref"})[name]];
+  const enabled=name=>name==="openLibraryText"?onlineTextAllowed:(name!=="crossref"||!Number.isSafeInteger(flags.routerRevision))&&!!flags[({catalog:"catalog",catalogText:"catalog",editions:"open",open:"open",openAlt:"open",google:"google",googleAlt:"google",feed:"google",crossref:"crossref",finnaText:"finna",crossrefText:"crossref",dataciteText:"datacite"})[name]];
   let catalogUnavailable=false;
   if (review && !skipCatalog && flags.catalog && !key && account?.getIdToken) {
     if(signal?.aborted)throw Error("Search cancelled.");
@@ -254,7 +254,7 @@ export async function lookupPage(
   // requests only run after the explicit search flow's TTC Catalog step.
   if (!isbn && !key && expand) {
     if(onlineTextAllowed)providers.openLibraryText=openLibraryText;
-    for(const [name,fn] of [["finnaText",finnaText],["crossrefText",crossrefText]]){
+    for(const [name,fn] of [["finnaText",finnaText],["crossrefText",crossrefText],["dataciteText",dataciteText]]){
       providers[name]=(child,start)=>{
         const request=signal=>fn(providerTerms,start,url=>fetchJSON(url,signal));
         return account?.uid?pageReads.read(account,"publicTextMetadata",[name,mode,searchCacheIdentity(providerQuery),searchCacheIdentity(author),start],request,{signal:child,ttl:300000,fresh:retry}):request(child);
@@ -316,7 +316,7 @@ export async function lookupPage(
       const count = value.count ?? value.length;
       const incoming = value.rows ?? value;
       if(evidence){
-        const reviewSource=({catalog:"TTC Catalog",catalogText:"TTC Catalog",openLibraryText:"Open Library",google:"Google Books",open:"Open Library",openAlt:"Open Library",googleAlt:"Google Books",finnaText:"Finna",crossrefText:"Crossref"})[name];
+        const reviewSource=({catalog:"TTC Catalog",catalogText:"TTC Catalog",openLibraryText:"Open Library",google:"Google Books",open:"Open Library",openAlt:"Open Library",googleAlt:"Google Books",finnaText:"Finna",crossrefText:"Crossref",dataciteText:"DataCite"})[name];
         if(reviewSource)for(const row of incoming)evidence.push({...row,reviewSource});
       }
       mergeSearchBooks(rows, isbn ? incoming.filter(b => normISBN(b.isbn || "") === isbn) : incoming);
@@ -406,7 +406,7 @@ export async function lookupPage(
       failed.push("openISBN");
     }
   }
-  const paused=!flags.catalog&&!flags.open&&!flags.google&&!(isbn&&flags.crossref&&!Number.isSafeInteger(flags.routerRevision))&&!supplemental&&!(expand&&!isbn&&!key&&(flags.finna||flags.crossref));
+  const paused=!flags.catalog&&!flags.open&&!flags.google&&!(isbn&&flags.crossref&&!Number.isSafeInteger(flags.routerRevision))&&!supplemental&&!(expand&&!isbn&&!key&&(flags.finna||flags.crossref||flags.datacite));
   return {rows, cursors, failed, ...(paused?{paused:true}:{}),
     more:Object.keys(cursors).some(name => !failed.includes(name))};
 }

@@ -1053,7 +1053,7 @@ export function Editor({checklistEntry}={}) {
         key={k}
         title={labels[k]}
         numeric={numeric.includes(k)}
-        {...(k==="currentPage"?{keyboardType:"number-pad"}:{})}
+        {...(numeric.includes(k)?{keyboardType:["rating","listeningPercent","price","replacementValue","marketValue","retailValue"].includes(k)?"decimal-pad":"number-pad"}:{})}
         value={b[k]}
         editable={checklistEntry?.field!==k}
         multiline={/notes|quotes/i.test(k)}

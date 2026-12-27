@@ -22,7 +22,7 @@ export function ShoppingSample(){
   </Card><Card title="Shop with your library"><Label>Premium includes live ISBN checks, a shopping cart and shared library searches.</Label><PremiumPreview/></Card></Body>;
 }
 function Money({title,value,set}){
-  return <><Field compact numeric title={title} value={value} set={set} placeholder="Optional" maxLength={10}/>
+  return <><Field compact numeric keyboardType="decimal-pad" title={title} value={value} set={set} placeholder="Optional" maxLength={10}/>
     {!!value&&cents(value)===null&&<Label>Enter a dollar amount with up to two decimal places.</Label>}</>;
 }
 function Totals({trip}){

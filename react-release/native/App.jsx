@@ -3,7 +3,7 @@ import {deviceQuickAdd} from "../port/deviceQuickAdd";
 import {GettingStarted,UpcomingReleases,ReadingRecap,ReadingChallenges,IssueReport} from "./Enhancements";
 import {QuickAdd} from "./QuickAdd";
 import {attachAppearance,readDeviceTheme,prefetchAppearance} from "../port/deviceAppearance";
-import {STARTUP_FALLBACK_MS,canRevealStartup,afterVisibleFrame,scheduleStartupRecovery} from "../port/startupPresentation";
+import {afterVisibleFrame,scheduleStartupRecovery} from "../port/startupPresentation";
 import {cachedStartupRoute,scheduleStartupBackground} from "../port/startupResponsiveness";
 import {retryProviderPolicyOnInteraction} from "./providerPolicy";
 import {releaseNativeLaunch} from "./launchScreen";
@@ -61,7 +61,7 @@ import { Metadata } from "./Collection";
 import { Add, SetEditor } from "./Add";
 import {BoxedSetDetails} from "./BoxedSetDetails";
 import React, { useEffect, useRef, useState } from "react";
-import Svg,{Circle} from "react-native-svg";
+
 import {
   View,
   Pressable,
@@ -70,7 +70,7 @@ import {
   AppState,
   ActivityIndicator,
   StatusBar,
-  Text as RawStartupText,
+  Text as RawStartupText, TextInput,
   KeyboardAvoidingView,
   Platform,
 } from "react-native";
@@ -293,13 +293,13 @@ const freeScreens = {
   Manage: FreeManage,
   "My Goals": FreeGoals,
 };
-export function Reader({ repo, account, plan, font, logout, recheck, feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery, startupPending=false, startupCompact=false, startupSnapshot, onActivity, startupNoticePending=false,coverIOReady=false,quickAddStorage=liveFiles }) {
+export function Reader({ initialSearch="", repo, account, plan, font, logout, recheck, feedbackDelivery, sharingDelivery, loanDelivery, contributorDelivery, startupPending=false, startupCompact=false, startupSnapshot, onActivity, startupNoticePending=false,coverIOReady=false,quickAddStorage=liveFiles }) {
   const limited = !!repo.mode,
     readOnly = repo.mode === "annual-read-only";
   const root = readOnly ? "Library" : "Home";
   const [data, refresh] = useState(() => startupSnapshot||repo.snapshot()),
     [homeEditor,setHomeEditor] = useState(null),
-    [stack, nav] = useState([{ name: root, tabRoot:true, navKey:0 }]),
+    [stack, nav] = useState(()=>[initialSearch.trim()?{name:"Library",filters:{search:initialSearch},tabRoot:true,navKey:0}:{ name: root, tabRoot:true, navKey:0 }]),
     [busy, wait] = useState(false);
   const guard = useRef(null),
     seen = useRef(""),
@@ -759,27 +759,17 @@ export function SignedOut(props) {
   );
 }
 // Returning accounts with a verified personal cache render the Reader instead.
-// For first-run, expired or invalid caches show the branded fallback, with actual local milestones when available.
-export function StartupShell({color="#76648b",ink="#76648b",completed,total,quiet=false,onRetry}={}){
+// During account restoration only expose public controls. Carry the local
+// search into the authorized Reader without starting any network request.
+export function StartupShell({color="#76648b",ink="#76648b",onRetry,onSearch}={}){
  const [recovery,setRecovery]=useState(false);
  const tapped=useRef(false);
- useEffect(()=>{if(!onRetry||quiet)return;return scheduleStartupRecovery(()=>setRecovery(true));},[!!onRetry,quiet]);
- // Keep the native launch screen in front of this during normal restoration.
- // Web and native fallback must also never render an empty content frame.
- if(quiet)return <View testID="startup-local-frame" style={{...fill,alignItems:"center",justifyContent:"center",padding:24}}>
-   <LabelStartup color={ink} size={21}>Your Next Chapter Awaits</LabelStartup>
- </View>;
- const measured=Number.isFinite(completed)&&Number.isFinite(total)&&total>0&&completed>=0&&completed<=total;
- const percent=measured?Math.floor(completed/total*100):null,r=46,c=2*Math.PI*r;
- return <View testID="startup-neutral-shell" style={{...fill,alignItems:"center",justifyContent:"center",gap:12,padding:24}}>
-   {measured&&<View style={{width:114,height:114,alignItems:"center",justifyContent:"center"}}>
-     <Svg width={114} height={114} style={{position:"absolute",top:0,left:0}}>
-       <Circle cx={57} cy={57} r={r} fill="none" stroke={color+"35"} strokeWidth={8}/>
-       {measured&&<Circle cx={57} cy={57} r={r} fill="none" stroke={color} strokeWidth={8} strokeLinecap="round" strokeDasharray={[c,c]} strokeDashoffset={c*(1-percent/100)} transform="rotate(-90 57 57)"/>}
-     </Svg>
-     <LabelStartup color={ink} size={24}>{percent}%</LabelStartup>
-   </View>}
-   <LabelStartup color={ink} size={21}>Your Next Chapter Awaits</LabelStartup>
+ useEffect(()=>{if(onRetry)return scheduleStartupRecovery(()=>setRecovery(true))},[!!onRetry]);
+ return <View style={{...fill,padding:16,gap:12}}>
+   <LabelStartup color={ink} size={21}>My Library</LabelStartup>
+   <TextInput accessibilityLabel="Search books" placeholder="Title, author or ISBN"
+     placeholderTextColor={ink+"99"} returnKeyType="search" onChangeText={onSearch}
+     style={{borderWidth:1,borderColor:color,borderRadius:10,color:ink,paddingHorizontal:12,minHeight:44}}/>
    {recovery&&onRetry&&<View testID="startup-recovery" style={{gap:12,alignItems:"center",maxWidth:360}}>
      <LabelStartup color={ink} size={15}>Opening is taking longer than expected. Your library and saved changes will not be cleared.</LabelStartup>
      <Pressable accessibilityRole="button" accessibilityLabel="Retry opening library" testID="startup-retry" onPress={()=>{if(tapped.current)return;tapped.current=true;onRetry();}} style={{borderWidth:1,borderColor:color,borderRadius:24,paddingHorizontal:20,paddingVertical:12}}>
@@ -813,16 +803,8 @@ function MainApp() {
   // Recovery restarts the same startup path, including cache-first account
   // restoration. Do not turn a stalled startup into force-refresh or sign-out.
   const [startupRetry,retryStartup]=useState(0);
-  const [showStartupFallback,setShowStartupFallback]=useState(false);
-  useEffect(()=>{
-    setShowStartupFallback(false);
-    if(!state.loading)return;
-    // A returning account stays on the OS launch surface until the actual
-    // Reader frame. A slow or missing local cache uses a static branded
-    // message with non-destructive recovery, not an indefinite spinner.
-    const timer=setTimeout(()=>setShowStartupFallback(true),STARTUP_FALLBACK_MS);
-    return()=>clearTimeout(timer);
-  },[state.loading]);
+  const pendingSearch=useRef("");
+  useEffect(()=>{if(!state.loading)pendingSearch.current=""},[state.loading]);
   const resendLock=useRef(false);
   async function resendVerification(user){
    if(resendLock.current)return;resendLock.current=true;setVerificationNotice("");
@@ -1209,10 +1191,10 @@ function MainApp() {
   const betaNotice=useBetaParticipationReminder({beta:betaCandidate&&state.plan?.betaTester===true,ready:startupReady,themeReady:!!deviceTheme});
   return (
     <SafeAreaProvider>
-      <StartupSurface ready={canRevealStartup({loading:state.loading,repo:state.repo,fallback:showStartupFallback})} onPaint={state.onStartupPaint}>
+      <StartupSurface ready onPaint={state.onStartupPaint}>
       {state.repo ? (
         <Reader
-          key={state.account.uid}
+          key={state.account.uid} initialSearch={pendingSearch.current}
           {...state}
           startupNoticePending={betaNotice.pending}
           font={font}
@@ -1227,7 +1209,7 @@ function MainApp() {
           <SafeAreaView style={{ ...fill, backgroundColor: t.paper }}>
             <Banner />
             {state.loading ? (
-              <StartupShell key={attempt+":"+startupRetry} color={t.accentInk||t.green} ink={t.ink} quiet={false} onRetry={()=>retryStartup(n=>n+1)}/>
+              <StartupShell key={attempt+":"+startupRetry} color={t.accentInk||t.green} ink={t.ink} onSearch={value=>{pendingSearch.current=value}} onRetry={()=>retryStartup(n=>n+1)}/>
             ) : state.status==="maintenance" ? (
               <MaintenanceScreen message={state.maintenanceMessage} check={()=>retry(n=>n+1)} logout={logout}/>
             ) : state.status ? (

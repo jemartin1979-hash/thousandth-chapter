@@ -655,7 +655,7 @@ export function Evidence({ book, change, item, edit, photo }) {
           {["title", "issuer", "date", "amount", "url", "notes"].map((k) => k==="date"?
             <DateField key={k} title="Date" idPrefix="insurance-document-date" value={item.date}
               apply={date=>update({date})} clear={()=>update({date:""})}/>:
-            <Field compact key={k} title={k[0].toUpperCase()+k.slice(1)}
+            <Field compact key={k} {...(k==="amount"?{keyboardType:"decimal-pad"}:{})} title={k[0].toUpperCase()+k.slice(1)}
               value={item[k]} set={v=>update({[k]:v})}/>
           )}
           {item.attachment && (

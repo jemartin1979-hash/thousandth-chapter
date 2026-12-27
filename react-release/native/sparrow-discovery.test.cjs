@@ -34,11 +34,11 @@ if(backend){
 }
 const cache=new Map();
 const account={uid:"test",getIdToken:async()=>"test"};
-const active={catalog:true,finna:true,crossref:true,open:false,google:false,routerRevision:2};
+const active={catalog:true,datacite:true,finna:true,crossref:true,open:false,google:false,routerRevision:2};
 const blocked=new Set();
 const context=vm.createContext({console,URL,URLSearchParams,AbortController,setTimeout,clearTimeout,require:()=>({allowMetadata:async()=>{}}),fetch:async(url,opts)=>{
- if(!live)return {ok:true,json:async()=>url.includes('finna.fi')?{records:[]}:{message:{items:[]}}};
- assert(/^https:\/\/api\.(finna\.fi|crossref\.org)\//.test(url));
+ if(!live)return {ok:true,json:async()=>url.includes('finna.fi')?{records:[]}:url.includes("datacite.org")?{data:[]}:{message:{items:[]}}};
+ assert(/^https:\/\/api\.(finna\.fi|datacite\.org|crossref\.org)\//.test(url));
  if(blocked.has(url))throw Error("Unavailable");
  const response=await fetch(url,opts);
  if(!response.ok)blocked.add(url);

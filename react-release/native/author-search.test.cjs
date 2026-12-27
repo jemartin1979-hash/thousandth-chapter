@@ -57,6 +57,14 @@ function resolve(name){
  const {lookupPage}=m.namespace;
  const {finnaText,crossrefText}=modules.get("./openTextSearch").namespace;
  const needle={title:"Fixture",author:"Example Writer"};
+ const dc=await modules.get("./openTextSearch").namespace.dataciteText(needle,0,async url=>{
+   assert.equal(new URL(url).hostname,"api.datacite.org");
+   return {data:["Audio Book","eBook","Music","audiobook","ebook"].map((resourceType,i)=>({attributes:{
+     language:i===3?"de":"eng",types:{resourceType},titles:[{title:needle.title}],creators:[{name:needle.author}],
+     identifiers:(i===4?[30,31]:[30+i]).map(n=>({identifierType:"ISBN",identifier:isbn(n)}))
+   }}))};
+ });
+ assert.deepEqual(Array.from(dc.rows,b=>b.format),["Audiobook","eBook"]);
  const f=await finnaText(needle,0,async url=>{
   assert(new URL(url).searchParams.getAll("field[]").includes("formats"));
   return {records:["1/Book/EBook/","1/Sound/AudioBook/","1/Sound/MusicRecording/"].map(value=>({

@@ -41,7 +41,7 @@ async function readLaunchIndex(files,key,uid,preloaded){
   if(!raw||typeof raw!=="string"||raw.length>MAX_INDEX_CHARS)return null;
   const index=JSON.parse(raw);
   if(index.version!==1||index.uid!==uid||!Number.isSafeInteger(index.count)||index.count<0||!validRows(index.rows,index.count))return null;
-  const manifestRaw=preloaded===undefined?await files.read(key):preloaded;
+  const manifestRaw=preloaded===undefined?await files.read(key):await preloaded;
   if(!manifestRaw||typeof manifestRaw!=="string"||manifestRaw.length>150000)return null;
   const manifest=JSON.parse(manifestRaw);
   if(!validManifest(manifest,uid)||manifest.count!==index.count||tokenFor(manifest)!==index.token)return null;

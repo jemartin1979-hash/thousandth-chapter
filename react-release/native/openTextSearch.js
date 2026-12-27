@@ -121,3 +121,28 @@ export async function dataciteText({title,author,q},start,request){
   }
   return result(rows,data.data.length,data.meta?.total);
 }
+
+// AudioSilo Meta CC0 recording facts only. The provider also returns
+// community descriptions and third-party images. Never copy those fields.
+export async function audioSiloText({title,author,q},start,request){
+  const query=text(title||(!author?q:""));
+  if(start||!query)return result([],0,0);
+  const params=[["query",query]];
+  if(author)params.push(["author",text(author)]);
+  const data=await request("https://meta.audiosilo.app/abs/en/search?"+pairs(params));
+  if(!Array.isArray(data?.matches))throw Error("AudioSilo unavailable.");
+  const rows=[];
+  for(const m of data.matches.slice(0,10)){
+    if(!/^(?:en|eng|english|en[-_][a-z]+)$/i.test(text(m?.language)))continue;
+    const title=text(m.title),writer=name(m.author),narrator=text(m.narrator);
+    if(!title||!writer||!matchesAuthor(writer,author))continue;
+    const id=text(m.asin).toUpperCase(),asin=/^B[A-Z0-9]{9}$/.test(id)?id:"";
+    const isbn=exactEdition([m.isbn]);
+    const duration=Number.isSafeInteger(m.duration)&&m.duration>0?String(m.duration):"";
+    if(!asin&&(!isbn||!narrator&&!duration))continue;
+    rows.push({title,author:writer,format:"Audiobook",language:"English",referenceSource:"AudioSilo Meta",
+      ...(asin?{asin}:{}),...(isbn?{isbn}:{}),...(narrator?{narrator}:{}),...(duration?{durationMinutes:duration}:{}),
+      publisher:text(m.publisher),published:/^\d{4}$/.test(m.publishedYear)?String(m.publishedYear):""});
+  }
+  return result(rows,rows.length,rows.length);
+}

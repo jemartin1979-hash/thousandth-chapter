@@ -34,15 +34,17 @@ if(backend){
 }
 const cache=new Map();
 const account={uid:"test",getIdToken:async()=>"test"};
-const active={catalog:true,datacite:true,finna:true,crossref:true,open:false,google:false,routerRevision:2};
+const active={catalog:true,audioSilo:true,datacite:true,finna:true,crossref:true,open:false,google:false,routerRevision:2};
 const blocked=new Set();
 const context=vm.createContext({console,URL,URLSearchParams,AbortController,setTimeout,clearTimeout,require:()=>({allowMetadata:async()=>{}}),fetch:async(url,opts)=>{
+ if(!live&&url.includes("audiosilo.app"))return {ok:true,json:async()=>({matches:[]})};
  if(!live)return {ok:true,json:async()=>url.includes('finna.fi')?{records:[]}:url.includes("datacite.org")?{data:[]}:{message:{items:[]}}};
- assert(/^https:\/\/api\.(finna\.fi|datacite\.org|crossref\.org)\//.test(url));
+ assert(url.startsWith("https://meta.audiosilo.app/abs/en/search?")||/^https:\/\/api\.(finna\.fi|datacite\.org|crossref\.org)\//.test(url));
  if(blocked.has(url))throw Error("Unavailable");
  const response=await fetch(url,opts);
  if(!response.ok)blocked.add(url);
  console.log(new URL(url).host,response.status);
+ if(response.ok&&url.includes("audiosilo.app"))console.log("Audio facts",(await response.clone().json()).matches?.map(m=>[m.title,m.author,m.language,m.asin,m.duration]));
  return response;
 }});
 const stubs={
@@ -101,6 +103,7 @@ function resolve(name){
  if(live)assert(!page.failed.includes("crossrefText"),"Crossref lookup failed");
  console.log("Combined unique editions",found.books.length,"simulated reads",counts.reads,"incomplete",found.partial);
  console.log("Formats",found.books.map(b=>b.format||"unknown").join(","));
+ console.log("Digital editions",found.books.filter(b=>b.format==="Audiobook"||b.format==="eBook").map(b=>[b.title,b.author,b.format,b.asin,b.referenceSource]));
  console.log("ISBNs",found.books.map(b=>b.isbn).join(","));
  assert.equal(new Set(found.books.filter(b=>b.isbn).map(b=>b.isbn)).size,found.books.filter(b=>b.isbn).length);
  assert(entries.every(e=>found.books.some(b=>b.isbn===e.isbn_13[0])));

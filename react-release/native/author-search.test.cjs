@@ -57,6 +57,15 @@ function resolve(name){
  const {lookupPage}=m.namespace;
  const {finnaText,crossrefText}=modules.get("./openTextSearch").namespace;
  const needle={title:"Fixture",author:"Example Writer"};
+ const recording={...needle,language:"en",asin:"B000000123",narrator:"Actor",duration:563,cover:"ignored",description:"ignored"};
+ const audio=await modules.get("./openTextSearch").namespace.audioSiloText(needle,0,async url=>{
+   assert.equal(new URL(url).hostname,"meta.audiosilo.app");
+   return {matches:[recording,{...recording,author:"Someone Else"},{...recording,language:"fr"},{...recording,asin:""}]};
+ });
+ assert.equal(audio.rows.length,1);
+ assert.equal(audio.rows[0].durationMinutes,"563");
+ assert.equal(audio.rows[0].format,"Audiobook");
+ assert(!("description" in audio.rows[0]||"cover" in audio.rows[0]));
  const dc=await modules.get("./openTextSearch").namespace.dataciteText(needle,0,async url=>{
    assert.equal(new URL(url).hostname,"api.datacite.org");
    return {data:["Audio Book","eBook","Music","audiobook","ebook"].map((resourceType,i)=>({attributes:{

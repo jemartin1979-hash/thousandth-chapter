@@ -22,6 +22,7 @@ export function policyCache(request,clock=Date.now){
     }
     // Build 117 direct-display capability. Legacy Open Library policy remains
     // unchanged, and older servers cannot enable this new route.
+    if(typeof body.flags.audioSilo==="boolean")next.audioSilo=body.flags.audioSilo;
     if(typeof body.flags.openLibraryCoverDisplay==="boolean")next.openLibraryCoverDisplay=body.flags.openLibraryCoverDisplay;
     value=Object.freeze(next);failed=false;
     expires=start+20000;notify();
@@ -105,9 +106,9 @@ export function visibleCover(url){
 }
 export async function allowMetadata(url,signal){
  const u=new URL(url),flags=await policy();
- const key=({"www.googleapis.com":"google","books.google.com":"google","openlibrary.org":"open","api.crossref.org":"crossref","api.datacite.org":"datacite","api.finna.fi":"finna"})[u.hostname];
+ const key=({"www.googleapis.com":"google","books.google.com":"google","openlibrary.org":"open","api.crossref.org":"crossref","meta.audiosilo.app":"audioSilo","api.datacite.org":"datacite","api.finna.fi":"finna"})[u.hostname];
  if(signal?.aborted)throw Error("Search cancelled.");
- if(u.protocol!=="https:"||u.port||u.username||u.password||flags[key]!==true||key==="datacite"&&u.pathname!=="/dois"||key==="finna"&&u.pathname!=="/v1/search")throw Error("Book source paused.");
+ if(u.protocol!=="https:"||u.port||u.username||u.password||flags[key]!==true||key==="audioSilo"&&u.pathname!=="/abs/en/search"||key==="datacite"&&u.pathname!=="/dois"||key==="finna"&&u.pathname!=="/v1/search")throw Error("Book source paused.");
 }
 
 

@@ -38,7 +38,7 @@ import {
 import { Select, Editor } from "./Books";
 import {Glyph} from "../port/camera/Controls";
 import ISBNScanner from "../port/camera/ISBNScanner";
-import { lookupPage, completeEdition, bookSeed } from "./search";
+import { discoverEditions, lookupPage, completeEdition, bookSeed } from "./search";
 import {openLibraryCovers} from "./openLibraryCoverService";
 import {openLibraryCover,pendingSearchCoverRows} from "./openLibraryCovers";
 import {directOpenLibrary} from "./providerPolicy";
@@ -90,6 +90,7 @@ export function Add(){
 }
 function AddPanel({shopping}) {
   const {trip,startupPending,plan,limited,route,open,data,account,t,remember,guard,scrollPositions,enhancements,feedbackDelivery}=useApp();
+  const [discoveries,setDiscoveries]=useState({});
   const [expanded,setExpanded]=useState({});
   const limits=limited&&plan?.limits||freeMobileLimits;
   const [mode, choose] = useState(route.mode || "auto"),
@@ -148,7 +149,7 @@ function AddPanel({shopping}) {
     wait(false);
   }
   function revise(patch) {
-    expandedRef.current={};setExpanded({});
+    expandedRef.current={};setExpanded({});setDiscoveries({});
     pageScroll.reset();
     scanner(false);
     cancel();
@@ -225,6 +226,32 @@ function AddPanel({shopping}) {
       const original=fresh[i];window.updates.set(original,{original,book});
       if(!window.timer)window.timer=setTimeout(publish,100);
     }).then(publish).catch(()=>{});
+  }
+  async function findMore(group){
+    if(busy||pending.current||!active.current||limited||shopping||!pageRef.current)return;
+    const id=++seq.current,controller=pending.current=new AbortController();
+    const key=group.key,prior=discoveries[key];
+    wait(true);show("");
+    try{
+      const result=await discoverEditions(account,group,prior?.state,controller.signal);
+      if(controller.signal.aborted||id!==seq.current||!active.current)return;
+      const current=pageRef.current;
+      const latest=editionGroups(current.rows).find(g=>g.key===key);
+      if(!latest)return;
+      const members=new Set(latest.books),first=current.rows.indexOf(latest.books[0]);
+      const rows=current.rows.filter(b=>!members.has(b));
+      const found=result.books.map(externalResult);
+      rows.splice(first,0,...found);
+      const next={...current,rows};
+      writePage(next);
+      setDiscoveries(prev=>({...prev,[key]:{...result,books:undefined,
+        note:result.partial?"Some sources could not be checked. Try again.":found.length>latest.books.length?
+          (found.length-latest.books.length)+" more found.":result.done?"No other matching editions found.":"More results available."}}));
+      if(indexRef.current===index)selectFormat(key,"All Formats");
+    }catch(e){
+      if(active.current&&id===seq.current&&!controller.signal.aborted)
+        setDiscoveries(prev=>({...prev,[key]:{...prior,note:"Unable to check editions. Try again."}}));
+    }finally{if(id===seq.current){pending.current=null;wait(false)}}
   }
   function reviewCatalog(candidates){
     cancelCovers();
@@ -394,7 +421,7 @@ function AddPanel({shopping}) {
     const by = kind === "title-author" ? author : "";
     const query = {text:q, author:by, mode:kind, scan:false, scanned:rapid};
     if (fresh) {
-      expandedRef.current={};setExpanded({});
+      expandedRef.current={};setExpanded({});setDiscoveries({});
       setExisting(null);setLocalISBN("");
       pageRef.current=null;setPage(null);
       viewTarget.current=0;changeIndex(0);
@@ -589,6 +616,8 @@ function AddPanel({shopping}) {
       )}
       {visibleGroups.map(group=>{
         const more=group.books.length>1,filter=expanded[group.key],showAll=more&&!!filter;
+        const discovery=discoveries[group.key],seed=group.books[0];
+        const canDiscover=!limited&&!shopping&&!!account?.getIdToken&&!group.key.startsWith("row:")&&seed.title.trim().length>=3&&seed.author.trim().length>=3;
         const formats=[...new Set(group.books.map(editionFormat))];
         const toggle=()=>selectFormat(group.key,showAll?null:"All Formats");
         const choose=edition=>{cancel();edit(edition,!!route.scanned,true)};
@@ -609,6 +638,13 @@ function AddPanel({shopping}) {
             </View>
           })}
           {more&&!showAll&&<Button compact tone="soft" onPress={toggle}>{"View "+group.books.length+" Editions"}</Button>}
+          {canDiscover&&(!more||showAll)&&<View style={{gap:4}}>
+            {!!discovery?.note&&<Label style={{fontSize:12}}>{discovery.note}</Label>}
+            <View style={wrap}>
+              {!discovery?.done&&<Button compact tone="soft" disabled={busy} onPress={()=>findMore(group)}>Find More Editions</Button>}
+              <Button compact tone="plain" disabled={busy} onPress={()=>{cancel();guard.current=null;open("New Book",{seed:{title:seed.title,author:seed.author}})}}>Can't Find Your Edition?</Button>
+            </View>
+          </View>}
         </View>
       })}
       {!shopping&&!limited&&feedbackDelivery&&!busy&&page&&<Button compact tone="soft" onPress={()=>open("Report An Issue",{issueContext:{page:"Add Book Search",search:true,suggestedDetails:[mode,text,mode==="title-author"?author:""].filter(Boolean).join(" · ").slice(0,450)}})}>Report Search Issue</Button>}
@@ -903,6 +939,7 @@ export function SetEditor() {
       </Body>
   );
 }
+
 
 
 

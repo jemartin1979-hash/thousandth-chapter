@@ -55,6 +55,20 @@ function resolve(name){
 (async()=>{
  const m=resolve("./search");await m.link(name=>resolve(name));await m.evaluate();
  const {lookupPage}=m.namespace;
+ const {finnaText,crossrefText}=modules.get("./openTextSearch").namespace;
+ const needle={title:"Fixture",author:"Example Writer"};
+ const f=await finnaText(needle,0,async url=>{
+  assert(new URL(url).searchParams.getAll("field[]").includes("formats"));
+  return {records:["1/Book/EBook/","1/Sound/AudioBook/","1/Sound/MusicRecording/"].map(value=>({
+    title:needle.title,nonPresenterAuthors:[{name:needle.author}],formats:[{value}]}))};
+ });
+ assert.deepEqual(Array.from(f.rows,b=>b.format),["eBook","Audiobook"]);
+ const electronic=await crossrefText(needle,0,async()=>({message:{items:[{type:"book",title:[needle.title],author:[{name:needle.author}],
+    ISBN:[isbn(20),isbn(21)],"isbn-type":[{type:"print",value:isbn(20)},{type:"electronic",value:isbn(21)}]}]}}));
+ assert.equal(electronic.rows.length,2);
+ assert.equal(electronic.rows.find(b=>b.isbn===isbn(21)).format,"eBook");
+ assert(!electronic.rows.find(b=>b.isbn===isbn(20)).format);
+ console.log("PASS spoken and electronic editions, distinct print ISBN and music exclusion");
  const {mergeSearchBooks,sortSearchRows,searchTerms}=modules.get("./catalog").namespace;
  const repeated=Array.from({length:4},(_,i)=>({title:"Same Title",author:"Colleen Hoover",isbn:isbn(100+i),referenceSource:"TTC Catalog"}));
  const other={title:"Different Title",author:"Colleen Hoover",isbn:isbn(104),referenceSource:"Open Library"};
@@ -151,4 +165,5 @@ function resolve(name){
  console.log("PASS leading article normalization preserves exact matches, bounds fallback and keeps canonical paging; one online request");
  console.log("PASS client Author and Auto return both TTC and external text results; distinct hardcover/paperback ISBNs; legacy Auto fallback; gated Open Library, progressive provider results, stable row order, verified late merge, cancellation, unchanged request counts and unavailable-provider reporting; no legacy provider calls.");
 })().catch(e=>{console.error(e);process.exitCode=1});
+
 

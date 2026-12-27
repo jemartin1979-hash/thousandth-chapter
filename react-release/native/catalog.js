@@ -189,7 +189,21 @@ export function withoutTitleArticle(value){
  const raw=String(value||"").trim(),stripped=raw.replace(/^(?:the|an|a)\s+/i,"").trim();
  return cleanSearchText(stripped).length>=3?stripped:raw;
 }
+// Treat initials as one word. Each requested word can earn credit only once.
+export function autoWords(value){
+ return cleanSearchText(String(value||"").replace(/[’']/g,""))
+   .replace(/\b([a-z]) ([a-z])\b/g,"$1$2").split(" ").filter(Boolean);
+}
+export function autoRanker(query){
+ const words=[...new Set(autoWords(query))];
+ return book=>{
+   const have=new Set([...autoWords(book.title),...autoWords(book.author)]);
+   const count=words.filter(word=>have.has(word)).length;
+   return count?3*(words.length-count)/words.length:4;
+ };
+}
 function searchRank(book,s){
+ if(s.autoRank)return s.autoRank(book);
  const query=cleanSearchText(s.q),author=cleanSearchText(book.author),wantAuthor=cleanSearchText(s.author);
  const wantTitle=cleanSearchText(s.title||s.q),title=cleanSearchText(book.title);
  const core=cleanSearchText(String(book.title||'').split(/[:(]/,1)[0]);
@@ -208,7 +222,8 @@ function searchRank(book,s){
 // For author lookups, show different titles before additional editions
 // of the same title at the same relevance rank. No edition is removed.
 function sortSearchRows(rows,s){
- const rank=b=>searchRank(b,s);
+ const ranks=new Map(rows.map(b=>[b,searchRank(b,s)]));
+ const rank=b=>ranks.get(b);
  const ordered=rows.sort((a,b)=>rank(a)-rank(b)||Number(!a.referenceSource?.startsWith("TTC Catalog"))-Number(!b.referenceSource?.startsWith("TTC Catalog")));
  const authorSearch=s.mode==="author"||(s.mode==="auto"&&!s.title&&!s.author&&
    ordered.some(b=>cleanSearchText(b.author)===cleanSearchText(s.q)));
@@ -246,6 +261,7 @@ function openLibraryBook(v,isbn){if(isbn)return {title:v.title,author:(v.authors
 }
 function searchIdentifier(input,mode) {
  if(mode!=='auto'&&mode!=='asin')return null;
+ input=input.replace(/^asin\s*:\s*(?=B\d[A-Z0-9]{8}$)/i,"");
  if(/^(?:https?:\/\/|www\.|(?:goodreads\.com|amazon\.[a-z.]+)\/)/i.test(input)){
   let url;
   try{url=new URL(/^https?:/i.test(input)?input:'https://'+input)}catch{return {invalidLink:true}}
@@ -315,8 +331,23 @@ function searchTerms(query,mode,authorInput){
  let title=mode==='title'||mode==='title-author'?query:'';
  let author=mode==='author'?query:mode==='title-author'?authorInput:'';
  if(mode==='auto'){
-  const parts=query.match(/^(.+?)\s+by\s+(.+)$/i);
-  if(parts){title=parts[1].trim();author=parts[2].trim()}
+  const cleaned=query.normalize("NFC").replace(/([A-Za-z])\.([A-Za-z])\.(?=[A-Za-z])/g,"$1 $2 ")
+    .replace(/[^\p{L}\p{N}'’]+/gu," ").trim();
+  const words=cleaned.split(" ");
+  const by=words.map(x=>x.toLowerCase()).lastIndexOf("by");
+  const pair=i=>/^[a-z]{2}$/i.test(words[i]||"")&&!/^(of|by|at|on|in|is|it|as|an|to|or|my|we|no|me|if|be|go|so|up|us|he|do|am|oh|la|de|en|le|el|un)$/i.test(words[i]);
+  const single=i=>/^[a-z]$/i.test(words[i]||"");
+  const n=words.length;
+  const start=single(n-3)&&single(n-2)?n-3:pair(n-2)?n-2:-1;
+  const split=by>0&&by<n-1&&!/^(the|a|an|my|your|his|her|our|their)$/i.test(words[by+1])?by:-1;
+  if(split>0||start>0){
+   title=words.slice(0,split>0?split:start).join(" ");
+   const names=words.slice(split>0?split+1:start);
+   if(start===n-names.length&&start>0){
+    const [a,b]=names.slice(0,-1).join("").toUpperCase();
+    author=a+"."+b+". "+names.at(-1);
+   }else author=names.join(" ");
+  }
  }
  return {title,author};
 }

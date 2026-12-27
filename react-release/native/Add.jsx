@@ -569,6 +569,7 @@ function AddPanel({shopping}) {
     {mode==="asin"&&validASIN(text)&&<Text accessibilityLabel="Valid ASIN format" style={{color:t.positive,fontSize:16,fontWeight:"700"}}>✓</Text>}
     {canScan&&<Pressable accessibilityRole="button" accessibilityLabel="Open Scanner" disabled={busy||(limited&&data.used>=limits.savedIsbnScans)} style={{width:36,minHeight:40,alignItems:"center",justifyContent:"center",opacity:busy||(limited&&data.used>=limits.savedIsbnScans)?.5:1}} onPress={()=>{cameraWanted.current=true;Keyboard?.dismiss?.();focus(false);remember({scan:true});scanner(true)}}><Glyph name="scan" color={t.accentInk}/></Pressable>}
    </View>
+   {mode==="auto"&&<Text style={{color:t.ink,fontSize:12}}>Enter title or author words, or both. “By” is optional. Most matching words appear first.</Text>}
    {!shopping&&!limited&&!!text.trim()&&!busy&&<View style={{alignItems:"center"}}><Button compact tone="plain" onPress={searchConnected}>Search Connected Libraries</Button></View>}
    {!shopping&&!limited&&enhancements?.quickAdd&&<>
      <Toggle title="Quick Add" on={enhancements.quickAdd.enabled} disabled={!enhancements.quickAdd.ready} set={value=>{void enhancements.quickAdd.set(value)}}/>

@@ -1,7 +1,7 @@
 // User-triggered text lookups for already-enabled factual metadata sources.
 // Do not request covers, descriptions, reviews, or personal library data.
 import {cleanISBN,normISBN,validISBN} from "../port/core";
-import {cleanSearchText} from "./catalog";
+import {cleanSearchText,autoWords} from "./catalog";
 
 const SIZE=20;
 const text=x=>typeof x==="string"?x.trim().slice(0,400):"";
@@ -12,7 +12,7 @@ const name=x=>{
 };
 function matchesAuthor(actual,wanted){
   if(!wanted)return true;
-  const a=cleanSearchText(actual).split(" ").filter(Boolean),w=cleanSearchText(wanted).split(" ").filter(Boolean);
+  const a=autoWords(actual),w=autoWords(wanted);
   return w.length>0&&w.every(x=>a.includes(x));
 }
 function exactEdition(ids){

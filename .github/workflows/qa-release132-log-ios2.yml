@@ -1,0 +1,15 @@
+name: Inspect Avrea build diagnostics
+on:
+  push:
+    branches: [qa-release132-log-ios2]
+permissions:
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/160914419861/logs" | python3 -c 'import sys,re,collections; print("\n".join(collections.deque((ascii(l[:380].strip()) for l in sys.stdin if re.search(r"error:|##\[error|PASS 131|BUILD SUCC|replacing existing|chapter.app:|failure|not found|No such|Failed to|unable to|No space|An error|simctl:|insufficient|cannot |failed with|exited|Error Domain|fatal error|welcome to your|sign in with|check.swift:|screenshot|BUILD FAIL|operation could|denied",l,re.I) and len(l)<1200),maxlen=24)))'

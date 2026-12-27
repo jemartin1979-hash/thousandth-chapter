@@ -202,6 +202,30 @@ export function autoRanker(query){
    return count?3*(words.length-count)/words.length:4;
  };
 }
+// Rank only text results. Keep exact ISBN, ASIN and link lookups unchanged.
+export function resultRanker(q,mode="auto",by=""){
+ if(!q||!["auto","title","author","title-author"].includes(mode)||
+    mode==="auto"&&(searchIdentifier(q.trim(),mode)||/^[0-9Xx -]+$/.test(q)&&validISBN(cleanISBN(q))))return null;
+ const parts=searchTerms(q,mode,by);
+ const words=x=>autoWords(x).join(" ");
+ const title=words(withoutTitleArticle(parts.title||q)),writer=words(parts.author);
+ const match=autoRanker(parts.title&&parts.author?parts.title+" "+parts.author:q);
+ const complete=(value,expected)=>expected&&expected.split(" ").every(w=>value.split(" ").includes(w));
+ return book=>{
+  const t=words(withoutTitleArticle(book.title)),a=words(book.author);
+  const authorOK=complete(a,writer);
+  if(mode==="author")return authorOK?0:2+match({author:a});
+  if(mode==="title")return t===title?0:complete(t,title)?1:2+match({title:t});
+  if(parts.author){
+   if(t===title&&authorOK)return 0;
+   if(complete(t,title)&&authorOK)return 1;
+   return 2+match(book);
+  }
+  if(t===title||a===words(q))return 0;
+  const score=match(book);
+  return score===0?1:2+score;
+ };
+}
 function searchRank(book,s){
  if(s.autoRank)return s.autoRank(book);
  const query=cleanSearchText(s.q),author=cleanSearchText(book.author),wantAuthor=cleanSearchText(s.author);

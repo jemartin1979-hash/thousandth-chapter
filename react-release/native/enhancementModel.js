@@ -32,6 +32,28 @@ export function editionGroups(rows){
   }
   return groups;
 }
+// The first edition drives the collapsed row and its Select action. Rank
+// copies of the group arrays only, never reassign art to a different edition.
+export function rankedEditionGroups(rows,rank,pinned=[],allowed=()=>true){
+ const groups=editionGroups(rows);
+ if(!rank)return groups;
+ const scores=new Map(rows.map(book=>{
+   const format=editionFormat(book);
+   const print=["Paperback","Hardcover"].includes(format);
+   const digital=["Audiobook","eBook"].includes(format);
+   const lookup=!!(book.editionKey||book.isbn);
+   return [book,[rank(book),book.cover&&allowed(book.cover)?0:1,print?0:lookup&&!digital?1:lookup?2:digital?4:3,
+     book.referenceSource?.startsWith("TTC Catalog")?0:1,book.editionKey?0:1]];
+ }));
+ function compare(a,b){
+   const left=scores.get(a),right=scores.get(b);
+   for(let i=0;i<left.length;i++)if(left[i]!==right[i])return left[i]-right[i];
+   return 0;
+ }
+ for(const g of groups)g.books.sort(compare);
+ const fixed=new Map(pinned.map((k,i)=>[k,i]));
+ return groups.sort((a,b)=>(fixed.get(a.key)??pinned.length)-(fixed.get(b.key)??pinned.length)||compare(a.books[0],b.books[0]));
+}
 export function fullDate(value){
   if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(value))return "";
   const parsed=new Date(value+"T12:00:00Z");

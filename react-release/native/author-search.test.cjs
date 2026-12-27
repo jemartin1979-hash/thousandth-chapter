@@ -56,6 +56,30 @@ function resolve(name){
 (async()=>{
  const m=resolve("./search");await m.link(name=>resolve(name));await m.evaluate();
  const {lookupPage}=m.namespace;
+ {
+ const model=resolve("./enhancementModel");await model.link(name=>resolve(name));await model.evaluate();
+ const {rankedEditionGroups}=model.namespace,{resultRanker}=resolve("./catalog").namespace;
+ const audio={title:"Sparrow",author:"L.J. Shen",format:"Audiobook",asin:"B01H61QIWY"};
+ const print={title:"Sparrow",author:"LJ Shen",format:"Paperback",isbn:"9780996135641"};
+ const digital={...print,format:"eBook",isbn:"9781073380275",cover:"ebook-cover"};
+ const partial={...audio,title:"Vicious",cover:"other-cover",asin:"B012345678"};
+ const blank={...print,title:"Another",isbn:"9786059817813"};
+ const rank=resultRanker("Sparrow by L.J. Shen","auto");
+ for(const rows of [[audio,print],[print,audio]]){
+   assert.equal(rankedEditionGroups(rows,rank)[0].books[0],print);
+   const groups=rankedEditionGroups([partial,...rows,digital],rank);
+   assert.equal(groups.length,2);assert.equal(groups[0].books[0],digital);assert.equal(groups[0].books.length,3);
+   assert.equal(groups[1].books[0],partial);
+   assert.equal(audio.cover,undefined);assert.equal(print.cover,undefined);
+ }
+ assert.equal(rankedEditionGroups([digital,print],rank,[],()=>false)[0].books[0],print);
+ assert.equal(rankedEditionGroups([partial,audio],rank)[0].books[0],audio);
+ assert.equal(rankedEditionGroups([blank,partial],resultRanker("LJ Shen","author"))[0].books[0],partial);
+ assert.equal(rankedEditionGroups([audio,print],resultRanker(audio.asin,"auto"))[0].books[0],audio);
+ const fixed=rankedEditionGroups([blank],rank)[0].key;
+ assert.equal(rankedEditionGroups([blank,digital],rank,[fixed])[0].key,fixed);
+ console.log("PASS full matches before partials, covered editions, stable groups, exact ASIN and prior pages");
+ }
  const {finnaText,crossrefText}=modules.get("./openTextSearch").namespace;
  const needle={title:"Fixture",author:"Example Writer"};
  const recording={...needle,language:"en",asin:"B000000123",narrator:"Actor",duration:563,cover:"ignored",description:"ignored"};

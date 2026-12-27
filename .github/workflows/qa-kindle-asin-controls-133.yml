@@ -1,0 +1,43 @@
+name: Bounded ASIN lookup checks
+on:
+  push:
+    branches: [qa-kindle-asin-controls-133]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - working-directory: react-release
+        run: |
+          set -euo pipefail
+          sed '/^ const {lookupPage,discoverEditions}/,$d' native/sparrow-discovery.test.cjs > native/asin-probe.cjs
+          cat >> native/asin-probe.cjs <<'JS'
+           const {fetchIdentifierEditions}=resolve("./catalog").namespace;
+           let calls=0;
+           async function read(url){
+             if(++calls>6||new URL(url).origin!=="https://openlibrary.org")throw Error("probe out of bounds");
+             await new Promise(r=>setTimeout(r,1600));
+             const r=await fetch(url,{headers:{"User-Agent":"TheThousandthChapter/1.25.27 (support@thethousandthchapter.com)"},signal:AbortSignal.timeout(15000)});
+             console.log(new URL(url).pathname,r.status);
+             if(!r.ok)throw Error("service "+r.status);
+             return r.json();
+           }
+           const known=await read("https://openlibrary.org/books/OL59616050M.json");
+           console.log("Direct record",known.title,known.physical_format,known.identifiers?.amazon,known.isbn_13||"No ISBN13",known.isbn_10||"No ISBN10");
+           for(const value of ["B0C9F37G28","B01H61QIWY"]){
+             const result=await fetchIdentifierEditions({field:"amazon",value},0,read);
+             console.log(value,"works",result.count,"verified editions",result.rows.length);
+             for(const row of result.rows){
+               assert.equal(row.asin,value);
+               console.log("exact",row.title,row.author,row.format,row.language);
+               if(value==="B01H61QIWY")assert(!/kindle/i.test(row.format));
+             }
+           }
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+          node --experimental-vm-modules native/asin-probe.cjs

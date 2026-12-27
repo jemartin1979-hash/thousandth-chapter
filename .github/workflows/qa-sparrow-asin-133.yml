@@ -1,0 +1,47 @@
+name: Bounded ASIN lookup checks
+on:
+  push:
+    branches: [qa-sparrow-asin-133]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - working-directory: react-release
+        run: |
+          set -euo pipefail
+          sed '/^ const {lookupPage,discoverEditions}/,$d' native/sparrow-discovery.test.cjs > native/asin-probe.cjs
+          cat >> native/asin-probe.cjs <<'JS'
+           const {fetchIdentifierEditions}=resolve("./catalog").namespace;
+           let calls=0;
+           async function read(url){
+             if(++calls>6||new URL(url).origin!=="https://openlibrary.org")throw Error("probe out of bounds");
+             await new Promise(r=>setTimeout(r,1600));
+             const r=await fetch(url,{headers:{"User-Agent":"TheThousandthChapter/1.25.27 (support@thethousandthchapter.com)"},signal:AbortSignal.timeout(15000)});
+             console.log(new URL(url).pathname,r.status);
+             if(!r.ok)throw Error("service "+r.status);
+             return r.json();
+           }
+           // Inspect only the redirect from the author's US link. Never fetch the retail page.
+           const redirect=await fetch("https://amzn.to/2IJqIt2",{method:"HEAD",redirect:"manual",signal:AbortSignal.timeout(12000)});
+           const link=redirect.headers.get("location")||"";
+           const id=resolve("./catalog").namespace.searchIdentifier(link,"auto");
+           console.log("Author link",redirect.status,id?.field,id?.value);
+           assert(id?.field==="amazon"&&/^B[0-9A-Z]{9}$/.test(id.value));
+           for(const value of [id.value]){
+             const result=await fetchIdentifierEditions({field:"amazon",value},0,read);
+             console.log(value,"works",result.count,"verified editions",result.rows.length);
+             for(const row of result.rows){
+               assert.equal(row.asin,value);
+               console.log("exact",row.title,row.author,row.format,row.language);
+               if(value==="B01H61QIWY")assert(!/kindle/i.test(row.format));
+             }
+           }
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+          node --experimental-vm-modules native/asin-probe.cjs

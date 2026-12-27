@@ -1,6 +1,29 @@
 import React,{useLayoutEffect,useRef} from "react";
 import {reconcileShelfOrder} from "./shelfClock";
 
+// Store only an offset, never book identifiers. Flush on unmount or background
+// and checkpoint long foreground sessions without writing on every animation frame.
+export function useSavedOffset(key,get,offset,viewport,width,move,AppState){
+ const latest=useRef(null);
+ latest.current={move,width,viewport};
+ React.useEffect(()=>{
+  if(!key||!get||!viewport)return;
+  let alive=true,slot,last=NaN;
+  const save=()=>{
+   if(!slot||last===offset.current||!Number.isFinite(offset.current))return;
+   try{slot.write(offset.current);last=offset.current}catch{}
+  };
+  Promise.resolve().then(()=>get(...JSON.parse(key))).then(f=>{
+   if(!alive||!f)return;
+   slot=f;
+   const value=f.read(),now=latest.current;
+   if(value>0&&value<now.width&&offset.current<12)now.move(value);
+  }).catch(()=>{});
+  const sub=AppState.addEventListener("change",s=>{if(s!=="active")save()});
+  const timer=setInterval(save,15000);
+  return ()=>{alive=false;clearInterval(timer);sub?.remove();save()};
+ },[key,get,!!viewport]);
+}
 const same=(a,b)=>a.length===b.length&&a.every((key,i)=>key===b[i]);
 
 // Keep the ring identity separate from the latest book props. Metadata and

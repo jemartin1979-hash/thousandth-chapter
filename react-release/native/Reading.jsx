@@ -13,6 +13,7 @@ import { homeCounts } from "./homeStats";
 import { YearPrompt, YearControls } from "./YearPrompt";
 import { useSuggestions, useSharedRows } from "./Discovery";
 import { Layout } from "./Layout";
+import {shelfPosition} from "./sharing";
 import Shelf from "./Shelf";
 import {createShelfClock,SHELF_PITCH} from "./shelfClock";
 import React, { useState, useMemo, useEffect } from "react";
@@ -386,7 +387,7 @@ export function Home() {
                 R.homeRowLabels[kind]
               }
             >
-              {band => <Shelf clock={clock} paused={!!route.arranging}>
+              {band => <Shelf clock={clock} paused={!!route.arranging} positionKey={JSON.stringify([account?.uid,source,kind])} getPosition={shelfPosition}>
                 {list.map((b, i) => (
                   <Pressable
                     accessibilityRole="button"

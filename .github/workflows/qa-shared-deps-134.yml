@@ -1,0 +1,18 @@
+name: Resolve native cache dependencies
+on:
+  push:
+    branches: [qa-shared-deps-134]
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - working-directory: react-release
+        run: |
+          npm install --package-lock-only --ignore-scripts --legacy-peer-deps --save-exact expo-secure-store@15.0.8 @noble/ciphers@1.3.0
+          node -e "for(const k of ['expo-secure-store','@noble/ciphers']) console.log('NODEPKG',JSON.stringify(require('./package-lock.json').packages['node_modules/'+k]))"
+          git diff --stat

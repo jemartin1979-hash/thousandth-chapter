@@ -66,6 +66,26 @@ async function setEnabled({db,request,fail,now}){
  if(!request.data.enabled)state.pages.clear();
  return {enabled:request.data.enabled};
 }
+function editionRows(body,work,isbn13){
+ const rows=[];
+ for(const e of body.entries.slice(0,SIZE)){
+  if(!/^\/books\/OL\d+M$/.test(e?.key)||!e.works?.some?.(w=>w?.key===work.workKey))continue;
+  const title=clean(e.title);
+  if(!title||key(title)!==key(work.title))continue;
+  const ids=[...new Set([e.isbn_13,e.isbn_10].filter(Array.isArray).flat().map(isbn13).filter(Boolean))];
+  if(ids.length>1)continue;
+  const language=e.languages?.[0]?.key?.split?.("/").pop();
+  const row={title,author:work.author,workKey:work.workKey,editionKey:e.key,referenceSource:"Open Library",
+    catalogStatus:"external",referenceURL:"https://openlibrary.org"+e.key,
+    ...(ids.length?{isbn:ids[0]}:{}),publisher:clean(e.publishers?.[0]),published:clean(e.publish_date),
+    format:clean(e.physical_format,60),edition:clean(e.edition_name,100),
+    ...(Number.isInteger(e.number_of_pages)&&e.number_of_pages>0?{pages:e.number_of_pages}:{}),
+    language:language==="eng"?"English":clean(language,12)};
+  if(!rows.some(x=>x.editionKey===row.editionKey||row.isbn&&x.isbn===row.isbn))rows.push(row);
+ }
+ return rows;
+}
+const pageId=(params,offset)=>createHash("sha256").update(JSON.stringify([params,offset])).digest("hex");
 async function lookup({db,request,fail,fetcher=fetch,now=Date.now,isbn13,enabledByDefault=false}){
  const marker={externalText:1};
  const state=cacheFor(db),elapsed=now();
@@ -89,7 +109,12 @@ async function lookup({db,request,fail,fetcher=fetch,now=Date.now,isbn13,enabled
  if(!parsed)return {...marker,enabled:true,books:[],nextOffset:null};
  const {p,offset}=parsed;
  const cacheParams=Object.fromEntries(Object.entries(p).map(([k,v])=>[k,v.normalize("NFC").toLowerCase()]));
- const id=createHash("sha256").update(JSON.stringify([cacheParams,offset])).digest("hex"),ref=db.doc("ttcOpenLibraryTextCacheV1/"+id);
+ // Only expand an exact work previously returned by the approved search.
+ // No arbitrary URLs or client-provided bibliographic records are accepted.
+ const workKey=request.data.editionWork;
+ if(workKey!==undefined&&(parsed.mode!=="title-author"||typeof workKey!=="string"||!/^\/works\/OL\d{1,15}W$/.test(workKey)))
+  fail("invalid-argument","Invalid work.");
+ const id=pageId(workKey?{...cacheParams,editionWork:workKey}:cacheParams,offset),ref=db.doc("ttcOpenLibraryTextCacheV1/"+id);
  const memory=state.pages.get(id);
  if(memory&&memory.expiresAt>elapsed)return {...marker,enabled:true,books:memory.books,nextOffset:memory.nextOffset??null};
  const epoch=state.epoch;
@@ -101,6 +126,14 @@ async function lookup({db,request,fail,fetcher=fetch,now=Date.now,isbn13,enabled
  const cached=(await ref.get()).data();
  if(state.epoch!==epoch)return disabled();
  if(cached&&cached.expiresAt>elapsed&&Array.isArray(cached.books)){remember(state.pages,id,cached);return {...marker,enabled:true,books:cached.books,nextOffset:cached.nextOffset??null}}
+ let work;
+ if(workKey){
+  const parent=pageId(cacheParams,0);
+  let prior=state.pages.get(parent);
+  if(!prior||prior.expiresAt<=elapsed)prior=(await db.doc("ttcOpenLibraryTextCacheV1/"+parent).get()).data();
+  work=prior?.expiresAt>elapsed&&prior.books?.find(b=>b.workKey===workKey&&key(b.title).replace(/^(the|a|an) /,"")===key(p.title).replace(/^(the|a|an) /,"")&&b.author);
+  if(!work)fail("failed-precondition","Refresh the title search before loading editions.");
+ }
  // Global one request per second and bounded daily beta traffic. Cache hits
  // bypass this budget. Never queue loops, retry rate limits, or bypass blocks.
  const limiter=db.doc("ttcOpenLibraryTextRateV1/current"),day=new Date(elapsed).toISOString().slice(0,10);
@@ -113,13 +146,14 @@ async function lookup({db,request,fail,fetcher=fetch,now=Date.now,isbn13,enabled
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
  let body;
  try{
-  const response=await fetcher("https://openlibrary.org/search.json?"+params,{signal:controller.signal,redirect:"error",headers:{"User-Agent":"The Thousandth Chapter (support@thethousandthchapter.com)","Accept":"application/json"}});
+  const url=work?"https://openlibrary.org"+workKey+"/editions.json?limit="+SIZE+"&offset="+offset:"https://openlibrary.org/search.json?"+params;
+  const response=await fetcher(url,{signal:controller.signal,redirect:"error",headers:{"User-Agent":"The Thousandth Chapter (support@thethousandthchapter.com)","Accept":"application/json"}});
   if(!response.ok)throw Error("Online source unavailable.");
   body=await response.json();
-  if(!Array.isArray(body.docs))throw Error("Invalid response.");
+  if(!Array.isArray(work?body.entries:body.docs))throw Error("Invalid response.");
  }catch{fail("unavailable","Open Library metadata temporarily unavailable.");}finally{clearTimeout(timer);}
- const books=rowsFrom(body,isbn13,p.author);
- const total=Number(body.numFound??body.num_found),nextOffset=body.docs.length===SIZE&&offset+SIZE<1000&&(!Number.isFinite(total)||offset+SIZE<total)?offset+SIZE:null;
+ const books=work?editionRows(body,work,isbn13):rowsFrom(body,isbn13,p.author);
+ const total=Number(work?body.size:body.numFound??body.num_found),nextOffset=(work?body.entries:body.docs).length===SIZE&&offset+SIZE<1000&&(!Number.isFinite(total)||offset+SIZE<total)?offset+SIZE:null;
  const result={books,nextOffset,expiresAt:elapsed+TTL};
  if(state.epoch!==epoch)return disabled();
  await ref.set(result);
@@ -132,4 +166,5 @@ async function lookup({db,request,fail,fetcher=fetch,now=Date.now,isbn13,enabled
  try{return await task}finally{if(state.pending.get(id)===task)state.pending.delete(id)}
 }
 module.exports={lookup,setEnabled,rowsFrom,paramsFor};
+
 

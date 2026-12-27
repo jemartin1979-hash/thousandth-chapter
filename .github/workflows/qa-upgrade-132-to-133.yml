@@ -1,0 +1,54 @@
+name: Build 132 cache upgrade to 133
+on:
+  push:
+    branches: [qa-upgrade-132-to-133]
+permissions:
+  contents: read
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4df676438538d1fc150ac06cd9fc952a5cd2f027
+          path: prior
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 53d1aeeebebf9f9d361d31e7fe00a8692290f2b9
+          path: candidate
+          persist-credentials: false
+      - run: |
+          node <<'JS'
+          const assert=require('node:assert/strict');
+          const old=p=>require('./prior/react-release/port/'+p),current=p=>require('./candidate/react-release/port/'+p);
+          const {openLiveLibrary,rootFor}=current('liveLibrary');
+          const now=Date.now(),user={uid:'upgrade-test',email:'upgrade@example.invalid',emailVerified:true,metadata:{lastSignInTime:new Date(now-60000).toUTCString()}};
+          const plan={sessionVerified:1,tier:'premium',mobileLibrary:'premium',canChangeBooks:true,canUseWeb:true,paidThroughMs:null};
+          const key='ttc-live-v1-'+user.uid+'-snapshot',count=864;
+          const books=Array.from({length:count},(_,i)=>({id:'book'+i,title:'Book '+i}));
+          const documents=books.map(b=>({name:rootFor(user.uid)+'/books/'+b.id,updateTime:new Date(now-1000).toISOString(),fields:{title:{stringValue:b.title}}}));
+          documents.push({name:rootFor(user.uid)+'/preferences/library',updateTime:new Date(now-1000).toISOString(),fields:{libraryName:{stringValue:'Upgrade library'}}});
+          (async()=>{
+          const disk=new Map(),files={write:async(k,v)=>disk.set(k,v),read:async k=>disk.get(k)??null};
+          await old('startupCache').writePreviewLease(files,user,plan,now);
+          const manifest=await old('snapshotStorage').writeSnapshot(files,key,{uid:user.uid,count,cursor:null,documents});
+          assert(await old('launchIndex').writeLaunchIndex(files,key,manifest,{books,settings:{libraryName:'Upgrade library'},years:{},alerts:{}},null,()=>{}));
+          for(const mode of ['intact','missing','corrupt']){
+           const copy=new Map(disk),index=old('launchIndex').keyFor(key);
+           if(mode==='missing')copy.delete(index);
+           if(mode==='corrupt')copy.set(index,'{');
+           let remote=0,reads=0;
+           const forbid=async()=>{remote++;throw Error('Network unavailable')};
+           const local={read:async k=>{reads++;return copy.get(k)??null},write:async(k,v)=>copy.set(k,v)};
+           const gate=await current('startupCache').resolveStartupPreview({files:local,user,verify:forbid});
+           assert(gate.lease);assert(!gate.verifiedPlan);
+           const repo=await openLiveLibrary({files:local,auth:{currentUser:user},allowed:uid=>uid===user.uid,cacheOnly:true,read:forbid,checkAccess:forbid,commit:forbid});
+           assert.equal(repo.snapshot().books.length,count);
+           assert.equal(repo.snapshot().settings.libraryName,'Upgrade library');
+           assert.equal(remote,0);
+           console.log('PASS 132 to 133',mode,'index, 864 books, local reads',reads,'network requests',remote);
+           await repo.hydrateStartup();assert.equal(repo.snapshot().books.length,count);assert.equal(remote,0);repo.close();
+          }
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS

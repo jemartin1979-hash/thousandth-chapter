@@ -253,10 +253,22 @@ function AddPanel({shopping}) {
       }).then(publish);
     }).catch(()=>{});
   }
+  function eligibleForEditions(group){
+    const seed=group.books[0];
+    return !limited&&!shopping&&!!account?.getIdToken&&!group.key.startsWith("row:")&&seed.title.trim().length>=3&&seed.author.trim().length>=3;
+  }
+  // Only a user-opened list starts discovery. Wait for progressive results
+  // to settle so a late provider cannot overwrite the expanded editions.
+  React.useEffect(()=>{
+    if(busy||pending.current||page!==pageRef.current)return;
+    const group=visibleGroups.find(g=>expandedRef.current[g.key]&&!discoveries[g.key]&&eligibleForEditions(g));
+    if(group)void findMore(group);
+  },[busy,expanded,page,index,discoveries,account,limited,shopping]);
   async function findMore(group){
     if(busy||pending.current||!active.current||limited||shopping||!pageRef.current)return;
     const id=++seq.current,controller=pending.current=new AbortController();
     const key=group.key,prior=discoveries[key];
+    setDiscoveries(prev=>({...prev,[key]:{...prior,partial:true,note:"Edition check interrupted."}}));
     wait(true);show("");
     try{
       const result=await discoverEditions(account,group,prior?.state,controller.signal,editionGroups);
@@ -273,10 +285,10 @@ function AddPanel({shopping}) {
       setDiscoveries(prev=>({...prev,[key]:{...result,books:undefined,
         note:result.partial?"Some sources could not be checked. Try again.":found.length>latest.books.length?
           (found.length-latest.books.length)+" more found.":result.done?"No other matching editions found.":"More results available."}}));
-      if(indexRef.current===index)selectFormat(key,"All Formats");
+      if(indexRef.current===index)discoverCovers(next,index);
     }catch(e){
       if(active.current&&id===seq.current&&!controller.signal.aborted)
-        setDiscoveries(prev=>({...prev,[key]:{...prior,note:"Unable to check editions. Try again."}}));
+        setDiscoveries(prev=>({...prev,[key]:{...prior,partial:true,note:"Unable to check editions."}}));
     }finally{if(id===seq.current){pending.current=null;wait(false)}}
   }
   function reviewCatalog(candidates){
@@ -645,15 +657,15 @@ function AddPanel({shopping}) {
         </View>
       )}
       {visibleGroups.map(group=>{
-        const more=group.books.length>1,filter=expanded[group.key],showAll=more&&!!filter;
+        const more=group.books.length>1,filter=expanded[group.key],showAll=!!filter;
         const discovery=discoveries[group.key],seed=group.books[0];
-        const canDiscover=!limited&&!shopping&&!!account?.getIdToken&&!group.key.startsWith("row:")&&seed.title.trim().length>=3&&seed.author.trim().length>=3;
+        const canDiscover=eligibleForEditions(group);
         const formats=[...new Set(group.books.map(editionFormat))];
         const toggle=()=>selectFormat(group.key,showAll?null:"All Formats");
         const choose=edition=>{cancel();edit(edition,!!route.scanned,true)};
         return <View key={group.key} style={{gap:5,paddingBottom:10,borderBottomWidth:1,borderBottomColor:t.line}}>
           {showAll&&<View style={{gap:5,paddingTop:8}}>
-            <Label bold>{group.books[0].title} · {group.books.length} Editions</Label>
+            <Label bold>{group.books[0].title} · {group.books.length} {more?"Editions":"Edition"}</Label>
             <Button compact tone="soft" onPress={toggle}>Hide Editions</Button>
             {formats.length>1&&<Choices compact options={["All Formats",...formats]} value={filter} set={value=>selectFormat(group.key,value)}/>}
           </View>}
@@ -667,11 +679,11 @@ function AddPanel({shopping}) {
               {showAll&&<Button compact tone="soft" onPress={()=>choose(edition)}>Select This Edition</Button>}
             </View>
           })}
-          {more&&!showAll&&<Button compact tone="soft" onPress={toggle}>{"View "+group.books.length+" Editions"}</Button>}
-          {canDiscover&&(!more||showAll)&&<View style={{gap:4}}>
-            {!!discovery?.note&&<Label style={{fontSize:12}}>{discovery.note}</Label>}
+          {(more||canDiscover)&&!showAll&&<Button compact tone="soft" onPress={toggle}>View Editions</Button>}
+          {canDiscover&&showAll&&<View style={{gap:4}}>
+            {!busy&&!!discovery?.note&&<Label style={{fontSize:12}}>{discovery.note}</Label>}
             <View style={wrap}>
-              {!discovery?.done&&<Button compact tone="soft" disabled={busy} onPress={()=>findMore(group)}>Find More Editions</Button>}
+              {discovery&&!discovery.done&&!busy&&<Button compact tone="soft" onPress={()=>findMore(group)}>{discovery.partial?"Retry Edition Search":"Next Edition Page"}</Button>}
               <Button compact tone="plain" disabled={busy} onPress={()=>{cancel();guard.current=null;open("New Book",{seed:{title:seed.title,author:seed.author}})}}>Can't Find Your Edition?</Button>
             </View>
           </View>}

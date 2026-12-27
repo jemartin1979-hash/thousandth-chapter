@@ -94,6 +94,17 @@ function resolve(name){
 
  const {lookupPage,discoverEditions}=m.namespace;
  const grouping=resolve("./enhancementModel");await grouping.link(name=>resolve(name));await grouping.evaluate();const {editionGroups}=grouping.namespace;
+ const ui=fs.readFileSync("native/Add.jsx","utf8");
+ const effect=ui.slice(ui.indexOf("  function eligibleForEditions"),ui.indexOf("  async function findMore"));
+ const g={key:"sparrow",books:[{title,author}]},p={};
+ const check=(open,seen,busy=false,limited=false)=>{
+   const hits=[];
+   vm.runInNewContext(effect,{React:{useEffect:f=>f()},account,shopping:false,limited,expanded:{},expandedRef:{current:open?{sparrow:"All Formats"}:{}},index:0,
+     discoveries:seen?{sparrow:{done:true}}:{},busy,pending:{current:null},page:p,pageRef:{current:p},visibleGroups:[g],findMore:v=>hits.push(v)});
+   return hits.length;
+ };
+ assert.deepEqual([check(false,false),check(true,false),check(true,true),check(true,false,true),check(true,false,false,true)],[0,1,0,0,0]);
+ console.log("PASS discovery only on uncached explicit open");
  const signal=new AbortController().signal;
  const page=await lookupPage(account,title,"title-author",author,{expand:true,signal});
  console.log("Title and author",snapshot(),"failed",page.failed);

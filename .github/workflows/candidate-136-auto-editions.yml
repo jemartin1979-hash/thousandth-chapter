@@ -1,0 +1,54 @@
+name: External edition and cover checks
+on:
+  push:
+    branches: [candidate-136-auto-editions]
+permissions:
+  contents: read
+jobs:
+  discovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: react-release
+    env:
+      TTC_TEST_FUNCTIONS: ../../edition-backend/functions
+      CI: "1"
+      EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+      TTC_RELEASE_PLATFORM: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: edition-backend
+          ref: 86dce146d701812df2bffea7a03c95d840e9027e
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Live metadata only with empty simulated TTC catalog
+        run: |
+          sed '/^ const page=await lookupPage/,$d; s/result={books:entries.slice(0,2).*/result={books:[],nextCursor:null};/' native/sparrow-discovery.test.cjs > native/format-probe.cjs
+          cat >>native/format-probe.cjs <<'JS'
+           const page=await lookupPage(account,"Sparrow LJ Shen","auto","",{expand:true,signal});
+           const group=editionGroups(page.rows).find(g=>g.books.some(b=>b.title.toLowerCase()==="sparrow"));
+           console.log("INITIAL",group.books.length,counts.reads);
+           await new Promise(r=>setTimeout(r,1300));
+           const found=await discoverEditions(account,group,null,signal,editionGroups);
+           console.log("FOUND",found.books.length,counts.reads,found.partial,JSON.stringify(found.books.map(b=>[b.isbn,b.asin,b.language,b.format])));
+           const before=snapshot();
+           await discoverEditions(account,group,null,signal,editionGroups);
+           console.log("REPEAT",counts.reads-before.reads);
+           assert.equal(counts.reads,before.reads);
+           assert(found.books.length>group.books.length);
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+          node --experimental-vm-modules native/format-probe.cjs --provider
+      - run: npm ci --legacy-peer-deps --include=dev
+        if: always()
+      - run: TZ=Pacific/Honolulu npm test
+        if: always()
+      - run: npx expo export --platform web --max-workers 2 --output-dir check-dist
+        if: always()

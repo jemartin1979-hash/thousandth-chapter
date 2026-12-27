@@ -1,0 +1,146 @@
+name: Verify TTC 132 beta release and align web update notice
+on:
+  push:
+    branches: [ttc-132-web-alignment]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  web-release:
+    concurrency:
+      group: ttc-firebase-hosting-live
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Confirm Android internal release, Apple delivery and TestFlight groups
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          verify() {
+            gh api "/repos/$GITHUB_REPOSITORY/actions/jobs/$1" | jq -e --arg name "$2" --arg sha "$3" --argjson run "$4" '.name==$name and .head_sha==$sha and .run_id==$run and .conclusion=="success"'
+          }
+          verify 160925755740 play bcf832c5580ef87d37ff50c6d89c1e7d81b7b30d 52044765926
+          verify 160930623346 apple-upload 99aca08e85c04c6123c35fbf25a367488574c9c5 52047493041
+          verify 160930729830 apple-confirm 99aca08e85c04c6123c35fbf25a367488574c9c5 52047493041
+          verify 160931529912 web-release 99aca08e85c04c6123c35fbf25a367488574c9c5 52047493041
+      - uses: actions/checkout@v4
+        with:
+          ref: 4df676438538d1fc150ac06cd9fc952a5cd2f027
+          persist-credentials: false
+      - name: Retrieve exact verified 132 web artifact and check archive digest
+        env:
+          ARTIFACT_ID: '17949527978'
+          ARTIFACT_SHA256: '62a4d0e910ac7261d31fb2b2dd0b7fec2ebe340eb60269cf2b0cdc4bc8da8bd8'
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$ARTIFACT_ID" && test -n "$ARTIFACT_SHA256"
+          f=$(mktemp)
+          trap 'rm -f "$f"' EXIT
+          curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" -o "$f"
+          printf '%s  %s\n' "$ARTIFACT_SHA256" "$f" | sha256sum -c -
+          mkdir -p react-release/web-dist
+          unzip -q "$f" -d react-release/web-dist
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          create_credentials_file: true
+          export_environment_variables: true
+      - name: Confirm the exact existing Hosting version and release policy; save rollback reference
+        run: |
+          python3 -m pip install --quiet google-auth requests
+          python3 - <<'VERIFY'
+          import google.auth,requests,json,pathlib,hashlib,os,re
+          from urllib.parse import quote
+          from google.auth.transport.requests import AuthorizedSession
+          from concurrent.futures import ThreadPoolExecutor
+          creds,_=google.auth.default(scopes=['https://www.googleapis.com/auth/firebase.hosting','https://www.googleapis.com/auth/cloud-platform'])
+          auth=AuthorizedSession(creds)
+          channel='https://firebasehosting.googleapis.com/v1beta1/sites/thousandth-chapter-dev/channels/live'
+          def live_version():
+              r=auth.get(channel,timeout=30);r.raise_for_status()
+              v=r.json().get('release',{}).get('version',{}).get('name','')
+              assert re.fullmatch(r'(?:projects/thousandth-chapter-dev/)?sites/thousandth-chapter-dev/versions/[A-Za-z0-9_-]+',v), 'Unverified Hosting channel version.'
+              return v
+          version=live_version()
+          site='https://thousandth-chapter-dev.web.app'
+          root=pathlib.Path('react-release/web-dist')
+          resp=requests.get(site+'/update-policy.json?alignment=132',headers={'Cache-Control':'no-cache'},timeout=30);resp.raise_for_status()
+          prior=resp.json()
+          assert prior['latest']=='1.25.26' and prior['releaseBuild']=='132' and prior['nativeBuilds']=={'android':125049,'ios':132}
+          assert prior['minimumSupported']=={'web':'1.12.4','androidPlay':'1.12.4','androidDev':'1.12.4','ios':'1.12.4'}
+          candidate=json.loads((root/'update-policy.json').read_text())
+          assert candidate=={'beta':True,'latest':'1.25.26','releaseBuild':'132','updateClassification':'optional','nativeBuilds':{'android':125050,'ios':132},'minimumSupported':prior['minimumSupported']}
+          assert 'content="1.25.26-132"' in (root/'index.html').read_text()
+          assert 'ttc-react-web-shell-132' in (root/'sw.js').read_text()
+          config=json.loads(pathlib.Path('react-release/firebase.json').read_text())
+          assert set(config)=={'hosting'} and config['hosting']['site']=='thousandth-chapter-dev' and config['hosting']['public']=='web-dist'
+          pathlib.Path('web-132-rollback.json').write_text(json.dumps({'site':'thousandth-chapter-dev','previousVersion':version,'previousPolicy':prior},indent=2))
+          assert dict(prior,nativeBuilds=candidate['nativeBuilds'])==candidate
+          def verify_file(path):
+              rel=path.relative_to(root).as_posix()
+              r=requests.get(site+'/'+quote(rel,safe='/')+'?alignment=132',headers={'Cache-Control':'no-cache'},timeout=45);r.raise_for_status()
+              if hashlib.sha256(r.content).digest()!=hashlib.sha256(path.read_bytes()).digest():raise RuntimeError('Live predecessor artifact mismatch: '+rel)
+          paths=[p for p in root.rglob('*') if p.is_file() and p.relative_to(root).as_posix() not in ('firebase.json','update-policy.json') and not any(k.startswith('.') for k in p.relative_to(root).parts)]
+          assert any(p.relative_to(root).as_posix().startswith('_expo/static/js/') for p in paths)
+          assert root/'index.html' in paths and root/'sw.js' in paths
+          with ThreadPoolExecutor(max_workers=4) as pool:list(pool.map(verify_file,paths))
+          root_page=requests.get(site+'/?alignment=132',headers={'Cache-Control':'no-cache'},timeout=30);root_page.raise_for_status()
+          assert root_page.content==(root/'index.html').read_bytes(), 'Root route is not verified prior web artifact.'
+          assert live_version()==version, 'Hosting predecessor changed during byte verification.'
+          print('PASS all served files match 132 except the previous Android notice')
+          VERIFY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-web-132-before-update
+          path: web-132-rollback.json
+          if-no-files-found: error
+      - name: Deploy verified beta web artifact after iOS confirmation (Android optional marker preserved if not confirmed)
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          projectId: thousandth-chapter-dev
+          channelId: live
+          entryPoint: react-release
+      - name: Verify matching live beta release marker and supported legacy prompt
+        run: |
+          python3 - <<'VERIFY'
+          import json,pathlib,requests,time
+          expected=json.loads(pathlib.Path('react-release/web-dist/update-policy.json').read_text())
+          for i in range(20):
+              try:
+                  site='https://thousandth-chapter-dev.web.app'
+                  p=requests.get(site+'/update-policy.json?build132='+str(i),headers={'Cache-Control':'no-cache'},timeout=20)
+                  h=requests.get(site+'/?build132='+str(i),headers={'Cache-Control':'no-cache'},timeout=20)
+                  sw=requests.get(site+'/sw.js?build132='+str(i),headers={'Cache-Control':'no-cache'},timeout=20)
+                  if p.ok and p.json()==expected and h.ok and 'content="1.25.26-132"' in h.text and sw.ok and 'ttc-react-web-shell-132' in sw.text:
+                      print('VERIFIED 1.25.26 Build 132 web beta and legacy native prompt and optional tester notes; no higher minimum versions.')
+                      break
+              except (requests.RequestException,ValueError): pass
+              time.sleep(5)
+          else: raise RuntimeError('Live web release verification did not complete.')
+          VERIFY
+      - name: Smoke-test real deployed web startup and claim route (no login or mutation)
+        working-directory: .
+        run: |
+          python3 -m pip install --quiet playwright==1.52.0
+          python3 - <<'VERIFY'
+          from playwright.sync_api import sync_playwright
+          import shutil
+          with sync_playwright() as p:
+              executable=shutil.which('google-chrome') or shutil.which('chromium')
+              assert executable, 'Missing installed Chrome'
+              browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+              try:
+                  for path, labels in [('/', ['Welcome to Your Library','Sign In With Google','Create Account']),('/claim',['Claim Your Approved Account','Approved Email Address'])]:
+                      context=browser.new_context()
+                      page=context.new_page()
+                      page.goto('https://thousandth-chapter-dev.web.app'+path+'?build132-smoke=1',wait_until='domcontentloaded',timeout=60000)
+                      for label in labels:page.get_by_text(label,exact=True).first.wait_for(state='visible',timeout=60000)
+                      print('PASS live beta route:',path)
+                      context.close()
+              finally: browser.close()
+          VERIFY
+

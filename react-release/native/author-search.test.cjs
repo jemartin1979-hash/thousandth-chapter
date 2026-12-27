@@ -1,7 +1,7 @@
 "use strict";
 const vm=require("node:vm"),fs=require("node:fs"),assert=require("node:assert/strict");
 const requests=[],calls=[];
-let enabled=true,legacy=false,unavailable=false,holdExternal=null,holdCatalog=null,holdISBN=null,duplicateExternal=false,articleTest=false,articleExact=false;
+let denyFinna=false,enabled=true,legacy=false,unavailable=false,holdExternal=null,holdCatalog=null,holdISBN=null,duplicateExternal=false,articleTest=false,articleExact=false;
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r});return {promise,resolve}};
 const tick=()=>new Promise(r=>setImmediate(r));
 const active={catalog:true,finna:true,crossref:true,open:false,google:false,routerRevision:2};
@@ -11,6 +11,7 @@ const rows=Array.from({length:23},(_,i)=>({isbn:isbn(i),title:"Fixture "+i,autho
 const context=vm.createContext({console,URL,URLSearchParams,AbortController,setTimeout,clearTimeout,fetch:async url=>{
  calls.push(url);
  if(url.includes("openlibrary.org/api/books")){if(holdISBN)await holdISBN.promise;return {ok:true,json:async()=>({["ISBN:"+isbn(99)]:{title:"Exact Fixture",authors:[{name:"Example"}],number_of_pages:299}})};}
+ if(denyFinna&&url.includes("api.finna.fi"))return {ok:false,status:403};
  if(url.includes("api.finna.fi"))return {ok:true,json:async()=>({records:[{title:"Fixture external Finna",nonPresenterAuthors:[{name:"Hoover, Colleen"}],isbns:[isbn(24)]}],resultCount:1})};
  if(url.includes("api.crossref.org"))return {ok:true,json:async()=>({message:{items:[{type:"book",title:["Fixture external Crossref"],author:[{given:"Colleen",family:"Hoover"}],ISBN:[isbn(25)]}],"total-results":1}})};
  throw Error("Unexpected network");
@@ -180,6 +181,15 @@ function resolve(name){
  assert(theGift.rows.some(b=>b.title==="The Gifted"));
  assert.equal(requests.slice(exactStart).filter(r=>r.candidatePage===1).length,1);
  console.log("PASS leading article normalization preserves exact matches, bounds fallback and keeps canonical paging; one online request");
+ active.finna=true;active.crossref=true;denyFinna=true;articleTest=false;
+ const beforeDenial=calls.length;
+ const denied=await lookupPage(account,"First Test","title","",{expand:true});
+ assert(denied.failed.includes("finnaText"));
+ const paused=await lookupPage(account,"Next Test","title","",{expand:true});
+ assert(!paused.failed.includes("finnaText"));
+ assert.equal(calls.slice(beforeDenial).filter(u=>u.includes("api.finna.fi")).length,1);
+ assert.equal(calls.slice(beforeDenial).filter(u=>u.includes("api.crossref.org")).length,2);
+ console.log("PASS Finna 403 cooldown isolates the denied endpoint");
  console.log("PASS client Author and Auto return both TTC and external text results; distinct hardcover/paperback ISBNs; legacy Auto fallback; gated Open Library, progressive provider results, stable row order, verified late merge, cancellation, unchanged request counts and unavailable-provider reporting; no legacy provider calls.");
 })().catch(e=>{console.error(e);process.exitCode=1});
 

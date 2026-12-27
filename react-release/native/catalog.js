@@ -321,5 +321,20 @@ function searchTerms(query,mode,authorInput){
  return {title,author};
 }
 function nextStarRating(rating,index){const fill=Math.max(0,Math.min(1,quarterRating(rating)-(index-1)));return index-1+(fill===0?1:Math.max(0,fill-.25))}
-async function fetchJSON(url,signal){await require("./providerPolicy").allowMetadata(url,signal);const r=await fetch(url,{signal,redirect:"error"});if(!r.ok)throw Error("Lookup failed");return r.json()}
+// A denied Finna request is not a zero-match response. Pause only this
+// endpoint in this process, and let all other providers keep working.
+let finnaResumeAt=0;
+export function finnaPaused(){return Date.now()<finnaResumeAt}
+async function fetchJSON(url,signal){
+ await require("./providerPolicy").allowMetadata(url,signal);
+ const finna=url.startsWith("https://api.finna.fi/v1/search?");
+ if(finna&&finnaPaused())throw Error("Finna temporarily unavailable.");
+ const r=await fetch(url,{signal,redirect:"error"});
+ if(!r.ok){
+  if(finna&&r.status===403)finnaResumeAt=Date.now()+30*60*1000;
+  throw Error("Lookup failed");
+ }
+ return r.json()
+}
 export {googleBook,openLibraryBook,searchTerms,searchIdentifier,fetchIdentifierEditions,fetchJSON,nextStarRating}
+

@@ -12,7 +12,7 @@ import {
   searchTerms, withoutTitleArticle,
   searchIdentifier,
   fetchIdentifierEditions,
-  fetchJSON,
+  fetchJSON, finnaPaused,
 } from "./catalog";
 import {searchEditionRows} from "./ranking";
 import {finnaText,crossrefText,dataciteText,audioSiloText} from "./openTextSearch";
@@ -183,7 +183,7 @@ export async function lookupPage(
   if(signal?.aborted)throw Error("Search cancelled.");
   const catalogOnly=flags.catalog&&!flags.open&&!flags.google;
   const onlineTextAllowed=!!account?.getIdToken&&!flags.open&&Number.isSafeInteger(flags.routerRevision);
-  const enabled=name=>name==="openLibraryText"?onlineTextAllowed:(name!=="crossref"||!Number.isSafeInteger(flags.routerRevision))&&!!flags[({catalog:"catalog",catalogText:"catalog",editions:"open",open:"open",openAlt:"open",google:"google",googleAlt:"google",feed:"google",crossref:"crossref",finnaText:"finna",crossrefText:"crossref",dataciteText:"datacite",audioSiloText:"audioSilo"})[name]];
+  const enabled=name=>name==="finnaText"&&finnaPaused()?false:name==="openLibraryText"?onlineTextAllowed:(name!=="crossref"||!Number.isSafeInteger(flags.routerRevision))&&!!flags[({catalog:"catalog",catalogText:"catalog",editions:"open",open:"open",openAlt:"open",google:"google",googleAlt:"google",feed:"google",crossref:"crossref",finnaText:"finna",crossrefText:"crossref",dataciteText:"datacite",audioSiloText:"audioSilo"})[name]];
   let catalogUnavailable=false;
   if (review && !skipCatalog && flags.catalog && !key && account?.getIdToken) {
     if(signal?.aborted)throw Error("Search cancelled.");
@@ -406,7 +406,7 @@ export async function lookupPage(
       failed.push("openISBN");
     }
   }
-  const paused=!flags.catalog&&!flags.open&&!flags.google&&!(isbn&&flags.crossref&&!Number.isSafeInteger(flags.routerRevision))&&!supplemental&&!(expand&&!isbn&&!key&&(flags.finna||flags.crossref||flags.datacite||flags.audioSilo));
+  const paused=!flags.catalog&&!flags.open&&!flags.google&&!(isbn&&flags.crossref&&!Number.isSafeInteger(flags.routerRevision))&&!supplemental&&!(expand&&!isbn&&!key&&((flags.finna&&!finnaPaused())||flags.crossref||flags.datacite||flags.audioSilo));
   return {rows, cursors, failed, ...(paused?{paused:true}:{}),
     more:Object.keys(cursors).some(name => !failed.includes(name))};
 }

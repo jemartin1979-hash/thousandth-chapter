@@ -1,0 +1,33 @@
+name: Provider cooldown checks
+on:
+  push:
+    branches: [candidate-finna-backoff]
+permissions:
+  contents: read
+jobs:
+  discovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: react-release
+    env:
+      TTC_TEST_FUNCTIONS: ../../edition-backend/functions
+      CI: "1"
+      EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+      TTC_RELEASE_PLATFORM: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: edition-backend
+          ref: 86dce146d701812df2bffea7a03c95d840e9027e
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --experimental-vm-modules native/sparrow-discovery.test.cjs
+      - run: node --experimental-vm-modules native/author-search.test.cjs
+      - run: git -C ../edition-backend grep -l ttcBookProviders | head -20

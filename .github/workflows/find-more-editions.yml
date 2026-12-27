@@ -1,0 +1,35 @@
+name: Cross-source edition discovery checks
+on:
+  push:
+    branches: [candidate-find-more-editions]
+permissions:
+  contents: read
+jobs:
+  discovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: react-release
+    env:
+      TTC_TEST_FUNCTIONS: ../../edition-backend/functions
+      CI: "1"
+      EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+      TTC_RELEASE_PLATFORM: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: edition-backend
+          ref: 03ae3bd72c3976da8a27fd7667e33f300d1a6628
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --experimental-vm-modules native/sparrow-discovery.test.cjs
+      - run: node --experimental-vm-modules native/sparrow-discovery.test.cjs --provider
+      - run: npm ci --legacy-peer-deps --include=dev
+      - run: TZ=Pacific/Honolulu npm test
+      - run: npx expo export --platform web --max-workers 2 --output-dir preflight-dist

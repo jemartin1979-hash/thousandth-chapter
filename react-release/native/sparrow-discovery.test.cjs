@@ -1,0 +1,92 @@
+"use strict";
+const fs=require("node:fs"),vm=require("node:vm");
+const assert=require("node:assert/strict");
+const online=require((process.env.TTC_TEST_FUNCTIONS||"../functions")+"/open-library-text"),{candidate}=require((process.env.TTC_TEST_FUNCTIONS||"../functions")+"/catalog-candidates");
+const title="Sparrow",author="L.J. Shen",workKey="/works/OL20254232W";
+const live=process.argv.includes("--provider");
+const docs=new Map(),counts={reads:0,creates:0,sets:0,external:0};
+const snapshot=()=>({...counts});
+function ref(path){return {
+ async get(){counts.reads++;return {data:()=>docs.get(path)}},
+ async set(row){counts.sets++;docs.set(path,row)},
+ async create(row){if(docs.has(path))throw Object.assign(Error(),{code:6});counts.creates++;docs.set(path,row)}
+}}
+const db={doc:ref,collection:name=>({doc:id=>ref(name+"/"+id)}),runTransaction:fn=>fn({get:r=>r.get(),set:(r,d)=>r.set(d)})};
+// Bibliographic test data from the three public Open Library edition pages.
+const entries=[["OL27451781M","9780996135641"],["OL35426667M","9786059817813"],["OL33357740M","9781073380275"]]
+ .map(([id,isbn])=>({key:"/books/"+id,title,works:[{key:workKey}],isbn_13:[isbn],physical_format:"paperback"}));
+let clock=Date.now();
+const data={queryMode:"title-author",query:title,title,author,offset:0};
+
+const cache=new Map();
+const account={uid:"test",getIdToken:async()=>"test"};
+const active={catalog:true,finna:true,crossref:true,open:false,google:false,routerRevision:2};
+const context=vm.createContext({console,URL,URLSearchParams,AbortController,setTimeout,clearTimeout,require:()=>({allowMetadata:async()=>{}}),fetch:async(url,opts)=>{
+ if(!live)return {ok:true,json:async()=>url.includes('finna.fi')?{records:[]}:{message:{items:[]}}};
+ assert(/^https:\/\/api\.(finna\.fi|crossref\.org)\//.test(url));
+ const response=await fetch(url,opts);
+ console.log(new URL(url).host,response.status);
+ return response;
+}});
+const stubs={
+ "./providerPolicy":{policy:async()=>active},
+ "../port/firebaseTransport":{firebaseFetch:async(_,options)=>{
+  const d=JSON.parse(options.body).data;
+  let result;
+  if(d.candidatePage){
+    // Replay the two public ISBN matches from the Dec 26 read-only audit.
+    counts.reads+=2;
+    result={books:entries.slice(0,2).map((e,i)=>({title,author,isbn:e.isbn_13[0],catalogStatus:i?"unverified":"verified"})),nextCursor:null};
+  }else{
+    assert.equal(d.externalText,1);
+    clock+=1500;
+    result=await online.lookup({db,now:()=>clock,enabledByDefault:true,request:{data:d},fail:(code,msg)=>{throw Error(msg)},
+      isbn13:isbn=>candidate({title,author,isbn})?.record.isbn,fetcher:async(url,opts)=>{
+        counts.external++;
+        if(live){const r=await fetch(url,opts);console.log("Open Library",r.status);return r}
+        return {ok:true,json:async()=>d.editionWork?{size:3,entries}:{docs:[{title,key:workKey,author_name:[author]}]}};
+      }});
+  }
+  return {ok:true,json:async()=>({result})};
+ }},
+ "../port/readCache":{pageReads:{read:async(a,b,c,fn,{signal})=>{
+   const k=JSON.stringify([b,c]);if(!cache.has(k))cache.set(k,await fn(signal));return cache.get(k);
+ }}},
+ "./editionCache":{verifiedEditions:{get:()=>null,put:()=>{}}},
+ "../port/core":{validISBN:v=>/^97\d{11}$/.test(v),normISBN:v=>v,cleanISBN:v=>v,quarterRating:v=>v},
+ "../port/camera/geometry":{detectCoverQuad:()=>null,validQuad:()=>false},"./catalogCoverWire":{approvedCoverData:()=>false},
+ "./rules":{known:()=>false},"./model":{today:()=>""},"./ranking":{searchEditionRows:()=>[]}
+};
+const modules=new Map();
+function resolve(name){
+ if(modules.has(name))return modules.get(name);
+ let m;
+ if(stubs[name]){const s=stubs[name];m=new vm.SyntheticModule(Object.keys(s),function(){for(const [k,v] of Object.entries(s))this.setExport(k,v)},{context});}
+ else m=new vm.SourceTextModule(fs.readFileSync("native/"+name.replace(/^\.\//,"")+".js","utf8"),{context,identifier:name});
+ modules.set(name,m);return m;
+}
+(async()=>{
+ const m=resolve("./search");await m.link(name=>resolve(name));await m.evaluate();
+
+ const {lookupPage,discoverEditions}=m.namespace;
+ const {editionGroups}=modules.get("./enhancementModel").namespace;
+ const signal=new AbortController().signal;
+ const page=await lookupPage(account,title,"title-author",author,{expand:true,signal});
+ console.log("Title and author",snapshot(),"failed",page.failed);
+ const group=editionGroups(page.rows).find(g=>g.books.some(b=>b.isbn==="9780996135641"));
+ assert(group);
+ const found=await discoverEditions(account,group,null,signal);
+ console.log("Combined unique editions",found.books.length,"simulated reads",counts.reads,"incomplete",found.partial);
+ console.log("ISBNs",found.books.map(b=>b.isbn).join(","));
+ assert.equal(new Set(found.books.filter(b=>b.isbn).map(b=>b.isbn)).size,found.books.filter(b=>b.isbn).length);
+ assert(entries.every(e=>found.books.some(b=>b.isbn===e.isbn_13[0])));
+ assert.equal(counts.reads,7);
+ if(!live){
+  assert.equal(found.books.length,3);
+  const before=snapshot();
+  await discoverEditions(account,group,null,signal);
+  assert.deepEqual(snapshot(),before);
+  const ctl=new AbortController();ctl.abort();
+  await assert.rejects(()=>discoverEditions(account,group,null,ctl.signal));
+ }
+})().catch(e=>{console.error(e);process.exitCode=1});

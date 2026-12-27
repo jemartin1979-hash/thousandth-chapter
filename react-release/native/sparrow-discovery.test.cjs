@@ -92,7 +92,12 @@ function resolve(name){
 (async()=>{
  const m=resolve("./search");await m.link(name=>resolve(name));await m.evaluate();
 
- const {lookupPage,discoverEditions}=m.namespace;
+ const {lookupPage,discoverEditions,keepSearchEdition}=m.namespace;
+ for(const language of ["tr","tur","Turkish","French Edition","es-MX","ger","spa","/languages/fre",["de","it"]])
+   assert.equal(keepSearchEdition({language}),false,String(language));
+ for(const language of [undefined,"","unknown","und","mul","English","eng","en-US",["spa","eng"],"English / Spanish","uncertain"])
+   assert.equal(keepSearchEdition({language}),true,String(language));
+ console.log("PASS known non-English excluded, unknown and English retained");
  const grouping=resolve("./enhancementModel");await grouping.link(name=>resolve(name));await grouping.evaluate();const {editionGroups}=grouping.namespace;
  const ui=fs.readFileSync("native/Add.jsx","utf8");
  const effect=ui.slice(ui.indexOf("  function eligibleForEditions"),ui.indexOf("  async function findMore"));

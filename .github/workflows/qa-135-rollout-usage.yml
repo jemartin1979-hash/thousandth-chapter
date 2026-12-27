@@ -1,0 +1,86 @@
+name: TTC read-only Firestore usage audit — aggregate metrics only
+on:
+  push:
+    branches: [qa-135-rollout-usage]
+    paths: ['.github/workflows/qa-135-rollout-usage.yml']
+permissions:
+  contents: read
+jobs:
+  usage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+          create_credentials_file: true
+          export_environment_variables: true
+      - name: Read aggregate Cloud Monitoring metrics only
+        run: |
+          python3 -m pip install --quiet google-auth requests
+          python3 - <<'PY'
+          import datetime as dt, collections, json, re
+          from zoneinfo import ZoneInfo
+          import google.auth
+          from google.auth.transport.requests import AuthorizedSession
+          
+          PROJECT = "thousandth-chapter-dev"
+          BASE = f"https://monitoring.googleapis.com/v3/projects/{PROJECT}/timeSeries"
+          pacific = ZoneInfo("America/Los_Angeles")
+          now = dt.datetime.now(dt.timezone.utc)
+          # Compare complete five-minute usage windows after both deployed hotfixes; exclude recent metric latency.
+          lagged=now-dt.timedelta(minutes=5)
+          end=lagged.replace(minute=(lagged.minute//5)*5,second=0,microsecond=0)
+          roll=dt.datetime(2026,12,27,15,5,tzinfo=dt.timezone.utc)
+          start=roll-(end-roll)
+          cred,_=google.auth.default(scopes=["https://www.googleapis.com/auth/monitoring.read"])
+          session=AuthorizedSession(cred)
+          def stamp(d):return d.isoformat().replace("+00:00","Z")
+          def fetch(metric,gauge=False,resource=None):
+              query={"filter":f'metric.type="{metric}"'+(f' AND resource.type="{resource}"' if resource else ""),
+                 "interval.startTime":stamp(start),"interval.endTime":stamp(end),
+                 "aggregation.alignmentPeriod":"60s","aggregation.perSeriesAligner":"ALIGN_MAX" if gauge else "ALIGN_SUM",
+                 "view":"FULL","pageSize":10000}
+              series=[]
+              for i in range(30):
+                  res=session.get(BASE,params=query,timeout=35)
+                  if not res.ok:
+                      print(f"UNAVAILABLE {metric}: HTTP {res.status_code}")
+                      return None
+                  reply=res.json();series.extend(reply.get("timeSeries",[]))
+                  token=reply.get("nextPageToken")
+                  if not token:break
+                  query["pageToken"]=token
+              else:raise RuntimeError("Incomplete metric pagination")
+              return series
+          print("WINDOW",start,roll,end,now)
+          for metric,resource in [('document/read_ops_count','firestore.googleapis.com/Database'),('document/read_count','firestore_instance')]:
+              rows=fetch('firestore.googleapis.com/'+metric,resource=resource)
+              if not rows:continue
+              data=collections.Counter()
+              for row in rows:
+                  for p in row['points']:
+                      d=dt.datetime.fromisoformat(p['interval']['endTime'].replace('Z','+00:00'))-dt.timedelta(seconds=1)
+                      data[d]+=int(p['value'].get('int64Value',0))
+              for post in [False,True]:
+                  a=[(v,d.strftime('%H:%M')) for d,v in data.items() if (d>=roll)==post]
+                  print('COUNT',metric,post,sum(v for v,d in a),len(a),sorted(a,reverse=True)[:6])
+              break
+          PY
+      - name: Identify download telemetry hooks
+        run: |
+          git grep -ilE 'full.?library.?download|full.?download|downloadReport|libraryDownload|downloadDiagnostic|reportDownload' -- '*.js' '*.jsx' '*.ts' | head -40 || true
+      - name: Check public Sparrow edition metadata
+        run: |
+          python3 - <<'PY'
+          import requests
+          u='https://openlibrary.org/works/OL20254232W/editions.json?limit=20&offset=0'
+          r=requests.get(u,headers={'User-Agent':'TheThousandthChapter/1.25.29 (support@thethousandthchapter.com)'},timeout=15)
+          print('WORK',r.status_code)
+          if r.ok:
+              print('EDITIONS',r.json().get('size'))
+              for b in r.json()['entries']:print('BOOK',b['key'],b.get('title'),b.get('isbn_13'),[i['key'] for i in b.get('languages',[])],b.get('physical_format'))
+          PY

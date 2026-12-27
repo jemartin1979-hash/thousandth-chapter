@@ -1,0 +1,44 @@
+name: External edition and cover checks
+on:
+  push:
+    branches: [qa-135-format-probe]
+permissions:
+  contents: read
+jobs:
+  discovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: react-release
+    env:
+      TTC_TEST_FUNCTIONS: ../../edition-backend/functions
+      CI: "1"
+      EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+      TTC_RELEASE_PLATFORM: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: edition-backend
+          ref: 86dce146d701812df2bffea7a03c95d840e9027e
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          sed '/^ const page=await lookupPage/,$d; s/result={books:entries.slice(0,2).*/result={books:[],nextCursor:null};/' native/sparrow-discovery.test.cjs > native/format-probe.cjs
+          cat >>native/format-probe.cjs <<'JS'
+           for(const [q,mode] of [["Sparrow LJ Shen","auto"],["Fourth Wing","title"],["Colleen Hoover","auto"],["The Housemaid","title"]]){
+             const page=await lookupPage(account,q,mode,"",{expand:true,signal,onProgress:()=>{}});
+             const groups=editionGroups(page.rows);
+             console.log("TEST",q,"failures",page.failed,"total",page.rows.length,"groups",groups.length);
+             console.log("SOURCES",JSON.stringify(page.rows.reduce((m,b)=>{const k=b.referenceSource+"/"+(b.format||"?");m[k]=(m[k]||0)+1;return m},{})));
+             console.log("VISIBLE",JSON.stringify(groups.slice(0,10).map(g=>{const b=g.books[0];return [b.title.slice(0,24),b.format,b.isbn,b.editionKey,g.books.length]})));
+             await new Promise(r=>setTimeout(r,1500));
+           }
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+          node --experimental-vm-modules native/format-probe.cjs --provider

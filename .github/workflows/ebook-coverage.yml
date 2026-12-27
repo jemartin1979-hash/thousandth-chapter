@@ -1,0 +1,30 @@
+name: Public ebook coverage checks
+on:
+  push:
+    branches: [qa-english-ebook-coverage]
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          node <<'JS'
+          (async()=>{
+            for (const [source,endpoint] of Object.entries({Apple:'https://itunes.apple.com/search',BookBrainz:'https://api.bookbrainz.org/1/search',Wikidata:'https://www.wikidata.org/w/api.php'})){
+              for(const [title,author] of [['Sparrow','L.J. Shen'],['It Ends with Us','Colleen Hoover'],['The Hobbit','J.R.R. Tolkien']]){
+                const term=title+' '+author;
+                const params=source==='Apple'?{term,media:'ebook',entity:'ebook',country:'US',limit:10}:source==='BookBrainz'?{q:term}:{action:'wbsearchentities',format:'json',language:'en',search:title,limit:10};
+                try{
+                  const r=await fetch(endpoint+'?'+new URLSearchParams(params),{signal:AbortSignal.timeout(9000),headers:{Accept:'application/json','User-Agent':'TheThousandthChapter/1.0 (support@thethousandthchapter.com)'}});
+                  console.log('Probe',source,title,r.status);
+                  if(!r.ok)break;
+                  const body=await r.json(),rows=body.results||body.search||body.entities||body.hits;
+                  if(!Array.isArray(rows)){console.log('Schema',Object.keys(body));break}
+                  console.log('Sample',source,title,rows.length,JSON.stringify(rows.slice(0,5).map(x=>[x.trackName||x.label||x.defaultAlias?.name||x.name,x.artistName||x.entityType||x.type,x.trackId||x.bbid||x.id,source==='Wikidata'?x.description?.includes(author):undefined])).slice(0,480));
+                }catch(e){console.log('Unavailable',source,e.name);break}
+                await new Promise(r=>setTimeout(r,1400));
+              }
+            }
+          })()
+          JS

@@ -1,7 +1,7 @@
 "use strict";
 const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
 const source=fs.readFileSync(path.join(__dirname,"enhancementModel.js"),"utf8");
-const names=["editionGroups","fullDate","upcomingReleases","nearReleases","recap","challengeProgress","searchCacheIdentity","issueMessage","preferencePatch"];
+const names=["editionFormat","editionGroups","fullDate","upcomingReleases","nearReleases","recap","challengeProgress","searchCacheIdentity","issueMessage","preferencePatch"];
 const m=vm.runInThisContext("(function(){"+source.replace(/export /g,"")+";return {"+names.join(",")+"}})()");
 const b1={id:"a",title:"First",author:"A",isbn:"111",format:"Paperback",owned:true,pages:300,genres:["Fantasy"],published:"1999-02-01"};
 const b2={id:"b",title:"First",author:"a",isbn:"222",format:"Hardcover",wishlist:true,pages:300,genres:["Fantasy"],published:"2026-12-31"};
@@ -9,6 +9,15 @@ const b3={id:"c",title:"Second",author:"B",format:"Audiobook",durationMinutes:12
 const b4={id:"d",title:"First",author:"B",format:"Paperback",wishlist:true,published:"2026-12"};
 const b5={id:"e",title:"First",author:"",sourceId:"other",wishlist:true,published:"2026-12-30"};
 assert.deepEqual(m.editionGroups([b1,b3,b2,b4,b5]).map(g=>g.books.map(b=>b.id)),[["a","b"],["c"],["d"],["e"]]);
+const sparrow={title:"Sparrow",author:"L.J. Shen",format:"Paperback",referenceSource:"TTC Catalog"};
+const loaded=m.editionGroups([sparrow,...Array.from({length:10},(_,i)=>({title:"Other "+i,author:"Other"})),
+ {...sparrow,author:"Shen, L. J.",format:"Hardback",referenceSource:"Open Library"},
+ {...sparrow,title:"SPARROW (eBook)",author:"LJ Shen",format:"Kindle eBook",referenceSource:"Other"},
+ {...sparrow,author:"Other Writer"}, {...sparrow,title:"Sparrow 2"}, {...sparrow,author:"Unknown"}, {...sparrow,author:"Unknown"}]);
+assert.equal(loaded.length,15);
+assert.deepEqual(loaded[0].books.map(m.editionFormat),["Paperback","Hardcover","eBook"]);
+assert.equal(loaded[0].books[1].referenceSource,"Open Library");
+assert.equal(loaded[0].books[1].format,"Hardback");
 assert.equal(m.fullDate("2026-02-29"),"");assert.equal(m.fullDate("2024-02-29"),"2024-02-29");assert.equal(m.fullDate("2026-12"),"");
 assert.deepEqual(m.upcomingReleases([b1,b2,b3,b4,b5],"2026-12-25").map(b=>b.id),["b","c"]);
 assert.deepEqual(m.nearReleases([b1,b2,b3,b4,b5],"2026-12-25").map(b=>b.id),["b"]);

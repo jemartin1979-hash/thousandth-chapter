@@ -81,10 +81,12 @@ function mergeSearchBooks(results,rows){
    if(x.googleVolumeId&&b.googleVolumeId)return x.googleVolumeId===b.googleVolumeId;
    if(x.editionKey&&b.editionKey)return x.editionKey===b.editionKey;
    // A shared work is not proof that distinct editions are the same.
-   if(x.workKey&&b.workKey&&!x.isbn&&!b.isbn&&!x.editionKey&&!b.editionKey)return x.workKey===b.workKey;
+   if(x.workKey&&b.workKey&&!x.isbn&&!b.isbn&&!x.editionKey&&!b.editionKey){
+    return x.workKey===b.workKey&&["asin","googleVolumeId","format","edition","publisher","language","published","pages"].every(k=>String(x[k]||"")===String(b[k]||""));
+   }
    if(x.isbn||b.isbn||x.asin||b.asin||x.editionKey||b.editionKey||x.googleVolumeId||b.googleVolumeId||x.workKey||b.workKey)return false;
    return cleanSearchText(x.title)===cleanSearchText(b.title)&&cleanSearchText(x.author)===cleanSearchText(b.author)
-    &&String(x.format||'')===String(b.format||'')&&String(x.published||'')===String(b.published||'');
+    &&["format","edition","publisher","language","published","pages"].every(k=>String(x[k]||"")===String(b[k]||""));
   });
   if(match){
    if(b.cover)catalogImageChoices.set(match,[...new Set([...imageChoices(match),...imageChoices(b)])]);

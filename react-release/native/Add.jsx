@@ -1,4 +1,4 @@
-import {editionGroups} from "./enhancementModel";
+import {editionGroups,editionFormat} from "./enhancementModel";
 import {LookupNotice,OnlineBookSearch} from "./LookupNotice";
 import {ExistingISBNPopup} from "./ExistingISBNPopup";
 import {exactISBN,existingISBNBooks,membershipSummary} from "./existingISBN";
@@ -113,6 +113,22 @@ function AddPanel({shopping}) {
   const cameraWanted=useRef(scan);
   const canScan=mode==="auto"||mode==="isbn";
   const rows = page?.rows || [];
+  const groups=React.useMemo(()=>editionGroups(rows),[rows]);
+  const visibleGroups=groups.slice(index*10,index*10+10);
+  const visibleBooks=(items,filters)=>items.flatMap(g=>{
+    const filter=filters[g.key];
+    if(!filter)return [g.books[0]];
+    const matches=g.books.filter(b=>editionFormat(b)===filter);
+    return matches.length?matches:g.books;
+  });
+  const expandedRef=useRef(expanded);
+  expandedRef.current=expanded;
+  function selectFormat(key,format){
+    const filters={...expandedRef.current,[key]:format};
+    expandedRef.current=filters;
+    setExpanded(filters);
+    discoverCovers(pageRef.current,index);
+  }
   const shopReady=shopping&&!!trip&&!limited&&!startupPending;
   function inspect(value,source){
     if(!shopReady||!active.current)return;
@@ -132,7 +148,7 @@ function AddPanel({shopping}) {
     wait(false);
   }
   function revise(patch) {
-    setExpanded({});
+    expandedRef.current={};setExpanded({});
     pageScroll.reset();
     scanner(false);
     cancel();
@@ -150,8 +166,8 @@ function AddPanel({shopping}) {
     if(a.editionKey&&b.editionKey)return a.editionKey===b.editionKey;
     if(a.asin&&b.asin)return String(a.asin).toUpperCase()===String(b.asin).toUpperCase();
     if(a.isbn||b.isbn||a.editionKey||b.editionKey||a.asin||b.asin||a.workKey||b.workKey)
-      return !!a.workKey&&a.workKey===b.workKey&&!a.editionKey&&!b.editionKey&&!a.isbn&&!b.isbn&&!a.asin&&!b.asin;
-    return ["title","author","format","published"].every(k=>String(a[k]||"")===String(b[k]||""));
+      return !!a.workKey&&a.workKey===b.workKey&&["format","publisher","published","edition","language","pages","googleVolumeId"].every(k=>a[k]===b[k])&&!a.editionKey&&!b.editionKey&&!a.isbn&&!b.isbn&&!a.asin&&!b.asin;
+    return ["title","author","format","published","edition","publisher","language","pages"].every(k=>String(a[k]||"")===String(b[k]||""));
   }
   function writePage(next,patch={}){
     pageRef.current=next;setPage(next);remember({...patch,page:next});
@@ -171,7 +187,7 @@ function AddPanel({shopping}) {
   }
   function discoverCovers(base,position){
     if(shopping||!base?.rows?.length)return;
-    const start=position*10,visibleRows=base.rows.slice(start,start+10);
+    const start=position*10,visibleRows=visibleBooks(editionGroups(base.rows).slice(start,start+10),expandedRef.current);
     // Provider results may grow one page in several waves. Do not cancel a
     // cover request for a still-visible edition just because another row
     // arrived. Only a different page, a new search or navigation cancels it.
@@ -189,8 +205,9 @@ function AddPanel({shopping}) {
       if(!valid()||!window.updates.size)return;
       const current=pageRef.current;if(!current)return;
       const next={...current,rows:current.rows.slice()};let changed=false;
+      const displayed=new Set(visibleBooks(editionGroups(next.rows).slice(start,start+10),expandedRef.current));
       for(const {original,book} of window.updates.values()){
-        const i=next.rows.findIndex((row,j)=>j>=start&&j<start+10&&sameSearchBook(row,original));
+        const i=next.rows.findIndex((row,j)=>displayed.has(row)&&sameSearchBook(row,original));
         if(i<0)continue;
         const old=next.rows[i];
         if(old.cover===book.cover||(old.cover&&old.cover!==original.cover))continue;
@@ -377,6 +394,7 @@ function AddPanel({shopping}) {
     const by = kind === "title-author" ? author : "";
     const query = {text:q, author:by, mode:kind, scan:false, scanned:rapid};
     if (fresh) {
+      expandedRef.current={};setExpanded({});
       setExisting(null);setLocalISBN("");
       pageRef.current=null;setPage(null);
       viewTarget.current=0;changeIndex(0);
@@ -418,7 +436,7 @@ function AddPanel({shopping}) {
       // Ordinary text searches fetch one page per source per action; do not
       // silently walk several pages (or spend external quota) to fill a list.
       const textLookup=!(["isbn","asin"].includes(kind)||kind==="auto"&&(!!exactISBN(q)||!!searchIdentifier(q.trim(),kind)));
-      const positionFor=result=>Math.min(viewTarget.current,Math.max(0,Math.ceil(result.rows.length/10)-1));
+      const positionFor=result=>Math.min(viewTarget.current,Math.max(0,Math.ceil(editionGroups(result.rows).length/10)-1));
       const publishPartial=result=>{
         if(id!==seq.current||controller.signal.aborted||!active.current||!result.rows.length)return;
         const snapshot=preparePage(result),position=positionFor(snapshot);
@@ -433,8 +451,8 @@ function AddPanel({shopping}) {
           // still use the existing confirmation path.
           review:!shopping&&!textLookup&&!declinedTTC&&(check||action==="outside")&&n===0,
           skipCatalog:!!declinedTTC&&!textLookup,
-          expand:true, previous:next, visible:fresh ? 0 : Math.min(rows.length, (index+1)*10), retry:action === "retry", signal:controller.signal,
-          ...(!rapid&&!shopping?{onProgress:publishPartial,visibleLimit:()=>Math.max(indexRef.current+1,viewTarget.current+1)*10}:{}),
+          expand:true, previous:next, visible:fresh ? 0 : rows.length, retry:action === "retry", signal:controller.signal,
+          ...(!rapid&&!shopping?{onProgress:publishPartial,visibleLimit:()=>Math.max(pageRef.current?.rows?.length||0,Math.max(indexRef.current+1,viewTarget.current+1)*10)}:{}),
         });
         if (id !== seq.current) return;
         if (next.candidates) return reviewCatalog(next.candidates);
@@ -562,19 +580,35 @@ function AddPanel({shopping}) {
       {(!!rows.length || page?.more) && (
         <View style={wrap}>
           <Button disabled={!index} onPress={() => move(index-1)}>Previous</Button>
-          <Label>Page {index+1} · {rows.length} Result{rows.length===1?"":"s"}</Label>
-          <Button disabled={rows.length <= (index+1)*10&&(busy||!page.more)}
-            onPress={() => rows.length > (index+1)*10 ? move(index+1) : search(text,mode,"more")}>
-            Next
+          <Label>Page {index+1} · {groups.length} Title{groups.length===1?"":"s"}</Label>
+          <Button disabled={groups.length <= (index+1)*10&&(busy||!page.more)}
+            onPress={() => groups.length > (index+1)*10 ? move(index+1) : search(text,mode,"more")}>
+            {groups.length>(index+1)*10||!page?.more?"Next":"Load More"}
           </Button>
         </View>
       )}
-      {editionGroups(rows.slice(index*10,index*10+10)).map(group=>{
-        const b=group.books[0],more=group.books.length>1,showAll=!!expanded[group.key];
-        return <View key={index+":"+group.key} style={{gap:3,paddingBottom:9,borderBottomWidth:1,borderBottomColor:t.line}}>
-          {(showAll?group.books:[b]).map((edition,i)=><View key={i} style={{gap:2}}><BookRow book={edition} hideDivider action={()=>{cancel();edit(edition,!!route.scanned,true)}}/>
-          {!!(more||edition.referenceSource)&&<Label style={{fontSize:11}}>{[edition.format,edition.published,edition.isbn,edition.referenceSource].filter(Boolean).join(" · ")}</Label>}</View>)}
-          {more&&<Button compact tone="soft" onPress={()=>setExpanded(v=>({...v,[group.key]:!showAll}))}>{showAll?"Hide Other Editions":"View "+group.books.length+" Editions On This Page"}</Button>}
+      {visibleGroups.map(group=>{
+        const more=group.books.length>1,filter=expanded[group.key],showAll=more&&!!filter;
+        const formats=[...new Set(group.books.map(editionFormat))];
+        const toggle=()=>selectFormat(group.key,showAll?null:"All Formats");
+        const choose=edition=>{cancel();edit(edition,!!route.scanned,true)};
+        return <View key={group.key} style={{gap:5,paddingBottom:10,borderBottomWidth:1,borderBottomColor:t.line}}>
+          {showAll&&<View style={{gap:5,paddingTop:8}}>
+            <Label bold>{group.books[0].title} · {group.books.length} Editions</Label>
+            <Button compact tone="soft" onPress={toggle}>Hide Editions</Button>
+            {formats.length>1&&<Choices compact options={["All Formats",...formats]} value={filter} set={value=>selectFormat(group.key,value)}/>}
+          </View>}
+          {visibleBooks([group],expanded).map((edition,i)=>{
+            const summary=more&&!showAll;
+            const details=[edition.format||editionFormat(edition),edition.edition,edition.publisher,edition.published,edition.language,edition.pages&&edition.pages+" pages",edition.isbn?"ISBN "+edition.isbn:edition.asin?"ASIN "+edition.asin:null,edition.referenceSource];
+            return <View key={i} style={{gap:3,...(showAll?{padding:8,borderRadius:10,borderWidth:1,borderColor:t.line}:{})}}>
+              <BookRow book={edition} hideDivider action={summary?toggle:()=>choose(edition)}/>
+              <Label style={{fontSize:12}}>{summary?formats.join(" · "):details.filter(Boolean).join(" · ")}</Label>
+              {summary&&<Label style={{fontSize:11}}>{"Shown: "+details.filter(Boolean).join(" · ")}</Label>}
+              {showAll&&<Button compact tone="soft" onPress={()=>choose(edition)}>Select This Edition</Button>}
+            </View>
+          })}
+          {more&&!showAll&&<Button compact tone="soft" onPress={toggle}>{"View "+group.books.length+" Editions"}</Button>}
         </View>
       })}
       {!shopping&&!limited&&feedbackDelivery&&!busy&&page&&<Button compact tone="soft" onPress={()=>open("Report An Issue",{issueContext:{page:"Add Book Search",search:true,suggestedDetails:[mode,text,mode==="title-author"?author:""].filter(Boolean).join(" · ").slice(0,450)}})}>Report Search Issue</Button>}

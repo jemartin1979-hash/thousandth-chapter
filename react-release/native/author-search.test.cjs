@@ -60,6 +60,13 @@ function resolve(name){
  const other={title:"Different Title",author:"Colleen Hoover",isbn:isbn(104),referenceSource:"Open Library"};
  const ranked=sortSearchRows([...repeated,other],{...searchTerms("Colleen Hoover","author",""),q:"Colleen Hoover",mode:"author"});
  assert.equal(ranked[1].title,"Different Title");assert.equal(ranked.length,5);
+ const workOnly={title:"Sparrow",author:"L.J. Shen",workKey:"/works/OL999W"};
+ const separate=[];
+ mergeSearchBooks(separate,["Paperback","Hardcover","eBook"].map(format=>({...workOnly,format})));
+ assert.equal(separate.length,3);
+ const special=[];
+ mergeSearchBooks(special,["OwlCrate","LitJoy"].map(edition=>({title:"Sparrow",author:"L.J. Shen",edition,format:"Hardcover"})));
+ assert.equal(special.length,2);
  const sameWork=[{title:"Fixture",author:"Colleen Hoover",workKey:"/works/OL1W",editionKey:"/books/OL12M",isbn:isbn(110)}];
  mergeSearchBooks(sameWork,[{title:"Fixture",author:"Colleen Hoover",workKey:"/works/OL1W",editionKey:"/books/OL13M"}]);
  assert.equal(sameWork.length,2,"the same work is not necessarily the same edition");

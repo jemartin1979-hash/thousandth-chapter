@@ -1,12 +1,31 @@
 // Pure, bounded local calculations. No service calls or document listeners.
 export const searchCacheIdentity = value => typeof value === "string" ? value.trim().replace(/\s+/g," ").normalize("NFC").toLowerCase() : value;
 const norm = value => searchCacheIdentity(String(value||""));
+export function editionFormat(book){
+  const raw=String(book.format||"").trim(), f=norm(raw).replace(/[ -]/g,"");
+  if(/^(hardback|hardcover|cloth|casebound)$/.test(f))return "Hardcover";
+  if(/^(paperback|tradepaperback|massmarketpaperback|softcover|softback)$/.test(f))return "Paperback";
+  if(/^(kindle(ebook)?|ebook|epub|digitalbook)$/.test(f))return "eBook";
+  if(/^(audio(book|cd)?|audible)$/.test(f))return "Audiobook";
+  return raw||"Format unknown";
+}
+function workIdentity(book){
+  const clean=value=>norm(value).replace(/[’‘]/g,"'").replace(/[–—]/g,"-");
+  const title=clean(book.title).replace(/\s*[([](?:paperback|hardback|hardcover|e-?book|audiobook|kindle edition)[)\]]$/i,"").trim();
+  let author=clean(book.author);
+  if(!title||!author||/^(unknown( author)?|anonymous|various|n\/a)$/.test(author))return null;
+  // Convert catalog-style surname, given names without sorting coauthors.
+  const parts=author.split(/,\s*/);
+  if(parts.length===2 && !parts[0].includes(" ") && parts[1] && !/^(jr|sr|ii|iii)\.?$/.test(parts[1]))
+    author=parts[1]+" "+parts[0];
+  author=author.replace(/\./g," ").replace(/\s+/g," ").trim()
+    .replace(/^(?:[a-z] ){2,}/,m=>m.replace(/ /g,"")+" ");
+  return author?JSON.stringify([title,author]):null;
+}
 export function editionGroups(rows){
   const groups=[],byWork=new Map();
   for(const book of rows){
-    const title=norm(book.title),author=norm(book.author);
-    // Keep ambiguous or different named works apart; preserve each edition.
-    const key=title&&author?JSON.stringify([title,author]):null;
+    const key=workIdentity(book);
     let group=key&&byWork.get(key);
     if(!group){group={key:key||"row:"+groups.length,books:[]};groups.push(group);if(key)byWork.set(key,group)}
     group.books.push(book);

@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState} from "react";
 import {AccessibilityInfo, Animated, AppState, PanResponder, ScrollView, View} from "react-native";
-import {useShelfOrder} from "./useShelfOrder";
+import {useShelfOrder,useSavedOffset} from "./useShelfOrder";
 import {SHELF_PITCH, SHELF_RESUME_MS, mod, rejoinStep, shelfWrapCount} from "./shelfClock";
 
 const held = s => s.touching || s.dragging;
@@ -9,7 +9,7 @@ const held = s => s.touching || s.dragging;
 // momentum-end events for scrollTo(animated:false); ScrollView's built-in
 // responder then captures touch-downs while it thinks it is animating.
 // Moving a clipped, mounted strip does not generate any scroll events.
-export default function ShelfIOS({children, paused, clock}) {
+export default function ShelfIOS({children, paused, clock,positionKey,getPosition}) {
   const width = React.Children.count(children) * SHELF_PITCH;
   const [viewport, measure] = useState(0);
   const [reduce, setReduce] = useState(null);
@@ -27,6 +27,8 @@ export default function ShelfIOS({children, paused, clock}) {
     offset.current = glide && width ? mod(x,width) : Math.max(0,Math.min(x,Math.max(0,width-viewport)));
     shift.setValue(-offset.current);
   };
+  const nativeRef=useRef(null);
+  useSavedOffset(positionKey,getPosition,offset,viewport,width,x=>{position(x);nativeRef.current?.scrollTo({x,animated:false})},AppState);
   const ordered=useShelfOrder(children,offset,viewport,glide,x=>{
     origin.current+=x-offset.current;position(x);
   });
@@ -106,7 +108,7 @@ export default function ShelfIOS({children, paused, clock}) {
   const onLayout=e=>measure(e.nativeEvent.layout.width);
   // Use normal user-driven native scrolling for Reduce Motion and VoiceOver.
   // No duplicate accessibility elements and no artificial momentum events.
-  if(nativeOnly)return <ScrollView horizontal scrollEnabled={!paused}
+  if(nativeOnly)return <ScrollView ref={nativeRef} onScroll={e=>{offset.current=e.nativeEvent.contentOffset.x}} horizontal scrollEnabled={!paused}
     showsHorizontalScrollIndicator={false} removeClippedSubviews={false}
     onLayout={onLayout}><View style={{flexDirection:"row"}}>{ordered}</View></ScrollView>;
   return <View testID="ios-shelf-viewport" onLayout={onLayout}

@@ -1,0 +1,9 @@
+name: Mandatory Home cache checks
+on:
+  push:
+    branches: [candidate-134-shared-preview]
+permissions:
+  contents: read
+jobs:
+  preflight:
+    uses: ./.github/workflows/build125-avrea-preflight.yml

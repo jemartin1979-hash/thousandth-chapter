@@ -23,6 +23,7 @@ import {QuickScan} from "./QuickScan";
 import { Thoughts } from "./Thoughts";
 import { TitleLink } from "./TitleLink";
 import { deadline } from "../port/deadline";
+import {clearHomePreviews} from "./sharing";
 import { sharedSearch } from "./sharedSearch";
 import { openLimitedOwner,openLimitedBeta } from "./limitedStore";
 import {reportActivity} from "./adminActivity";
@@ -1185,7 +1186,7 @@ function MainApp() {
       off();
     };
   }, [attempt,startupRetry]);
-  const logout = async () => {const account=auth.currentUser;set({loading:true});if(account)await clearPreviewLease(liveFiles,account.uid).catch(()=>{});return signOut(auth);};
+  const logout = async () => {const account=auth.currentUser;set({loading:true});if(account)await clearHomePreviews(account).catch(()=>{});if(account)await clearPreviewLease(liveFiles,account.uid).catch(()=>{});return signOut(auth);};
   const t = colors(deviceTheme||{});
   const startupReady=!state.loading&&!state.error&&!state.status;
   const betaNotice=useBetaParticipationReminder({beta:betaCandidate&&state.plan?.betaTester===true,ready:startupReady,themeReady:!!deviceTheme});

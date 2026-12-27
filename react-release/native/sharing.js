@@ -27,8 +27,26 @@ function noteVersion(account,request,key,version){
 const scopeFor={recent:"recent",finished:"readHistory",reading:"readingStatus",tbr:"tbr",wishlist:"wishlist"};
 const readKey=r=>[r.action,r.id||"",r.kind||"",r.cursor||null,r.direction||"",r.after??"",r.preview===true,r.sharedSync===1];
 // Version validation is performed by the authenticated server before any
-// previously cached protected data is returned. No shared content is written
-// to disk. Older servers without a versioned grant use a bounded lease only.
+// previously cached protected data is returned. Only bounded, encrypted Home
+// previews can survive a restart. Legacy and full-library reads stay in RAM.
+let vault;
+export function installPreviewVault(value){vault=value}
+export function shelfPosition(uid,id,kind){return uid&&vault?vault.position(uid,id,kind):null}
+export async function clearHomePreviews(account){
+ if(!account?.uid)return;
+ invalidateConnections(account);
+ await vault?.clear(account.uid);
+}
+function preview(account,id,kind,signal,load){
+ if(!vault)return load();
+ const uid=account.uid;
+ const current=()=>{
+  if(account.uid!==uid)return null;
+  const s=pageReads.peek(account,"sharedGrants",readKey({action:"list",sharedSync:1}));
+  return s&&{...s.value,until:s.until};
+ };
+ return vault.open({uid,id,kind,current,signal},load);
+}
 function purgeRemovedGrants(account,result){
  const next=new Map((result?.connections||[]).filter(c=>c.direction==="incoming"&&c.status==="accepted").map(c=>[c.id,JSON.stringify([c.sync?.grant||null,c.collections,c.role,c.borrowingAllowed])]));
  const prior=knownGrants.get(account);
@@ -110,9 +128,12 @@ export async function readConnection(account,request,signal,{fresh=false}={}){
  const until=initial.until;
  if(until<=Date.now())throw sharedAccessError("Refresh to confirm sharing permissions.");
  const selected=selectVersion(account,request,key,version);
- // Only a currently authorized grant can unlock these in-memory previews.
+ // Only the current revision can populate a persistent row. A scheduled
+ // older version can only be reused from the existing memory cache.
+ const loader=action==="homeRow"&&request.preview===true&&version&&JSON.stringify(selected)===JSON.stringify(version)
+  ?child=>preview(account,request.id,request.kind,child,()=>load(child)):load;
  // Recent additions and full inventory/loan actions retain immediate freshness.
- const payload=await pageReads.read(account,"sharedPayload",[key,selected],load,{signal,ttl:version?(scheduled(request)?VERSIONED_PREVIEW_TTL:PAYLOAD_TTL):LEASE,...(!version?{until}:{})});
+ const payload=await pageReads.read(account,"sharedPayload",[key,selected],loader,{signal,ttl:version?(scheduled(request)?VERSIONED_PREVIEW_TTL:PAYLOAD_TTL):LEASE,...(!version?{until}:{})});
  // Reconfirm the same lease and grant/version locally after any asynchronous
  // payload work. No extra network query: unchanged versioned payloads stay reusable.
  const current=grantSnapshot();
@@ -312,6 +333,10 @@ export async function sharedSliderSources(account,data,signal,options={}) {
 // download the whole collection merely to populate a 20-book Home preview.
 export async function sharedInventoryPreview(account,connection,signal,read=readConnection){
  if(!connection?.canOpen||!connection.collections?.includes("owned"))throw sharedAccessError("Access unavailable.");
+ if(vault&&read===readConnection){
+  await readConnection(account,{action:"list",sharedSync:1},signal);
+  return preview(account,connection.id,"owned",signal,()=>sharedInventoryPreview(account,connection,signal,(...args)=>readConnection(...args)));
+ }
  const expected=connection.collections.filter(k=>["owned","tbr","wishlist"].includes(k)).sort();
  const seen=new Set(),records=new Set(),books=[];let cursor=null;
  for(let i=0;i<3;i++){

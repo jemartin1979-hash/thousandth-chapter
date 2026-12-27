@@ -1,0 +1,19 @@
+name: Apple upload API schema review
+on:
+  push:
+    branches: [qa-132-delivery-schema]
+permissions: {}
+jobs:
+  spec:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -fsSL --max-time 35 https://developer.apple.com/sample-code/app-store-connect/app-store-connect-openapi-specification.zip -o api.zip
+          python3 - <<'PY'
+          import json,zipfile
+          z=zipfile.ZipFile('api.zip')
+          spec=json.loads(z.read(next(n for n in z.namelist() if n.endswith('.json') and not n.startswith('__'))))
+          for name,x in spec['components']['schemas'].items():
+            if name in ['Checksums','DeliveryFileUploadOperation','AppMediaAssetState','BuildUploadState','HttpHeader','DeliveryFileUploadOperationHeader']:print(name,json.dumps(x))
+          print(spec['paths']['/v1/apps/{id}/buildUploads']['get']['parameters'][0]['name'])
+          PY

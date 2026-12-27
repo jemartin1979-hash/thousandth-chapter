@@ -429,6 +429,7 @@ export function Cover({ book: b, width = 78, compactProgress = false, sliderHead
   );
 }
 export function BookRow({
+  hideDivider = false,
   book: b,
   action,
   small,
@@ -446,7 +447,7 @@ export function BookRow({
       onPress={action || (() => open("Book Details", { id: b.id }))}
       style={{
         ...row,
-        borderBottomWidth: 1,
+        borderBottomWidth: hideDivider ? 0 : 1,
         borderBottomColor: t.line,
         paddingVertical: compact ? 5 : 9,
       }}

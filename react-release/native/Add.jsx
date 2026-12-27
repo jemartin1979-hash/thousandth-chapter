@@ -571,8 +571,8 @@ function AddPanel({shopping}) {
       )}
       {editionGroups(rows.slice(index*10,index*10+10)).map(group=>{
         const b=group.books[0],more=group.books.length>1,showAll=!!expanded[group.key];
-        return <View key={index+":"+group.key} style={{gap:3}}>
-          {(showAll?group.books:[b]).map((edition,i)=><View key={i} style={{gap:2}}><BookRow book={edition} action={()=>{cancel();edit(edition,!!route.scanned,true)}}/>
+        return <View key={index+":"+group.key} style={{gap:3,paddingBottom:9,borderBottomWidth:1,borderBottomColor:t.line}}>
+          {(showAll?group.books:[b]).map((edition,i)=><View key={i} style={{gap:2}}><BookRow book={edition} hideDivider action={()=>{cancel();edit(edition,!!route.scanned,true)}}/>
           {!!(more||edition.referenceSource)&&<Label style={{fontSize:11}}>{[edition.format,edition.published,edition.isbn,edition.referenceSource].filter(Boolean).join(" · ")}</Label>}</View>)}
           {more&&<Button compact tone="soft" onPress={()=>setExpanded(v=>({...v,[group.key]:!showAll}))}>{showAll?"Hide Other Editions":"View "+group.books.length+" Editions On This Page"}</Button>}
         </View>

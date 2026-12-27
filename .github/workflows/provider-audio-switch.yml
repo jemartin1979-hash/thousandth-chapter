@@ -1,0 +1,57 @@
+name: TTC Finna retirement and AudioSilo activation
+on:
+  push:
+    branches: [backend-release]
+    paths: ['.github/workflows/provider-audio-switch.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ttc-dev-functions-deploy
+  cancel-in-progress: false
+jobs:
+  provider-switch:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/backend-release' && github.event.before == '2fe20268768aff717dccd9212838d0ffd50da38b' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact authorization, isolation, and successful QA runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENABLED: ${{ vars.TTC_FUNCTIONS_DEPLOY_ENABLED }}
+          WIF_PROVIDER: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+        run: |
+          set -euo pipefail
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/provider-audio-switch.yml scripts/provider-audio-switch.py scripts/provider-audio-policy.cjs | sort)"
+          test "$ENABLED" = true
+          test "$WIF_PROVIDER" = projects/409262482559/locations/global/workloadIdentityPools/ttc-github/providers/github
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52035990126" | jq -e '.head_sha=="9ea1e03676257224efb378e845cd6f8ff469a4b1" and .head_branch=="candidate-audio-recordings" and .path==".github/workflows/recordings.yml" and .conclusion=="success" and .event=="push"'
+      - uses: actions/checkout@v4
+        with:
+          ref: e98528341dba489ea14ba482c283681e653350a2
+          path: reviewed
+          persist-credentials: false
+      - name: Check all import and provider combinations
+        run: |
+          cp scripts/provider-audio-policy.cjs reviewed/functions/audio-policy.js
+          node <<'JS'
+          const assert=require('node:assert/strict'),old=require('./reviewed/functions/provider-policy'),next=require('./reviewed/functions/audio-policy');
+          for(const external of [false,true])for(const imports of [false,true])for(const finna of [false,true]){
+            const p=old.decode({exists:false}); Object.assign(p.flags,{external,imports,finna});
+            assert.deepEqual(next.effective(p).flags,{...old.effective(p).flags,finna:false,audioSilo:external&&imports});
+          }
+          JS
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - run: python3 -B scripts/provider-audio-switch.py

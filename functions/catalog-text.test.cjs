@@ -4,10 +4,10 @@ const {candidate,textPage,candidateEvent}=require("./catalog-candidates");
 const online=require("./open-library-text");
 const fail=(code,msg)=>{throw Object.assign(Error(msg),{code})};
 const isbn=n=>{const p="978000"+String(n).padStart(6,"0");return p+((10-[...p].reduce((s,c,i)=>s+Number(c)*(i%2?3:1),0)%10)%10)};
-function fixture(){
+function fixture(beforeCreate=async()=>{}){
  const maps=new Map(),calls={gets:0,creates:0,sets:0,fetches:0};
  const getMap=name=>{if(!maps.has(name))maps.set(name,new Map());return maps.get(name)};
- const ref=(map,id)=>({get:async()=>{calls.gets++;return {data:()=>map.get(id)}},set:async row=>{calls.sets++;map.set(id,row)},create:async row=>{if(map.has(id))throw Object.assign(Error("exists"),{code:6});calls.creates++;map.set(id,row)}});
+ const ref=(map,id)=>({get:async()=>{calls.gets++;return {data:()=>map.get(id)}},set:async row=>{calls.sets++;map.set(id,row)},create:async row=>{await beforeCreate(row);if(map.has(id))throw Object.assign(Error("exists"),{code:6});calls.creates++;map.set(id,row)}});
  const db={
   doc(path){const i=path.lastIndexOf("/");return ref(getMap(path.slice(0,i)),path.slice(i+1))},
   collection(name){
@@ -106,6 +106,22 @@ function fixture(){
  assert.equal(auto.p.q,"Colleen Hoover");
  const title=online.paramsFor({queryMode:"title",title:"It Ends with Us"},fail);
  assert.equal(title.p.title,"It Ends with Us");
+ // A 20-candidate fresh page no longer runs four serial groups of five.
+ // Hold every mock create acknowledgment and confirm all 20 started in
+ // the one bounded wave, without any additional read or write budget.
+ const acknowledgments=[];
+ const batching=fixture(()=>new Promise(resolve=>acknowledgments.push(resolve)));
+ const batchQuery={data:{queryMode:"author",query:"Batch Fixture",author:"Batch Fixture",offset:0}};
+ const batchBody={docs:Array.from({length:20},(_,i)=>({key:"/works/OL"+(100+i)+"W",title:"Batch "+i,author_name:["Batch Fixture"]})),numFound:20};
+ const batchResult=online.lookup({db:batching.db,request:batchQuery,fail,now:()=>time,isbn13:v=>v,enabledByDefault:true,fetcher:async()=>{batching.calls.fetches++;return {ok:true,json:async()=>batchBody}}});
+ await new Promise(resolve=>setImmediate(resolve));
+ const startedCount=acknowledgments.length;
+ for(const release of acknowledgments)release();
+ if(startedCount!==20)throw Error("Candidate creates started in serial waves: "+startedCount);
+ const completeBatch=await batchResult;
+ assert.equal(completeBatch.books.length,20);assert.equal(batching.calls.creates,20);
+ assert.deepEqual({gets:batching.calls.gets,sets:batching.calls.sets,fetches:batching.calls.fetches},{gets:3,sets:2,fetches:1});
+ console.log("PASS one bounded 20-candidate write wave, no additional database operations or external requests.");
  console.log("PASS: TTC 23 distinct editions in Auto and Author (3 verified paperbacks, 20 provisional hardcovers); anonymous candidates; independent Open Library text route default off, separate editions, cache, limit, source attribution; Auto/title/author parameters.");
 })().catch(e=>{console.error(e);process.exitCode=1});
 

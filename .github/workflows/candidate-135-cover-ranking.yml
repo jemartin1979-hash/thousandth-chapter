@@ -1,0 +1,72 @@
+name: External edition and cover checks
+on:
+  push:
+    branches: [candidate-135-cover-ranking]
+permissions:
+  contents: read
+jobs:
+  discovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: react-release
+    env:
+      TTC_TEST_FUNCTIONS: ../../edition-backend/functions
+      CI: "1"
+      EXPO_PUBLIC_TTC_RELEASE_CHANNEL: review
+      TTC_RELEASE_PLATFORM: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: edition-backend
+          ref: 86dce146d701812df2bffea7a03c95d840e9027e
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - continue-on-error: true
+        run: |
+          sed '/^ const page=await lookupPage/,$d; s/result={books:entries.slice(0,2).*/result={books:[],nextCursor:null};/' native/sparrow-discovery.test.cjs > native/format-probe.cjs
+          cat >>native/format-probe.cjs <<'JS'
+           const policy=await (await fetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcBookProviders")).json();
+           console.log("POLICY",policy.openLibraryCoverDisplay,policy.open,policy.audioSilo);
+           let blockedCovers=false;
+           for(const [q,mode] of [["Sparrow LJ Shen","auto"],["Fourth Wing","title"],["Colleen Hoover","auto"],["The Housemaid","title"]]){
+             const page=await lookupPage(account,q,mode,"",{expand:true,signal,onProgress:()=>{}});
+             const display=()=>grouping.namespace.rankedEditionGroups(page.rows,resolve("./catalog").namespace.resultRanker(q,mode,""));
+             if(policy.openLibraryCoverDisplay)for(const g of display().slice(0,3)){
+               const b=g.books[0],part=/^\/books\/OL[0-9]+M$/.test(b.editionKey)?"olid/"+b.editionKey.slice(7):/^97[89][0-9]{10}$/.test(b.isbn)?"isbn/"+b.isbn:null;
+               if(!part||blockedCovers)continue;
+               await new Promise(r=>setTimeout(r,1100));
+               const url="https://covers.openlibrary.org/b/"+part+"-L.jpg?default=false";
+               const res=await fetch(url,{headers:{"User-Agent":"TheThousandthChapter (support@thethousandthchapter.com)"},signal:AbortSignal.timeout(8000)}).catch(()=>null);
+               console.log("PROBE",part,res?.status);
+               if([403,429].includes(res?.status))blockedCovers=true;
+               if(!res?.ok)continue;
+               const buf=Buffer.from(await res.arrayBuffer());
+               for(let i=2;i+9<buf.length&&buf[i]===255;){
+                 if([192,193,194].includes(buf[i+1])){
+                   const h=buf.readUInt16BE(i+5),w=buf.readUInt16BE(i+7);
+                   if(Math.min(w,h)>=240&&Math.max(w,h)>=400&&w*h<=48000000)b.cover=url;
+                   console.log("IMAGE",w,h,!!b.cover);break;
+                 }
+                 i+=2+buf.readUInt16BE(i+2);
+               }
+             }
+             const groups=display();
+             console.log("TEST",q,"failures",page.failed,"total",page.rows.length,"groups",groups.length);
+             console.log("SOURCES",JSON.stringify(page.rows.reduce((m,b)=>{const k=b.referenceSource+"/"+(b.format||"?");m[k]=(m[k]||0)+1;return m},{})));
+             console.log("VISIBLE",JSON.stringify(groups.slice(0,10).map(g=>{const b=g.books[0];return [b.title.slice(0,24),b.format,b.isbn,b.editionKey,g.books.length,!!b.cover]})));
+             await new Promise(r=>setTimeout(r,1500));
+           }
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+          node --experimental-vm-modules native/format-probe.cjs --provider
+      - run: npm ci --legacy-peer-deps --include=dev
+      - run: TZ=Pacific/Honolulu npm test
+      - run: npx expo export --platform web --max-workers 2 --output-dir check-dist
+        if: always()

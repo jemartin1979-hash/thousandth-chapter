@@ -1,4 +1,4 @@
-import {editionGroups,editionFormat} from "./enhancementModel";
+import {editionGroups,editionFormat,rankedEditionGroups} from "./enhancementModel";
 import {LookupNotice,OnlineBookSearch} from "./LookupNotice";
 import {ExistingISBNPopup} from "./ExistingISBNPopup";
 import {exactISBN,existingISBNBooks,membershipSummary} from "./existingISBN";
@@ -42,7 +42,7 @@ import { discoverEditions, lookupPage, completeEdition, bookSeed } from "./searc
 import {openLibraryCovers} from "./openLibraryCoverService";
 import {openLibraryCover,pendingSearchCoverRows} from "./openLibraryCovers";
 import {directOpenLibrary} from "./providerPolicy";
-import { searchIdentifier } from "./catalog";
+import { searchIdentifier,resultRanker } from "./catalog";
 import { normISBN, validISBN, cleanISBN, isbnSearchMatch } from "../port/core";
 import { seriesState,setKind,SHOPPING_ENABLED } from "./rules";
 const modes = ["auto", "isbn", "title", "title-author", "author", "asin"].map(
@@ -114,7 +114,11 @@ function AddPanel({shopping}) {
   const cameraWanted=useRef(scan);
   const canScan=mode==="auto"||mode==="isbn";
   const rows = page?.rows || [];
-  const groups=React.useMemo(()=>editionGroups(rows),[rows]);
+  function displayGroups(result){
+    const query=result?.searchQuery;
+    return rankedEditionGroups(result?.rows||[],query&&resultRanker(query.text,query.mode,query.author),result?.pinned);
+  }
+  const groups=React.useMemo(()=>displayGroups(page),[page]);
   const visibleGroups=groups.slice(index*10,index*10+10);
   const visibleBooks=(items,filters)=>items.flatMap(g=>{
     const filter=filters[g.key];
@@ -177,18 +181,20 @@ function AddPanel({shopping}) {
     if(shopping)return next;
     const current=pageRef.current;
     return {...next,rows:next.rows.map((book,i)=>{
-      const old=current?.rows?.[i];
       const clean=externalResult(book);
+      const old=current?.rows?.[i];
+      const prior=sameSearchBook(old,clean)?old:current?.rows?.find(b=>directOpenLibrary(b.cover)&&sameSearchBook(b,clean));
       // A late metadata provider must not erase a verified cover already
       // attached to this same edition or reset the user's visible rows.
-      if(sameSearchBook(old,clean)&&directOpenLibrary(old.cover)&&!directOpenLibrary(clean.cover))
-        return {...clean,cover:old.cover,coverZoom:old.coverZoom,coverX:old.coverX,coverY:old.coverY};
+      if(prior&&directOpenLibrary(prior.cover)&&!directOpenLibrary(clean.cover))
+        return {...clean,cover:prior.cover,coverZoom:prior.coverZoom,coverX:prior.coverX,coverY:prior.coverY};
       return clean;
     })};
   }
   function discoverCovers(base,position){
     if(shopping||!base?.rows?.length)return;
-    const start=position*10,visibleRows=visibleBooks(editionGroups(base.rows).slice(start,start+10),expandedRef.current);
+    const start=position*10,visibleGroups=displayGroups(base).slice(start,start+10);
+    const visibleRows=visibleBooks(visibleGroups,expandedRef.current);
     // Provider results may grow one page in several waves. Do not cancel a
     // cover request for a still-visible edition just because another row
     // arrived. Only a different page, a new search or navigation cancels it.
@@ -206,7 +212,7 @@ function AddPanel({shopping}) {
       if(!valid()||!window.updates.size)return;
       const current=pageRef.current;if(!current)return;
       const next={...current,rows:current.rows.slice()};let changed=false;
-      const displayed=new Set(visibleBooks(editionGroups(next.rows).slice(start,start+10),expandedRef.current));
+      const displayed=new Set(displayGroups(next).slice(start,start+10).flatMap(g=>g.books));
       for(const {original,book} of window.updates.values()){
         const i=next.rows.findIndex((row,j)=>displayed.has(row)&&sameSearchBook(row,original));
         if(i<0)continue;
@@ -220,12 +226,29 @@ function AddPanel({shopping}) {
     // trustworthy OL edition identifier. Attempt that new identifier once,
     // but skip unresolved work-only rows and never re-probe the same URL.
     const fresh=pendingSearchCoverRows(visibleRows,window.requested);
+    // If the lead edition has no cover, try one other exact edition of
+    // that work after the primary checks. Keep the existing provider cap.
     if(!fresh.length)return;
     openLibraryCovers.enrich(fresh,controller.signal,12000,(i,book)=>{
       if(!valid())return;
       const original=fresh[i];window.updates.set(original,{original,book});
       if(!window.timer)window.timer=setTimeout(publish,100);
-    }).then(publish).catch(()=>{});
+    }).then(()=>{
+      publish();
+      if(!valid()||!pageRef.current)return;
+      const fallback=[];
+      for(const group of displayGroups(pageRef.current).slice(start,start+10)){
+        if(expandedRef.current[group.key]||group.books.some(b=>b.cover)||window.alternate?.has(group.key))continue;
+        for(const b of group.books.slice(1)){
+          if(!pendingSearchCoverRows([b],window.requested).length)continue;
+          (window.alternate??=new Set()).add(group.key);fallback.push(b);break;
+        }
+      }
+      if(!fallback.length)return;
+      return openLibraryCovers.enrich(fallback,controller.signal,12000,(i,book)=>{
+        if(valid())window.updates.set(fallback[i],{original:fallback[i],book});
+      }).then(publish);
+    }).catch(()=>{});
   }
   async function findMore(group){
     if(busy||pending.current||!active.current||limited||shopping||!pageRef.current)return;
@@ -465,9 +488,11 @@ function AddPanel({shopping}) {
       // silently walk several pages (or spend external quota) to fill a list.
       const textLookup=!(["isbn","asin"].includes(kind)||kind==="auto"&&(!!exactISBN(q)||!!searchIdentifier(q.trim(),kind)));
       const positionFor=result=>Math.min(viewTarget.current,Math.max(0,Math.ceil(editionGroups(result.rows).length/10)-1));
+      const pinned=fresh?[]:groups.slice(0,target*10).map(g=>g.key);
+      const prepare=result=>preparePage({...result,searchQuery:textLookup?query:null,pinned});
       const publishPartial=result=>{
         if(id!==seq.current||controller.signal.aborted||!active.current||!result.rows.length)return;
-        const snapshot=preparePage(result),position=positionFor(snapshot);
+        const snapshot=prepare(result),position=positionFor(snapshot);
         writePage(snapshot,{...query,index:position,batch:counts});
         changeIndex(position);
         discoverCovers(snapshot,position);
@@ -486,7 +511,7 @@ function AddPanel({shopping}) {
         if (next.candidates) return reviewCatalog(next.candidates);
         if (action === "retry" || !next.more || next.rows.length > (target+1)*10) break;
       }
-      next=preparePage(next);
+      next=prepare(next);
       const position=positionFor(next);
       const unmatched = rapid && !next.rows.length && !next.failed.length && !next.more;
       writePage(next,{...query,index:position,

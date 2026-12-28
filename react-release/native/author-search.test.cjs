@@ -20,6 +20,7 @@ const stubs={
  "./providerPolicy":{policy:async()=>active},
  "../port/firebaseTransport":{firebaseFetch:async(_,options)=>{
   const d=JSON.parse(options.body).data;requests.push(d);
+  if(d.googleFallback)return {ok:true,json:async()=>({result:{items:[{id:"test",volumeInfo:{title:"Missing",language:"en"}}]}})};
   let result;
   if(articleTest&&d.externalText===1){
    assert.equal(d.query.toLowerCase(),"gifted");assert.equal(d.title.toLowerCase(),"gifted");
@@ -215,6 +216,22 @@ function resolve(name){
  assert.equal(calls.slice(beforeDenial).filter(u=>u.includes("api.crossref.org")).length,2);
  console.log("PASS Finna 403 cooldown isolates the denied endpoint");
  console.log("PASS client Author and Auto return both TTC and external text results; distinct hardcover/paperback ISBNs; legacy Auto fallback; gated Open Library, progressive provider results, stable row order, verified late merge, cancellation, unchanged request counts and unavailable-provider reporting; no legacy provider calls.");
+ active.finna=false;active.crossref=false;active.google=true;active.googleFallback=false;enabled=true;legacy=false;unavailable=false;
+ const options={expand:true,signal:new AbortController().signal};
+ const countGoogle=()=>requests.filter(d=>d.googleFallback).length;
+ await lookupPage(account,"Missing","title","",options);
+ assert.equal(countGoogle(),0);
+ active.googleFallback=true;
+ await lookupPage(account,"Fixture 0","title","",options);
+ assert.equal(countGoogle(),0,"covered or bare exact title prevents fallback");
+ await lookupPage(account,"Fixture external OL","title","",options);
+ assert.equal(countGoogle(),0,"wait for external matches");
+ const miss=await lookupPage(account,"Missing","title","",options);
+ assert.equal(countGoogle(),1);
+ assert(miss.rows.some(x=>x.googleVolumeId==="test"));
+ assert(requests.some(d=>d.providerSummary?.searches));
+ assert(!calls.some(x=>x.includes("google")));
+ console.log("PASS disabled, TTC exact, external exact, partial fallback and piggyback reporting");
 })().catch(e=>{console.error(e);process.exitCode=1});
 
 

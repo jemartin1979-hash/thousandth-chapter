@@ -77,6 +77,37 @@ function checked(v){
   keys.some(k=>typeof v.flags[k]!=="boolean")|| (Object.hasOwn(v,displayKey)&&typeof v[displayKey]!=="boolean"))throw Error("Invalid settings");
  return v;
 }
+function MissingISBNs({account}){
+ const [page,setPage]=useState(null),[busy,working]=useState(false),[error,warn]=useState(false),[all,show]=useState(false);
+ async function load(args={}){
+  working(true);warn(false);
+  try{
+   const result=await adminRequest(account,"betaAdministration",{action:"missingISBNs",...args});
+   if(args.id){
+    if(result.status!==args.status)throw Error();
+    setPage(p=>({...p,rows:p.rows.map(r=>r.id===args.id&&r.isbn===args.isbn?{...r,status:result.status}:r)}));
+   }else{
+    if(!Array.isArray(result.rows))throw Error();
+    setPage(result);
+   }
+  }catch{warn(true)}finally{working(false)}
+ }
+ const rows=(page?.rows||[]).filter(r=>all||r.status==="open");
+ return <Card title="Missing ISBNs" compact>
+  <Label>Review ISBNs from search and scan feedback. Each page checks up to 20 feedback reports. Closing a report leaves the catalog unchanged.</Label>
+  <Button small disabled={busy} onPress={()=>load()}>{busy?"Working…":page?"Refresh latest":"Show reports"}</Button>
+  {error&&<Label>Could not complete the request. Refresh and try again.</Label>}
+  {page&&<Button small disabled={busy} onPress={()=>show(!all)}>{all?"Show open only":"Include closed"}</Button>}
+  {page&&!rows.length&&<Label>No matching reports on this page.</Label>}
+  {rows.map(({id,isbn,at,status})=><View key={id+isbn} style={{gap:5,paddingVertical:6}}>
+   <Label bold selectable>{isbn}</Label>
+   <Label>{new Date(at).toLocaleDateString()} · {status}</Label>
+   {["open","resolved","dismissed"].filter(s=>s!==status).map(s=><Button small key={s} disabled={busy} onPress={()=>load({id,isbn,status:s})}>{s==="open"?"Reopen":s==="resolved"?"Mark resolved":"Dismiss"}</Button>)}
+  </View>)}
+  {!!page?.cursor&&<Button small disabled={busy} onPress={()=>load({cursor:page.cursor})}>Older feedback</Button>}
+ </Card>;
+}
+
 export function ProviderControl(){
  const {account,t}=useApp(),lock=useRef(false);
  const [searchStats,setSearchStats]=useState(null);
@@ -118,6 +149,7 @@ export function ProviderControl(){
  const changed=draft&&keys.filter(k=>draft[k]!==saved.flags[k]).concat(routeChanged?["routing"]:[],displayChanged?[displayKey]:[]);
  const mode=f=>f.external?"External services enabled":f.catalog?"TTC catalog only":"Manual entry only";
  return <Body compact>
+  <MissingISBNs key={account.uid} account={account}/>
   <Card title="Book Data & Providers" compact>
    {!!error&&<Label color={t.negative}>{error}</Label>}
    {saved?<Label bold>Saved · {mode(saved.flags)} · Revision {saved.revision}</Label>:!error&&<ActivityIndicator/>}

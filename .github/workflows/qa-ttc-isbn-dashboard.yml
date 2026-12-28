@@ -1,0 +1,31 @@
+name: qa-ttc-isbn-dashboard
+on:
+  push:
+    branches: [qa-ttc-isbn-dashboard]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node qa-isbn/test.cjs
+      - name: Verify and compile private dashboard
+        working-directory: react-release
+        env:
+          CI: '1'
+        run: |
+          npm ci --legacy-peer-deps --include=dev
+          node admin/admin-separation.test.cjs
+          node admin/build.cjs
+          grep -rlF "Missing ISBNs" admin-dist | head
+          grep -rqF "Missing ISBNs" admin-dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-isbn-dashboard
+          path: react-release/admin-dist
+          retention-days: 3
+          if-no-files-found: error

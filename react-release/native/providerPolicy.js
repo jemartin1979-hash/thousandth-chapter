@@ -24,6 +24,7 @@ export function policyCache(request,clock=Date.now){
     // unchanged, and older servers cannot enable this new route.
     if(typeof body.flags.audioSilo==="boolean")next.audioSilo=body.flags.audioSilo;
     if(typeof body.flags.openLibraryCoverDisplay==="boolean")next.openLibraryCoverDisplay=body.flags.openLibraryCoverDisplay;
+    if(body.flags.googleFallback===true)next.googleFallback=true;
     value=Object.freeze(next);failed=false;
     expires=start+20000;notify();
     return current()||closed;

@@ -3159,3 +3159,56 @@ jobs:
                   raise
           if __name__=='__main__': deploy()
           PY
+
+  TTC-ISBN-inspection:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/backend-release' && github.event.before == '969e747769a39798b1327ef4f612e9fac15639f4' && github.event.head_commit.message == 'TTC ISBN inspection' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - run: |
+          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/firebase-functions.yml"
+          test "${{ vars.TTC_FUNCTIONS_DEPLOY_ENABLED }}" = true
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - run: |
+          python3 -B - <<'PY'
+          import importlib.util, os
+          from pathlib import Path
+          spec=importlib.util.spec_from_file_location('release',Path('scripts/ttc136.py').with_name('release-build117.py'))
+          R=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(R)
+          S=R.SOURCE
+          import hashlib
+          check=S.ensure
+          lookup="ttcCatalogLookup"
+          policy="provider-policy.js"
+          import hashlib,sys
+          
+          import subprocess
+          print('CHECK flags',R.projection()['flags'])
+          for name in ['ttcCatalogLookup','betaAdministration','submitFeedback']:
+           files=R.unpack(R.download(name))
+           print('CHECK',name,R.live(name)['serviceConfig']['revision'],[x for x in files if 'feedback' in x.lower()])
+           for k,v in files.items():
+            if k.endswith('.js') and (b'submitFeedback' in v or 'feedback' in k.lower()):
+             print('CHECK',k,[l[:150] for l in v.decode().splitlines() if 'collection(' in l or 'submitFeedback' in l][:12])
+          import urllib.request,urllib.error,json
+          token=subprocess.check_output(['gcloud','auth','print-access-token']).decode().strip()
+          url='https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents/ttcCatalogEditionsV1/9780008508517'
+          try:
+           doc=json.load(urllib.request.urlopen(urllib.request.Request(url,headers={'Authorization':'Bearer '+token})))
+           print('CHECK catalog',doc['fields'].get('status'))
+          except urllib.error.HTTPError as e: print('CHECK catalog',e.code)
+          PY

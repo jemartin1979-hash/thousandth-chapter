@@ -3273,3 +3273,50 @@ jobs:
            print('CHECK verified',doc.get('status')==payload['status'],doc.get('record')==payload['record'])
           except urllib.error.HTTPError as e:print('CHECK catalog',e.code);raise
           PY
+
+  TTC-ISBN-service-diagnostics:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/backend-release' && github.event.before == '58e020c9b53fc54de4640a575a692294f41253fd' && github.event.head_commit.message == 'TTC ISBN service diagnostics' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - run: |
+          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/firebase-functions.yml"
+          test "${{ vars.TTC_FUNCTIONS_DEPLOY_ENABLED }}" = true
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - run: |
+          python3 -B - <<'PY'
+          import importlib.util, os
+          from pathlib import Path
+          spec=importlib.util.spec_from_file_location('release',Path('scripts/ttc136.py').with_name('release-build117.py'))
+          R=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(R)
+          S=R.SOURCE
+          import hashlib
+          check=S.ensure
+          lookup="ttcCatalogLookup"
+          policy="provider-policy.js"
+          import hashlib,sys
+          
+          import subprocess
+          for name in ['ttcCatalogLookup','betaAdministration']:
+           files=R.unpack(R.download(name))
+           print('CHECK',name,[k for k in files if 'isbn' in k or 'candidate' in k])
+           for k in ['community-catalog.js','catalog-candidates.js','beta.js','admin-gateway.js','provider-admin.js']:
+            if k not in files:continue
+            print('CHECK',k,hashlib.sha256(files[k]).hexdigest())
+            for line in files[k].decode().splitlines():
+             if any(x in line for x in ['editions.doc(isbn)','candidatePage','publicEdition(','getBookProviders','openISBN','editions.where','textPage','ttcCatalogEditionsV1','return {books','const rows=']):print('CHECK',k,line[:260])
+          PY

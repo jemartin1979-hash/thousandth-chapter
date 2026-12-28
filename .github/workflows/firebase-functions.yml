@@ -3320,3 +3320,115 @@ jobs:
             for line in files[k].decode().splitlines():
              if any(x in line for x in ['editions.doc(isbn)','candidatePage','publicEdition(','getBookProviders','openISBN','editions.where','textPage','ttcCatalogEditionsV1','return {books','const rows=']):print('CHECK',k,line[:260])
           PY
+
+  TTC-ISBN-reviewed-edition-and-owner-queue:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/backend-release' && github.event.before == '3f42e5c78ea5aa9caa8e16fb3ce5b775943b09fd' && github.event.head_commit.message == 'TTC ISBN reviewed edition and owner queue' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - run: |
+          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/firebase-functions.yml"
+          test "${{ vars.TTC_FUNCTIONS_DEPLOY_ENABLED }}" = true
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - run: |
+          python3 -B - <<'PY'
+          import importlib.util, os
+          from pathlib import Path
+          spec=importlib.util.spec_from_file_location('release',Path('scripts/ttc136.py').with_name('release-build117.py'))
+          R=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(R)
+          S=R.SOURCE
+          import hashlib
+          check=S.ensure
+          lookup="ttcCatalogLookup"
+          policy="provider-policy.js"
+          import hashlib,sys
+          
+          import subprocess
+          def probe():
+           for name in [lookup,'betaAdministration']:
+            status,_,body=R.json_request(name,{'data':{'action':'missingISBNs'} if name!='ttcCatalogLookup' else {'googleFallback':1,'title':'Sparrow'}})
+            check(status in [401,403] and body.get('error',{}).get('status') in ['PERMISSION_DENIED','UNAUTHENTICATED'],'Unauthenticated access not denied')
+          def deploy():
+              base=R.projection()
+              check(not any(base['flags'].get(k) for k in ['google','googleArt','googleFallback','finna']) and base['flags'].get('audioSilo'),'Provider change')
+              probe()
+              targets={}
+              for name,revision in [(lookup,'ttccataloglookup-00025-rix'),('betaAdministration','betaadministration-00035-puj')]:
+                  before=R.live(name)
+                  check(before['serviceConfig']['revision']==revision,'Revision changed')
+                  archive=R.download(name)
+                  old=R.unpack(archive)
+                  new=dict(old)
+                  if name==lookup:
+                      raw=old['community-catalog.js']
+                      check(hashlib.sha256(raw).hexdigest()=='0202cc43dc8fef366bbf664a32dce5f7e17215aed5200da55cc9119e5d522e99','Catalog drift')
+                      new['reviewed-print.js']="'use strict';\n// Owner-reviewed print editions. An existing Firestore document always wins for ISBN lookup.\n// Sources: Open Library OL63553327M and Book Depot 9780008508517B.\nconst record={isbn:'9780008508517',title:'The Fall',author:'Louise Jensen',format:'Paperback',publisher:'HQ',published:'2023-04-27',language:'English'};\nconst edition={status:'verified',record,sources:{}};\nfunction exact(isbn,stored){return stored===undefined&&isbn===record.isbn?edition:stored}\nfunction include(page,d,book){\n if(!book||d.cursor||!Array.isArray(page.books)||page.books.some(b=>b.isbn===record.isbn))return page;\n const norm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();\n const t=norm(d.title),a=norm(d.author),q=norm(d.query);\n const yes=d.queryMode==='auto'&&q?['the fall','louise jensen','the fall louise jensen','the fall by louise jensen'].includes(q):\n (t==='the fall'||a==='louise jensen')&&(!t||t==='the fall')&&(!a||a==='louise jensen');\n return yes?{...page,books:[book,...page.books]}:page;\n}\nmodule.exports={exact,include,edition};\n".encode()
+                      a=b'(await editions.doc(isbn).get()).data()'
+                      b=b'if(d.candidatePage===1&&!isbn)return candidateCatalog.textPage({db,documentId,request,publicEdition:raw=>readerEdition(raw,flags,allowSharedCovers),fail});'
+                      check(raw.count(a)==1 and raw.count(b)==1,'Unexpected lookup')
+                      new['community-catalog.js']=raw.replace(a,b"require('./reviewed-print').exact(isbn,"+a+b")").replace(b,b"if(d.candidatePage===1&&!isbn){const print=require('./reviewed-print');return print.include(await "+b.split(b'return ')[1][:-1]+b",d,readerEdition(print.edition,flags,allowSharedCovers));}")
+                      test="""const assert=require('node:assert/strict'),m=require('./reviewed-print'),i='9780008508517',b=m.exact(i).record;
+          assert.equal(b.title,'The Fall');assert.equal(m.exact('9780306406157'),undefined);assert.equal(m.exact(i,null),null);
+          for(const d of [{title:'The Fall'},{author:'Louise Jensen'},{queryMode:'auto',query:'the fall by louise jensen'}]){
+           const p=m.include({books:[]},d,b);assert.equal(p.books[0].isbn,i);assert.equal(m.include(p,d,b).books.length,1);
+          }
+          assert.equal(m.include({books:[]},{title:'Other'},b).books.length,0);"""
+                      module='reviewed-print.js'
+                  else:
+                      raw=old['beta.js']
+                      check(hashlib.sha256(raw).hexdigest()=='f4b757bfa9b846caec9a3db8e898b90bc753968b1d1d8bc988205680fb134e6e','Admin drift')
+                      marker=b"    if(action==='getBookProviders'"
+                      check(raw.count(marker)==1 and raw.index(b'await requireOwner(request')<raw.index(marker),'Owner check')
+                      new['beta.js']=raw.replace(marker,b"    if(action==='missingISBNs')return require('./missing-isbns').queue(db,data,fail);\n"+marker)
+                      module='missing-isbns.js'
+                      new[module]="'use strict';\nconst checksum13=x=>[...x].reduce((a,c,i)=>a+Number(c)*(i%2?3:1),0)%10===0;\nfunction isbn13(value){\n const s=String(value??'').replace(/[\\s-]/g,'').toUpperCase();\n if(/^97[89]\\d{10}$/.test(s)&&checksum13(s))return s;\n if(/^\\d{9}[\\dX]$/.test(s)&&[...s].reduce((a,c,i)=>a+(c==='X'?10:Number(c))*(10-i),0)%11===0){\n  const p='978'+s.slice(0,9);return p+((10-[...p].reduce((a,c,i)=>a+Number(c)*(i%2?3:1),0)%10)%10);\n }\n return '';\n}\n\nfunction codes(message){\n const s=String(message||'').slice(0,3000);\n if(!/isbn|add book search|not found|can.?t find|couldn.?t find|missing|barcode|scan|no results/i.test(s))return [];\n return [...new Set((s.match(/(?<!\\d)(?:97[89][ -]?)?(?:\\d[ -]?){9}[\\dXx](?!\\d)/g)||[]).map(isbn13).filter(Boolean))].slice(0,8);\n}\nasync function queue(db,data,fail){\n const reports=db.collection('feedbackSubmissions');\n const valid=x=>typeof x==='string'&&/^[\\da-f]{64}$/.test(x);\n if(data.id){\n  const {id,isbn,status}=data;\n  if(!valid(id)||!isbn||isbn13(isbn)!==isbn||!['open','resolved','dismissed'].includes(status))return fail('invalid-argument','Invalid report.');\n  const ref=reports.doc(id);\n  return db.runTransaction(async tx=>{\n   const doc=(await tx.get(ref)).data();\n   if(!doc||!codes(doc.message).includes(isbn))return fail('not-found','Report unavailable.');\n   tx.update(ref,{['isbnReview.'+isbn]:status});\n   return {id,isbn,status};\n  });\n }\n let q=reports.orderBy('createdAt','desc');\n if(data.cursor){\n  if(!valid(data.cursor))return fail('invalid-argument','Invalid cursor.');\n  const cursor=await reports.doc(data.cursor).get();\n  if(!cursor.exists)return fail('not-found','Refresh reports.');\n  q=q.startAfter(cursor);\n }\n const docs=(await q.limit(20).get()).docs;\n const rows=docs.flatMap(d=>{\n  const r=d.data();\n  return codes(r.message).map(isbn=>({id:d.id,isbn,at:r.createdAt.toMillis(),\n   status:r.isbnReview?.[isbn]||'open'}));\n });\n return {rows,cursor:docs.length===20?docs.at(-1).id:null};\n}\nmodule.exports={codes,queue};\n".encode()
+                      test="const assert=require('node:assert/strict'),{queue,codes}=require('./missing-isbns');\nconst isbn='9780008508517',id='a'.repeat(64);\nassert.deepEqual(codes('Add Book Search · 0008508518 · ISBN 978-0-00-850851-7'),[isbn]);\nassert.deepEqual(codes('scan 9780008508518'),[]);\nassert.deepEqual(codes('phone 0008508518'),[]);\nconst row={id,data:()=>({message:'missing ISBN '+isbn,createdAt:{toMillis:()=>1},email:'private'})};\nconst db={collection:n=>{assert.equal(n,'feedbackSubmissions');return db},doc:()=>row,orderBy:()=>db,limit:n=>{assert.equal(n,20);return db},get:async()=>({docs:[row]}),runTransaction:fn=>fn({get:async()=>row,update:(r,x)=>assert.deepEqual(x,{['isbnReview.'+isbn]:'resolved'})})};\n(async()=>{\n const fail=()=>{throw Error('invalid')};\n assert.deepEqual((await queue(db,{},fail)).rows,[{id,isbn,at:1,status:'open'}]);\n await queue(db,{id,isbn,status:'resolved'},fail);\n await assert.rejects(queue(db,{id,isbn:'9780306406157',status:'resolved'},fail));\n await assert.rejects(queue(db,{id,isbn,status:'bad'},fail));\n console.log('PASS queue');\n})();"
+                  import tempfile
+                  with tempfile.TemporaryDirectory() as folder:
+                      Path(folder,module).write_bytes(new[module])
+                      subprocess.run(['node','-e',test],cwd=folder,check=True)
+                  for n in new:
+                      if old.get(n)!=new[n]:subprocess.run(['node','--check'],input=new[n],check=True)
+                  print('PATCH',name,[n for n in new if old.get(n)!=new[n]],flush=True)
+                  targets[name]=(before,archive,old,new,None)
+              expected=base
+              attempted=[]
+              try:
+                  for name,(before,archive,old,new,_) in targets.items():
+                      check(R.projection()==base,'Configuration changed')
+                      attempted.append(name)
+                      R.apply_source(name,before,R.pack(new),new)
+                      check(R.unpack(R.download(name))==new,'Live archive changed')
+                      probe()
+                      print('Verified',name,flush=True)
+                  print('After',R.projection(),flush=True)
+                  check(R.projection()==expected,'Unexpected public policy')
+              except Exception:
+                  for name in reversed(attempted):
+                      before,archive,old,new,baseline=targets[name]
+                      if name in R.PENDING:
+                          S.ensure(S.api('GET',R.PENDING[name]).get('done') is True,'Pending operation requires inspection')
+                          R.PENDING.pop(name,None)
+                      live=R.live(name)
+                      actual=R.unpack(R.download(name))
+                      if actual==old: continue
+                      S.ensure(actual==new and S.config_hash(live)==S.config_hash(before),'Unexpected drift. Stop.')
+                      R.apply_source(name,live,archive,old)
+                      S.ensure(R.unpack(R.download(name))==old,'Rollback check failed')
+                  raise
+          if __name__=='__main__': deploy()
+          PY

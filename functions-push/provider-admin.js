@@ -13,7 +13,10 @@ async function providerAdmin({db,fail,timestamp},uid,action,data){
    return {revision,at:at?.toMillis?.()||null,before,flags,beforeRouting:beforeRouting||null,routing:route||null,beforeOpenLibraryCoverDisplay:beforeOpenLibraryCoverDisplay===true,openLibraryCoverDisplay:openLibraryCoverDisplay===true};
   })};
  }
- if(action==='getBookProviders'&&data.usage===true&&Object.keys(data).length===1)return {usage:await routing.report(db)};
+ if(action==='getBookProviders'&&data.usage===true&&Object.keys(data).length===1){
+  const [usage,searchStats]=await Promise.all([routing.report(db),require('./provider-stats').report()]);
+  return {usage,searchStats};
+ }
  if(action==='getBookProviders'&&!Object.keys(data).length)return decode(await ref.get());
  if(!uid||action!=='setBookProviders'||Object.keys(data).some(k=>!['revision','flags','routing',displayKey].includes(k))||(Object.hasOwn(data,displayKey)&&typeof data[displayKey]!=='boolean')||(Object.hasOwn(data,'routing')&&!routing.valid(data.routing))||!valid(data.flags)||
     !Number.isSafeInteger(data.revision)||data.revision<0||data.revision>=Number.MAX_SAFE_INTEGER)

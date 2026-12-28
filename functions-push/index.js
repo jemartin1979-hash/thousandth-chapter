@@ -134,6 +134,10 @@ const readBookProviders=require('./provider-policy').reader(getFirestore());
 exports.ttcBookProviders=onRequest({region:'us-central1',maxInstances:3,timeoutSeconds:8,cors:true},async(req,res)=>{
  res.set('Cache-Control','no-store');
  if(req.method!=='GET'||Object.keys(req.query).length)return res.status(400).end();
- try{return res.json(await readBookProviders())}
+ try{
+  const body=await readBookProviders();
+  if(require('./provider-stats').enabled()&&body.canFallback)return res.json({...body,flags:{...body.flags,googleFallback:true}});
+  return res.json(body)
+ }
  catch{return res.status(503).end()}
 });

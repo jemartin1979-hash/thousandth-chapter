@@ -25,7 +25,8 @@ function effective({flags:f,revision,routing:r=routing.initial(),[displayKey]:di
  for(const k of ['google','open','crossref','finna','poland','dnb','wikidata'])result[k]=f.external&&f.imports&&f[k];
  for(const k of ['googleArt','openArt','otherArt','publisherArt'])result[k]=f.external&&f.covers&&f[k];
  for(const k of routing.sources)result[k]=!!(f.external&&f.imports&&f[k]!==false&&routing.eligible(k,r));
- return Object.defineProperty({revision,flags:result},'routing',{value:r});
+ const view=Object.defineProperty({revision,flags:result},'routing',{value:r});
+ return Object.defineProperty(view,'canFallback',{value:!!(f.external&&f.imports&&f.catalog)});
 }
 function reader(db,clock=Date.now){
  let until=0,pending,value;

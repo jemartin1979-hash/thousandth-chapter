@@ -1,0 +1,42 @@
+name: TTC 136 privatebuild
+on:
+  push:
+    branches: [ttc136-privatebuild]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm private deployment tooling
+        env:
+          CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ALT: ${{ secrets.CF_API_TOKEN }}
+          TTC: ${{ secrets.TTC_CLOUDFLARE_API_TOKEN }}
+        run: |
+          for k in CF ALT TTC; do if test -n "${!k}"; then echo "AVAILABLE $k"; fi; done
+          ls react-release/admin
+          git ls-files | grep -Ei 'wrangler|cloudflare|admin.*deploy' | head -35 || true
+      - name: Verify and compile private dashboard
+        working-directory: react-release
+        env:
+          CI: '1'
+        run: |
+          npm ci --legacy-peer-deps --include=dev
+          node admin/admin-separation.test.cjs
+          node admin/build.cjs
+          grep -rlF "Search Statistics" admin-dist | head
+          grep -rqF "Search Statistics" admin-dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttc-private-dashboard-136
+          path: react-release/admin-dist
+          retention-days: 3
+          if-no-files-found: error

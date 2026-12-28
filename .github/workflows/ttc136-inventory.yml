@@ -1,0 +1,56 @@
+name: TTC 136 inventory
+on:
+  push:
+    branches: [backend-release]
+    paths: [.github/workflows/ttc136-inventory.yml]
+permissions:
+  contents: read
+concurrency:
+  group: ttc-dev-functions-deploy
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.event.before == '1b70e0e1384428ab9fe4923de54896605bfab84b' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - run: |
+          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/ttc136-inventory.yml"
+          test "${{ vars.TTC_FUNCTIONS_DEPLOY_ENABLED }}" = true
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - run: |
+          python3 -B - <<'PY'
+          import importlib.util, os
+          from pathlib import Path
+          spec=importlib.util.spec_from_file_location('release',Path('scripts/ttc136.py').with_name('release-build117.py'))
+          R=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(R)
+          S=R.SOURCE
+          import hashlib
+          check=S.ensure
+          lookup="ttcCatalogLookup"
+          policy="provider-policy.js"
+          import hashlib,sys
+          for fn in ['ttcCatalogLookup','betaAdministration','ttcBookProviders']:
+           before=R.live(fn)
+           old=R.unpack(R.download(fn))
+           print('LIVE',fn,before['serviceConfig']['revision'])
+           for n in ['index.js','community-catalog.js','provider-admin.js','provider-policy.js','beta.js','admin-gateway.js']:
+            if n in old:
+             print('MODULE',n,hashlib.sha256(old[n]).hexdigest()[:16],b'audioSilo' in old[n],b'libraryDownloads' in old[n])
+          PY
+      - run: |
+          git grep -hoE 'secrets\.(CF_|CLOUDFLARE)[A-Za-z0-9_]+' -- .github/workflows | sort -u || true

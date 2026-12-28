@@ -1,0 +1,26 @@
+name: qa-isbn-8517-check
+on:
+  push:
+    branches: [qa-isbn-8517-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          git ls-files | grep -Ei 'feedback|issue.*report|admin.*(deploy|worker)|wrangler|/search.js|isbn.*js' | head -60
+          git grep -l 'feedbackDelivery' -- react-release | head -20
+          curl -sSL --max-time 12 'https://openlibrary.org/isbn/9780008508517.json' -w ' OL=%{http_code}' | head -c 350 || true
+          echo
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - run: |
+          url='https://firestore.googleapis.com/v1/projects/thousandth-chapter-dev/databases/(default)/documents/ttcCatalogEditionsV1/9780008508517'
+          curl -sS -H "Authorization: Bearer $(gcloud auth print-access-token)" "$url" | jq '{error:.error.status,status:.fields.status,title:.fields.record.mapValue.fields.title}'

@@ -6,6 +6,25 @@ import {Popup} from "../native/Popup";
 import {isBetaOwner} from "../native/owner";
 import {adminRequest} from "./transport";
 const names={isbnio:"ISBN.io",finna:"Finna",wikidata:"Wikidata",crossref:"Crossref",datacite:"DataCite",dnb:"German National Library",poland:"National Library of Poland"};
+const sourceLabels={catalog:"TTC Catalog",open:"Open Library",google:"Google Books",openISBN:"ISBN Router",crossref:"Crossref ISBN",crossrefText:"Crossref",finnaText:"Finna",dataciteText:"DataCite",audioSiloText:"AudioSilo"};
+function ProviderStats({value:s}){
+ const percent=n=>s.searches?(100*n/s.searches).toFixed(1)+"%":"—";
+ return <Card title="Search Statistics" compact>
+  <Label>Last 24 hours · Reported first-page searches only. Reports arrive with the next catalog request and may include cached results.</Label>
+  {!s?<Label>Choose Show usage to load statistics.</Label>:<>
+   <Label bold>Google Books · {s.google.state}</Label>
+   <Label>{s.google.remaining==null?"No active request budget":s.google.remaining+" requests available under TTC’s 900 daily cap"} · Daily reset at midnight Pacific</Label>
+   {s.unavailable?<Label>Search statistics unavailable.</Label>:<>
+    {s.partial&&<Label>Partial results only.</Label>}
+    <Label>{s.searches} reported · {percent(s.exact)} exact before Google · {s.fallback} fallbacks ({percent(s.fallback)})</Label>
+    {Object.entries(s.sources).map(([key,[checked,hits,exact,errors]])=><View key={key}>
+     <Label bold>{sourceLabels[key]||key}</Label>
+     <Label>{checked} checked · {hits} with results · {exact} exact ({checked?Math.round(100*exact/checked):0}%) · {errors} failed</Label>
+    </View>)}
+   </>}
+  </>}
+ </Card>
+}
 function Routing({value:r,update,busy,usage,refresh,flags}){
  const [detail,select]=useState("");
  const patch=v=>update({...r,...v});
@@ -60,6 +79,7 @@ function checked(v){
 }
 export function ProviderControl(){
  const {account,t}=useApp(),lock=useRef(false);
+ const [searchStats,setSearchStats]=useState(null);
  const [route,changeRoute]=useState(null),[usage,stats]=useState(null),[displayDraft,setDisplayDraft]=useState(null);
  const [report,show]=useState(null),[history,log]=useState([]),[notice,note]=useState("");
  const [saved,store]=useState(null),[draft,set]=useState(null),[busy,wait]=useState(false),[error,fail]=useState(""),[epoch,retry]=useState(0),[confirm,ask]=useState(false);
@@ -77,7 +97,7 @@ export function ProviderControl(){
   lock.current=true;wait(true);note("");
   try{
    const result=await adminRequest(account,"betaAdministration",{action,...(action==="getBookProviders"?{usage:true}:{})});
-   if(action==="getBookProviders"){if(!result.usage)throw Error();stats(result.usage);return}
+   if(action==="getBookProviders"){if(!result.usage)throw Error();stats(result.usage);setSearchStats(result.searchStats||null);return}
    if(action==="providerImpact")show(result);
    else{log(result.history);if(!result.history.length)note("No recorded changes yet.")}
   }catch{note("Report unavailable. No settings changed.")}
@@ -128,6 +148,7 @@ export function ProviderControl(){
     <Button disabled={busy} onPress={()=>{set(checked({revision:h.revision,flags:h.before}).flags);changeRoute(h.beforeRouting||saved.routing||null);if(displaySupported)setDisplayDraft(h.beforeOpenLibraryCoverDisplay===true)}}>Preview rollback of revision {h.revision}</Button>
    </View>)}
   </Card>}
+  {draft&&route&&<ProviderStats value={searchStats}/>}
   {draft&&route&&<Routing value={route} flags={draft} update={changeRoute} usage={usage} busy={busy} refresh={()=>inspect("getBookProviders")}/>}
   {draft&&groups.map(([title,labels],i)=><Card key={title} title={title} compact>
    {Object.entries(labels).map(([key,label])=>{

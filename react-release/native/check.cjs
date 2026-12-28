@@ -808,8 +808,9 @@ async function test() {
         return {ok:true,json:async()=>({result:{books:[]},items:[],totalItems:0})};
       };
       assert.equal(await shoppingEdition({...a},"0306406152"),null);
-      assert.equal(calls.length,3);
-      assert.equal(new Set(calls).size,3);
+      assert.equal(calls.length,2);
+      assert.equal(new Set(calls).size,2);
+      assert(!calls.some(url=>url.includes("googleapis.com/books")));
       global.fetch=async()=>{throw Error("offline")};
       await assert.rejects(shoppingEdition({...a},"0306406152"),/unavailable/);
       console.log("PASS shopping lookup across 100 simulated accounts, cache reuse, catalog miss and outage");
@@ -824,7 +825,7 @@ async function test() {
     if (url.includes("ttcCatalogLookup")) return okJSON({result:{books:[{title:"Elsewhere"}]}});
     if (url.includes("openlibrary")) {
       if (unavailable) throw Error("Offline");
-      return okJSON({docs:[{title:"Café",author_name:["Alice"]}]});
+      return okJSON({numFound:21,docs:url.includes("offset=20")?[{title:"Final"}]:[{title:"Café",author_name:["Alice"]},...Array.from({length:19},(_,i)=>({title:"Volume "+i}))]});
     }
     const base = Number(new URL(url).searchParams.get("startIndex"));
     return okJSON({items:Array.from({length:base ? 1 : 20},(_,i) => ({
@@ -833,15 +834,15 @@ async function test() {
   };
   const partial = await lookupPage(u,"Cafe");
   assert.deepEqual(partial.failed, ["open"]);
-  assert.equal(partial.rows.length,21);
+  assert.deepEqual(partial.rows.map(b=>b.title),["Elsewhere"]);
   unavailable = false;
   const recovered = await lookupPage(u,"Cafe","auto","",{previous:partial,retry:true});
-  assert.equal(dbCalls.length,4);
+  assert.equal(dbCalls.length,3);
   assert(dbCalls.at(-1).includes("openlibrary"));
   assert.equal(recovered.rows[0].title,"Café");
   const finalPage = await lookupPage(u,"Cafe","auto","",{previous:recovered,visible:20});
-  assert(dbCalls.at(-1).endsWith("startIndex=20&maxResults=20"));
-  assert.equal(finalPage.rows.length,23);
+  assert(dbCalls.at(-1).endsWith("limit=20&offset=20"));
+  assert.equal(finalPage.rows.length,22);
   assert.equal(finalPage.more,false);
   assert.deepEqual(finalPage.rows.slice(0,20),recovered.rows.slice(0,20));
   const stalled = [];
@@ -852,8 +853,8 @@ async function test() {
   };
   const slow = await lookupPage(u,"Saved Result","auto","",{timeout:25});
   assert.equal(slow.rows[0].title,"Saved Result");
-  assert.deepEqual(slow.failed,["catalog","google"]);
-  assert(stalled.length===2 && stalled.every(signal => signal.aborted));
+  assert.deepEqual(slow.failed,["catalog"]);
+  assert(stalled.length===1 && stalled.every(signal => signal.aborted));
   const abortLookup = new AbortController();
   const interrupted = lookupPage(u,"Book","auto","",{signal:abortLookup.signal});
   abortLookup.abort();
@@ -894,7 +895,8 @@ async function test() {
     };
     const strong = await lookupPage(u,code,"isbn","",{expand:true});
     assert.equal(strong.rows[0].title,"Correct Edition");
-    assert.equal(sources.length,2);
+    assert.equal(sources.length,1);
+    assert(sources[0].includes("openlibrary"));
     console.log("PASS ISBN mismatch rejection, whole-book Crossref fallback and no extra requests after strong match");
     global.fetch = async () => emptyCatalogs();
     const alias = await lookupPage(null,"Dead Med","title","",{expand:true});
@@ -912,11 +914,9 @@ async function test() {
       return emptyCatalogs();
     };
     const feed1 = await lookupPage(u,"Book","title-author","Jane Doe",{expand:true});
-    assert.equal(feed1.rows[0].pages,250);
-    assert(feed1.more);
-    const feed2 = await lookupPage(u,"Book","title-author","Jane Doe",{expand:true,previous:feed1});
-    assert.equal(feed2.rows.length,2);
-    assert(!feed2.more && feedCalls[1].includes("start-index=2"));
+    assert.deepEqual(feedCalls,[],"legacy feeds must never bypass the Google gate");
+    assert.equal(feed1.rows.length,0);
+    assert(!feed1.more);
     global.fetch = async url => url.includes("search.json") ? okJSON({
       numFound:2, docs:[{title:"Book",author_name:["Jane Doe"],editions:{docs:[
         {key:"/books/OL1M",title:"Book",isbn:[code,"0306406152"]},
@@ -926,7 +926,7 @@ async function test() {
     const editions = await lookupPage(u,"Book","title","",{expand:true});
     assert.deepEqual(editions.rows.map(x=>x.isbn),[code,""]);
     assert.equal(editions.cursors.open,1);
-    console.log("PASS supplemental feed pagination, work offsets, edition separation and ambiguous ISBN handling");
+    console.log("PASS legacy feed blocked, work offsets, edition separation and ambiguous ISBN handling");
   }
   global.fetch = goodFetch;
   console.log("PASS source offsets, exact title ranking, stable pages, selective retry, timeout and cancellation");
@@ -4908,7 +4908,8 @@ async function test() {
   assert.deepEqual(filled,{...chosen,pages:444,publisher:"Example Press"});
   assert.equal(chosen.pages,undefined);
   await completeEdition(safeSeed,stopLookup.signal);
-  assert.equal(metadataCalls.length,2);
+  assert.equal(metadataCalls.length,1);
+  assert(metadataCalls[0].includes("openlibrary"));
   assert(metadataCalls.every(url=>!url.includes("Personal")));
   console.log("PASS exact ISBN adds missing metadata only, preserves original and skips confirmed catalog editions");
   const reviewCalls = [];

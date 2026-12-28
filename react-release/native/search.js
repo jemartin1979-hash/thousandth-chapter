@@ -5,7 +5,7 @@ import {pageReads} from "../port/readCache";
 import {verifiedEditions} from "./editionCache";
 import { validISBN, normISBN, cleanISBN } from "../port/core";
 import {
-  imageChoices, catalogImageChoices, mergeSearchBooks, searchRank, sortSearchRows, crossrefEdition, supplementalBookSearch,
+  imageChoices, catalogImageChoices, mergeSearchBooks, searchRank, sortSearchRows, crossrefEdition, resultRanker,
   ttcCatalogFields, catalogFieldPresent, catalogCoverFromProvider, cleanSearchText,
   googleBook,
   openLibraryBook,
@@ -98,6 +98,49 @@ export async function bounded(task, parent, ms) {
   }
 }
 
+// Bounded, per-account counters only. Piggyback on the next catalog
+// cache miss. Never make a request just to record search statistics.
+const counters=new WeakMap();
+function recordSearch(account,seen,exact,attempted){
+  if(!account?.uid)return;
+  const total=counters.get(account)||{searches:0,exact:0,fallback:0,sources:{}};
+  if(total.searches>=100)return;
+  total.searches++;total.exact+=Number(exact);total.fallback+=Number(attempted);
+  for(const [name,outcome] of seen){
+    const v=total.sources[name]||[0,0,0,0];
+    v[0]++;v[1]+=Number(outcome>0);v[2]+=Number(outcome===2);v[3]+=Number(outcome<0);
+    total.sources[name]=v;
+  }
+  counters.set(account,total);
+}
+function pendingStats(account){
+  const summary=counters.get(account);counters.delete(account);
+  return summary?{providerSummary:summary}:{};
+}
+let googlePause=0;
+const pendingGoogle=new WeakMap();
+async function googleMiss(account,data,signal){
+  if(Date.now()<googlePause||!account?.getIdToken)return [];
+  let map=pendingGoogle.get(account);
+  if(!map){map=new Map();pendingGoogle.set(account,map)}
+  const id=JSON.stringify(data);
+  if(map.has(id))return map.get(id);
+  const task=(async()=>{
+    const token=await account.getIdToken();
+    if(signal.aborted)throw Error("Cancelled");
+    const r=await firebaseFetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcCatalogLookup",{
+      method:"POST",signal,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
+      body:JSON.stringify({data:{...data,googleFallback:1,freeVersion:2}})});
+    if(!r.ok)throw Error("Unavailable");
+    const {result}=await r.json();
+    if(Number.isFinite(result?.until))googlePause=Math.max(googlePause,result.until);
+    if(!Array.isArray(result?.items)||result.unavailable||result.disabled)throw Error("Unavailable");
+    return result.items.filter(x=>x?.volumeInfo?.title).map(googleBook).map(b=>({...b,cover:"",referenceSource:"Google Books"}));
+  })();
+  map.set(id,task);
+  try{return await task}finally{map.delete(id)}
+}
+
 async function catalogRead(account,data,signal,fresh=false){
   const active=await policy();
   const modern=Number.isSafeInteger(active.routerRevision);
@@ -108,7 +151,7 @@ async function catalogRead(account,data,signal,fresh=false){
     if(child.aborted)throw Error("Cancelled");
     const response=await firebaseFetch("https://us-central1-thousandth-chapter-dev.cloudfunctions.net/ttcCatalogLookup",{
       signal:child,method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
-      body:JSON.stringify({data:{...data,freeVersion:2,...(modern&&data.openISBN?{router:1}:{})}}),
+      body:JSON.stringify({data:{...data,...pendingStats(account),freeVersion:2,...(modern&&data.openISBN?{router:1}:{})}}),
     });
     if(!response.ok)throw Error("Catalog unavailable.");
     const {result}=await response.json();
@@ -214,17 +257,25 @@ export async function lookupPage(
     return {rows,count:rows.length,nextOffset:found.nextOffset};
   }
   const flags=await policy();
+  const seen=new Map(),rank=resultRanker(q,mode,parts.author||author);
+  const exact=b=>isbn?normISBN(b.isbn||"")===isbn:!!rank&&rank(b)===0;
+  const measured=expand&&!key&&!previous&&!retry&&!offset&&!skipCatalog;
+  function note(name,list){
+    const source=({catalogText:"catalog",openAlt:"open",openLibraryText:"open"})[name]||name;
+    const score=list===null?-1:list.some(exact)?2:list.length?1:0;
+    seen.set(source,Math.max(seen.get(source)??-1,score));
+  }
   if(signal?.aborted)throw Error("Search cancelled.");
   const catalogOnly=flags.catalog&&!flags.open&&!flags.google;
   const onlineTextAllowed=!!account?.getIdToken&&!flags.open&&Number.isSafeInteger(flags.routerRevision);
-  const enabled=name=>name==="finnaText"&&finnaPaused()?false:name==="openLibraryText"?onlineTextAllowed:(name!=="crossref"||!Number.isSafeInteger(flags.routerRevision))&&!!flags[({catalog:"catalog",catalogText:"catalog",editions:"open",open:"open",openAlt:"open",google:"google",googleAlt:"google",feed:"google",crossref:"crossref",finnaText:"finna",crossrefText:"crossref",dataciteText:"datacite",audioSiloText:"audioSilo"})[name]];
+  const enabled=name=>["google","googleAlt","feed"].includes(name)?false:name==="finnaText"&&finnaPaused()?false:name==="openLibraryText"?onlineTextAllowed:(name!=="crossref"||!Number.isSafeInteger(flags.routerRevision))&&!!flags[({catalog:"catalog",catalogText:"catalog",editions:"open",open:"open",openAlt:"open",google:"google",googleAlt:"google",feed:"google",crossref:"crossref",finnaText:"finna",crossrefText:"crossref",dataciteText:"datacite",audioSiloText:"audioSilo"})[name]];
   let catalogUnavailable=false;
   if (review && !skipCatalog && flags.catalog && !key && account?.getIdToken) {
     if(signal?.aborted)throw Error("Search cancelled.");
     const startUID=account.uid;
     const cacheKey=isbn?isbn+":"+[flags.google,flags.open,flags.googleArt,flags.openArt].join(":"):"";
     const cached=verifiedEditions.get(account,cacheKey);
-    if(cached)return {candidates:[cached]};
+    if(cached){if(measured)recordSearch(account,new Map([["catalog",2]]),true,false);return {candidates:[cached]}}
     let matches = [];
     try {
       matches = (await bounded(catalog,signal,Math.min(timeout,7000)))
@@ -235,7 +286,9 @@ export async function lookupPage(
       if (signal?.aborted) throw Error("Search cancelled.");
     }
     if(signal?.aborted||startUID!==account.uid)throw Error("Search cancelled.");
+    note("catalog",catalogUnavailable?null:matches);
     if(matches.length){
+      if(measured)recordSearch(account,seen,matches.some(exact),false);
       if(isbn)verifiedEditions.put(account,cacheKey,matches[0]);
       return {candidates:matches};
     }
@@ -267,22 +320,10 @@ export async function lookupPage(
     return {rows:docs.flatMap(work => searchEditionRows(work)), count:docs.length,
       total:found.numFound ?? found.num_found};
   }
-  async function google(child, start, alternate = false) {
-    const phrase = text => '"' + text.replace(/["\\]/g, " ").trim() + '"';
-    const fields = [providerParts.title && "intitle:" + phrase(providerParts.title),
-      parts.author && "inauthor:" + phrase(parts.author)].filter(Boolean);
-    const term = alternate ? isbn || (fields.length ? words : "intitle:" + phrase(q))
-      : isbn ? "isbn:" + isbn : fields.join(" ") || words;
-    const found = await fetchJSON(
-      "https://www.googleapis.com/books/v1/volumes?q=" + encodeURIComponent(term) +
-      "&showPreorders=true&startIndex=" + start + "&maxResults=20", child);
-    const items = found.items || [];
-    return {rows:items.map(googleBook), count:items.length, total:found.totalItems};
-  }
   const providers = key ? {
     editions: (child, start) => fetchIdentifierEditions(key, start, url => fetchJSON(url, child))
   } : { ...(account?.getIdToken && !isbn && expand && !skipCatalog ? {catalogText} : {}),
-    ...(account?.getIdToken && !offset && (!expand||catalogOnly) && !review && !skipCatalog && (isbn||!expand) ? {catalog} : {}), open, google };
+    ...(account?.getIdToken && !offset && (!expand||catalogOnly) && !review && !skipCatalog && (isbn||!expand) ? {catalog} : {}), open };
   // Author/title searches use the already authorized open metadata providers
   // as real in-app results, not an external web-search link. These
   // requests only run after the explicit search flow's TTC Catalog step.
@@ -300,8 +341,6 @@ export async function lookupPage(
   ))};
   Object.assign(providers, {
     openAlt: (child,start) => open(child,start,true),
-    googleAlt: (child,start) => google(child,start,true),
-    feed: (child,start) => supplementalBookSearch(terms,start,url => fetchJSON(url,child)),
     crossref: child => crossrefEdition(isbn,url => fetchJSON(url,child)),
   });
   const failed = retry ? [] : [...(previous?.failed || [])];
@@ -342,13 +381,14 @@ export async function lookupPage(
       if(signal?.aborted)return;
 
       if (response.status === "rejected") {
-        failed.push(name);
+        note(name,null);failed.push(name);
         return;
       }
       const value = response.value;
       const count = value.count ?? value.length;
       const raw = value.rows ?? value;
       const incoming = isbn||key ? raw : raw.filter(keepSearchEdition);
+      note(name,incoming);
       if(evidence){
         const reviewSource=({catalog:"TTC Catalog",catalogText:"TTC Catalog",openLibraryText:"Open Library",google:"Google Books",open:"Open Library",openAlt:"Open Library",googleAlt:"Google Books",finnaText:"Finna",crossrefText:"Crossref",dataciteText:"DataCite",audioSiloText:"AudioSilo Meta"})[name];
         if(reviewSource)for(const row of incoming)evidence.push({...row,reviewSource});
@@ -399,9 +439,9 @@ export async function lookupPage(
   }
   if (expand && !key && !previous && !offset &&
       !rows.some(b => isbn ? !!b.author : searchRank(b,terms) === 0)) {
-    const extra = ["feed"];
+    const extra = [];
     if (isbn || !failed.includes("open")) extra.push("openAlt");
-    if (!failed.includes("google")) extra.push("googleAlt");
+
     if (isbn&&!Number.isSafeInteger(flags.routerRevision)) extra.push("crossref");
     for (const name of extra) cursors[name] = 0;
     await batch(extra);
@@ -432,13 +472,31 @@ export async function lookupPage(
       const serverAllowance=Number.isSafeInteger(flags.routerRevision)?10000:8000;
       const extra=await bounded(child=>catalogRead(account,{isbn,openISBN:true},child,retry),signal,Math.min(timeout,serverAllowance));
       if(signal?.aborted)throw Error("Search cancelled.");
-      mergeSearchBooks(rows,extra);
+      note("openISBN",extra);mergeSearchBooks(rows,extra);
       if(extra.length)publish();
       if(evidence)for(const b of extra)evidence.push({...b,reviewSource:b.referenceSource});
     }catch{
       if(signal?.aborted)throw Error("Search cancelled.");
       failed.push("openISBN");
     }
+  }
+  if(measured&&!signal?.aborted){
+    const hit=rows.some(exact);
+    const attempt=!hit&&flags.googleFallback===true&&account?.getIdToken&&Date.now()>=googlePause;
+    if(attempt){
+      try{
+        const results=await bounded(child=>googleMiss(account,{isbn,title:isbn?"":parts.title||(!parts.author?q:""),author:isbn?"":parts.author||""},child),signal,8000);
+        if(signal?.aborted)throw Error("Cancelled");
+        const eligible=results.filter(b=>isbn?exact(b):keepSearchEdition(b));
+        note("google",eligible);mergeSearchBooks(rows,eligible);sortUnseen();
+        if(evidence)for(const row of eligible)evidence.push({...row,reviewSource:"Google Books"});
+        if(eligible.length)publish();
+      }catch{
+        if(signal?.aborted)throw Error("Cancelled");
+        note("google",null);
+      }
+    }
+    recordSearch(account,seen,hit,!!attempt);
   }
   const paused=!flags.catalog&&!flags.open&&!flags.google&&!(isbn&&flags.crossref&&!Number.isSafeInteger(flags.routerRevision))&&!supplemental&&!(expand&&!isbn&&!key&&((flags.finna&&!finnaPaused())||flags.crossref||flags.datacite||flags.audioSilo));
   return {rows, cursors, failed, ...(paused?{paused:true}:{}),

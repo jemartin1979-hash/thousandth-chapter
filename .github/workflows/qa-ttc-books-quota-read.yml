@@ -1,0 +1,30 @@
+name: Read Books quota only
+on:
+  push:
+    branches: [qa-ttc-books-quota-read]
+permissions:
+  contents: read
+jobs:
+  quota:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THOUSANDTH_CHAPTER_DEV }}
+      - run: |
+          python3 -m pip install --quiet google-auth requests
+          python3 - <<'PY'
+          import google.auth
+          from google.auth.transport.requests import AuthorizedSession
+          session=AuthorizedSession(google.auth.default(scopes=['https://www.googleapis.com/auth/cloud-platform.read-only'])[0])
+          for api in ['serviceusage.googleapis.com/v1beta1/projects/409262482559/services/books.googleapis.com/consumerQuotaMetrics','cloudquotas.googleapis.com/v1/projects/409262482559/locations/global/services/books.googleapis.com/quotaInfos']:
+              r=session.get('https://'+api,timeout=20)
+              print('STATUS',r.status_code,r.json().get('error',{}).get('message','')[:150])
+              for m in r.json().get('metrics',[]):
+                  for l in m.get('consumerQuotaLimits',[]):print('LIMIT',m['metric'],l['unit'],[q.get('effectiveLimit') for q in l.get('quotaBuckets',[])])
+              for m in r.json().get('quotaInfos',[]):print('LIMIT',m['quotaId'],[d.get('details',{}).get('value') for d in m.get('dimensionsInfos',[])])
+          PY

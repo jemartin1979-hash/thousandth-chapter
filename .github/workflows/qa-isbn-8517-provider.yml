@@ -1,0 +1,25 @@
+name: qa-isbn-8517-provider
+on:
+  push:
+    branches: [qa-isbn-8517-provider]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python3 - <<'PY'
+          import urllib.request,json
+          for endpoint in ['api/books?jscmd=data&format=json&bibkeys=ISBN:9780008508517','authors/OL16914621A.json','search.json?isbn=9780008508517&limit=1']:
+           try:
+            req=urllib.request.Request('https://openlibrary.org/'+endpoint,headers={'User-Agent':'TTC ISBN verification (support@thethousandthchapter.com)'})
+            body=json.load(urllib.request.urlopen(req,timeout=12))
+            print('RESULT',endpoint,str(body)[:430])
+           except Exception as e:print('RESULT',endpoint,str(e))
+          PY
+          git grep -n 'submitFeedback\|ttcFeedback' -- 'functions*/*.js' | cut -c1-160 | head -12

@@ -2999,3 +2999,45 @@ jobs:
             if n in old:
              print('MODULE',n,hashlib.sha256(old[n]).hexdigest()[:16],b'audioSilo' in old[n],b'libraryDownloads' in old[n])
           PY
+  ttc136-review:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/backend-release' && github.event.before == '3a01417f17c48d52a879bd15082e14f6600b1a50' && github.event.head_commit.message == 'TTC 136 scoped review' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - run: |
+          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/firebase-functions.yml"
+          test "${{ vars.TTC_FUNCTIONS_DEPLOY_ENABLED }}" = true
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: thousandth-chapter-dev
+          workload_identity_provider: ${{ vars.TTC_FUNCTIONS_WIF_PROVIDER }}
+          service_account: ttc-functions-deployer@thousandth-chapter-dev.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+      - run: |
+          python3 -B - <<'PY'
+          import importlib.util, os
+          from pathlib import Path
+          spec=importlib.util.spec_from_file_location('release',Path('scripts/ttc136.py').with_name('release-build117.py'))
+          R=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(R)
+          S=R.SOURCE
+          import hashlib
+          check=S.ensure
+          lookup="ttcCatalogLookup"
+          policy="provider-policy.js"
+          import hashlib,sys
+          old=R.unpack(R.download(lookup))
+          s=old['community-catalog.js'].decode()
+          i=s.index('async function lookup(')
+          print('LOOKUP',s[i:i+1930])
+          print('HANDLER',*[line[:240] for line in old['index.js'].decode().splitlines() if 'ttcCatalogLookup' in line or 'communityCatalog.lookup' in line])
+          print('MODULES',sorted(k for k in old if k.endswith('.js') and ('catalog' in k or 'lookup' in k)))
+          PY

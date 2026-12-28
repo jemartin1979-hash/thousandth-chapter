@@ -1,0 +1,23 @@
+name: TTC provider controls
+on:
+  push:
+    branches: [qa-136-google-off-catalog]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - working-directory: functions
+        run: |
+          node books-budget.test.cjs
+          node sparrow.test.cjs
+          node catalog-text.test.cjs
+          npm ci
+          npm test

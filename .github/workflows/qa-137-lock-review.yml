@@ -1,0 +1,19 @@
+name: Verify minimal dependency lock repair
+on:
+  push:
+    branches: [qa-137-lock-review]
+permissions:
+  contents: read
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - working-directory: react-release
+        run: |
+          npm update node-forge --package-lock-only --ignore-scripts --legacy-peer-deps
+          node -e "console.log('REVIEW='+JSON.stringify(require('./package-lock.json').packages['node_modules/node-forge']))"
+          git diff --stat
+          npm audit --include=dev --audit-level=high

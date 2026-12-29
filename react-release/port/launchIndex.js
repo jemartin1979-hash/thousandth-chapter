@@ -5,9 +5,9 @@ const MAX_INDEX_CHARS=900000;
 const SKIP=new Set(["insuranceDocuments","signaturePhoto","receipt","attachment","coverPhoto"]);
 const keyFor=key=>key+"-launch-index-v1";
 const tokenFor=manifest=>JSON.stringify(manifest);
-function compactData(data){
+function compactData(data,limit=MAX_INDEX_CHARS){
  let used=0;
- function spend(n){used+=n;if(used>MAX_INDEX_CHARS)throw Error("Launch index too large.");}
+ function spend(n){used+=n;if(used>limit)throw Error("Launch index too large.");}
  function copy(value,key){
   if(SKIP.has(key))return undefined;
   if(typeof value==="string"){
@@ -39,7 +39,23 @@ async function readLaunchIndex(files,key,uid,preloaded){
  try{
   const raw=await files.read(keyFor(key));
   if(!raw||typeof raw!=="string"||raw.length>MAX_INDEX_CHARS)return null;
-  const index=JSON.parse(raw);
+  let index=JSON.parse(raw);
+  if(index.version===2){
+   if(index.uid!==uid||!Number.isInteger(index.parts)||index.parts<2||index.parts>6)return null;
+   const header=index;
+   const manifestText=preloaded===undefined?await files.read(key):await preloaded;
+   if(!manifestText||manifestText.length>150000||tokenFor(JSON.parse(manifestText))!==header.token)return null;
+   preloaded=manifestText;
+   const chunks=[];
+   for(let i=0;i<header.parts;i++){
+    const part=await files.read(keyFor(key)+"-chunk-"+i);
+    if(!part||part.length>MAX_INDEX_CHARS)return null;
+    const item=JSON.parse(part);
+    if(item.generation!==header.generation||!header.generation||item.i!==i||typeof item.value!=="string")return null;
+    chunks.push(item.value);
+   }
+   index=JSON.parse(chunks.join(""));
+  }
   if(index.version!==1||index.uid!==uid||!Number.isSafeInteger(index.count)||index.count<0||!validRows(index.rows,index.count))return null;
   const manifestRaw=preloaded===undefined?await files.read(key):await preloaded;
   if(!manifestRaw||typeof manifestRaw!=="string"||manifestRaw.length>150000)return null;
@@ -55,11 +71,26 @@ async function writeLaunchIndex(files,key,manifest,data,previousToken,guard=()=>
  if(token===previousToken)return token;
  // Never serialize binary/photo strings, or an unbounded collection, into
  // one string. The raw part writer is unaffected and remains authoritative.
- const compact=compactData(data);
+ const compact=compactData(data,3*MAX_INDEX_CHARS);
  if(!compact||!validRows(compact.rows,manifest.count))return null;
  const index={version:1,uid:manifest.uid,count:manifest.count,token,...compact};
  const raw=JSON.stringify(index);
- if(raw.length>MAX_INDEX_CHARS)return null;
+ if(raw.length>3*MAX_INDEX_CHARS)return null;
+ if(raw.length>MAX_INDEX_CHARS){
+  // Keep individual storage calls bounded. Publish the pointer last. Reject
+  // mixed generations after an interrupted write and use the raw snapshot.
+  const generation=Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);
+  const width=440000,parts=Math.ceil(raw.length/width);
+  if(parts>6)return null;
+  for(let i=0;i<parts;i++){
+   const value=raw.slice(i*width,(i+1)*width);
+   const chunk=JSON.stringify({generation,i,value});
+   if(chunk.length>MAX_INDEX_CHARS)return null;
+   guard();await files.write(keyFor(key)+"-chunk-"+i,chunk);
+  }
+  guard();await files.write(keyFor(key),JSON.stringify({version:2,uid:manifest.uid,token,generation,parts}));guard();
+  return token;
+ }
  guard();await files.write(keyFor(key),raw);guard();
  return token;
 }

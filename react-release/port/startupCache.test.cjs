@@ -107,3 +107,25 @@ const wait=()=>{let resolve,reject;const promise=new Promise((r,j)=>{resolve=r;r
  console.log("PASS 864 books appear from local cache before any cloud read; confirmed denial closes repository without exposing or mutating cloud data");
 })().catch(e=>{console.error(e);process.exitCode=1});
 
+
+(async()=>{
+ const {readLaunchIndex,writeLaunchIndex,keyFor,MAX_INDEX_CHARS}=require("./launchIndex");
+ const books=Array.from({length:1001},(_,i)=>({id:"b"+i,title:"Book "+i,notes:"x".repeat(1090),coverPhoto:"data:abc"}));
+ const manifest={uid:"reader",schema:2,count:books.length,parts:Array.from({length:126},()=>({marker:"abc",slot:0}))};
+ const disk=new Map([["library",JSON.stringify(manifest)]]);
+ const files={read:async k=>disk.get(k),write:async(k,v)=>{assert(v.length<=MAX_INDEX_CHARS);disk.set(k,v)}};
+ await writeLaunchIndex(files,"library",manifest,{books,settings:{home:true}});
+ const read=()=>readLaunchIndex(files,"library","reader");
+ const preview=await read();
+ assert.equal(preview?.data.books.length,1001);
+ assert.equal(preview.data.books[1000].title,"Book 1000");
+ assert.equal(preview.data.books[0].coverPhoto,undefined);
+ assert.equal(await readLaunchIndex(files,"library","other"),null);
+ disk.set("library",JSON.stringify({...manifest,count:999}));assert.equal(await read(),null);
+ disk.set("library",JSON.stringify(manifest));
+ const part=keyFor("library")+"-chunk-1";
+ disk.set(part,JSON.stringify({...JSON.parse(disk.get(part)),generation:"old"}));
+ assert.equal(await read(),null);
+ disk.delete(part);assert.equal(await read(),null);
+ console.log("PASS large Home cache, wrong account, stale manifest and interrupted write");
+})().catch(e=>{console.error(e);process.exitCode=1});

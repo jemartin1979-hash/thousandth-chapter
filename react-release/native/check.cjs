@@ -252,8 +252,9 @@ async function test() {
       await act(async()=>shell.update(React.createElement(StartupShell,{...props,onSearch:v=>query=v})));
       assert(!startupText().some(t=>/your next chapter awaits|opening|checking|verifying|%/i.test(t)));
       assert.equal(shell.root.findAllByType("ActivityIndicator").length,0);
-      await act(async()=>shell.root.findByType("TextInput").props.onChangeText("Sparrow"));
-      assert.equal(query,"Sparrow");
+      // Search belongs to Library. Startup must preserve Home even on a slow restore.
+      assert.equal(shell.root.findAllByType("TextInput").length,0);
+      assert(startupText().includes("Home"));assert.equal(query,"");
     }
     await act(async()=>{shell.unmount()});
     // Real shell: a stalled startup offers recovery, does not offer destructive

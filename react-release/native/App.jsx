@@ -768,7 +768,7 @@ export function StartupShell({color="#76648b",ink="#76648b",onRetry}={}){
  useEffect(()=>{if(onRetry)return scheduleStartupRecovery(()=>setRecovery(true))},[!!onRetry]);
  return <View style={{...fill,padding:16,gap:12}}>
    <LabelStartup color={ink} size={21}>The Thousandth Chapter</LabelStartup>
-   <LabelStartup color={ink} size={16}>Opening Home…</LabelStartup>
+   <LabelStartup color={ink} size={16}>Home</LabelStartup>
    {recovery&&onRetry&&<View testID="startup-recovery" style={{gap:12,alignItems:"center",maxWidth:360}}>
      <LabelStartup color={ink} size={15}>Opening is taking longer than expected. Your library and saved changes will not be cleared.</LabelStartup>
      <Pressable accessibilityRole="button" accessibilityLabel="Retry opening library" testID="startup-retry" onPress={()=>{if(tapped.current)return;tapped.current=true;onRetry();}} style={{borderWidth:1,borderColor:color,borderRadius:24,paddingHorizontal:20,paddingVertical:12}}>

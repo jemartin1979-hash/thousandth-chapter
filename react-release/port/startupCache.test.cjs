@@ -129,3 +129,10 @@ const wait=()=>{let resolve,reject;const promise=new Promise((r,j)=>{resolve=r;r
  disk.delete(part);assert.equal(await read(),null);
  console.log("PASS large Home cache, wrong account, stale manifest and interrupted write");
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+{
+ const source=require("node:fs").readFileSync(require("node:path").join(__dirname,"../native/App.jsx"),"utf8");
+ const shell=source.slice(source.indexOf("export function StartupShell"),source.indexOf("function LabelStartup"));
+ assert(shell.includes("startup-retry"));
+ assert(!shell.includes("<TextInput"),"Do not show a Library search field during Home restoration");
+}

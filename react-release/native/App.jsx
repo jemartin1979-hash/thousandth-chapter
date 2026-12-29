@@ -71,7 +71,7 @@ import {
   AppState,
   ActivityIndicator,
   StatusBar,
-  Text as RawStartupText, TextInput,
+  Text as RawStartupText,
   KeyboardAvoidingView,
   Platform,
 } from "react-native";
@@ -762,7 +762,7 @@ export function SignedOut(props) {
 // Returning accounts with a verified personal cache render the Reader instead.
 // During account restoration only expose public controls. Carry the local
 // search into the authorized Reader without starting any network request.
-export function StartupShell({color="#76648b",ink="#76648b",onRetry,onSearch}={}){
+export function StartupShell({color="#76648b",ink="#76648b",onRetry}={}){
  const [recovery,setRecovery]=useState(false);
  const tapped=useRef(false);
  useEffect(()=>{if(onRetry)return scheduleStartupRecovery(()=>setRecovery(true))},[!!onRetry]);
@@ -1208,7 +1208,7 @@ function MainApp() {
           <SafeAreaView style={{ ...fill, backgroundColor: t.paper }}>
             <Banner />
             {state.loading ? (
-              <StartupShell key={attempt+":"+startupRetry} color={t.accentInk||t.green} ink={t.ink} onSearch={value=>{pendingSearch.current=value}} onRetry={()=>retryStartup(n=>n+1)}/>
+              <StartupShell key={attempt+":"+startupRetry} color={t.accentInk||t.green} ink={t.ink} onRetry={()=>retryStartup(n=>n+1)}/>
             ) : state.status==="maintenance" ? (
               <MaintenanceScreen message={state.maintenanceMessage} check={()=>retry(n=>n+1)} logout={logout}/>
             ) : state.status ? (

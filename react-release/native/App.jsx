@@ -1190,7 +1190,9 @@ function MainApp() {
   const betaNotice=useBetaParticipationReminder({beta:betaCandidate&&state.plan?.betaTester===true,ready:startupReady,themeReady:!!deviceTheme});
   return (
     <SafeAreaProvider>
-      <StartupSurface ready onPaint={state.onStartupPaint}>
+      {/* The native launch watchdog remains independent of local storage.
+          Never release on the empty shell during normal cache restoration. */}
+      <StartupSurface ready={!!state.repo || !state.loading} onPaint={state.onStartupPaint}>
       {state.repo ? (
         <Reader
           key={state.account.uid} initialSearch={pendingSearch.current}

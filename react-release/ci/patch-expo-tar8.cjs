@@ -6,7 +6,7 @@ const cliPackage = require.resolve('@expo/cli/package.json', { paths: [path.reso
 const cliRequire = createRequire(cliPackage);
 const cliVersion = require(cliPackage).version;
 const tarVersion = cliRequire('tar/package.json').version;
-if (cliVersion !== '54.0.28' || tarVersion !== '8.0.2') {
+if (cliVersion !== '54.0.28' || tarVersion !== '8.2.3') {
   throw new Error('Review Expo tar compatibility patch for CLI ' + cliVersion + ', tar ' + tarVersion);
 }
 const file = path.join(path.dirname(cliPackage), 'build/src/utils/npm.js');

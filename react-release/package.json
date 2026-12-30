@@ -70,7 +70,7 @@
       "image-size": "2.0.3"
     },
     "@expo/cli": {
-      "tar": "8.0.2"
+      "tar": "8.2.3"
     },
     "simple-plist": {
       "plist": "5.0.1"

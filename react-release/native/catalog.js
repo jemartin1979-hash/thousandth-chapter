@@ -202,6 +202,54 @@ export function autoRanker(query){
    return count?3*(words.length-count)/words.length:4;
  };
 }
+// An unqualified query may be a whole title, an author, or both.
+// Use a bounded leading prefix for the existing catalog AUTO index request,
+// never assume a particular title/name boundary for the displayed results.
+export function autoCatalogPrefix(value){
+ const q=String(value||"").trim(),words=q.split(/\s+/);
+ if(words.length<3)return q;
+ const minimum=/^(the|a|an)$/i.test(words[0])?2:1;
+ const prefix=words.slice(0,Math.max(minimum,words.length-2)).join(" ");
+ return cleanSearchText(prefix).length>=3?prefix:q;
+}
+// Open Library accepts a Solr q expression. Keep one existing provider
+// request, including the full title/name and plausible field combinations.
+// Only normalized word characters enter quoted clauses; stay within the
+// existing callable's 400-character query limit.
+export function autoProviderQuery(value){
+ const q=String(value||"").trim(),words=cleanSearchText(q).split(" ").filter(Boolean);
+ if(words.length<3)return q;
+ const all=words.join(" "),clauses=[`(${all})`,`title:"${all}"`,`author:"${all}"`];
+ for(let n=1;n<=Math.min(3,words.length-1);n++){
+  clauses.push(`(title:"${words.slice(0,-n).join(" ")}" AND author:"${words.slice(-n).join(" ")}")`);
+ }
+ const query=clauses.join(" OR ");
+ return query.length<=400?query:q;
+}
+// Drop weak word matches at the common text-provider boundary. Keep strong
+// partial matches for discovery; never use a title/author guess to assign
+// language or interfere with exact identifier/edition lookup.
+export function textRelevance(q,mode="auto",by=""){
+ const parts=searchTerms(q,mode,by);
+ const significant=value=>{
+  const all=[...new Set(autoWords(value))];
+  const meaningful=all.filter(w=>!["the","a","an","and","or","of","by","in","on","to","for","with","at","from","is"].includes(w));
+  return meaningful.length?meaningful:all;
+ };
+ const enough=(wanted,actual,strict=false)=>{
+  if(!wanted.length)return false;
+  const have=new Set(actual);
+  return wanted.filter(w=>have.has(w)).length>=Math.ceil(wanted.length*(strict?1:.75));
+ };
+ const title=significant(parts.title||q),author=[...new Set(autoWords(parts.author||q))],all=significant(q);
+ return book=>{
+  const t=autoWords(book?.title),a=autoWords(book?.author);
+  if(mode==="author")return enough(author,a,true);
+  if(mode==="title")return enough(title,t);
+  if(mode==="title-author"||parts.title&&parts.author)return enough(title,t)&&enough(author,a,true);
+  return enough(all,[...t,...a]);
+ };
+}
 // Rank only text results. Keep exact ISBN, ASIN and link lookups unchanged.
 export function resultRanker(q,mode="auto",by=""){
  if(!q||!["auto","title","author","title-author"].includes(mode)||
@@ -221,7 +269,7 @@ export function resultRanker(q,mode="auto",by=""){
    if(complete(t,title)&&authorOK)return 1;
    return 2+match(book);
   }
-  if(t===title||a===words(q))return 0;
+  if(t===title||a===words(q)||words(q)===words(book.title)+" "+a||words(q)===a+" "+words(book.title))return 0;
   const score=match(book);
   return score===0?1:2+score;
  };

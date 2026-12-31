@@ -1,18 +1,27 @@
 "use strict";
 const vm=require("node:vm"),fs=require("node:fs"),assert=require("node:assert/strict");
 const requests=[],calls=[];
-let denyFinna=false,enabled=true,legacy=false,unavailable=false,holdExternal=null,holdCatalog=null,holdISBN=null,duplicateExternal=false,articleTest=false,articleExact=false;
+let denyFinna=false,enabled=true,legacy=false,unavailable=false,holdExternal=null,holdCatalog=null,holdISBN=null,duplicateExternal=false,articleTest=false,articleExact=false,combinedTest=false,combinedMissing=false;
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r});return {promise,resolve}};
 const tick=()=>new Promise(r=>setImmediate(r));
 const active={catalog:true,finna:true,crossref:true,open:false,google:false,routerRevision:2};
 const account={uid:"fixture",getIdToken:async()=>"fixture"};
 const isbn=n=>{const p="978000"+String(n).padStart(6,"0");return p+((10-[...p].reduce((s,c,i)=>s+Number(c)*(i%2?3:1),0)%10)%10)};
 const rows=Array.from({length:23},(_,i)=>({isbn:isbn(i),title:"Fixture "+i,author:"Colleen Hoover",format:i<3?"Paperback":"Hardcover",catalogStatus:i<3?"verified":"unverified"}));
+// Regression: ordinary full-name suffix, without "by". The fake
+// catalog implements the actual title/author prefix contract; the online
+// provider only matches a structured title/author query for mixed text.
+const novel={title:"Until the Stars Burn Out",author:"Jordan Lynde",language:"English",isbn:isbn(160)};
+const foreign={...novel,language:"fr",isbn:isbn(161)};
+const unrelated={title:"Le burn out",author:"Philippe Zawieja",isbn:isbn(162)};
+const unrelatedFrench={title:"Les burn-out",author:"Rémi Samier, Sylvie Jacques",language:"fr",isbn:isbn(163)};
+const duplicateKnownLanguage={...novel,language:"de",isbn:isbn(164)};
 const context=vm.createContext({console,URL,URLSearchParams,AbortController,setTimeout,clearTimeout,fetch:async url=>{
  calls.push(url);
  if(url.includes("openlibrary.org/api/books")){if(holdISBN)await holdISBN.promise;return {ok:true,json:async()=>({["ISBN:"+isbn(99)]:{title:"Exact Fixture",authors:[{name:"Example"}],number_of_pages:299}})};}
  if(denyFinna&&url.includes("api.finna.fi"))return {ok:false,status:403};
  if(url.includes("api.finna.fi"))return {ok:true,json:async()=>({records:[{title:"Fixture external Finna",nonPresenterAuthors:[{name:"Hoover, Colleen"}],isbns:[isbn(24)]}],resultCount:1})};
+ if(combinedTest&&url.includes("api.crossref.org"))return {ok:true,json:async()=>({message:{items:[unrelated,unrelatedFrench,duplicateKnownLanguage].map(b=>({type:"book",title:[b.title],author:[{name:b.author}],ISBN:[b.isbn],language:b.language})),"total-results":3}})};
  if(url.includes("api.crossref.org"))return {ok:true,json:async()=>({message:{items:[{type:"book",title:["Fixture external Crossref"],author:[{given:"Colleen",family:"Hoover"}],ISBN:[isbn(25)]}],"total-results":1}})};
  throw Error("Unexpected network");
 },require:n=>({allowMetadata:async()=>{}})});
@@ -22,7 +31,15 @@ const stubs={
   const d=JSON.parse(options.body).data;requests.push(d);
   if(d.googleFallback)return {ok:true,json:async()=>({result:{items:[{id:"test",volumeInfo:{title:"Missing",language:"en"}}]}})};
   let result;
-  if(articleTest&&d.externalText===1){
+  if(combinedTest&&d.candidatePage===1){
+   const q=d.query.toLowerCase(),title=(d.title||"").toLowerCase(),author=(d.author||"").toLowerCase();
+   const matches=combinedMissing?[]:[novel,foreign].filter(b=>d.queryMode==="auto"?b.title.toLowerCase().startsWith(q)||b.author.toLowerCase().startsWith(q):b.title.toLowerCase().startsWith(title)&&(!author||b.author.toLowerCase()===author));
+   result={books:matches,nextCursor:null};
+  }else if(combinedTest&&d.externalText===1){
+   const structured=d.queryMode==="title-author"&&d.title===novel.title&&d.author===novel.author ||
+     d.queryMode==="auto"&&(d.query===novel.title||d.query.includes('title:"until the stars burn out"')&&d.query.includes('author:"jordan lynde"'));
+   result={externalText:1,enabled:true,books:combinedMissing||!structured?[]:[{...novel,catalogStatus:"external",editionKey:"/books/OL160M"}],nextOffset:null};
+  }else if(articleTest&&d.externalText===1){
    assert.equal(d.query.toLowerCase(),"gifted");assert.equal(d.title.toLowerCase(),"gifted");
    result={externalText:1,enabled:true,books:[{title:"Gifted",author:"Example",isbn:isbn(150),catalogStatus:"external",editionKey:"/books/OL150M",referenceURL:"https://openlibrary.org/books/OL150M"}],nextOffset:null};
   }else if(articleTest&&d.candidatePage===1){
@@ -216,6 +233,37 @@ function resolve(name){
  assert.equal(calls.slice(beforeDenial).filter(u=>u.includes("api.crossref.org")).length,2);
  console.log("PASS Finna 403 cooldown isolates the denied endpoint");
  console.log("PASS client Author and Auto return both TTC and external text results; distinct hardcover/paperback ISBNs; legacy Auto fallback; gated Open Library, progressive provider results, stable row order, verified late merge, cancellation, unchanged request counts and unavailable-provider reporting; no legacy provider calls.");
+ // All three entry styles must find the same book without a speculative
+ // extra Firebase request or a second online source lookup. Strongly
+ // relevant unknown language metadata survives, not unrelated titles.
+ combinedTest=true;active.finna=false;active.crossref=true;enabled=true;legacy=false;unavailable=false;
+ const {textRelevance,autoCatalogPrefix,autoProviderQuery,resultRanker:regressionRank}=modules.get("./catalog").namespace;
+ assert.equal(autoCatalogPrefix("Until the Stars Burn Out Jordan Lynde"),novel.title);
+ assert.equal(autoCatalogPrefix("Jordan Lynde"),"Jordan Lynde");
+ assert(autoProviderQuery(novel.title+" "+novel.author).length<=400);
+ assert.equal(regressionRank(novel.title+" "+novel.author)(novel),0);
+ const raw=await crossrefText({q:novel.title+" "+novel.author,title:"",author:""},0,async()=>({message:{items:[{type:"book",title:[novel.title],author:[{name:novel.author}],language:"fr",ISBN:[foreign.isbn]}]}}));
+ assert.equal(raw.rows[0].language,"fr");
+ assert(m.namespace.keepSearchEdition({language:"English"}));
+ assert(!m.namespace.keepSearchEdition(raw.rows[0]));
+ assert(!textRelevance(novel.title+" "+novel.author)(unrelated));
+ assert(textRelevance(novel.title+" "+novel.author)({...novel,language:""}));
+ for(const query of [novel.title,novel.title+" by "+novel.author,novel.title+" "+novel.author]){
+  const start=requests.length,net=calls.length,progress=[];
+  const result=await lookupPage(account,query,"auto","",{expand:true,onProgress:p=>progress.push(p)});
+  assert.equal(result.rows[0]?.isbn,novel.isbn,query);
+  assert.equal(result.rows.length,1,"known foreign language and weak matches are excluded even from final page");
+  assert(progress.length>0&&progress.every(p=>p.rows.every(b=>b.isbn===novel.isbn)),"irrelevant results never flash during progressive search");
+  const sent=requests.slice(start);
+  assert.equal(sent.filter(r=>r.candidatePage===1).length,1,"one catalog request");
+  assert.equal(sent.filter(r=>r.externalText===1).length,1,"one existing online callable");
+  assert.equal(calls.slice(net).filter(u=>u.includes("api.crossref.org")).length,1);
+ }
+ combinedMissing=true;
+ const missing=await lookupPage(account, "Unfindable garden journal for fictional reader", "auto","",{expand:true});
+ assert.equal(missing.rows.length,0);
+ combinedMissing=false;combinedTest=false;
+ console.log("PASS three Auto query styles, precise title/name ranking, Crossref language metadata, no weak fallbacks, no added request or pagination loops");
  active.finna=false;active.crossref=false;active.google=true;active.googleFallback=false;enabled=true;legacy=false;unavailable=false;
  const options={expand:true,signal:new AbortController().signal};
  const countGoogle=()=>requests.filter(d=>d.googleFallback).length;

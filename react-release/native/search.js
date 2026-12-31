@@ -9,7 +9,7 @@ import {
   ttcCatalogFields, catalogFieldPresent, catalogCoverFromProvider, cleanSearchText,
   googleBook,
   openLibraryBook,
-  searchTerms, withoutTitleArticle, autoRanker,
+  searchTerms, withoutTitleArticle, autoRanker, autoCatalogPrefix, autoProviderQuery, textRelevance,
   searchIdentifier,
   fetchIdentifierEditions,
   fetchJSON, finnaPaused,
@@ -232,7 +232,7 @@ export async function lookupPage(
     const articlePage=hasArticle&&start?.articleFallback===1;
     const requestData=(relaxed,cursor)=>{
       const p=relaxed?providerParts:parts,query=relaxed?providerQuery:q;
-      return {isbn:"",title:p.title||(!p.author?query:""),author:p.author||"",candidatePage:1,queryMode,query,
+      return {isbn:"",title:p.title||(!p.author?query:""),author:p.author||"",candidatePage:1,queryMode,query:queryMode==="auto"?autoCatalogPrefix(query):query,
         ...(cursor&&typeof cursor==="object"?{cursor:{phase:cursor.phase,last:cursor.last}}:{})};
     };
     let data=requestData(articlePage,start),found=await catalogRead(account,data,child,retry),fallback=articlePage;
@@ -252,7 +252,7 @@ export async function lookupPage(
   }
   async function openLibraryText(child,start){
     const queryMode=mode==="auto"&&parts.author&&parts.title?"title-author":mode==="author"?"author":mode==="title-author"?"title-author":mode==="title"?"title":"auto";
-    const found=await catalogRead(account,{isbn:"",externalText:1,queryMode,query:providerQuery,title:providerParts.title,author:parts.author,offset:start||0},child,retry);
+    const found=await catalogRead(account,{isbn:"",externalText:1,queryMode,query:queryMode==="auto"?autoProviderQuery(providerQuery):providerQuery,title:providerParts.title,author:parts.author,offset:start||0},child,retry);
     const rows=(found.rows||[]).filter(b=>b?.catalogStatus==="external"&&b.title).map(b=>({...bookSeed({...b,cover:""}),catalogStatus:"external",referenceSource:"Open Library",referenceURL:b.referenceURL,workKey:b.workKey,editionKey:b.editionKey}));
     return {rows,count:rows.length,nextOffset:found.nextOffset};
   }
@@ -295,6 +295,8 @@ export async function lookupPage(
   }
   const words = mode === "title-author" ? providerParts.title + " " + parts.author : providerQuery;
   const terms = {q, mode, isbn, ...parts,autoRank};
+   const relevant=isbn||key?()=>true:textRelevance(q,mode,parts.author||author);
+   const eligible=b=>!!b?.title&&keepSearchEdition(b)&&relevant(b);
   const providerTerms = {q:providerQuery,mode,isbn,...providerParts};
   async function open(child, start, alternate = false) {
     if (isbn && !alternate) {
@@ -310,7 +312,7 @@ export async function lookupPage(
     }
     const query = isbn ? {isbn} : alternate
       ? {[parts.title || parts.author ? "q" : "title"]:words}
-      : providerParts.title || providerParts.author ? providerParts : {q:providerQuery};
+      : providerParts.title || providerParts.author ? providerParts : {q:autoProviderQuery(providerQuery)};
     const fields = "key,title,author_name,first_publish_year,cover_i,number_of_pages_median,subject,language,publisher,editions,editions.key,editions.title,editions.isbn,editions.cover_i,editions.publish_date,editions.publisher,editions.language";
     const params = Object.entries(query).filter(([,v]) => v)
       .map(([k,v]) => k + "=" + encodeURIComponent(v)).join("&");
@@ -344,12 +346,12 @@ export async function lookupPage(
     crossref: child => crossrefEdition(isbn,url => fetchJSON(url,child)),
   });
   const failed = retry ? [] : [...(previous?.failed || [])];
-  const rows = (previous?.rows || []).map(b => {
+  const rows = (previous?.rows || []).filter(b=>isbn||key||eligible(b)).map(b => {
     const copy = {...b};
     catalogImageChoices.set(copy,imageChoices(b));
     return copy;
   });
-  let locked=visible,publishedCount=visible;
+  let locked=Math.min(visible,rows.length),publishedCount=locked;
   const progressive=typeof onProgress==="function";
   const visibleNow=()=>Math.max(0,Number(typeof visibleLimit==="function"?visibleLimit():visibleLimit)||0);
   function lockBrowsed(){if(progressive&&!autoRank)locked=Math.max(locked,Math.min(publishedCount,visibleNow()));}
@@ -364,7 +366,7 @@ export async function lookupPage(
     // Auto ranks the current page as results arrive. Prior pages stay fixed.
     sortUnseen();
     // Do not crowd the first screen with unrelated fallback hits just
-    // because that database answered first. Keep them for the final list.
+    // because that database answered first. Weak hits were already excluded.
     const relevantEnd=isbn||key?rows.length:locked+rows.slice(locked).filter(b=>searchRank(b,terms)<4).length;
     if(!relevantEnd)return;
     if(!autoRank)locked=Math.max(locked,Math.min(relevantEnd,visibleNow()));
@@ -387,7 +389,7 @@ export async function lookupPage(
       const value = response.value;
       const count = value.count ?? value.length;
       const raw = value.rows ?? value;
-      const incoming = isbn||key ? raw : raw.filter(keepSearchEdition);
+      const incoming = isbn||key ? raw : raw.filter(eligible);
       note(name,incoming);
       if(evidence){
         const reviewSource=({catalog:"TTC Catalog",catalogText:"TTC Catalog",openLibraryText:"Open Library",google:"Google Books",open:"Open Library",openAlt:"Open Library",googleAlt:"Google Books",finnaText:"Finna",crossrefText:"Crossref",dataciteText:"DataCite",audioSiloText:"AudioSilo Meta"})[name];

@@ -75,7 +75,7 @@ export async function crossrefText(terms,start,request){
     const title=text(item.title?.[0]),writers=(Array.isArray(item.author)?item.author:[]).map(a=>name(a.name||[a.given,a.family].filter(Boolean).join(" "))).filter(Boolean);
     if(!title||!writers.length||author&&!writers.some(x=>matchesAuthor(x,author)))continue;
     const isbn=exactEdition(item.ISBN),year=item.published?.["date-parts"]?.[0]?.[0];
-    const common={title,author:writers.join(", "),...(Number.isInteger(year)?{published:String(year)}:{}),publisher:text(item.publisher),referenceSource:"Crossref"};
+    const common={title,author:writers.join(", "),...(Number.isInteger(year)?{published:String(year)}:{}),publisher:text(item.publisher),...(text(item.language)?{language:text(item.language)}:{}),referenceSource:"Crossref"};
     const typed=new Map();
     for(const entry of (Array.isArray(item["isbn-type"])?item["isbn-type"]:[])){
       const id=exactEdition([entry?.value]);

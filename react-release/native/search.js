@@ -206,11 +206,11 @@ export async function lookupPage(
   if(mode==="auto"&&!isbn&&!key){
     if(parts.title&&parts.author){
       q=parts.title;author=parts.author;mode="title-author";
-      autoRank=autoRanker(q+" "+author);
+      autoRank=resultRanker(q,mode,author);
     }else{
       q=q.replace(/[^\p{L}\p{N}’']+/gu," ").trim();
       if(!q)throw Error("Enter a title or author.");
-      autoRank=autoRanker(q);
+      autoRank=resultRanker(q,mode,author);
     }
   }
   const relaxedTitle=parts.title?withoutTitleArticle(parts.title):"";

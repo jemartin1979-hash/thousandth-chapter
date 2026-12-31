@@ -823,10 +823,10 @@ async function test() {
   let unavailable = true;
   global.fetch = async (url) => {
     dbCalls.push(url);
-    if (url.includes("ttcCatalogLookup")) return okJSON({result:{books:[{title:"Elsewhere"}]}});
+    if (url.includes("ttcCatalogLookup")) return okJSON({result:{books:[{title:"Cafe Elsewhere"},{title:"Elsewhere"}]}});
     if (url.includes("openlibrary")) {
       if (unavailable) throw Error("Offline");
-      return okJSON({numFound:21,docs:url.includes("offset=20")?[{title:"Final"}]:[{title:"Café",author_name:["Alice"]},...Array.from({length:19},(_,i)=>({title:"Volume "+i}))]});
+      return okJSON({numFound:21,docs:url.includes("offset=20")?[{title:"Café Final"}]:[{title:"Café",author_name:["Alice"]},...Array.from({length:19},(_,i)=>({title:"Café Volume "+i}))]});
     }
     const base = Number(new URL(url).searchParams.get("startIndex"));
     return okJSON({items:Array.from({length:base ? 1 : 20},(_,i) => ({
@@ -835,7 +835,7 @@ async function test() {
   };
   const partial = await lookupPage(u,"Cafe");
   assert.deepEqual(partial.failed, ["open"]);
-  assert.deepEqual(partial.rows.map(b=>b.title),["Elsewhere"]);
+  assert.deepEqual(partial.rows.map(b=>b.title),["Cafe Elsewhere"],"retain relevant fallback while excluding unrelated catalog hit");
   unavailable = false;
   const recovered = await lookupPage(u,"Cafe","auto","",{previous:partial,retry:true});
   assert.equal(dbCalls.length,3);
